@@ -121,6 +121,15 @@ pub struct Sheet {
 }
 
 impl Sheet {
+    /// Its parts by object number.
+    pub(crate) fn components(&self) -> impl Iterator<Item = (u32, &Component)> {
+        let items = self.items.iter().enumerate();
+        items.filter_map(|(number, item)| match *item {
+            SchItem::Component(i) => Some((number as u32, &self.document.components[i])),
+            _ => None,
+        })
+    }
+
     pub(crate) fn page(name: &str, mut document: Document) -> Page {
         attach_pictures(&mut document);
         let mut numbers = Numbers::default();
@@ -266,7 +275,7 @@ pub(crate) fn parameter<'a>(component: &'a Component, name: &str) -> Option<&'a 
 }
 
 /// Follows a value like `=Voltage` to the parameter it names.
-fn resolve<'a>(component: &'a Component, value: &'a str) -> &'a str {
+pub(crate) fn resolve<'a>(component: &'a Component, value: &'a str) -> &'a str {
     let target = value
         .strip_prefix('=')
         .and_then(|name| parameter(component, name.trim()));

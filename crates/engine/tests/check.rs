@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::{
-    Annotation, Clipboard, Document, Edit, Editor, ItemKind, Kind, Level, NewItem, Options,
-    Project, ProjectDocument, Value, Violation, annotate, check, compile,
+    Annotation, Clipboard, Condition, Document, Edit, Editor, ItemKind, Kind, Level, NewItem,
+    Options, Project, ProjectDocument, Value, Violation, annotate, bill_of_materials, check,
+    compile,
 };
 
 fn sample(name: &str) -> Vec<Violation> {
@@ -192,4 +193,58 @@ fn parts_are_numbered() {
             after
         );
     }
+}
+
+#[test]
+fn every_part_of_a_board_is_in_the_bill() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let project = Project::open(&corpus.join("odrive/v3/two_ax_PCB.PrjPcb")).unwrap();
+    let netlist = compile(&project, |path| Document::open(path).ok().map(Arc::new));
+    let lines = bill_of_materials(&netlist);
+    let listed: Vec<_> = lines.iter().flat_map(|l| &l.designators).collect();
+    let total: usize = lines.iter().map(|l| l.quantity).sum();
+    assert_eq!(listed.len(), total);
+    let once: std::collections::BTreeSet<_> = listed.iter().collect();
+    assert_eq!(once.len(), total, "a designator is listed twice");
+    // What is left out is only what isn't bought.
+    let names: std::collections::BTreeSet<_> =
+        netlist.parts.iter().map(|p| &p.designator).collect();
+    let missing: Vec<_> = names.iter().filter(|n| !once.contains(*n)).collect();
+    println!("{} lines, {total} parts, without {missing:?}", lines.len());
+    assert!(missing.len() < 30, "{missing:?}");
+    assert!(lines.iter().any(|l| l.quantity > 10));
+    // Parts with different values are never on one line.
+    let project = Project::open(&corpus.join("lorabug/LoRaBugBoard.PrjPcb")).unwrap();
+    let netlist = compile(&project, |path| Document::open(path).ok().map(Arc::new));
+    let lines = bill_of_materials(&netlist);
+    let capacitors: Vec<_> = lines.iter().filter(|l| l.comment == "Cap").collect();
+    let values: std::collections::BTreeSet<_> = capacitors.iter().map(|l| &l.value).collect();
+    println!("{values:?}");
+    assert!(values.len() > 5, "{capacitors:?}");
+}
+
+#[test]
+fn similar_objects_are_found() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let document = Document::open(&corpus.join("odrive/v3/MotorCell.SchDoc")).unwrap();
+    let page = &document.pages[0];
+    let of_kind = |kind| page.objects.iter().filter(|o| o.kind == kind).count();
+    let label = page
+        .objects
+        .iter()
+        .position(|o| o.kind == "Net Label")
+        .unwrap() as u32;
+    assert_eq!(page.similar(label, &[]).len(), of_kind("Net Label"));
+    let row = page.properties(label)[0].rows[0].clone();
+    let condition = |same| Condition {
+        section: page.properties(label)[0].title.clone(),
+        row: row.name.clone(),
+        same,
+    };
+    let (same, other) = (
+        page.similar(label, &[condition(true)]),
+        page.similar(label, &[condition(false)]),
+    );
+    assert!(same.contains(&label) && !other.contains(&label));
+    assert_eq!(same.len() + other.len(), of_kind("Net Label"));
 }

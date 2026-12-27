@@ -18,11 +18,13 @@ interface Part {
 async function availableParts(): Promise<Part[]> {
   const listed = project.value?.documents.filter((d) => d.exists).map((d) => d.path) ?? [];
   const open = documents.value.map((d) => d.path);
-  const libraries = [...new Set([...open, ...listed])].filter((p) => /\.schlib$/i.test(p));
+  const libraries = [...new Set([...open, ...listed])].filter((p) => /\.(sch|int)lib$/i.test(p));
   const found: Part[] = [];
   for (const path of libraries) {
     const { pages } = await api.openDocument(path);
     pages.forEach((page, index) => {
+      // Integrated libraries have footprints as well.
+      if (page.board) return;
       const [, name, part] = /^(.*?)(?: \(Part (\d+)\))?$/.exec(page.name)!;
       if (part && part !== "1") {
         found[found.length - 1].parts++;

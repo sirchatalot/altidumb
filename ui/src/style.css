@@ -521,6 +521,34 @@ dialog {
   border: 1px solid #666;
   box-shadow: 0 8px 30px rgb(0 0 0 / 60%);
 }
+dialog.wide {
+  width: min(960px, 90vw);
+}
+.table {
+  max-height: 55vh;
+  overflow: auto;
+  background: var(--field);
+  border: 1px solid #555;
+}
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th {
+  position: sticky;
+  top: 0;
+  background: var(--raised);
+}
+.table th,
+.table td {
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+.table .title td {
+  color: var(--faint);
+  background: var(--panel);
+}
 dialog::backdrop {
   background: rgb(0 0 0 / 25%);
 }

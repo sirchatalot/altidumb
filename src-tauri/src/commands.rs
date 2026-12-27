@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::{
-    Annotation, Document, Edit, Editor, Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project,
-    Section, Violation, check, compile, counterpart,
+    Annotation, BomLine, Condition, Document, Edit, Editor, Kind, LayerInfo, Netlist, Outcome,
+    Page, Preview, Project, Section, Violation, check, compile, counterpart,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -81,6 +81,34 @@ fn compiled(workspace: &Workspace, path: &Path) -> Result<(Project, Netlist)> {
     };
     let netlist = compile(&project, |sheet| workspace.open(sheet).ok());
     Ok((project, netlist))
+}
+
+#[tauri::command(async)]
+pub fn bill_of_materials(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<BomLine>> {
+    let (_, netlist) = compiled(&workspace, &path)?;
+    Ok(engine::bill_of_materials(&netlist))
+}
+
+/// Writes the bill of materials where the user chose to.
+#[tauri::command(async)]
+pub fn export_bill(workspace: State<Workspace>, path: PathBuf, to: PathBuf) -> Result<()> {
+    let (_, netlist) = compiled(&workspace, &path)?;
+    let table = BomLine::to_csv(&engine::bill_of_materials(&netlist));
+    // Without the mark at the start, Excel would not read it as UTF-8.
+    std::fs::write(&to, format!("\u{feff}{table}"))
+        .map_err(|e| format!("Can't write the file: {e}"))
+}
+
+/// Objects of the same kind as one, that have some properties in common with it.
+#[tauri::command(async)]
+pub fn similar(
+    workspace: State<Workspace>,
+    place: Place,
+    object: u32,
+    conditions: Vec<Condition>,
+) -> Result<Vec<u32>> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].similar(object, &conditions))
 }
 
 /// Lists what a project's rules don't allow.
@@ -328,9 +356,13 @@ pub fn followers(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -
 /// Chooses a symbol from a library, for placing it on a sheet.
 #[tauri::command(async)]
 pub fn choose_part(workspace: State<Workspace>, place: Place) -> Result<()> {
+    if Kind::of(&place.path) == Some(Kind::IntegratedLibrary) {
+        workspace.set_part(Editor::integrated_part(&place.path, place.page).map_err(text)?);
+        return Ok(());
+    }
     let take = |editor: &Editor| editor.library_part(place.page);
     let chosen = workspace.ask(&place.path, take).map_err(text)?;
-    let chosen = chosen.ok_or("Only parts of schematic libraries can be placed yet")?;
+    let chosen = chosen.ok_or("This library has no parts for a sheet")?;
     workspace.set_part(chosen.map_err(text)?);
     Ok(())
 }

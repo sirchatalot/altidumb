@@ -10,6 +10,8 @@ const close = () => {
 
 interface DialogProps {
   title: string;
+  /** For dialogs with a table. */
+  wide?: boolean;
   /** What Enter and OK do. Without it there is only a button to close. */
   accept?: () => void;
   onClose?: () => void;
@@ -18,7 +20,7 @@ interface DialogProps {
   children: ReactNode;
 }
 
-export function Dialog({ title, accept, onClose = close, buttons = ["OK"], children }: DialogProps) {
+export function Dialog({ title, wide, accept, onClose = close, buttons = ["OK"], children }: DialogProps) {
   const element = useRef<HTMLDialogElement>(null);
   useEffect(() => element.current!.showModal(), []);
   const submit = (event: FormEvent) => {
@@ -27,7 +29,7 @@ export function Dialog({ title, accept, onClose = close, buttons = ["OK"], child
     else onClose();
   };
   return (
-    <dialog ref={element} onCancel={onClose}>
+    <dialog ref={element} className={wide ? "wide" : undefined} onCancel={onClose}>
       <form onSubmit={submit}>
         <h2>{title}</h2>
         {children}

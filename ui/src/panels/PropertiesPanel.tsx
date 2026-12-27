@@ -159,7 +159,7 @@ function Sections({ sections, space, units, set }: SectionsProps) {
 
 const degrees = (value: number) => Number((((value % 360) + 360) % 360).toFixed(3));
 
-function ValueView({ value, space, units }: { value: Value; space: Space; units: Units }) {
+export function ValueView({ value, space, units }: { value: Value; space: Space; units: Units }) {
   switch (value.type) {
     case "text":
       return value.value;

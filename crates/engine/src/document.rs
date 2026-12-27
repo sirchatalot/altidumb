@@ -12,7 +12,7 @@ use crate::footprint_library::Footprints;
 use crate::library::{Editable, Library};
 use crate::schematic::{self, Sheet};
 use crate::symbol_library::Symbols;
-use crate::{Error, Result, Section, properties};
+use crate::{Error, Result, Section, Value, properties};
 
 /// The kinds of file with an editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +46,15 @@ pub struct Document {
     pub pages: Vec<Arc<Page>>,
     /// Problems met while reading.
     pub warnings: Vec<String>,
+}
+
+/// What similar objects have to have in common, or not.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Condition {
+    pub section: String,
+    pub row: String,
+    /// Whether the value has to be the same, rather than another.
+    pub same: bool,
 }
 
 /// Something shown in the design space.
@@ -267,6 +276,34 @@ impl Page {
             return Vec::new();
         }
         self.content.properties(self, object)
+    }
+
+    /// Every object of the same kind as one that is like it, or unlike it, in some of its
+    /// properties. They are named by section and row.
+    pub fn similar(&self, object: u32, conditions: &[Condition]) -> Vec<u32> {
+        let Some(kind) = self.object(object).map(|o| o.kind) else {
+            return Vec::new();
+        };
+        let value = |sections: &[Section], condition: &Condition| {
+            let mut rows = sections
+                .iter()
+                .filter(|s| s.title == condition.section)
+                .flat_map(|s| &s.rows);
+            let row = rows.find(|r| r.name == condition.row)?;
+            Some(row.value.clone())
+        };
+        let model = self.properties(object);
+        let wanted: Vec<_> = conditions.iter().map(|c| (c, value(&model, c))).collect();
+        let fits = |other: u32| {
+            let sections = self.properties(other);
+            let same = |(c, wanted): &(&Condition, Option<Value>)| {
+                (value(&sections, c) == *wanted) == c.same
+            };
+            wanted.iter().all(same)
+        };
+        let all = self.objects.iter().enumerate();
+        let of_kind = all.filter(|(_, o)| o.kind == kind).map(|(i, _)| i as u32);
+        of_kind.filter(|&o| wanted.is_empty() || fits(o)).collect()
     }
 
     pub fn object(&self, object: u32) -> Option<&Object> {

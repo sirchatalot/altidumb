@@ -28,7 +28,9 @@ import {
   validate,
 } from "./app";
 import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
+import { BillDialog } from "./BillDialog";
 import { PartDialog } from "./PartDialog";
+import { SimilarDialog } from "./SimilarDialog";
 import type { Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
@@ -237,6 +239,25 @@ async function annotate(how: Annotation) {
   if (front) await goTo(front.place);
 }
 
+/** Looks for objects like the selected one, or like one the user clicks. */
+async function findSimilar(space: Space) {
+  let object: number | undefined = space.selectedObjects[0];
+  if (object === undefined) {
+    const at = await space.choose("Choose Object");
+    if (!at) return;
+    object = (await space.objectAt(at)) ?? undefined;
+    if (object === undefined) return;
+    await space.select([object]);
+  }
+  const { objects, sections } = await api.describe(space.place, [object]);
+  dialog.value = <SimilarDialog space={space} model={objects[0]} sections={sections} />;
+}
+
+async function showBill() {
+  const path = compiledPath();
+  dialog.value = <BillDialog path={path} lines={await api.billOfMaterials(path)} />;
+}
+
 const shape = (kind: ItemKind) => (space: Space) => tools.placeShape(space, kind);
 
 const panels = Object.fromEntries(
@@ -253,6 +274,8 @@ export const commands: Record<string, Command> = {
   "file.newSymbols": { always: true, run: () => newDocument("symbolLibrary") },
   "file.newFootprints": { always: true, run: () => newDocument("footprintLibrary") },
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
+  "edit.similar": { run: findSimilar },
+  "reports.bill": { always: true, run: showBill },
   "project.validate": { always: true, run: validate },
   "annotate.new": { always: true, run: () => annotate("new") },
   "annotate.all": { always: true, run: () => annotate("all") },

@@ -470,3 +470,39 @@ fn landed(page: &Page, part: u32, by: [f64; 2]) -> bool {
             .all(|&o| o == part || page.objects[o as usize].owner == Some(part))
     })
 }
+
+#[test]
+fn parts_of_integrated_libraries_can_be_placed() {
+    let mut count = 0;
+    for path in common::libraries("IntLib") {
+        let document = engine::Document::open(&path).unwrap();
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let symbols = document.pages.iter().enumerate();
+        // A few of each, because some have thousands.
+        let symbols: Vec<_> = symbols
+            .filter(|(_, p)| {
+                p.layers.is_empty()
+                    && (!p.name.contains(" (Part ") || p.name.ends_with(" (Part 1)"))
+            })
+            .collect();
+        for (index, page) in symbols.iter().step_by(symbols.len() / 10 + 1) {
+            let chosen = Editor::integrated_part(&path, *index).unwrap();
+            let mut sheet = Editor::create(Path::new("Sheet.SchDoc")).unwrap();
+            let motions = vec![Motion::Move {
+                by: [4000.0, 4000.0],
+            }];
+            let edit = Edit::PlacePart { part: 1, motions };
+            sheet.apply(0, &edit, &chosen).unwrap();
+            let after = streams(sheet.to_bytes().unwrap());
+            check_rules(&after).unwrap();
+            let records = records(&after);
+            let part = records.iter().find(|p| number(p, "RECORD") == 1).unwrap();
+            assert_eq!(part.get("LibReference").unwrap(), page.component);
+            assert_eq!(part.get("SourceLibraryName").unwrap(), file);
+            let pins = |page: &Page| page.objects.iter().filter(|o| o.kind == "Pin").count();
+            assert_eq!(pins(&sheet.pages()[0]), pins(page), "{}", page.name);
+            count += 1;
+        }
+    }
+    assert!(count > 10, "{count}");
+}

@@ -61,6 +61,7 @@ const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+H", "select.net", "pcb"],
   ["Shift+Tab", "select.next"],
   ["Shift+C", "filter.clear"],
+  ["Shift+F", "edit.similar"],
 
   ["Ctrl+Home", "jump.absoluteOrigin"],
   ["Ctrl+End", "jump.origin"],

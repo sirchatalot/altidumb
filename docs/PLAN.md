@@ -297,13 +297,14 @@ its own `.PcbDoc`, and edited sheets pass the saved-file checks.
 - **Rule check:** Validate PCB Project uses the levels and connection matrix stored in the project,
   and Altium's wording. It takes under 5 ms on the samples.
 - **Annotation:** quietly, for all parts, or resetting them, in the project's own order.
+- **Bill of materials:** lists all 206 parts of the ODrive board, leaving out only its net ties.
+  Unlike a new report in Altium, it separates parts by value.
 
 Not built yet:
 
 - Placing harnesses, off-sheet connectors, directives, parameter sets and blankets. Existing ones
   are kept, and count when compiling.
-- Smart paste, Find Similar Objects, bill of materials and PDF.
-- Parts can be placed from `.SchLib` files, not from integrated libraries.
+- Smart paste and PDF. The bill of materials exports CSV only, with fixed columns.
 - The rule check covers 17 of about 100 kinds of violation, plus the connection matrix. Bus syntax,
   harness types, models and differential pairs aren't checked.
 - IEEE symbols are kept but not drawn.

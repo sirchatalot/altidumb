@@ -330,6 +330,28 @@ impl Editor {
         })
     }
 
+    /// The same for an integrated library, which can't be edited. `page` counts as in its document.
+    pub fn integrated_part(path: &Path, mut page: usize) -> Result<Clipboard> {
+        let sources = altium::IntegratedLibrary::schematic_sources(std::fs::read(path)?)?;
+        for source in sources {
+            // Under the integrated library's name, which is what sheets refer to.
+            let package = Package::open(source)?;
+            let library = Library::<Symbols>::read(&package)?;
+            let pages = library.pages().len();
+            if page < pages {
+                let copied = library.copy_component(&package, page)?;
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let part = symbol_library::part(&package, &copied, &name)?;
+                return Ok(Clipboard {
+                    part: Some(part),
+                    ..Clipboard::default()
+                });
+            }
+            page -= pages;
+        }
+        Err(Fault::Missing.into())
+    }
+
     pub fn copy_component(&self, page: usize) -> std::result::Result<Clipboard, Fault> {
         self.library.copy_component(&self.package, page)
     }

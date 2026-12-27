@@ -194,6 +194,24 @@ export interface Violation {
   objects: number[];
 }
 
+/** Parts that are the same. */
+export interface BomLine {
+  comment: string;
+  value: string;
+  description: string;
+  designators: string[];
+  footprint: string;
+  libRef: string;
+  quantity: number;
+}
+
+/** What similar objects have to have in common, or not. */
+export interface Condition {
+  section: string;
+  row: string;
+  same: boolean;
+}
+
 /** A document after a change, and where to look. */
 export interface Changed {
   document: DocumentInfo;
@@ -236,6 +254,10 @@ export const api = {
   validate: (path: string) => invoke<Violation[]>("validate", { path }),
   annotate: (path: string, how: Annotation) =>
     invoke<{ path: string; designators: [number, string][] }[]>("annotate", { path, how }),
+  billOfMaterials: (path: string) => invoke<BomLine[]>("bill_of_materials", { path }),
+  exportBill: (path: string, to: string) => invoke<void>("export_bill", { path, to }),
+  similar: (place: Place, object: number, conditions: Condition[]) =>
+    invoke<number[]>("similar", { place, object, conditions }),
   openDocument: (path: string) => invoke<DocumentInfo>("open_document", { path }),
   closeDocument: (path: string) => invoke<void>("close_document", { path }),
   edit: (place: Place, edit: Edit) => invoke<Changed>("edit", { place, edit }),

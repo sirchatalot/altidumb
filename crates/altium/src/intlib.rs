@@ -134,6 +134,29 @@ impl Default for IntegratedLibrary {
 }
 
 impl IntegratedLibrary {
+    /// The `.SchLib` files inside an `.IntLib`, byte for byte and in the order of
+    /// [`schematic_libraries`](Self::schematic_libraries). Those that can't be read are left out,
+    /// as they are there.
+    pub fn schematic_sources(bytes: Vec<u8>) -> Result<Vec<Vec<u8>>> {
+        let mut cf = CompoundFile::open(bytes)?;
+        if !cf.is_storage(SCHLIB_STORAGE) {
+            return Ok(Vec::new());
+        }
+        let mut sources = Vec::new();
+        for entry in cf.list_children(SCHLIB_STORAGE)? {
+            if !entry.is_stream || !entry.name.to_ascii_lowercase().ends_with("schlib") {
+                continue;
+            }
+            let packed = cf.read_stream(format!("{SCHLIB_STORAGE}/{}", entry.name))?;
+            if let Ok(source) = decompress_library_bytes(&packed)
+                && sch::Library::from_bytes(source.clone()).is_ok()
+            {
+                sources.push(source);
+            }
+        }
+        Ok(sources)
+    }
+
     /// Parse a `.IntLib` byte buffer.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
         let mut cf = CompoundFile::open(bytes)?;

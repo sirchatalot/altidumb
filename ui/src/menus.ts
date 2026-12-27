@@ -169,7 +169,7 @@ const edit = (editor: "sch" | "pcb", library = false): Item =>
         ]
       : [menu("&Jump", ...jump(editor))]),
     "-",
-    item("Fi&nd Similar Objects"),
+    item("Fi&nd Similar Objects", "edit.similar"),
   );
 
 const zoom = (editor: "sch" | "pcb"): Entry[] =>
@@ -432,7 +432,7 @@ const route = menu(
 const reports = (editor: "sch" | "pcb"): Item =>
   menu(
     "&Reports",
-    item("&Bill of Materials"),
+    item("&Bill of Materials", "reports.bill"),
     ...(editor === "pcb" ? [item("Board &Information")] : []),
     "-",
     item("&Measure Distance", "reports.measure"),
@@ -535,7 +535,7 @@ export const popups = (editor: "sch" | "pcb"): Record<string, Entry[]> => ({
 
 /** The menu for a click with the right button. */
 export const contextMenu = (editor: "sch" | "pcb"): Entry[] => [
-  item("Find Similar Objects..."),
+  item("Find &Similar Objects...", "edit.similar"),
   "-",
   item("&Cross Probe", "tools.crossProbe"),
   item("Select &Net", "select.net"),
