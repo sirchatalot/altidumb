@@ -8,6 +8,7 @@ use std::sync::Arc;
 use altium_io::Package;
 
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
+use crate::handles::At;
 use crate::{Kind, Page, Result};
 
 /// Lists the components whose names can't be storage names.
@@ -69,6 +70,9 @@ pub(crate) trait Format: Send + 'static {
 
     fn copy(component: &Self::Component, records: &[usize]) -> Clipboard;
 
+    /// The points an object can be reshaped by.
+    fn handles(component: &Self::Component, record: usize) -> Vec<At>;
+
     /// Gives the component a name, and an identity of its own if it is a new one.
     fn rename(component: &mut Self::Component, name: &str, is_new: bool);
 
@@ -93,6 +97,8 @@ pub(crate) trait AnyLibrary: Send {
     fn outcome(&self, place: &Place, records: &[usize]) -> Outcome;
     fn copy(&self, package: &Package, page: usize, objects: &[u32]) -> Outcomes<Clipboard>;
     fn copy_component(&self, package: &Package, page: usize) -> Outcomes<Clipboard>;
+    /// The points an object can be reshaped by, in mils.
+    fn handles(&self, package: &Package, page: usize, object: u32) -> Vec<[f64; 2]>;
     /// Makes a change. Returns where to look afterwards, and the records to select there.
     fn apply(
         &self,
@@ -141,6 +147,7 @@ fn objects_of(edit: &Edit) -> &[u32] {
         Edit::Set { objects, .. } | Edit::Transform { objects, .. } | Edit::Delete { objects } => {
             objects
         }
+        Edit::Reshape { object, .. } => std::slice::from_ref(object),
         _ => &[],
     }
 }
@@ -421,6 +428,23 @@ impl<F: Format> AnyLibrary for Library<F> {
             component: Some((F::KIND, name, streams_of(package, &storage))),
             ..Clipboard::default()
         })
+    }
+
+    fn handles(&self, package: &Package, page: usize, object: u32) -> Vec<[f64; 2]> {
+        let records = self.records(page, &[object]);
+        let place = self.place(page);
+        let (Some((storage, _)), Some(&record)) = (place, records.first()) else {
+            return Vec::new();
+        };
+        let component = F::load(&streams_of(package, &storage));
+        let handles = component
+            .map(|c| F::handles(&c, record))
+            .unwrap_or_default();
+        let mils = |v: i32| f64::from(v) / 10_000.0;
+        handles
+            .into_iter()
+            .map(|(x, y)| [mils(x), mils(y)])
+            .collect()
     }
 
     fn apply(

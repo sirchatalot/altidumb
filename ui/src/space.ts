@@ -47,7 +47,7 @@ interface Pick {
   /** What pressing a key does meanwhile, by the key's name. */
   keys?: Record<string, () => void>;
   /** What moves along with the pointer, and where the pointer holds it. */
-  ghost?: () => { shapes: Ghost; from: Point } | null;
+  ghost?: (at: Point) => { shapes: Ghost; from: Point } | null;
   /** Objects not to draw meanwhile, because the ghost stands for them. */
   hide?: readonly number[];
 }
@@ -109,6 +109,8 @@ export class Space {
   onMenu: (at: { x: number; y: number }) => void = () => {};
   /** What to do when the user starts dragging objects. */
   onGrab: (objects: number[], at: Point) => void = () => {};
+  /** What to do when the user starts dragging one of the selected object's handles. */
+  onHandle: (object: number, handle: number) => void = () => {};
 
   /** Changes when a tool stops, so that it knows not to ask for more. */
   private tool = 0;
@@ -266,9 +268,18 @@ export class Space {
       for (const [left, bottom, right, top] of this.selection.value.boxes) {
         const box: Rect = [left - 3 * pixel, bottom - 3 * pixel, right + 3 * pixel, top + 3 * pixel];
         lines.box(box, pixel, GREEN);
+        any = true;
+        // These look like handles, so not next to real ones.
+        if (this.editable && this.selection.value.handles.length > 0) continue;
         for (const x of [box[0], box[2]]) {
           for (const y of [box[1], box[3]]) lines.handle([x, y], 5 * pixel, GREEN);
         }
+        any = true;
+      }
+    }
+    if (this.editable && !pick) {
+      for (const handle of this.selection.value?.handles ?? []) {
+        lines.handle(handle, 7 * pixel, this.editor === "sch" ? GREEN : WHITE);
         any = true;
       }
     }
@@ -290,7 +301,7 @@ export class Space {
       lines.line([at[0], at[1] - far], [at[0], at[1] + far], pixel, cross);
       any = true;
     }
-    const ghost = pick?.ghost?.();
+    const ghost = pick?.ghost?.(at);
     const under = ghost?.shapes.at(at[0] - ghost.from[0], at[1] - ghost.from[1]);
     if (any || this.overlayDrawn) renderer.setOverlay(lines.pack(under));
     this.overlayDrawn = any;
@@ -584,7 +595,11 @@ export class Space {
       canvas.setPointerCapture(event.pointerId);
       down = { button: event.button, x: event.offsetX, y: event.offsetY, moved: false };
       this.pointer.value = this.toScene(down.x, down.y);
-      if (this.editable && !this.pick && event.button === 0 && !event.shiftKey) {
+      const handle = this.pick || event.button !== 0 ? -1 : this.handleAt(this.pointer.value);
+      if (handle >= 0) {
+        down.moved = true;
+        this.onHandle(this.selected[0], handle);
+      } else if (this.editable && !this.pick && event.button === 0 && !event.shiftKey) {
         down.found = this.hit(this.toScene(down.x, down.y));
       }
     });
@@ -671,6 +686,15 @@ export class Space {
     if (!this.band) return false;
     const left = this.band.to[0] < this.band.from[0];
     return left !== this.view.mirrored;
+  }
+
+  /** Which of the selected object's handles is at a point, or -1. */
+  private handleAt(at: Point): number {
+    const reach = (6 * devicePixelRatio) / this.view.scale;
+    const handles = (this.editable && this.selection.value?.handles) || [];
+    const away = handles.map(([x, y]) => Math.hypot(x - at[0], y - at[1]));
+    const nearest = Math.min(...away);
+    return nearest <= reach ? away.indexOf(nearest) : -1;
   }
 
   async objectAt(at: Point): Promise<number | null> {

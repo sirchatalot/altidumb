@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use altium_io::{Layout, Params, Records};
-use common::{Streams, changed, objects, open, place, streams};
-use engine::{Clipboard, Edit, Editor, ItemKind, Motion, NewItem, Page, Value};
+use common::{Streams, bounds, changed, objects, open, place, streams};
+use engine::{Clipboard, Edit, Editor, ItemKind, Motion, NewItem, Value};
 
 fn for_each(check: impl Fn(&Path) -> Result<(), String> + Sync) {
     common::for_each("PcbLib", check);
@@ -210,18 +210,6 @@ fn every_change_keeps_the_rules_and_can_be_undone() {
         }
         Ok(())
     });
-}
-
-/// The space each object of a page takes up.
-fn bounds(page: &Page) -> Vec<Option<[f32; 4]>> {
-    let mut found = vec![None; page.objects.len()];
-    for shape in page.scene.layers.iter().flat_map(|l| &l.shapes) {
-        if let Some(place) = found.get_mut(shape.object as usize) {
-            let bounds = shape.bounds();
-            *place = Some(place.map_or(bounds, |b| scene::join(b, bounds)));
-        }
-    }
-    found
 }
 
 /// Turning four times or mirroring twice changes nothing, for every object in the samples. Only
@@ -541,4 +529,9 @@ fn a_new_library_can_be_saved_and_read() {
         1
     );
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn handles_are_where_objects_are() {
+    for_each(common::handles_hold);
 }

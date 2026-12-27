@@ -10,6 +10,7 @@ use altium_io::{Params, Record};
 
 use super::kind;
 use crate::edit::{Fault, FieldValue};
+use crate::handles::{self, At};
 use crate::layers;
 use crate::library::Outcomes;
 use crate::symbol::{Motion, raw};
@@ -452,6 +453,77 @@ impl Shape {
             self.put(low, &a.min(b).to_le_bytes());
             self.put(high, &a.max(b).to_le_bytes());
         }
+    }
+
+    // Reshaping.
+
+    fn point(&self, at: usize) -> At {
+        (self.int(at), self.int(at + 4))
+    }
+
+    fn put_raw_point(&mut self, at: usize, (x, y): At) {
+        self.put(at, &x.to_le_bytes());
+        self.put(at + 4, &y.to_le_bytes());
+    }
+
+    /// The points the object can be reshaped by.
+    pub fn handles(&self) -> Vec<At> {
+        match self.kind() {
+            kind::TRACK => vec![self.point(13), self.point(21)],
+            kind::ARC => {
+                let (start, end) = (self.double(25), self.double(33));
+                handles::of_arc(self.point(13), self.int(21), start, end)
+            }
+            // The corners of a turned fill aren't where they are drawn.
+            kind::FILL if self.double(29) == 0.0 => {
+                handles::of_area(self.point(13), self.point(21))
+            }
+            kind::REGION => {
+                let outline = self.outlines().into_iter().next().unwrap_or_default();
+                let points = outline.step_by(16);
+                points
+                    .map(|at| (self.double(at) as i32, self.double(at + 8) as i32))
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn reshape(&mut self, handle: usize, to: At) -> Outcomes<()> {
+        let handles = self.handles();
+        let Some(&from) = handles.get(handle) else {
+            return Err(Fault::Missing);
+        };
+        match self.kind() {
+            kind::TRACK => self.put_raw_point(13 + 8 * handle, to),
+            kind::ARC => {
+                let center = self.point(13);
+                match handle {
+                    0 => self.put(21, &handles::distance(center, to).to_le_bytes()),
+                    1 => self.put(25, &handles::angle(center, to).to_le_bytes()),
+                    _ => self.put(33, &handles::angle(center, to).to_le_bytes()),
+                }
+            }
+            kind::FILL => {
+                let (a, b) = (self.point(13), self.point(21));
+                let (low, high) = handles::reshape_area(a, b, handle, to);
+                self.put_raw_point(13, low);
+                self.put_raw_point(21, high);
+            }
+            _ => {
+                // Outlines may repeat their first point at the end, which has to move along.
+                let outline = self.outlines().into_iter().next().unwrap_or_default();
+                let last = handles.len() - 1;
+                let closed = handles[0] == handles[last] && (handle == 0 || handle == last);
+                for (i, at) in outline.step_by(16).enumerate() {
+                    if i == handle || closed && handles[i] == from && (i == 0 || i == last) {
+                        self.put(at, &f64::from(to.0).to_le_bytes());
+                        self.put(at + 8, &f64::from(to.1).to_le_bytes());
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     // Fields.

@@ -7,8 +7,9 @@ use altium::render::sch::SchStyle;
 use altium_io::{Layout, Package, Params, Records};
 
 use crate::edit::{Clipboard, Edit, Fault, Transaction};
+use crate::handles::At;
 use crate::library::{Entry, Format, Outcomes, Streams};
-use crate::symbol::{Item, Symbol, fields, kind, unique_id};
+use crate::symbol::{Item, Symbol, fields, kind, raw, unique_id};
 use crate::{Kind, Page, Result, schematic};
 
 const HEADER: &str = "/FileHeader";
@@ -220,6 +221,12 @@ impl Format for Symbols {
                 }
                 records
             }
+            Edit::Reshape { handle, to, .. } => {
+                for &record in &records {
+                    symbol.items[record].reshape(*handle, (raw(to[0]), raw(to[1])))?;
+                }
+                records
+            }
             Edit::Delete { .. } => {
                 let (own, others): (Vec<_>, Vec<_>) = records
                     .into_iter()
@@ -295,6 +302,10 @@ impl Format for Symbols {
             items: items.collect(),
             ..Clipboard::default()
         }
+    }
+
+    fn handles(symbol: &Symbol, record: usize) -> Vec<At> {
+        symbol.items[record].handles()
     }
 
     fn rename(symbol: &mut Symbol, name: &str, is_new: bool) {

@@ -6,6 +6,7 @@ mod document;
 mod edit;
 mod footprint;
 mod footprint_library;
+mod handles;
 mod layers;
 mod library;
 mod nets;

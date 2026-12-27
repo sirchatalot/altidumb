@@ -56,6 +56,12 @@ pub enum Edit {
         objects: Vec<u32>,
         motions: Vec<Motion>,
     },
+    /// Moves one of an object's handles to a point.
+    Reshape {
+        object: u32,
+        handle: usize,
+        to: [f64; 2],
+    },
     Delete {
         objects: Vec<u32>,
     },
@@ -100,6 +106,7 @@ impl Edit {
         match self {
             Self::Set { .. } => "Change Properties",
             Self::Transform { .. } => "Move",
+            Self::Reshape { .. } => "Reshape",
             Self::Delete { .. } => "Delete",
             Self::Place { .. } => "Place",
             Self::Paste { .. } => "Paste",
@@ -273,6 +280,11 @@ impl Editor {
 
     pub fn copy_component(&self, page: usize) -> std::result::Result<Clipboard, Fault> {
         self.library.copy_component(&self.package, page)
+    }
+
+    /// The points an object can be reshaped by, in mils.
+    pub fn handles(&self, page: usize, object: u32) -> Vec<[f64; 2]> {
+        self.library.handles(&self.package, page, object)
     }
 
     /// Shows what a change would do.

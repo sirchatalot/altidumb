@@ -458,6 +458,8 @@ pub struct Description {
     bounds: Option<[f32; 4]>,
     /// The bounds of each object, for drawing boxes around them. Only for the first few.
     boxes: Vec<[f32; 4]>,
+    /// The points a single object can be reshaped by, relative to the scene's origin.
+    handles: Vec<[f64; 2]>,
 }
 
 #[tauri::command(async)]
@@ -491,6 +493,16 @@ pub fn describe(
         sections: page.properties_of(&objects[..objects.len().min(MANY)]),
         bounds: page.scene.bounds_of(|o| members.binary_search(&o).is_ok()),
         boxes: boxes.collect(),
+        handles: match objects[..] {
+            [object] => {
+                let [x, y] = page.scene.origin;
+                let find = |editor: &Editor| editor.handles(place.page, object);
+                let handles = workspace.ask(&place.path, find).map_err(text)?;
+                let handles = handles.unwrap_or_default().into_iter();
+                handles.map(|h| [h[0] - x, h[1] - y]).collect()
+            }
+            _ => Vec::new(),
+        },
         objects: objects
             .iter()
             .take(MANY)

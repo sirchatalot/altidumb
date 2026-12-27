@@ -160,6 +160,7 @@ export interface NewItem {
 export type Edit =
   | { type: "set"; objects: number[]; record: number | null; key: string; value: Value }
   | { type: "transform"; objects: number[]; motions: Motion[] }
+  | { type: "reshape"; object: number; handle: number; to: Point }
   | { type: "delete"; objects: number[] }
   | { type: "place"; item: NewItem }
   | { type: "paste"; motions: Motion[] }
@@ -182,6 +183,8 @@ export interface Description {
   members: number[];
   bounds: Rect | null;
   boxes: Rect[];
+  /** The points a single object can be reshaped by. */
+  handles: Point[];
 }
 
 export interface Found {

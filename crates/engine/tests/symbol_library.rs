@@ -473,3 +473,8 @@ fn a_new_library_can_be_saved_and_read() {
     );
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn handles_are_where_objects_are() {
+    for_each(common::handles_hold);
+}

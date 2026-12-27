@@ -391,6 +391,37 @@ export async function moveObjects(space: Space, objects: readonly number[], at: 
   if (motions && motions.length > 0) await change(space, () => edit(motions));
 }
 
+/** Moves one of an object's handles with the pointer. */
+export async function reshape(space: Space, object: number, handle: number) {
+  const edit = (to: Point): Edit => ({ type: "reshape", object, handle, to });
+  const start = space.snapped(space.pointer.value);
+  let shapes: Ghost | null = null;
+  let shown: Point = start;
+  let loading = false;
+  // The shape changes with every step of the pointer, so it is drawn anew each time.
+  const load = async (at: Point) => {
+    loading = true;
+    try {
+      shapes = new Ghost(await api.preview(space.place, edit(at)));
+    } finally {
+      loading = false;
+    }
+    shown = at;
+    space.redraw();
+  };
+  const same = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1];
+  attempt(load(start));
+  const at = await space.choose("Reshape", {
+    snap: true,
+    hide: [object],
+    ghost: (at) => {
+      if (!loading && !same(at, shown)) attempt(load(at));
+      return shapes && { shapes, from: at };
+    },
+  });
+  if (at && !same(at, start)) await change(space, () => edit(at));
+}
+
 /** Edit, Move, Move: takes one object after another. */
 export async function moveOne(space: Space) {
   const going = space.startTool();

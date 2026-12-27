@@ -4,6 +4,7 @@ pub mod fields;
 mod motion;
 mod new;
 pub mod pin;
+mod reshape;
 
 use std::collections::BTreeMap;
 

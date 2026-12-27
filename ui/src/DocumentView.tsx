@@ -6,7 +6,7 @@ import { active, attempt, documents, showPanel, spaceFor } from "./app";
 import { openAt } from "./menu";
 import { contextMenu } from "./menus";
 import type { Space } from "./space";
-import { moveObjects } from "./tools";
+import { moveObjects, reshape } from "./tools";
 import { length } from "./units";
 
 /** A document's tab: its design space, and for boards the layer tabs below it. */
@@ -59,6 +59,7 @@ function Canvas({ space }: { space: Space }) {
   useEffect(() => {
     space.onOpen = () => showPanel("properties");
     space.onGrab = (objects, at) => attempt(moveObjects(space, objects, at));
+    space.onHandle = (object, handle) => attempt(reshape(space, object, handle));
     space.onMenu = (at) => openAt(contextMenu(space.editor), at);
     return space.attach(canvas.current!);
   }, [space]);

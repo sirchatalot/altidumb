@@ -7,8 +7,9 @@ use altium_io::{Package, Params};
 
 use crate::edit::{Clipboard, Edit, Fault, FieldValue, Transaction};
 use crate::footprint::{Footprint, build, guid_text};
+use crate::handles::At;
 use crate::library::{Entry, Format, Outcomes, Streams};
-use crate::symbol::unique_id;
+use crate::symbol::{raw, unique_id};
 use crate::{Kind, Page, Result, board};
 
 /// An empty library with the usual layers. See `templates/LICENSE.txt`.
@@ -198,6 +199,13 @@ impl Format for Footprints {
                 }
                 records
             }
+            Edit::Reshape { handle, to, .. } => {
+                for &record in &records {
+                    let shape = &mut footprint.object(record)?.shape;
+                    shape.reshape(*handle, (raw(to[0]), raw(to[1])))?;
+                }
+                records
+            }
             Edit::Delete { .. } => {
                 footprint.remove(&records)?;
                 Vec::new()
@@ -224,6 +232,10 @@ impl Format for Footprints {
             shapes: copied.collect(),
             ..Clipboard::default()
         }
+    }
+
+    fn handles(footprint: &Footprint, record: usize) -> Vec<At> {
+        footprint.objects[record - 1].shape.handles()
     }
 
     fn rename(footprint: &mut Footprint, name: &str, _: bool) {

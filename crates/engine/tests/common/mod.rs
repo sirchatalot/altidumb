@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use altium_io::Package;
-use engine::{Edit, Editor, ItemKind, NewItem, Page};
+use engine::{Clipboard, Edit, Editor, ItemKind, NewItem, Page};
 
 pub fn libraries(extension: &str) -> Vec<PathBuf> {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
@@ -100,4 +100,74 @@ pub fn objects(page: &Page, kind: &str) -> Vec<u32> {
     all.filter(|(_, o)| o.kind == kind && o.record.is_some())
         .map(|(i, _)| i as u32)
         .collect()
+}
+
+/// The space each object of a page takes up.
+pub fn bounds(page: &Page) -> Vec<Option<[f32; 4]>> {
+    let mut found = vec![None; page.objects.len()];
+    for shape in page.scene.layers.iter().flat_map(|l| &l.shapes) {
+        if let Some(place) = found.get_mut(shape.object as usize) {
+            let bounds = shape.bounds();
+            *place = Some(place.map_or(bounds, |b| scene::join(b, bounds)));
+        }
+    }
+    found
+}
+
+/// Moving a handle to where it is changes nothing, and elsewhere it changes only its object.
+pub fn handles_hold(path: &Path) -> Result<(), String> {
+    let (_, mut editor) = open(path);
+    let none = Clipboard::default();
+    for (index, page) in editor.pages().iter().enumerate().take(6) {
+        let before = bounds(page);
+        for object in (0..page.objects.len() as u32).take(25) {
+            let name = || {
+                format!(
+                    "{} {object} of {}",
+                    page.objects[object as usize].kind, page.name
+                )
+            };
+            for (handle, at) in editor
+                .handles(index, object)
+                .into_iter()
+                .enumerate()
+                .take(4)
+            {
+                let edit = |to| Edit::Reshape { object, handle, to };
+                editor
+                    .apply(index, &edit(at), &none)
+                    .map_err(|e| e.to_string())?;
+                let after = bounds(&editor.pages()[index]);
+                editor.undo().unwrap();
+                for (a, b) in before.iter().zip(&after) {
+                    let (Some(a), Some(b)) = (a, b) else { continue };
+                    if a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.5) {
+                        return Err(format!(
+                            "{}: handle {handle} at {at:?}: {a:?} {b:?}",
+                            name()
+                        ));
+                    }
+                }
+                let away = [at[0] + 20.0, at[1] + 30.0];
+                editor
+                    .apply(index, &edit(away), &none)
+                    .map_err(|e| e.to_string())?;
+                let after = bounds(&editor.pages()[index]);
+                editor.undo().unwrap();
+                let others = before.iter().zip(&after).enumerate();
+                let moved: Vec<_> = others
+                    .filter(|(_, (a, b))| a != b)
+                    .map(|(i, _)| i)
+                    .collect();
+                // A corner dragged inwards leaves the space a region takes up as it was.
+                let region = page.objects[object as usize].kind;
+                let inwards = moved.is_empty()
+                    && matches!(region, "Region" | "Polygon Pour Cutout" | "Cavity");
+                if !inwards && moved != [object as usize] {
+                    return Err(format!("{}: handle {handle} moved {moved:?}", name()));
+                }
+            }
+        }
+    }
+    Ok(())
 }

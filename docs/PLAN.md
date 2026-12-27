@@ -265,7 +265,6 @@ Known differences and gaps:
 - Pads with a different size or shape on each layer, and custom pad shapes, are kept and can be
   moved, but those sizes and shapes can't be changed.
 - 3D bodies can be moved and their heights changed, but not placed. Their models aren't drawn.
-- Objects can't be reshaped by dragging their corners. Corners can be typed in Properties.
 - No symbol or footprint wizards, IEEE symbols, Paste Array, alternate display modes or pin
   functions yet, and no aligning.
 - "Always Show Comment/Designator" isn't saved with the library, because none of the samples
