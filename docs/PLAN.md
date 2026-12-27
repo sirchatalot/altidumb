@@ -9,13 +9,16 @@ Status: draft, 2026-12-27. No code written yet.
 ## Ground rules
 
 1. **Altium files are the native format.** No import or export step and no format of our
-   own. Open a `.PcbDoc`, edit it, save it, and Altium opens the result.
+   own. Open a `.PcbDoc`, edit it, save it, and the result is meant to open in Altium.
 2. **Never damage a file.** Anything we don't understand is written back byte for byte.
    Anything we can't save safely opens read-only, with the reason shown.
 3. **Altium's interface, not a new one.** Same menus, panel names, hotkeys, mouse
    behaviour and command flow. When unsure, do what Altium does.
 4. **Our own artwork and code.** We copy layout and behaviour. We do not copy Altium's
    icons, fonts or logos, and do not use code derived from decompiling Altium.
+5. **Altium's software is never used.** Not to build, test or check Altidumb, and that
+   includes its online viewer. We work from public documentation, openly licensed code
+   and openly licensed design files.
 
 ## What we are starting from
 
@@ -45,7 +48,7 @@ list what is still unknown (some pad fields and a number of PCB storages, for ex
 | [altiumrs](https://github.com/korbin/altiumrs) (Rust) | MIT or Apache-2.0 | **Starting point for file I/O.** Reads and writes all the formats above except `.PrjPcb` |
 | [AltiumSharp](https://github.com/issus/AltiumSharp) (C#) | MIT | Second opinion on the formats, and sample files |
 | [python-altium](https://github.com/vadmium/python-altium) | WTFPL | Schematic format notes |
-| KiCad (C++) | GPL-3.0-or-later | Reference for import, and for push-and-shove routing |
+| KiCad (C++) | GPL-3.0-or-later | Reference for import. Not the basis for our router (see [Routing](#routing)) |
 | [altium-cli](https://github.com/akiselev/altium-cli) (Rust) | Unclear: README says Apache-2.0, its published crate says GPL-3.0 | **Avoid.** Its README says it is built on reverse-engineered Delphi and C# code |
 | [Signex](https://github.com/alplabai/signex) (Rust) | FSL (source-available) | Closest similar project. It converts Altium files one way into its own format; we differ by editing them in place |
 
@@ -61,6 +64,7 @@ we need. Two cautions:
 ### This Mac
 
 - The Rust toolchain is half-installed (`missing manifest`) and must be reinstalled.
+  Ask the owner before touching it.
 - 8 GB of memory: keep the number of crates small and debug info light.
 - No Altium files were found on it, so test files have to come from elsewhere.
 
@@ -121,8 +125,8 @@ PCB, status bar, and the Panels button at bottom right. PCB adds the heads-up di
 The keymap is a data file with an editor scope and command state on each entry, taken
 from Altium's
 [shortcut documentation](https://www.altium.com/documentation/altium-designer/shortcut-keys).
-Where those pages omit or contradict something (`Shift+H` is listed twice), we check
-against Altium itself.
+Where those pages omit or contradict something (`Shift+H` is listed twice), we go by
+Altium's other public documentation, then ask the owner.
 
 **macOS conflicts.** These would otherwise break Altium habits:
 
@@ -140,7 +144,7 @@ Each one ends with something usable and a check that decides whether it is done.
 
 ### 0. Foundations
 
-- Repair the Rust toolchain; create the workspace and an empty Tauri window.
+- Repair the Rust toolchain (with the owner's go-ahead); create the workspace and an empty Tauri window.
 - Bring in altiumrs. Collect test files: AltiumSharp's MIT-licensed samples, plus a script
   that fetches pinned open hardware projects without committing them.
 - Build the fidelity test: open, save, compare every stream.
@@ -181,7 +185,8 @@ are small and self-contained.
   drawn yet.
 - New libraries from scratch, and copying components between libraries.
 
-**Done when** new and edited libraries open in Altium without warnings and look the same.
+**Done when** new and edited libraries pass every check in
+[Checking saved files](#checking-saved-files-without-altium).
 
 ### 3. Schematic editor
 
@@ -191,8 +196,8 @@ are small and self-contained.
 - Project compile into a netlist, including hierarchy, multi-channel naming and net scope.
 - Electrical rule check in the Messages panel; BOM; PDF.
 
-**Done when** a real multi-sheet project's netlist matches the one Altium exports, and
-edited sheets open in Altium without warnings.
+**Done when** the netlist of each multi-sheet sample project matches the nets stored in
+its own `.PcbDoc`, and edited sheets pass the saved-file checks.
 
 ### 4. PCB layout and sync
 
@@ -201,36 +206,75 @@ Sync comes first here because a layout needs its components and nets before rout
 1. **Editing and sync.** Object placement and movement, layer stack, board shape. The
    Engineering Change Order dialog in both directions, matching components by unique ID.
 2. **Rules and checking.** Rule editor, rule query expressions, live and batch checks.
-3. **Interactive routing.** Walkaround and stop first, then push. Vias, track widths,
-   loop removal, dragging tracks. Differential pairs and length tuning last.
+3. **Interactive routing.** Our own router: ignore, stop and walkaround first, then push,
+   then hug and push. Vias, track widths, loop removal, dragging tracks. Differential
+   pairs and length tuning last.
 4. **Polygon pours.** Pour, repour, thermal reliefs, planes.
 
-**Done when** a two-layer board goes from schematic to a routed, clean board in Altidumb,
-and Altium's own rule check agrees.
+**Done when** a two-layer board goes from schematic to a routed board with no rule
+violations, a separate brute-force clearance check agrees, and the file passes the
+saved-file checks.
+
+#### Routing
+
+Proposal: write our own router instead of porting KiCad's.
+
+| For KiCad's router | Against |
+|---|---|
+| Mature: started at CERN in 2013 and still fixed weekly | Behaves like KiCad. It has no hug and push mode, and its corner and cleanup behaviour differs from Altium's |
+| Covers pushing, walkaround, dragging, differential pairs, length and skew tuning | About 1.1 MB of C++ on top of KiCad's geometry code, all to be ported to Rust and kept up to date |
+| More than ten years of edge cases already solved | Independent evidence for dense HDI and high-speed boards is thin |
+| Used for real products, at CERN and by smaller companies | Commits us to the GPL permanently |
+
+The deciding reason is feel. Routing is where Altium users would notice a different tool
+most, and changing a port to behave like Altium means rewriting its core anyway.
+
+The cost is that pushing tracks well is the hardest feature in this plan. To limit that:
+
+- The router sits behind one interface, so it can be replaced.
+- Walkaround routing is useful by itself and ships first.
+- Push mode is judged on a fixed set of recorded routing tasks, with no clearance
+  violations allowed. If it falls short, porting KiCad's shove code is the fallback,
+  which is possible only under the GPL.
+- [Topola](https://codeberg.org/topola/topola), an MIT-licensed router in Rust, is worth
+  studying. It is early, and routes at any angle, so it is not a replacement.
 
 ### Later
 
 Gerber, drill and pick-and-place output is the first item: until then, manufacturing
-files have to come from Altium. Then Linux and Windows builds, 3D view with STEP models,
+a board made in Altidumb can't be sent to a manufacturer that needs them. Then Linux and Windows builds, 3D view with STEP models,
 variants, output jobs, and ASCII files. Simulation, Draftsman and Altium 365 are not
 planned.
 
 ## Testing
 
 - **Fidelity:** the no-edit and one-edit tests above, on every sample, on every change.
-- **Drawing:** scenes rendered to PNG and compared with approved images. References come
-  from Altium where possible, otherwise AltiumSharp.
+- **Drawing:** scenes rendered to PNG and compared with approved images. References are
+  AltiumSharp's renderings and the PDFs that open hardware projects publish.
 - **Tools:** recorded input sequences run without a window, checking the resulting design.
 - **Broken files:** damaged input must give an error, never a crash.
-- **Real Altium:** the only real proof that a saved file is good. Needed at the end of
-  milestones 2, 3 and 4, and as early as possible in 2.
+
+### Checking saved files without Altium
+
+We cannot confirm that Altium accepts our files, and the README must say so. Instead:
+
+1. **Change as little as possible.** Edited files keep Altium's own bytes everywhere
+   except the edited records.
+2. **Follow real examples.** Each new record is compared, field by field, with records of
+   the same kind that Altium saved in the sample files. New documents start from the
+   blank templates in AltiumSharp.
+3. **Cross-check with other readers.** AltiumSharp and KiCad's importer must read the file
+   and see the same design. Both are more forgiving than Altium may be.
+4. **Limit what is allowed.** An object type can be edited only once it passes 1 to 3.
+   Until then it can be viewed but not changed.
+5. **Always back up,** so a bad save can be undone.
 
 ## Biggest risks
 
 | Risk | Response |
 |---|---|
-| A saved file looks fine here but Altium rejects or misreads it | Byte-level preservation, test early with real Altium, always keep backups |
-| Push-and-shove routing is a project in its own right | Ship walkaround first; port KiCad's router if the licence allows |
+| A saved file looks fine here but Altium rejects or misreads it | Can't be ruled out without Altium. Reduced by the saved-file checks and backups |
+| Push-and-shove routing is a project in its own right | Ship walkaround first; KiCad's shove code is the fallback |
 | Rule queries are a small language with many functions | Support the common ones; keep and flag the rest rather than ignore them |
 | Pours differ slightly from Altium's | Keep Altium's stored copper until something forces a repour |
 | Text widths differ because fonts differ | Draw our own stroke font to matching widths; use system TrueType fonts |
@@ -239,11 +283,10 @@ planned.
 
 | Decision | Choice | Status |
 |---|---|---|
-| Licence | GPL-3.0-or-later. It lets us reuse KiCad's importer and router. MIT or Apache would rule that out | Proposed; settle before publishing or using KiCad code |
+| Altium software | Never used | Decided by the owner, 2026-12-27 |
+| Router | Write our own; KiCad's is the fallback | Proposed |
+| Licence | GPL-3.0-or-later. Keeps the KiCad fallback open and stops closed-source forks. MIT or Apache would rule out KiCad code | Proposed; settle before publishing, accepting contributions or using KiCad code |
 | File I/O | Fork altiumrs | Proposed; confirmed or changed by milestone 0 |
 | Drawing | WebGL2 in the webview | Proposed; confirmed or changed by milestone 0 |
 | Interface | React with dockview | Proposed |
 | Altium version to match | Current release for behaviour; keep each file's existing format version when saving | Proposed |
-
-Needed from the owner: access to a copy of Altium for the "real Altium" checks, and if
-possible one or two real projects that can be used for testing.

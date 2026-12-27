@@ -7,3 +7,5 @@ Rust and Tauri, for macOS first.
 **Status:** planning. There is nothing to run yet. See [docs/PLAN.md](docs/PLAN.md).
 
 Altidumb is an independent project, not affiliated with or endorsed by Altium.
+It is developed without using Altium's software, so whether Altium accepts every file
+Altidumb saves is not verified. Keep backups.
