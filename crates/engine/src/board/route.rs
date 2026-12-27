@@ -402,7 +402,7 @@ pub(super) fn route(check: &Check, pieces: &[Copper], index: &Index, request: &R
         net: net.map(|n| n as u32),
         layer,
         width: request.width,
-        reach: check.largest("Clearance", "GAP"),
+        reach: check.largest_clearance(),
         clearances: RefCell::new(HashMap::new()),
         clearance: Box::new(move |object| check.clearance_from(&subject, object)),
     };

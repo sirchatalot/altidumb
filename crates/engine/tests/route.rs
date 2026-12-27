@@ -14,11 +14,17 @@ fn least_clearance(path: &std::path::Path) -> f64 {
     let gaps = rules.iter().filter_map(|r| {
         let fields = r.params()?;
         (fields.get("RULEKIND")? == "Clearance").then_some(())?;
-        fields
+        let gap = fields
             .get("GAP")?
             .trim_end_matches("mil")
             .parse::<f64>()
-            .ok()
+            .ok()?;
+        // Pairs of kinds can have their own, such as `ClearanceObj_Arc-ClearanceObj_SMDPad:59055`.
+        let pairs = fields.get("OBJECTCLEARANCES").unwrap_or_default();
+        let own = pairs
+            .split(';')
+            .filter_map(|p| p.split(':').nth(1)?.trim().parse::<f64>().ok());
+        Some(own.map(|v| v / 10_000.0).fold(gap, f64::min))
     });
     gaps.fold(f64::MAX, f64::min)
 }

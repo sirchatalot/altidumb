@@ -22,6 +22,7 @@ use crate::layers::{self, BoardLayers};
 use crate::{LayerInfo, Net, Object, Page, Section, pcb, stroke_font};
 
 mod drc;
+pub(crate) mod pour;
 mod route;
 mod rules;
 
@@ -52,6 +53,8 @@ enum Item {
     Fill(usize),
     Region(usize),
     Body(usize),
+    /// A polygon without any copper, which is an outline only.
+    Polygon(usize),
 }
 
 /// The objects of a board or footprint.
@@ -95,6 +98,7 @@ pub(crate) fn board_page(
         (kind::REGION, document.regions.len()),
         (kind::BODY, document.component_bodies.len()),
         (pcb::COMPONENT, document.components.len()),
+        (pcb::POLYGON, document.polygons.len()),
     ];
     if !document.embedded_boards.is_empty() {
         // Panels refer to other files, whose contents are drawn in place.
@@ -389,6 +393,34 @@ impl Builder {
             };
             let object = self.add(Item::Region(i), object);
             self.draw_region(region, object);
+        }
+        let poured: std::collections::HashSet<_> = parts
+            .regions
+            .iter()
+            .filter_map(|r| Link::of(r).polygon)
+            .collect();
+        for (i, polygon) in parts.polygons.iter().enumerate() {
+            if poured.contains(&i) {
+                continue;
+            }
+            let net = polygon.net.as_deref().and_then(|n| n.trim().parse().ok());
+            let net = net.filter(|n: &usize| *n < nets.len());
+            let object = Object {
+                kind: "Polygon",
+                name: net.map(|n| nets[n].clone()).unwrap_or_default(),
+                net: net.map(|n| n as u32),
+                ..Object::default()
+            };
+            let object = self.add(Item::Polygon(i), object);
+            let outline = trace(
+                &polygon
+                    .vertices
+                    .iter()
+                    .map(Corner::from)
+                    .collect::<Vec<_>>(),
+            );
+            let color = opaque(layers::color(polygon.layer));
+            self.draw_outline(polygon.layer, object, &outline, 4.0, color);
         }
         for (i, fill) in parts.fills.iter().enumerate() {
             let object = Object {
@@ -953,6 +985,7 @@ impl Builder {
                 Item::Region(i) => (kind::REGION, i),
                 Item::Body(i) => (kind::BODY, i),
                 Item::Component(i) => (pcb::COMPONENT, i),
+                Item::Polygon(i) => (pcb::POLYGON, i),
             };
             object.record = match self.footprint {
                 Some(_) => records.get(&kind).and_then(|r| r.get(index)).copied(),
@@ -1038,6 +1071,7 @@ impl Builder {
                 obstacles: OnceLock::new(),
                 design: self.design,
                 own_nets: self.own_nets,
+                edges: edges(&self.outline, &parts),
                 connections: connections(&parts),
                 parts,
                 items: self.items,
@@ -1180,10 +1214,19 @@ fn copper_of(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
                     add(on(region.layer), Outline::area(outline, holes), Vec::new());
                 }
             }
-            Item::Component(_) | Item::Text(_) | Item::Body(_) => {}
+            Item::Component(_) | Item::Text(_) | Item::Body(_) | Item::Polygon(_) => {}
         }
     }
     pieces
+}
+
+fn edges(outline: &[Point], parts: &Parts) -> Vec<Vec<[f64; 2]>> {
+    let at = |p: &CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let cutouts = parts.regions.iter().filter(|r| r.is_board_cutout);
+    let cutouts = cutouts.map(|r| r.outline.iter().map(at).collect());
+    let outline = outline.iter().map(|p| p.map(f64::from)).collect();
+    let all = std::iter::once(outline).chain(cutouts);
+    all.filter(|ring: &Vec<_>| ring.len() > 2).collect()
 }
 
 /// Where new tracks can start or end, for attracting the pointer.
@@ -1197,7 +1240,7 @@ fn connections(parts: &Parts) -> Vec<(Vec<[f64; 2]>, bool)> {
     pads.chain(vias).chain(tracks).collect()
 }
 
-/// Areas that no track may enter, as copper without a net.
+/// Areas that no copper may enter, as copper without a net.
 fn keepouts(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
     const KEEP_OUT: i32 = 56;
     let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
@@ -1228,6 +1271,23 @@ fn keepouts(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
                 let points = region.outline.iter().map(|p| at(*p)).collect();
                 let layers = on(region.layer, region.is_keepout);
                 (layers, Outline::area(points, Vec::new()))
+            }
+            // Holes that are larger than their pads.
+            Item::Pad(i) => {
+                let pad = &parts.pads[i];
+                let hole = pad.hole_size.to_mils();
+                let size = pad.size_top.x.to_mils().min(pad.size_top.y.to_mils());
+                if hole <= size {
+                    continue;
+                }
+                let long = match pad.hole_type {
+                    PadHoleType::Slot => Coord::from_raw(pad.hole_slot_length).to_mils(),
+                    _ => hole,
+                };
+                let angle = pad.rotation + pad.hole_rotation;
+                let size = [long.max(hole), hole];
+                let outline = Outline::rounded(at(pad.location), size, angle, hole / 2.0);
+                (u32::MAX, outline)
             }
             _ => continue,
         };
@@ -1472,6 +1532,8 @@ struct Board {
     obstacles: OnceLock<(Vec<Copper>, copper::Index)>,
     design: Design,
     own_nets: usize,
+    /// The outline of the board and of holes in it.
+    edges: Vec<Vec<[f64; 2]>>,
     /// Where tracks can connect: the middle of pads and vias, and along tracks.
     connections: Vec<(Vec<[f64; 2]>, bool)>,
     parts: Parts,
@@ -1489,6 +1551,57 @@ impl PageContent for Board {
             (pieces, index)
         });
         route::route(&drc::Check::new(self, page), pieces, index, request)
+    }
+
+    fn pour(&self, page: &Page, wanted: &[pour::Settings]) -> Vec<Vec<pour::Area>> {
+        let check = drc::Check::new(self, page);
+        let mut copper = copper_of(&self.parts, &self.items, &page.objects);
+        copper.extend(keepouts(&self.parts, &self.items, &page.objects));
+        let obstacles = copper.into_iter().filter_map(|copper| {
+            let (is_pad, polygon, rotation) = match self.items[copper.object as usize] {
+                Item::Pad(i) => (copper.net.is_some(), None, self.parts.pads[i].rotation),
+                Item::Via(_) => (true, None, 0.0),
+                Item::Region(i) => (false, Link::of(&self.parts.regions[i]).polygon, 0.0),
+                _ => (false, None, 0.0),
+            };
+            // What is poured now replaces what was.
+            if polygon.is_some_and(|p| wanted.iter().any(|w| w.polygon == Some(p))) {
+                return None;
+            }
+            let order = |p: usize| self.parts.polygons.get(p).map_or(0, pour::order_of);
+            Some(pour::Obstacle {
+                subject: check.describe(copper.object),
+                order: polygon.map(order),
+                copper,
+                is_pad,
+                rotation,
+            })
+        });
+        let mut obstacles: Vec<_> = obstacles.collect();
+        let at = |p: &CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+        let mut in_order: Vec<_> = (0..wanted.len()).collect();
+        in_order.sort_by_key(|i| wanted[*i].order);
+        let mut pours = vec![Vec::new(); wanted.len()];
+        for i in in_order {
+            let settings = &wanted[i];
+            let is_cutout = |r: &&Region| {
+                let cuts = r.kind == RegionKind::PolygonCutout || r.is_board_cutout;
+                cuts && (r.layer == settings.layer || r.layer == layers::MULTI)
+            };
+            let cutouts = self.parts.regions.iter().filter(is_cutout);
+            let cutouts: Vec<_> = cutouts
+                .map(|r| r.outline.iter().map(at).collect())
+                .collect();
+            let areas = pour::pour(&check, settings, &obstacles, &cutouts, &self.edges);
+            // The next ones have to keep away from this one.
+            obstacles.extend(
+                areas
+                    .iter()
+                    .map(|area| pour::Obstacle::poured(&check, settings, area)),
+            );
+            pours[i] = areas;
+        }
+        pours
     }
 
     fn sizes_for(&self, page: &Page, net: &str, layer: i32) -> Option<Sizes> {
@@ -1645,21 +1758,20 @@ impl PageContent for Board {
                 let region = &parts.regions[i];
                 let corners = region.outline.len().to_string();
                 let polygon = Link::of(region).polygon.and_then(|p| parts.polygons.get(p));
+                if let Some(polygon) = polygon {
+                    return self.polygon_sections(&net, polygon);
+                }
                 vec![
                     general
-                        .with(|s| match polygon {
-                            // Poured copper has the net of its polygon.
-                            Some(_) => s.net(page.net_name(object)),
-                            None => net.row(s),
-                        })
+                        .with(|s| net.row(s))
                         .text("Kind", region_kind(region))
                         .with(|s| self.layer(s, region.layer))
                         .some_text("Name", region.name.as_deref())
-                        .some_text("Polygon", polygon.and_then(polygon_name).as_deref())
                         .text("Vertices", corners)
                         .text("Holes", region.holes.len().to_string()),
                 ]
             }
+            Item::Polygon(i) => self.polygon_sections(&net, &parts.polygons[i]),
             Item::Body(i) => {
                 let body = &parts.bodies[i];
                 vec![
@@ -1677,6 +1789,43 @@ impl PageContent for Board {
 }
 
 impl Board {
+    fn polygon_sections(&self, net: &Nets, polygon: &Polygon) -> Vec<Section> {
+        let settings = pour::Settings::of(polygon);
+        let copper = self
+            .parts
+            .regions
+            .iter()
+            .filter_map(|r| Link::of(r).polygon);
+        let pieces = copper.filter(|p| std::ptr::eq(&self.parts.polygons[*p], polygon));
+        let styles = [
+            (0, "Don't Pour Over Same Net Objects"),
+            (1, "Pour Over All Same Net Objects"),
+            (2, "Pour Over Same Net Polygons Only"),
+        ];
+        let general = Section::new("Polygon Pour")
+            .with(|s| net.row(s))
+            .with(|s| self.layer(s, polygon.layer))
+            .text("Name", polygon_name(polygon).unwrap_or_default())
+            .key("PolygonName");
+        let fill = Section::new("Fill Mode")
+            .text("Fill", "Solid (Copper Regions)")
+            .choice("Pour Over", "PourOver", settings.over as i32, &styles)
+            .flag("Remove Dead Copper", settings.remove_dead)
+            .key("RemoveDead")
+            .flag("Remove Islands", settings.island > 0.0)
+            .key("RemoveIslands")
+            .flag("Remove Necks", settings.neck > 0.0)
+            .key("RemoveNecks")
+            .with(|s| match settings.neck > 0.0 {
+                true => s
+                    .length("Less Than", Coord::from_mils(settings.neck))
+                    .key("NeckWidth"),
+                false => s,
+            })
+            .text("Pieces", pieces.count().to_string());
+        vec![general, fill]
+    }
+
     fn component_sections(&self, page: &Page, object: u32, c: &Component) -> Vec<Section> {
         let name = page
             .object(object)

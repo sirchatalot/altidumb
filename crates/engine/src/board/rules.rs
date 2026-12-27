@@ -41,6 +41,18 @@ pub(super) struct Subject {
     pub stitching: bool,
 }
 
+impl Subject {
+    /// What clearances between kinds of objects call it.
+    fn clearance_name(&self) -> &'static str {
+        match self.kind {
+            "Pad" if self.layer.eq_ignore_ascii_case("Multi-Layer") => "THPad",
+            "Pad" => "SMDPad",
+            "Region" | "Polygon Region" if self.poured => "Poly",
+            kind => kind,
+        }
+    }
+}
+
 /// The members of classes, by kind (`0` for nets, `1` for components) and name.
 #[derive(Debug, Default)]
 pub(super) struct Classes(pub HashMap<(i32, String), HashSet<String>>);
@@ -254,6 +266,38 @@ impl Rule {
     pub fn length(&self, key: &str) -> Option<f64> {
         let text = self.fields.get(key)?.trim();
         text.trim_end_matches("mil").parse().ok()
+    }
+
+    /// The clearance between two objects. Rules can have other values for some kinds of objects.
+    pub fn clearance(&self, a: &Subject, b: &Subject) -> Option<f64> {
+        let (a, b) = (a.clearance_name(), b.clearance_name());
+        let special = self.special_clearances().find_map(|(pair, value)| {
+            let (first, second) = pair.split_once('-')?;
+            let name = |text: &'_ str| text.trim_start_matches("ClearanceObj_").to_owned();
+            let pair = (name(first), name(second));
+            let fits = pair.0 == a && pair.1 == b || pair.0 == b && pair.1 == a;
+            fits.then_some(value)
+        });
+        special.or_else(|| self.length("GAP"))
+    }
+
+    /// The largest clearance it asks for.
+    pub fn largest_clearance(&self) -> f64 {
+        let special = self.special_clearances().map(|(_, value)| value);
+        special.fold(self.length("GAP").unwrap_or(0.0), f64::max)
+    }
+
+    /// Clearances for pairs of kinds, such as `ClearanceObj_Arc-ClearanceObj_Via:78740`.
+    fn special_clearances(&self) -> impl Iterator<Item = (&str, f64)> {
+        let pairs = self.text("OBJECTCLEARANCES").split(';');
+        pairs.filter_map(|p| {
+            let (pair, value) = p.split_once(':')?;
+            Some((pair.trim(), value.trim().parse::<f64>().ok()? / 10_000.0))
+        })
+    }
+
+    pub fn text(&self, key: &str) -> &str {
+        self.fields.get(key).map_or("", |v| v.trim())
     }
 
     pub fn has(&self, key: &str) -> bool {

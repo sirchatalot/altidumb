@@ -171,6 +171,16 @@ impl Tried {
         clipboard: &Clipboard,
         check: impl Fn(&Streams, &Page) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.attempt_selecting(edit, clipboard, |after, page, _| check(after, page))
+    }
+
+    /// The same, for checks that need to know what is selected afterwards.
+    fn attempt_selecting(
+        &mut self,
+        edit: &Edit,
+        clipboard: &Clipboard,
+        check: impl Fn(&Streams, &Page, &[u32]) -> Result<(), String>,
+    ) -> Result<(), String> {
         let named = |e: String| {
             format!(
                 "{e} after {}",
@@ -180,12 +190,13 @@ impl Tried {
         self.editor
             .preview(0, edit, clipboard)
             .map_err(|e| named(format!("preview: {e}")))?;
-        self.editor
+        let outcome = self
+            .editor
             .apply(0, edit, clipboard)
             .map_err(|e| named(e.to_string()))?;
         let after = streams(self.editor.to_bytes().map_err(|e| named(e.to_string()))?);
         check_rules(&after).map_err(named)?;
-        check(&after, &self.editor.pages()[0]).map_err(named)?;
+        check(&after, &self.editor.pages()[0], &outcome.objects).map_err(named)?;
         self.editor.undo().map_err(|e| named(e.to_string()))?;
         Ok(())
     }
@@ -394,9 +405,15 @@ fn fields_change_only_what_they_are_about() {
                     };
                     let (name, is_group) = (row.name.clone(), kind == "Component");
                     let record = page.objects[object as usize].record;
-                    let result = board.attempt(&edit, &nothing, |_, page| {
-                        let now = page.objects.iter().position(|o| o.record == record);
-                        let sections = page.properties(now.ok_or("it is gone")? as u32);
+                    // A polygon is filled again, so that other regions take the place of its own.
+                    let is_poured = sections[0].title == "Polygon Pour";
+                    let result = board.attempt_selecting(&edit, &nothing, |_, page, selected| {
+                        let same = page.objects.iter().position(|o| o.record == record);
+                        let now = match is_poured {
+                            true => selected.first().copied(),
+                            false => same.map(|at| at as u32),
+                        };
+                        let sections = page.properties(now.ok_or("it is gone")?);
                         let mut rows = sections
                             .iter()
                             .filter(|s| s.title == title)

@@ -59,7 +59,13 @@ impl Design {
         let mut classes = Classes::default();
         for class in &document.classes {
             if let Ok(kind) = class.kind.trim().parse() {
-                let members = class.members.iter().map(|m| m.to_uppercase());
+                // Files number the members `M0`, `M1` and so on.
+                let is_member = |key: &str| {
+                    let number = key.strip_prefix('M').unwrap_or_default();
+                    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+                };
+                let members = class.parameters.iter().filter(|(key, _)| is_member(key));
+                let members = members.map(|(_, name)| name.to_uppercase());
                 classes
                     .0
                     .insert((kind, class.name.to_uppercase()), members.collect());
@@ -142,15 +148,35 @@ impl<'a> Check<'a> {
 
     /// The clearance that something new has to keep to an object.
     pub fn clearance_from(&self, new: &Subject, object: u32) -> f64 {
+        let rule = self.rule_from("Clearance", new, object);
+        let own = self.describe(object);
+        rule.and_then(|r| r.clearance(new, &own)).unwrap_or(0.0)
+    }
+
+    /// How far something new has to stay from the edge of the board, if a rule says so.
+    pub fn edge_clearance(&self, new: &Subject) -> Option<f64> {
         let design = &self.board.design;
-        let (own, classes) = (self.describe(object), &design.classes);
-        let mut rules = design.rules.iter().filter(|r| r.kind == "Clearance");
-        let rule = rules.find(|r| {
+        let mut rules = design.rules.iter();
+        let fits =
+            |r: &&Rule| r.kind == "BoardOutlineClearance" && r.scopes[0].fits(new, &design.classes);
+        rules.find(fits)?.length("GAP")
+    }
+
+    /// The first rule of a kind that applies between something new and an object.
+    fn rule_from(&self, kind: &str, new: &Subject, object: u32) -> Option<&'a Rule> {
+        self.rule_among(kind, new, &self.describe(object))
+    }
+
+    /// The first rule of a kind that applies between two things.
+    pub fn rule_among(&self, kind: &str, new: &Subject, own: &Subject) -> Option<&'a Rule> {
+        let design = &self.board.design;
+        let classes = &design.classes;
+        let mut rules = design.rules.iter().filter(|r| r.kind == kind);
+        rules.find(|r| {
             let [first, second] = &r.scopes;
-            first.fits(new, classes) && second.fits(&own, classes)
-                || first.fits(&own, classes) && second.fits(new, classes)
-        });
-        rule.and_then(|r| r.length("GAP")).unwrap_or(0.0)
+            first.fits(new, classes) && second.fits(own, classes)
+                || first.fits(own, classes) && second.fits(new, classes)
+        })
     }
 
     /// The sizes that rules prefer for new tracks and vias of a net.
@@ -204,7 +230,7 @@ impl<'a> Check<'a> {
         &self.subjects[&object]
     }
 
-    fn describe(&self, number: u32) -> Subject {
+    pub fn describe(&self, number: u32) -> Subject {
         let parts = &self.board.parts;
         let object = &self.page.objects[number as usize];
         let owner = object.owner.and_then(|o| self.page.object(o));
@@ -274,8 +300,15 @@ impl<'a> Check<'a> {
         })
     }
 
+    /// The largest clearance there is, to know how far to look.
+    pub fn largest_clearance(&self) -> f64 {
+        let rules = self.board.design.rules.iter();
+        let rules = rules.filter(|r| r.kind == "Clearance");
+        rules.map(Rule::largest_clearance).fold(0.0, f64::max)
+    }
+
     /// The largest value that rules of a kind have, to know how far to look.
-    pub fn largest(&self, kind: &str, field: &str) -> f64 {
+    fn largest(&self, kind: &str, field: &str) -> f64 {
         let rules = self.board.design.rules.iter().filter(|r| r.kind == kind);
         rules.filter_map(|r| r.length(field)).fold(0.0, f64::max)
     }
@@ -340,7 +373,7 @@ impl<'a> Check<'a> {
     }
 
     fn clearance(&mut self, pieces: &[Copper], index: &Index) {
-        let limit = self.largest("Clearance", "GAP");
+        let limit = self.largest_clearance();
         let page = self.page;
         let mut close = Vec::new();
         let mut seen = HashSet::new();
@@ -390,7 +423,8 @@ impl<'a> Check<'a> {
                 } else {
                     SLACK
                 };
-                let wanted = rule.and_then(|r| r.length("GAP"));
+                let subjects = [a, b].map(|o| &self.subjects[&o]);
+                let wanted = rule.and_then(|r| r.clearance(subjects[0], subjects[1]));
                 if let Some(wanted) = wanted.filter(|w| distance < w - slack) {
                     let text = format!(
                         "Clearance Constraint: ({} < {}) Between {} And {}",

@@ -8,6 +8,7 @@
 mod compare;
 mod outline;
 mod place;
+mod polygon;
 mod source;
 mod sync;
 
@@ -469,7 +470,7 @@ impl<'a> Board<'a> {
     pub fn set_field(&mut self, id: Id, key: &str, value: &FieldValue) -> Outcomes<()> {
         match (id, key, value) {
             (Id(COMPONENT, at), _, _) => return self.set_component_field(at, key, value),
-            (Id(POLYGON, _), _, _) => return Err(Fault::Field(key.to_owned())),
+            (Id(POLYGON, at), _, _) => self.set_polygon_field(at, key, value)?,
             (_, "Net", FieldValue::Choice(net)) => {
                 let net = usize::try_from(*net).ok();
                 let count = self.list(NETS)?.items.len();

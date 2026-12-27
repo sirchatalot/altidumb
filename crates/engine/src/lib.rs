@@ -33,9 +33,7 @@ pub use bom::{BomLine, bill_of_materials};
 pub use check::{Violation, check};
 pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};
 pub use cross_probe::counterpart;
-pub use document::{
-    Condition, Document, Kind, LayerGroup, LayerInfo, Net, Object, Page, PageContent, Zone,
-};
+pub use document::{Condition, Document, Kind, LayerGroup, LayerInfo, Net, Object, Page, Zone};
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{Change, FootprintLibraries, Target, Wanted, wanted};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};

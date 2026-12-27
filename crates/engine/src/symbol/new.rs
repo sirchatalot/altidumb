@@ -32,6 +32,8 @@ pub enum ItemKind {
     Track,
     Fill,
     Region,
+    /// An area that is filled with copper around everything else.
+    PolygonPour,
     /// A string on a board, which isn't like one on a sheet.
     PcbText,
     // On sheets, along with lines, shapes and texts.

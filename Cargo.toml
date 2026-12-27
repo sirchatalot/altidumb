@@ -47,6 +47,8 @@ debug = "line-tables-only"
 # File parsing is slow without optimisation, which makes the sample tests slow.
 [profile.dev.package.altium]
 opt-level = 2
+[profile.dev.package.i_overlay]
+opt-level = 2
 [profile.dev.package.cfb]
 opt-level = 2
 [profile.dev.package.scene]

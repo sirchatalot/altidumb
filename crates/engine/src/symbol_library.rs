@@ -304,7 +304,10 @@ impl Format for Symbols {
             | Edit::PlacePart { .. }
             | Edit::RemoveComponent
             | Edit::Rename { .. } => Vec::new(),
-            Edit::Annotate { .. } | Edit::Synchronize { .. } | Edit::Route { .. } => {
+            Edit::Annotate { .. }
+            | Edit::Synchronize { .. }
+            | Edit::Route { .. }
+            | Edit::Repour { .. } => {
                 return Err(Fault::ReadOnly);
             }
         };

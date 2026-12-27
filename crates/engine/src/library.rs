@@ -174,6 +174,9 @@ pub(crate) fn objects_of(edit: &Edit) -> &[u32] {
         Edit::Set { objects, .. } | Edit::Transform { objects, .. } | Edit::Delete { objects } => {
             objects
         }
+        Edit::Repour {
+            objects: Some(objects),
+        } => objects,
         Edit::Reshape { object, .. }
         | Edit::AddParameter {
             object: Some(object),

@@ -52,6 +52,7 @@ const NAMES: Record<ItemKind, string> = {
   track: "Track",
   fill: "Fill",
   region: "Region",
+  polygonPour: "Polygon Pour",
   pcbText: "String",
   wire: "Wire",
   bus: "Bus",
@@ -382,10 +383,14 @@ const MODES = Object.keys(CONFLICTS) as Conflicts[];
 /** Kept from one route to the next. */
 let conflicts: Conflicts = "walkAround";
 
+function signalLayers(space: Space): number[] {
+  return space.info.layers.filter((l) => l.group === "signal").map((l) => l.id);
+}
+
 /** Routes connections: each click fixes the track up to there, and goes on from its end. */
 export async function routeTracks(space: Space) {
   const going = space.startTool();
-  const signals = space.info.layers.filter((l) => l.group === "signal").map((l) => l.id);
+  const signals = signalLayers(space);
   while (going()) {
     const begin = "Interactive Routing: choose where to start";
     const start = await space.choose(begin, { snap: true, electrical: true });
@@ -491,7 +496,7 @@ async function routeFrom(
 /** Asks for the points of an object one after another. */
 export async function placePath(
   space: Space,
-  kind: "line" | "polygon" | "bezier" | "region" | "wire" | "bus",
+  kind: "line" | "polygon" | "bezier" | "region" | "polygonPour" | "wire" | "bus",
 ) {
   const going = space.startTool();
   const [least, most] = {
@@ -500,11 +505,17 @@ export async function placePath(
     bus: [2, Infinity],
     polygon: [3, Infinity],
     region: [3, Infinity],
+    polygonPour: [3, Infinity],
     bezier: [4, 4],
   }[kind];
   let mode: Corner = ["line", "wire", "bus"].includes(kind) ? "90" : "any";
+  if (kind === "polygonPour") {
+    mode = "45";
+    const signals = signalLayers(space);
+    if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
+  }
   let late = false;
-  const closed = kind === "polygon" || kind === "region";
+  const closed = ["polygon", "region", "polygonPour"].includes(kind);
   while (going()) {
     let points: Point[] = [];
     while (points.length < most) {

@@ -487,7 +487,7 @@ impl Board<'_> {
     }
 
     /// Whether the file is from a version that gives records of text this field.
-    fn is_newer(&mut self) -> Outcomes<bool> {
+    pub(super) fn is_newer(&mut self) -> Outcomes<bool> {
         for storage in [COMPONENTS, NETS, "Classes6"] {
             if self.has(storage)
                 && let Some(fields) = self.list(storage)?.items.first().and_then(Record::params)

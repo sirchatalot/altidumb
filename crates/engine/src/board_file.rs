@@ -1,16 +1,17 @@
 //! `.PcbDoc` files.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use altium_io::Package;
 
+use crate::board::pour::Settings;
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
-use crate::footprint::Shape;
+use crate::footprint::{Shape, kind};
 use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
-use crate::pcb::{Board, COMPONENT, Id, Thing, build};
+use crate::pcb::{Board, COMPONENT, Id, POLYGON, Thing, build};
 use crate::symbol::{ItemKind, Motion, NewItem, raw};
 use crate::{Kind, Page, Result, board};
 
@@ -49,7 +50,14 @@ impl BoardFile {
     }
 
     /// Makes a change and returns the records to select.
-    fn change(&self, board: &mut Board, edit: &Edit, clipboard: &Clipboard) -> Outcomes<Vec<Id>> {
+    /// While something is only tried out, polygons are not filled, because that takes a while.
+    fn change(
+        &self,
+        board: &mut Board,
+        edit: &Edit,
+        clipboard: &Clipboard,
+        is_trial: bool,
+    ) -> Outcomes<Vec<Id>> {
         let ids = self.ids(objects_of(edit));
         Ok(match edit {
             Edit::Set {
@@ -59,10 +67,20 @@ impl BoardFile {
                     Some(record) => vec![Id::of(*record as usize)],
                     None => ids.clone(),
                 };
+                let mut polygons = BTreeSet::new();
                 for id in changed {
-                    board.set_field(id, key, value)?;
+                    let id = board.polygon_of(id)?;
+                    // Several pieces can belong to one polygon.
+                    if id.0 != POLYGON || polygons.insert(id.1) {
+                        board.set_field(id, key, value)?;
+                    }
                 }
-                ids
+                if polygons.is_empty() || is_trial {
+                    return Ok(ids);
+                }
+                let mut select = self.pour(board, &polygons)?;
+                select.extend(ids.into_iter().filter(|id| id.0 != kind::REGION));
+                select
             }
             Edit::Transform { motions, side, .. } => {
                 let ids = board.grouped(&ids)?;
@@ -79,6 +97,33 @@ impl BoardFile {
                 let ids = board.grouped(&ids)?;
                 board.remove(&ids)?;
                 Vec::new()
+            }
+            Edit::Place { item } if item.kind == ItemKind::PolygonPour => {
+                let polygon = board.add_polygon(&item.points)?;
+                for (key, value) in &item.fields {
+                    board.set_field(polygon, key, value)?;
+                }
+                if is_trial {
+                    return Ok(vec![polygon]);
+                }
+                self.pour(board, &BTreeSet::from([polygon.1]))?
+            }
+            Edit::Repour { objects } => {
+                let polygons = match objects {
+                    None => (0..board.polygons()?.len()).collect(),
+                    Some(_) => {
+                        let mut polygons = BTreeSet::new();
+                        for id in ids {
+                            let id = board.polygon_of(id)?;
+                            polygons.extend((id.0 == POLYGON).then_some(id.1));
+                        }
+                        polygons
+                    }
+                };
+                if polygons.is_empty() {
+                    return Err(Fault::Missing);
+                }
+                self.pour(board, &polygons)?
             }
             Edit::Place { item } => {
                 let things = place(board, item)?;
@@ -108,6 +153,23 @@ impl BoardFile {
             Edit::Synchronize { changes } => board.synchronize(changes, &clipboard.footprints)?,
             _ => return Err(Fault::ReadOnly),
         })
+    }
+}
+
+impl BoardFile {
+    /// Fills polygons with copper.
+    fn pour(&self, board: &mut Board, polygons: &BTreeSet<usize>) -> Outcomes<Vec<Id>> {
+        let fields = board.polygons()?;
+        let settings = polygons.iter().filter_map(|&polygon| {
+            let fields = fields.get(polygon)?;
+            let layer = altium::pcb::binary::layer_name_to_byte(&fields.get("LAYER")?);
+            Some(Settings::read(Some(polygon), i32::from(layer), fields))
+        });
+        let settings: Vec<_> = settings.collect();
+        let pours = self.page.pour(&settings);
+        let pours = settings.iter().zip(pours);
+        let pours = pours.filter_map(|(s, areas)| Some((s.polygon?, s.layer, areas)));
+        board.replace_pours(&pours.collect::<Vec<_>>())
     }
 }
 
@@ -255,7 +317,7 @@ impl Editable for BoardFile {
         clipboard: &Clipboard,
     ) -> Outcomes<(Place, Vec<usize>)> {
         let mut board = Board::new(transaction.package);
-        let select = self.change(&mut board, edit, clipboard)?;
+        let select = self.change(&mut board, edit, clipboard, false)?;
         for (path, bytes) in board.changes() {
             transaction.put(&path, Some(bytes));
         }
@@ -271,20 +333,27 @@ impl Editable for BoardFile {
         clipboard: &Clipboard,
     ) -> Result<Preview> {
         let mut board = Board::new(package);
-        let select = self.change(&mut board, edit, clipboard)?;
+        let select = self.change(&mut board, edit, clipboard, true)?;
         // Only what changed is read again, which is quick on any board.
         let page = page(&self.name, &self.folder, board.excerpt(&select)?)?;
-        let is_drawn =
-            |o: &crate::Object| o.record.is_some_and(|r| Id::of(r as usize).0 < COMPONENT);
+        let is_drawn = |o: &crate::Object| {
+            let id = o.record.map(|r| Id::of(r as usize));
+            id.is_some_and(|id| id.0 < COMPONENT || select.contains(&id))
+        };
         let drawn = page.objects.iter().enumerate().filter(|(_, o)| is_drawn(o));
         let drawn: Vec<_> = drawn.map(|(i, _)| i as u32).collect();
         let sections = match select[..] {
-            [Id(kind, _)] if kind < COMPONENT => page.properties_of(&drawn),
+            [Id(kind, _)] if kind != COMPONENT => page.properties_of(&drawn),
             _ => Vec::new(),
         };
         let mut scene = page.scene;
         for layer in &mut scene.layers {
-            layer.shapes.retain(|s| s.object != scene::NO_OBJECT);
+            layer.shapes.retain(|s| {
+                let object = page.objects.get(s.object as usize);
+                let id = object.and_then(|o| o.record).map(|r| Id::of(r as usize));
+                // All polygons are there, because copper refers to them by position.
+                object.is_some() && id.is_none_or(|id| id.0 != POLYGON || select.contains(&id))
+            });
         }
         Ok(Preview { scene, sections })
     }

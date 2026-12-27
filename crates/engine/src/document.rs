@@ -1,5 +1,6 @@
 //! Open files and the pages they show.
 
+use crate::board::pour::{Area, Settings};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -77,7 +78,7 @@ pub struct Page {
     /// Indexed by the object numbers in the scene.
     pub objects: Vec<Object>,
     pub nets: Vec<Net>,
-    pub content: Box<dyn PageContent>,
+    pub(crate) content: Box<dyn PageContent>,
 }
 
 /// The space a component takes up, relative to the scene's origin.
@@ -90,12 +91,17 @@ pub struct Zone {
 }
 
 /// Answers questions that need the file's own data.
-pub trait PageContent: Send + Sync {
+pub(crate) trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
 
     /// Finds a way for a track.
     fn route(&self, _: &Page, _: &crate::Request) -> crate::Route {
         crate::Route::default()
+    }
+
+    /// The copper of polygons, as outlines with their holes.
+    fn pour(&self, _: &Page, _: &[Settings]) -> Vec<Vec<Area>> {
+        Vec::new()
     }
 
     /// What the rules prefer for new tracks and vias.
@@ -329,6 +335,11 @@ impl Page {
     /// Finds a way for a track on a board.
     pub fn route(&self, request: &crate::Request) -> crate::Route {
         self.content.route(self, request)
+    }
+
+    /// Computes the copper of polygons on a board.
+    pub(crate) fn pour(&self, polygons: &[Settings]) -> Vec<Vec<Area>> {
+        self.content.pour(self, polygons)
     }
 
     /// What a board's rules prefer for new tracks and vias of a net.

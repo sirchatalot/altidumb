@@ -429,6 +429,15 @@ export const commands: Record<string, Command> = {
     edits: "copper",
     run: (space) => tools.placePath(space, "region"),
   },
+  "place.polygonPour": { edits: "board", run: (space) => tools.placePath(space, "polygonPour") },
+  "polygons.repour": {
+    edits: "board",
+    run: (space) => change(space, () => ({ type: "repour", objects: [...space.selectedObjects] })),
+  },
+  "polygons.repourAll": {
+    edits: "board",
+    run: (space) => change(space, () => ({ type: "repour", objects: null }), false),
+  },
   "edit.referencePin": {
     edits: "footprintLibrary",
     run: (space) => tools.setReference(space, "pin1"),

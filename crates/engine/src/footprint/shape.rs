@@ -70,7 +70,7 @@ fn newer_id(layer: i32) -> u32 {
 }
 
 /// What the fields of regions and bodies call a layer.
-fn layer_name(number: u8) -> String {
+pub(crate) fn region_layer_name(number: u8) -> String {
     match i32::from(number) {
         layers::TOP => "TOP".to_owned(),
         layers::BOTTOM => "BOTTOM".to_owned(),
@@ -410,7 +410,7 @@ impl Shape {
                 }
             }
             kind::REGION | kind::BODY => {
-                let name = layer_name(number);
+                let name = region_layer_name(number);
                 self.change_params(|p| p.set("V7_LAYER", &name));
             }
             _ => {}
@@ -514,7 +514,7 @@ impl Shape {
         Some((Params::parse(data.get(start..end)?), end))
     }
 
-    fn change_params(&mut self, change: impl FnOnce(&mut Params)) {
+    pub(crate) fn change_params(&mut self, change: impl FnOnce(&mut Params)) {
         let Some((mut params, end)) = self.params() else {
             return;
         };

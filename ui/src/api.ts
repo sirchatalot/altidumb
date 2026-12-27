@@ -147,6 +147,7 @@ export type ItemKind =
   | "track"
   | "fill"
   | "region"
+  | "polygonPour"
   | "pcbText"
   // On sheets, along with lines, shapes and texts.
   | "wire"
@@ -179,6 +180,8 @@ export type Edit =
       side?: boolean;
     }
   | { type: "route"; request: RouteRequest }
+  /** Fills the polygons of some objects again, or all of them. */
+  | { type: "repour"; objects: number[] | null }
   | { type: "annotate"; designators: [number, string][] }
   | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }

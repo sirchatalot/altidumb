@@ -349,7 +349,12 @@ saved-file checks.
   than the rules allow. A route takes 5 ms on average and 61 ms at most.
 - **Not yet:** pushing tracks aside, hugging them, removing loops, dragging tracks, differential
   pairs and length tuning. Clearance to the board's edge isn't kept, only to keepouts.
-- **Not yet:** polygon pours, a rule editor, the other kinds of rule (silkscreen, solder mask, lengths,
+- **Polygon pours:** `P, G` draws one, and `T, G, A` fills all of them again. The copper keeps the
+  clearances of the rules, connects pads with spokes where the rules ask for that, and leaves out
+  narrow necks, small islands and dead copper. On six sample boards, the copper of each net and
+  layer matches what Altium stored by 98.4% to 100%, and filling a whole board takes 0.02 to 0.4 s.
+- **Not yet:** filling polygons by themselves after a change, hatched polygons, polygon cutouts
+  from the menu, reshaping polygons, the polygon manager, shelving, a rule editor, the other kinds of rule (silkscreen, solder mask, lengths,
   differential pairs, component spacing), checking while editing, updating the schematic from the
   board, component classes and rooms from sheets,
   angles between quarter turns, layer stack, board shape, copying components, and swapping paired

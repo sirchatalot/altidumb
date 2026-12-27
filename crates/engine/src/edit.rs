@@ -66,6 +66,10 @@ pub enum Edit {
     Route {
         request: crate::Request,
     },
+    /// Fills polygons with copper again: those that some objects belong to, or all.
+    Repour {
+        objects: Option<Vec<u32>>,
+    },
     /// Gives parts on a sheet other designators.
     Annotate {
         /// Records of designators with their new texts.
@@ -140,6 +144,7 @@ impl Edit {
             Self::Set { .. } => "Change Properties",
             Self::Annotate { .. } => "Annotate",
             Self::Route { .. } => "Interactive Routing",
+            Self::Repour { .. } => "Repour Polygons",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Reshape { .. } => "Reshape",

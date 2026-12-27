@@ -289,7 +289,7 @@ const placeBoard = menu(
   "-",
   item("&Component..."),
   item("Polygon Pour Cuto&ut"),
-  item("Polyg&on Pour..."),
+  item("Poly&gon Pour...", "place.polygonPour"),
   menu("&Dimension", item("&Linear"), item("&Angular"), item("&Radial"), item("&Standard")),
   menu("&Keepout", item("&Track"), item("&Fill"), item("Solid &Region")),
 );
@@ -367,7 +367,12 @@ const toolsBoard = menu(
   item("Reset Error &Markers"),
   item("&Browse Violations"),
   "-",
-  menu("Pol&ygon Pours", item("Polygon &Manager..."), item("Repour &All")),
+  menu(
+    "Poly&gon Pours",
+    item("Polygon &Manager..."),
+    item("&Repour Selected", "polygons.repour"),
+    item("Repour &All", "polygons.repourAll"),
+  ),
   menu("C&omponent Placement"),
   "-",
   item("Un-&Route"),
