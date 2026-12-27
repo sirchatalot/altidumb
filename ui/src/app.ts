@@ -12,6 +12,7 @@ import {
   type Kind,
   type Place,
   type Project,
+  type Violation,
 } from "./api";
 import { Signal } from "./signal";
 import { Space } from "./space";
@@ -354,24 +355,34 @@ export function compiledPath(): string {
   throw "Open a project or a schematic sheet first";
 }
 
-/** Checks the project, and shows what its rules don't allow. */
-export async function validate() {
-  const path = compiledPath();
-  const found = await api.validate(path);
-  const source = "Compiler";
+/** Shows what a check found, instead of what it found the last time. */
+function showViolations(found: Violation[], path: string, source: string, none: string) {
   const about = found.map((v): Message => {
     const place = v.path ? { path: v.path, page: 0 } : undefined;
     const document = fileName(v.path ?? path);
     return { kind: v.level, text: v.text, source, document, place, objects: v.objects };
   });
-  const text = "Compile successful, no errors found.";
-  const isError = (message: Message) => /Error/.test(message.kind);
-  const done: Message = { kind: "Info", text, source, document: fileName(path) };
-  // The last check's messages are out of date.
+  const isError = about.some((message) => /Error/.test(message.kind));
+  const done: Message = { kind: "Info", text: none, source, document: fileName(path) };
   const others = messages.value.filter((m) => m.source !== source);
-  messages.value = [...about, ...(about.some(isError) ? [] : [done]), ...others];
+  messages.value = [...about, ...(isError ? [] : [done]), ...others];
+  return isError;
+}
+
+/** Checks the project, and shows what its rules don't allow. */
+export async function validate() {
+  const path = compiledPath();
+  const none = "Compile successful, no errors found.";
   // As in Altium, warnings alone don't open the panel.
-  if (about.some(isError)) showPanel("messages");
+  if (showViolations(await api.validate(path), path, "Compiler", none)) showPanel("messages");
+}
+
+/** Checks the board in front against its design rules. */
+export async function checkRules(space: Space) {
+  const { path } = space.place;
+  const none = "No rule violations were found.";
+  showViolations(await api.checkRules(path), path, "Design Rule Checker", none);
+  showPanel("messages");
 }
 
 /** Shows what a selected object is on the other side of the design. */

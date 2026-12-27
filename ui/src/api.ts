@@ -280,6 +280,7 @@ export const api = {
   hierarchy: (paths: string[]) =>
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
   validate: (path: string) => invoke<Violation[]>("validate", { path }),
+  checkRules: (path: string) => invoke<Violation[]>("check_rules", { path }),
   annotate: (path: string, how: Annotation) =>
     invoke<{ path: string; designators: [number, string][] }[]>("annotate", { path, how }),
   billOfMaterials: (path: string) => invoke<BomLine[]>("bill_of_materials", { path }),

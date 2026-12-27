@@ -6,6 +6,7 @@ import {
   active,
   attempt,
   change,
+  checkRules,
   closeActive,
   compiledPath,
   crossProbe,
@@ -498,6 +499,7 @@ export const commands: Record<string, Command> = {
       dialog.value = <FindDialog />;
     },
   },
+  "tools.ruleCheck": { edits: "board", run: checkRules },
   "tools.crossProbe": { run: probe },
   "reports.measure": { run: measure },
 };

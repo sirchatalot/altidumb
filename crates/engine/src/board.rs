@@ -12,12 +12,18 @@ use altium::{
 };
 use scene::{Color, Font, NO_OBJECT, Painter, Point, Scene, Shape};
 
+use crate::check::Violation;
 use crate::compile::natural;
 use crate::copper::{self, Copper, Outline};
 use crate::document::{PageContent, Zone};
 use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
 use crate::{LayerInfo, Net, Object, Page, Section, pcb, stroke_font};
+
+mod drc;
+mod rules;
+
+use drc::Design;
 
 /// The gray around the board, which also shows through its cutouts.
 const OUTSIDE: [u8; 3] = [51; 3];
@@ -111,7 +117,8 @@ pub(crate) fn board_page(
         let net = nets.iter().position(|n| n.eq_ignore_ascii_case(name))?;
         u32::try_from(net).ok()
     });
-    let planes = planes.collect();
+    let planes: Vec<u32> = planes.collect();
+    let design = Design::read(&document, planes.clone());
     let parts = Parts {
         components: document.components,
         tracks: document.tracks,
@@ -128,6 +135,7 @@ pub(crate) fn board_page(
     builder.own = own.into();
     builder.own_nets = own_nets;
     builder.planes = planes;
+    builder.design = design;
     let page = builder.page(info, &nets, datum, metric);
     (page, diagnostics)
 }
@@ -297,6 +305,7 @@ struct Builder {
     own_nets: usize,
     /// The nets of internal planes.
     planes: Vec<u32>,
+    design: Design,
 }
 
 impl Builder {
@@ -315,6 +324,7 @@ impl Builder {
             own: HashMap::new(),
             own_nets: 0,
             planes: Vec::new(),
+            design: Design::default(),
         }
     }
 
@@ -1021,6 +1031,7 @@ impl Builder {
             objects: self.objects,
             nets: members,
             content: Box::new(Board {
+                design: self.design,
                 own_nets: self.own_nets,
                 parts,
                 items: self.items,
@@ -1127,7 +1138,18 @@ fn copper_of(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
                         }
                         _ => 0.0,
                     };
-                    let outline = Outline::rounded(middle, size, pad.rotation, corner);
+                    let cut = match shape {
+                        PadShape::Octagonal => short / 4.0,
+                        PadShape::ChamferedRectangle => {
+                            f64::from(pad.corner_radius_percentage.clamp(0, 100)) / 200.0 * short
+                        }
+                        _ => 0.0,
+                    };
+                    let outline = if cut > 0.0 {
+                        Outline::cut(middle, size, pad.rotation, cut)
+                    } else {
+                        Outline::rounded(middle, size, pad.rotation, corner)
+                    };
                     add(layers, outline, vec![center]);
                 }
             }
@@ -1382,6 +1404,7 @@ impl Nets<'_> {
 }
 
 struct Board {
+    design: Design,
     own_nets: usize,
     parts: Parts,
     items: Vec<Item>,
@@ -1390,6 +1413,10 @@ struct Board {
 }
 
 impl PageContent for Board {
+    fn check_rules(&self, page: &Page) -> Vec<Violation> {
+        drc::shorten(drc::check(self, page))
+    }
+
     fn copper(&self, page: &Page) -> Vec<Copper> {
         copper_of(&self.parts, &self.items, &page.objects)
     }

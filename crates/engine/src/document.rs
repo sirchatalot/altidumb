@@ -93,6 +93,11 @@ pub struct Zone {
 pub trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
 
+    /// What a board's design rules don't allow.
+    fn check_rules(&self, _: &Page) -> Vec<crate::Violation> {
+        Vec::new()
+    }
+
     /// The copper of a board, by what it is connected to.
     fn copper(&self, _: &Page) -> Vec<crate::copper::Copper> {
         Vec::new()
@@ -309,6 +314,11 @@ impl Page {
         let all = self.objects.iter().enumerate();
         let of_kind = all.filter(|(_, o)| o.kind == kind).map(|(i, _)| i as u32);
         of_kind.filter(|&o| wanted.is_empty() || fits(o)).collect()
+    }
+
+    /// Checks a board against its design rules.
+    pub fn check_rules(&self) -> Vec<crate::Violation> {
+        self.content.check_rules(self)
     }
 
     /// The copper of a board as geometry. Empty for anything else.

@@ -1,0 +1,639 @@
+//! Checks a board against its design rules.
+
+use std::collections::{HashMap, HashSet};
+
+use altium::pcb::Document;
+use altium::{Coord, PadHoleType};
+
+use super::rules::{Classes, Rule, Subject};
+use super::{Board, Item};
+use crate::check::Violation;
+use crate::copper::{self, At, Copper, Index, Outline};
+use crate::project::Level;
+use crate::{Page, layers};
+
+/// What the checks need from a board, beside its objects.
+#[derive(Debug, Default)]
+pub(super) struct Design {
+    /// By priority, for the rules that are on.
+    rules: Vec<Rule>,
+    classes: Classes,
+    /// Union numbers of stitching vias.
+    stitching: HashSet<i32>,
+    planes: Vec<u32>,
+}
+
+/// Components that join nets on purpose.
+const NET_TIES: [i32; 2] = [3, 4];
+
+/// Rounding in files shouldn't make a violation.
+const SLACK: f64 = 0.002;
+/// The same for curves, which are made of short lines.
+const CURVE_SLACK: f64 = 0.05;
+
+/// The kinds of rule that are checked here.
+const CHECKED: [&str; 8] = [
+    "Clearance",
+    "ShortCircuit",
+    "UnRoutedNet",
+    "Width",
+    "HoleSize",
+    "MinimumAnnularRing",
+    "HoleToHoleClearance",
+    "NetAntennae",
+];
+
+/// More of one kind than this helps nobody.
+const MOST: usize = 500;
+
+impl Design {
+    pub fn read(document: &Document, planes: Vec<u32>) -> Self {
+        let mut rules: Vec<_> = document
+            .rules
+            .iter()
+            .filter(|r| r.enabled)
+            .map(|r| Rule::read(&r.rule_kind, &r.parameters))
+            .collect();
+        rules.sort_by_key(|r| r.priority);
+        let mut classes = Classes::default();
+        for class in &document.classes {
+            if let Ok(kind) = class.kind.trim().parse() {
+                let members = class.members.iter().map(|m| m.to_uppercase());
+                classes
+                    .0
+                    .insert((kind, class.name.to_uppercase()), members.collect());
+            }
+        }
+        let unions = document.additional_streams.get("SmartUnions/Data");
+        let unions = unions.and_then(|u| altium_io::Records::parse(altium_io::Layout::Blocks, u));
+        let unions = unions.map(|u| u.items).unwrap_or_default();
+        // Type 2 is via stitching.
+        let stitching = unions.iter().filter_map(|record| {
+            let fields = record.params()?;
+            (fields.get("UNIONTYPE")? == "2").then_some(())?;
+            fields.get("UNIONINDEX")?.trim().parse().ok()
+        });
+        Self {
+            rules,
+            classes,
+            stitching: stitching.collect(),
+            planes,
+        }
+    }
+}
+
+/// A hole through the board: a circle, or a line for slots.
+struct Hole {
+    object: u32,
+    outline: Outline,
+    /// Across, and the length of a slot.
+    size: [f64; 2],
+    bounds: [f64; 4],
+}
+
+struct Check<'a> {
+    board: &'a Board,
+    page: &'a Page,
+    subjects: HashMap<u32, Subject>,
+    found: Vec<Violation>,
+}
+
+pub(super) fn check(board: &Board, page: &Page) -> Vec<Violation> {
+    let mut check = Check {
+        board,
+        page,
+        subjects: HashMap::new(),
+        found: Vec::new(),
+    };
+    let pieces = page.copper();
+    let index = Index::new(&pieces);
+    check.clearance(&pieces, &index);
+    check.sizes();
+    check.holes();
+    check.connections(&pieces, &index);
+    let checked = |r: &&Rule| CHECKED.contains(&r.kind.as_str());
+    for rule in board.design.rules.iter().filter(checked) {
+        for query in &rule.scopes {
+            if let Some(text) = query.unknown() {
+                let text = format!(
+                    "Rule {} isn't checked, because of its scope: {text}",
+                    rule.name
+                );
+                check.add(Level::Warning, text, Vec::new());
+            }
+        }
+    }
+    check.found
+}
+
+fn mil(value: f64) -> String {
+    format!("{}mil", (value * 10_000.0).round() / 10_000.0)
+}
+
+impl<'a> Check<'a> {
+    fn add(&mut self, level: Level, text: String, objects: Vec<u32>) {
+        self.found.push(Violation {
+            level,
+            text,
+            path: None,
+            objects,
+        });
+    }
+
+    fn subject(&mut self, object: u32) -> &Subject {
+        if !self.subjects.contains_key(&object) {
+            let subject = self.describe(object);
+            self.subjects.insert(object, subject);
+        }
+        &self.subjects[&object]
+    }
+
+    fn describe(&self, number: u32) -> Subject {
+        let parts = &self.board.parts;
+        let object = &self.page.objects[number as usize];
+        let owner = object.owner.and_then(|o| self.page.object(o));
+        let component = object
+            .owner
+            .and_then(|o| match self.board.items[o as usize] {
+                Item::Component(i) => parts.components.get(i),
+                _ => None,
+            });
+        let pads = object.owner.map(|owner| {
+            let own = self.page.objects.iter().filter(|o| o.owner == Some(owner));
+            own.filter(|o| o.kind == "Pad").count()
+        });
+        let name = |layer: i32| self.board.info.name(layer);
+        let (layer, poured, stitching) = match self.board.items[number as usize] {
+            Item::Track(i) => (name(parts.tracks[i].layer), false, false),
+            Item::Arc(i) => (name(parts.arcs[i].layer), false, false),
+            Item::Pad(i) => (name(parts.pads[i].layer), false, false),
+            Item::Fill(i) => (name(parts.fills[i].layer), false, false),
+            Item::Region(i) => {
+                let region = &parts.regions[i];
+                let poured = super::Link::of(region).polygon.is_some();
+                (name(region.layer), poured, false)
+            }
+            Item::Via(i) => {
+                let union = parts.vias[i].union_index;
+                let stitching = self.board.design.stitching.contains(&union);
+                (name(layers::MULTI), false, stitching)
+            }
+            _ => (String::new(), false, false),
+        };
+        Subject {
+            kind: object.kind,
+            net: self.page.net_name(number).unwrap_or_default().to_owned(),
+            component: owner.map(|o| o.name.clone()).unwrap_or_default(),
+            footprint: component
+                .and_then(|c| c.pattern.clone())
+                .unwrap_or_default(),
+            pins: pads.unwrap_or(0),
+            layer,
+            poured,
+            stitching,
+        }
+    }
+
+    /// The first rule of a kind that applies to an object.
+    fn rule_for(&mut self, kind: &str, object: u32) -> Option<&'a Rule> {
+        let design = &self.board.design;
+        self.subject(object);
+        let subject = &self.subjects[&object];
+        let mut rules = design.rules.iter().filter(|r| r.kind == kind);
+        rules.find(|r| r.scopes[0].fits(subject, &design.classes))
+    }
+
+    /// The first rule of a kind that applies between two objects, either way around.
+    fn rule_between(&mut self, kind: &str, a: u32, b: u32) -> Option<&'a Rule> {
+        let design = &self.board.design;
+        self.subject(a);
+        self.subject(b);
+        let (a, b) = (&self.subjects[&a], &self.subjects[&b]);
+        let classes = &design.classes;
+        let mut rules = design.rules.iter().filter(|r| r.kind == kind);
+        rules.find(|r| {
+            let [first, second] = &r.scopes;
+            first.fits(a, classes) && second.fits(b, classes)
+                || first.fits(b, classes) && second.fits(a, classes)
+        })
+    }
+
+    /// The largest value that rules of a kind have, to know how far to look.
+    fn largest(&self, kind: &str, field: &str) -> f64 {
+        let rules = self.board.design.rules.iter().filter(|r| r.kind == kind);
+        rules.filter_map(|r| r.length(field)).fold(0.0, f64::max)
+    }
+
+    /// An object with its place, the way Altium's messages have it.
+    fn name(&self, object: u32) -> String {
+        let parts = &self.board.parts;
+        let layer = |id| self.board.info.name(id);
+        let at = |p: altium::CoordPoint| {
+            let [x, y] = self.page.datum;
+            format!("({},{})", mil(p.x.to_mils() - x), mil(p.y.to_mils() - y))
+        };
+        match self.board.items[object as usize] {
+            Item::Track(i) => {
+                let t = &parts.tracks[i];
+                format!("Track {}{} on {}", at(t.start), at(t.end), layer(t.layer))
+            }
+            Item::Arc(i) => {
+                let arc = &parts.arcs[i];
+                format!("Arc {} on {}", at(arc.center), layer(arc.layer))
+            }
+            Item::Pad(i) => {
+                let pad = &parts.pads[i];
+                let name = &self.page.objects[object as usize].name;
+                format!("Pad {name}{} on {}", at(pad.location), layer(pad.layer))
+            }
+            Item::Via(i) => {
+                let via = &parts.vias[i];
+                let (from, to) = (layer(via.start_layer), layer(via.end_layer));
+                format!("Via {} from {from} to {to}", at(via.location))
+            }
+            Item::Fill(i) => {
+                let f = &parts.fills[i];
+                format!(
+                    "Fill {}{} on {}",
+                    at(f.corner1),
+                    at(f.corner2),
+                    layer(f.layer)
+                )
+            }
+            Item::Region(i) => {
+                let region = &parts.regions[i];
+                let poured = super::Link::of(region).polygon.is_some();
+                let kind = if poured { "Polygon Region" } else { "Region" };
+                format!(
+                    "{kind} ({} hole(s)) {}",
+                    region.holes.len(),
+                    layer(region.layer)
+                )
+            }
+            _ => self.page.objects[object as usize].name.clone(),
+        }
+    }
+
+    /// Whether an object is part of a component that joins nets on purpose.
+    fn is_tie(&self, object: u32) -> bool {
+        let owner = self.page.objects[object as usize].owner;
+        owner.is_some_and(|o| match self.board.items[o as usize] {
+            Item::Component(i) => NET_TIES.contains(&self.board.parts.components[i].component_kind),
+            _ => false,
+        })
+    }
+
+    fn clearance(&mut self, pieces: &[Copper], index: &Index) {
+        let limit = self.largest("Clearance", "GAP");
+        let page = self.page;
+        let mut close = Vec::new();
+        let mut seen = HashSet::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            index.near(piece.bounds, limit, &mut close);
+            for &j in close.iter().take_while(|j| (**j as usize) < i) {
+                let other = &pieces[j as usize];
+                let same_net = piece.net.is_some() && piece.net == other.net;
+                if same_net || piece.object == other.object {
+                    continue;
+                }
+                let Some(distance) = piece.distance(other, limit) else {
+                    continue;
+                };
+                let (a, b) = (other.object, piece.object);
+                if self.is_tie(a) || self.is_tie(b) || !seen.insert((a, b)) {
+                    continue;
+                }
+                let owner = |o: u32| page.objects[o as usize].owner;
+                let is_own = owner(a).is_some() && owner(a) == owner(b);
+                if distance <= SLACK {
+                    let short = self.rule_between("ShortCircuit", a, b);
+                    if short.is_some_and(|r| !r.flag("ALLOWED")) {
+                        let text = format!(
+                            "Short-Circuit Constraint: Between {} And {}",
+                            self.name(a),
+                            self.name(b)
+                        );
+                        self.add(Level::Error, text, vec![a, b]);
+                    }
+                    if short.is_some() {
+                        continue;
+                    }
+                }
+                let rule = self.rule_between("Clearance", a, b);
+                let kind = |o: u32| page.objects[o as usize].kind;
+                let are_pads = is_own && kind(a) == "Pad" && kind(b) == "Pad";
+                // Older files don't have the choice, and pads of one component aren't checked.
+                const CHOICE: &str = "IGNOREPADTOPADCLEARANCEINFOOTPRINT";
+                let ignores = |r: &Rule| r.flag(CHOICE) || !r.has(CHOICE);
+                if are_pads && rule.is_some_and(ignores) {
+                    continue;
+                }
+                let is_curved = |o: u32| matches!(kind(o), "Arc" | "Region");
+                let slack = if is_curved(a) || is_curved(b) {
+                    CURVE_SLACK
+                } else {
+                    SLACK
+                };
+                let wanted = rule.and_then(|r| r.length("GAP"));
+                if let Some(wanted) = wanted.filter(|w| distance < w - slack) {
+                    let text = format!(
+                        "Clearance Constraint: ({} < {}) Between {} And {}",
+                        mil(distance),
+                        mil(wanted),
+                        self.name(a),
+                        self.name(b)
+                    );
+                    self.add(Level::Error, text, vec![a, b]);
+                }
+            }
+        }
+    }
+
+    /// Checks widths, holes and the copper around them, one object at a time.
+    fn sizes(&mut self) {
+        for object in 0..self.page.objects.len() as u32 {
+            if self.page.objects[object as usize].record.is_none() {
+                continue;
+            }
+            let parts = &self.board.parts;
+            let width = match self.board.items[object as usize] {
+                Item::Track(i) => Some((&parts.tracks[i].width, parts.tracks[i].layer)),
+                Item::Arc(i) => Some((&parts.arcs[i].width, parts.arcs[i].layer)),
+                _ => None,
+            };
+            let routed = self.page.objects[object as usize].net.is_some();
+            if let Some((width, layer)) = width
+                && routed
+                && (layers::TOP..=layers::BOTTOM).contains(&layer)
+            {
+                self.width(object, width.to_mils(), layer);
+            }
+        }
+        for hole in self.all_holes() {
+            self.hole_size(&hole);
+            self.ring(&hole);
+        }
+    }
+
+    fn width(&mut self, object: u32, width: f64, layer: i32) {
+        let Some(rule) = self.rule_for("Width", object) else {
+            return;
+        };
+        let own = match layer {
+            layers::TOP => "TOPLAYER".to_owned(),
+            layers::BOTTOM => "BOTTOMLAYER".to_owned(),
+            _ => format!("MIDLAYER{}", layer - 1),
+        };
+        let limit = |all: &str, one: &str| {
+            rule.length(&format!("{own}_{one}"))
+                .or_else(|| rule.length(all))
+        };
+        let least = limit("MINLIMIT", "MINWIDTH").unwrap_or(0.0);
+        let most = limit("MAXLIMIT", "MAXWIDTH").unwrap_or(f64::MAX);
+        if width < least - SLACK || width > most + SLACK {
+            let text = format!(
+                "Width Constraint: (Min={}) (Max={}) {} Actual Width = {}",
+                mil(least),
+                mil(most),
+                self.name(object),
+                mil(width)
+            );
+            self.add(Level::Error, text, vec![object]);
+        }
+    }
+
+    fn all_holes(&self) -> Vec<Hole> {
+        let parts = &self.board.parts;
+        let mut holes = Vec::new();
+        for (number, item) in self.board.items.iter().enumerate() {
+            if self.page.objects[number].record.is_none() {
+                continue;
+            }
+            let (at, size, angle) = match *item {
+                Item::Pad(i) if parts.pads[i].hole_size.to_raw() > 0 => {
+                    let pad = &parts.pads[i];
+                    let across = pad.hole_size.to_mils();
+                    let long = match pad.hole_type {
+                        PadHoleType::Slot => Coord::from_raw(pad.hole_slot_length).to_mils(),
+                        _ => across,
+                    };
+                    (
+                        pad.location,
+                        [long.max(across), across],
+                        pad.rotation + pad.hole_rotation,
+                    )
+                }
+                Item::Via(i) => {
+                    let size = parts.vias[i].hole_size.to_mils();
+                    (parts.vias[i].location, [size; 2], 0.0)
+                }
+                _ => continue,
+            };
+            let center = [at.x.to_mils(), at.y.to_mils()];
+            let outline = Outline::rounded(center, size, angle, size[1] / 2.0);
+            holes.push(Hole {
+                object: number as u32,
+                bounds: outline.bounds(),
+                outline,
+                size: [size[1], size[0]],
+            });
+        }
+        holes
+    }
+
+    fn hole_size(&mut self, hole: &Hole) {
+        let Some(rule) = self.rule_for("HoleSize", hole.object) else {
+            return;
+        };
+        let least = rule.length("MINLIMIT").unwrap_or(0.0);
+        let most = rule.length("MAXLIMIT").unwrap_or(f64::MAX);
+        let is_slot = hole.size[1] > hole.size[0] + SLACK;
+        let what = if is_slot {
+            "Slot Hole Width"
+        } else {
+            "Hole Size"
+        };
+        let size = if is_slot { hole.size[1] } else { hole.size[0] };
+        if size > most + SLACK || hole.size[0] < least - SLACK {
+            let limit = if size > most { most } else { least };
+            let sign = if size > most { '>' } else { '<' };
+            let text = format!(
+                "Hole Size Constraint: ({} {sign} {}) {} Actual {what} = {}",
+                mil(size),
+                mil(limit),
+                self.name(hole.object),
+                mil(size)
+            );
+            self.add(Level::Error, text, vec![hole.object]);
+        }
+    }
+
+    /// Checks how much copper is left around a hole.
+    fn ring(&mut self, hole: &Hole) {
+        let Some(rule) = self.rule_for("MinimumAnnularRing", hole.object) else {
+            return;
+        };
+        let Some(wanted) = rule.length("MINIMUMRING") else {
+            return;
+        };
+        let parts = &self.board.parts;
+        let size = match self.board.items[hole.object as usize] {
+            // Without plating there is nothing to be a ring.
+            Item::Pad(i) if !parts.pads[i].is_plated => return,
+            Item::Pad(i) => {
+                let size = parts.pads[i].size_top;
+                size.x.to_mils().min(size.y.to_mils())
+            }
+            Item::Via(i) => parts.vias[i].diameter.to_mils(),
+            _ => return,
+        };
+        let ring = ((size - hole.size[0]) / 2.0).max(0.0);
+        if ring < wanted - SLACK {
+            let text = format!(
+                "Minimum Annular Ring: ({} < {}) {} (Annular Ring={})",
+                mil(ring),
+                mil(wanted),
+                self.name(hole.object),
+                mil(ring)
+            );
+            self.add(Level::Error, text, vec![hole.object]);
+        }
+    }
+
+    /// Checks that holes aren't too close together.
+    fn holes(&mut self) {
+        let limit = self.largest("HoleToHoleClearance", "GAP");
+        if limit <= 0.0 {
+            return;
+        }
+        let mut holes = self.all_holes();
+        // From left to right, so that only neighbours have to be compared.
+        holes.sort_by(|a, b| a.bounds[0].total_cmp(&b.bounds[0]));
+        for i in 0..holes.len() {
+            let a = &holes[i];
+            for b in holes[i + 1..]
+                .iter()
+                .take_while(|b| b.bounds[0] <= a.bounds[2] + limit)
+            {
+                if a.bounds[1] > b.bounds[3] + limit || b.bounds[1] > a.bounds[3] + limit {
+                    continue;
+                }
+                let distance = a.outline.distance(&b.outline, limit);
+                let (first, second) = (a.object.min(b.object), a.object.max(b.object));
+                let rule = self.rule_between("HoleToHoleClearance", first, second);
+                let wanted = rule.and_then(|r| r.length("GAP")).unwrap_or(0.0);
+                if distance < wanted - SLACK {
+                    let text = if distance <= 0.0 {
+                        "Pad/Via Touching Holes".to_owned()
+                    } else {
+                        format!("{} < {}", mil(distance), mil(wanted))
+                    };
+                    let text = format!(
+                        "Hole To Hole Clearance Constraint: ({text}) Between {} And {}",
+                        self.name(first),
+                        self.name(second)
+                    );
+                    self.add(Level::Error, text, vec![first, second]);
+                }
+            }
+        }
+    }
+
+    /// Checks that every net is connected, and that no track leads nowhere.
+    fn connections(&mut self, pieces: &[Copper], index: &Index) {
+        let mut groups = copper::groups(pieces, index);
+        super::join_planes(pieces, &mut groups, &self.board.design.planes);
+        let has = |kind: &str| self.board.design.rules.iter().any(|r| r.kind == kind);
+        if has("UnRoutedNet") {
+            let missing = copper::missing(pieces, &groups);
+            let mut nets: HashMap<u32, Vec<copper::Missing>> = HashMap::new();
+            for line in missing {
+                nets.entry(line.net).or_default().push(line);
+            }
+            let mut nets: Vec<_> = nets.into_iter().collect();
+            nets.sort_by_key(|(net, _)| *net);
+            for (net, lines) in nets {
+                let name = self.page.nets[net as usize].name.clone();
+                for line in lines {
+                    let at = |p: At| {
+                        pieces
+                            .iter()
+                            .find(|c| c.net == Some(net) && c.anchors.contains(&p))
+                    };
+                    let ends: Vec<_> = [line.from, line.to].into_iter().filter_map(at).collect();
+                    let ends: Vec<_> = ends.iter().map(|c| c.object).collect();
+                    let names: Vec<_> = ends.iter().map(|o| self.name(*o)).collect();
+                    let text = format!(
+                        "Un-Routed Net Constraint: Net {name} Between {}",
+                        names.join(" And ")
+                    );
+                    self.add(Level::Error, text, ends);
+                }
+            }
+        }
+        if has("NetAntennae") {
+            self.antennas(pieces, index);
+        }
+    }
+
+    fn antennas(&mut self, pieces: &[Copper], index: &Index) {
+        let mut close = Vec::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            let kind = self.page.objects[piece.object as usize].kind;
+            if !matches!(kind, "Track" | "Arc") || piece.net.is_none() || self.is_tie(piece.object)
+            {
+                continue;
+            }
+            let [from, to] = piece.anchors[..] else {
+                continue;
+            };
+            index.near(piece.bounds, 0.0, &mut close);
+            let others: Vec<_> = close
+                .iter()
+                .filter(|j| **j as usize != i)
+                .map(|j| &pieces[*j as usize])
+                .filter(|c| c.net == piece.net && c.layers & piece.layers != 0)
+                .collect();
+            let is_loose = |end: At| {
+                let tip = Outline::line(vec![end], 2.0 * piece.outline.radius);
+                !others
+                    .iter()
+                    .any(|other| other.outline.distance(&tip, SLACK) <= 0.0)
+            };
+            if is_loose(from) || is_loose(to) {
+                let text = format!("Net Antennae: {}", self.name(piece.object));
+                self.add(Level::Error, text, vec![piece.object]);
+            }
+        }
+    }
+}
+
+/// Leaves out what is too much to list, and says so.
+pub(super) fn shorten(found: Vec<Violation>) -> Vec<Violation> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut kept = Vec::new();
+    for violation in found {
+        let kind = violation
+            .text
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        let count = counts.entry(kind.clone()).or_default();
+        *count += 1;
+        if *count <= MOST {
+            kept.push(violation);
+        }
+    }
+    let mut counts: Vec<_> = counts.into_iter().filter(|(_, n)| *n > MOST).collect();
+    counts.sort();
+    for (kind, count) in counts {
+        kept.push(Violation {
+            level: Level::Error,
+            text: format!("{kind}: {} more", count - MOST),
+            path: None,
+            objects: Vec::new(),
+        });
+    }
+    kept
+}

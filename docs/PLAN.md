@@ -338,7 +338,13 @@ saved-file checks.
   pads, vias, tracks and arcs.
 - **Connection lines:** drawn for whatever isn't routed. The finished sample boards have none, and
   one that was given up half way has 411.
-- **Not yet:** updating the schematic from the board, component classes and rooms from sheets,
+- **Rule check:** clearance, shorts, unrouted nets, widths, hole sizes, annular rings, hole to hole
+  and antennas, by the board's own rules, priorities and scope expressions. It finds every violation
+  of these kinds that Altium stored in the samples, more than 300 in all, and nothing else where
+  Altium had checked. It takes at most 85 ms.
+- **Not yet:** a rule editor, the other kinds of rule (silkscreen, solder mask, lengths,
+  differential pairs, component spacing), checking while editing, updating the schematic from the
+  board, component classes and rooms from sheets,
   angles between quarter turns, layer stack, board shape, copying components, and swapping paired
   mechanical layers when flipping.
 

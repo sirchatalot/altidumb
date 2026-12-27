@@ -1,0 +1,322 @@
+//! Design rules and what they apply to.
+
+use std::collections::{HashMap, HashSet};
+
+/// A design rule. Its fields keep the names they have in files.
+#[derive(Debug, Clone)]
+pub(super) struct Rule {
+    pub kind: String,
+    pub name: String,
+    /// 1 comes first.
+    pub priority: i32,
+    pub scopes: [Query; 2],
+    fields: HashMap<String, String>,
+}
+
+/// An expression that says what a rule applies to, such as `InNet('GND') And Not IsVia`.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Query {
+    All,
+    Is(&'static str),
+    In(&'static str, String),
+    Pins(std::cmp::Ordering, usize),
+    Not(Box<Query>),
+    And(Vec<Query>),
+    Or(Vec<Query>),
+    /// Something that isn't understood, which applies to nothing.
+    Unknown(String),
+}
+
+/// What queries can ask about an object.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Subject {
+    pub kind: &'static str,
+    pub net: String,
+    pub component: String,
+    pub footprint: String,
+    /// How many pads its component has.
+    pub pins: usize,
+    pub layer: String,
+    pub poured: bool,
+    pub stitching: bool,
+}
+
+/// The members of classes, by kind (`0` for nets, `1` for components) and name.
+#[derive(Debug, Default)]
+pub(super) struct Classes(pub HashMap<(i32, String), HashSet<String>>);
+
+const NETS: i32 = 0;
+const COMPONENTS: i32 = 1;
+
+impl Classes {
+    fn has(&self, kind: i32, class: &str, member: &str) -> bool {
+        let members = self.0.get(&(kind, class.to_uppercase()));
+        !member.is_empty() && members.is_some_and(|m| m.contains(&member.to_uppercase()))
+    }
+}
+
+/// Queries without a name in brackets, by their lower case spelling.
+const FLAGS: [(&str, &str); 14] = [
+    ("isvia", "Via"),
+    ("ispad", "Pad"),
+    ("istrack", "Track"),
+    ("isarc", "Arc"),
+    ("isfill", "Fill"),
+    ("isregion", "Region"),
+    ("ispoly", "Polygon"),
+    ("ispolygon", "Polygon"),
+    ("inpoly", "Polygon"),
+    ("inpolygon", "Polygon"),
+    ("isstitchingvia", "Stitching"),
+    ("incomponent", "Component"),
+    ("innet", "Net"),
+    ("iscomponent", "Component"),
+];
+
+const NAMED: [(&str, &str); 6] = [
+    ("innet", "Net"),
+    ("innetclass", "NetClass"),
+    ("incomponent", "Component"),
+    ("incomponentclass", "ComponentClass"),
+    ("hasfootprint", "Footprint"),
+    ("onlayer", "Layer"),
+];
+
+impl Query {
+    pub fn parse(text: &str) -> Self {
+        let tokens = tokens(text);
+        let mut rest = tokens.as_slice();
+        if rest.is_empty() {
+            return Self::All;
+        }
+        let query = any(&mut rest);
+        match (query, rest) {
+            (Some(query), []) => query,
+            _ => Self::Unknown(text.to_owned()),
+        }
+    }
+
+    /// The parts of it that aren't understood.
+    pub fn unknown(&self) -> Option<&str> {
+        match self {
+            Self::Unknown(text) => Some(text),
+            Self::Not(inner) => inner.unknown(),
+            Self::And(all) | Self::Or(all) => all.iter().find_map(Self::unknown),
+            _ => None,
+        }
+    }
+
+    pub fn fits(&self, subject: &Subject, classes: &Classes) -> bool {
+        let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+        match self {
+            Self::All => true,
+            Self::Is("Polygon") => subject.poured,
+            Self::Is("Stitching") => subject.stitching,
+            Self::Is("Component") => !subject.component.is_empty(),
+            Self::Is("Net") => !subject.net.is_empty(),
+            Self::Is(kind) => subject.kind == *kind,
+            Self::In("Net", name) => same(&subject.net, name),
+            Self::In("Component", name) => same(&subject.component, name),
+            Self::In("Footprint", name) => same(&subject.footprint, name),
+            Self::In("Layer", name) => same(&subject.layer, name),
+            Self::In("NetClass", class) => {
+                same(class, "All Nets") && !subject.net.is_empty()
+                    || classes.has(NETS, class, &subject.net)
+            }
+            Self::In("ComponentClass", class) => {
+                let all = same(class, "All Components") && !subject.component.is_empty();
+                all || classes.has(COMPONENTS, class, &subject.component)
+            }
+            Self::Pins(order, count) => subject.pins > 0 && subject.pins.cmp(count) == *order,
+            Self::Not(inner) => inner.unknown().is_none() && !inner.fits(subject, classes),
+            Self::And(all) => all.iter().all(|q| q.fits(subject, classes)),
+            Self::Or(all) => all.iter().any(|q| q.fits(subject, classes)),
+            Self::In(..) | Self::Unknown(_) => false,
+        }
+    }
+}
+
+fn tokens(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = text.trim_start();
+    while let Some(first) = rest.chars().next() {
+        let end = match first {
+            '\'' => rest[1..].find('\'').map_or(rest.len(), |i| i + 2),
+            c if c.is_alphanumeric() || c == '_' => rest
+                .find(|c: char| !c.is_alphanumeric() && c != '_')
+                .unwrap_or(rest.len()),
+            c => c.len_utf8(),
+        };
+        found.push(rest[..end].to_owned());
+        rest = rest[end..].trim_start();
+    }
+    found
+}
+
+fn is_word(rest: &[String], words: [&str; 2]) -> bool {
+    rest.first()
+        .is_some_and(|t| words.iter().any(|w| t.eq_ignore_ascii_case(w)))
+}
+
+fn any(rest: &mut &[String]) -> Option<Query> {
+    let mut parts = vec![every(rest)?];
+    while is_word(rest, ["or", "|"]) {
+        *rest = &rest[1..];
+        if is_word(rest, ["|", "|"]) {
+            *rest = &rest[1..];
+        }
+        parts.push(every(rest)?);
+    }
+    Some(if parts.len() == 1 {
+        parts.remove(0)
+    } else {
+        Query::Or(parts)
+    })
+}
+
+fn every(rest: &mut &[String]) -> Option<Query> {
+    let mut parts = vec![one(rest)?];
+    while is_word(rest, ["and", "&"]) {
+        *rest = &rest[1..];
+        if is_word(rest, ["&", "&"]) {
+            *rest = &rest[1..];
+        }
+        parts.push(one(rest)?);
+    }
+    Some(if parts.len() == 1 {
+        parts.remove(0)
+    } else {
+        Query::And(parts)
+    })
+}
+
+fn one(rest: &mut &[String]) -> Option<Query> {
+    let (first, after) = rest.split_first()?;
+    *rest = after;
+    let word = first.to_lowercase();
+    if word == "not" {
+        return Some(Query::Not(Box::new(one(rest)?)));
+    }
+    if word == "(" {
+        let inner = any(rest)?;
+        let (close, after) = rest.split_first()?;
+        *rest = after;
+        return (close == ")").then_some(inner);
+    }
+    if word == "all" {
+        return Some(Query::All);
+    }
+    if word == "comppincount" {
+        let (order, after) = rest.split_first()?;
+        let (number, after) = after.split_first()?;
+        *rest = after;
+        let order = match order.as_str() {
+            "<" => std::cmp::Ordering::Less,
+            ">" => std::cmp::Ordering::Greater,
+            "=" => std::cmp::Ordering::Equal,
+            _ => return None,
+        };
+        return Some(Query::Pins(order, number.parse().ok()?));
+    }
+    if let [open, name, close, after @ ..] = rest
+        && open == "("
+        && close == ")"
+        && let Some(name) = name.strip_prefix('\'').and_then(|n| n.strip_suffix('\''))
+    {
+        *rest = after;
+        let known = NAMED.iter().find(|(query, _)| *query == word);
+        return Some(match known {
+            Some((_, about)) => Query::In(about, name.to_owned()),
+            None => Query::Unknown(format!("{first}('{name}')")),
+        });
+    }
+    let known = FLAGS.iter().find(|(query, _)| *query == word);
+    Some(match known {
+        Some((_, about)) => Query::Is(about),
+        None => Query::Unknown(first.clone()),
+    })
+}
+
+impl Rule {
+    pub fn read(kind: &str, fields: &[(String, String)]) -> Self {
+        let fields: HashMap<_, _> = fields.iter().cloned().collect();
+        let get = |key: &str| fields.get(key).map_or("", |v| v.as_str());
+        Self {
+            kind: kind.to_owned(),
+            name: get("NAME").to_owned(),
+            priority: get("PRIORITY").trim().parse().unwrap_or(1),
+            scopes: ["SCOPE1EXPRESSION", "SCOPE2EXPRESSION"].map(|k| Query::parse(get(k))),
+            fields,
+        }
+    }
+
+    /// A length in mils.
+    pub fn length(&self, key: &str) -> Option<f64> {
+        let text = self.fields.get(key)?.trim();
+        text.trim_end_matches("mil").parse().ok()
+    }
+
+    pub fn has(&self, key: &str) -> bool {
+        self.fields.contains_key(key)
+    }
+
+    pub fn flag(&self, key: &str) -> bool {
+        self.fields
+            .get(key)
+            .is_some_and(|v| v.eq_ignore_ascii_case("TRUE"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scopes_are_understood() {
+        let mut classes = Classes::default();
+        classes
+            .0
+            .insert((0, "PWR".into()), HashSet::from(["VCC".to_owned()]));
+        let via = Subject {
+            kind: "Via",
+            net: "GND".into(),
+            stitching: true,
+            ..Subject::default()
+        };
+        let pad = Subject {
+            kind: "Pad",
+            net: "vcc".into(),
+            component: "U8".into(),
+            pins: 4,
+            ..Subject::default()
+        };
+        for (text, on_via, on_pad) in [
+            ("All", true, true),
+            ("IsStitchingVia and InNet('GND')", true, false),
+            ("(IsVia and (Not IsStitchingVia)) Or IsPad", false, true),
+            ("InNetClass('PWR')", false, true),
+            ("(CompPinCount < 5)", false, true),
+            (
+                "InComponent('U8') and (IsPolygon or IsRegion)",
+                false,
+                false,
+            ),
+            ("Not InNet('GND')", false, true),
+            // Never the opposite of something that isn't understood.
+            ("Not SomethingNew", false, false),
+            (
+                "InPadClass('All Pads') And Not InComponent('J1')",
+                false,
+                false,
+            ),
+        ] {
+            let query = Query::parse(text);
+            assert_eq!(query.fits(&via, &classes), on_via, "{text}: {query:?}");
+            assert_eq!(query.fits(&pad, &classes), on_pad, "{text}: {query:?}");
+        }
+        assert_eq!(
+            Query::parse("IsVia And ("),
+            Query::Unknown("IsVia And (".into())
+        );
+    }
+}

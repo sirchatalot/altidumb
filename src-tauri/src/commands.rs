@@ -182,6 +182,17 @@ pub fn validate(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Violat
     Ok(check(&project.options, &netlist))
 }
 
+/// Checks a board against its design rules.
+#[tauri::command(async)]
+pub fn check_rules(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Violation>> {
+    let document = workspace.open(&path).map_err(text)?;
+    let mut found = document.pages.first().map(|p| p.check_rules());
+    for violation in found.iter_mut().flatten() {
+        violation.path = Some(path.clone());
+    }
+    Ok(found.unwrap_or_default())
+}
+
 #[derive(Serialize)]
 pub struct Annotated {
     path: PathBuf,

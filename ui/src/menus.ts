@@ -363,7 +363,7 @@ const toolsSheet = menu(
 
 const toolsBoard = menu(
   "&Tools",
-  item("&Design Rule Check..."),
+  item("&Design Rule Check...", "tools.ruleCheck"),
   item("Reset Error &Markers"),
   item("&Browse Violations"),
   "-",

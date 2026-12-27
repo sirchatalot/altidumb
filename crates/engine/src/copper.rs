@@ -77,6 +77,24 @@ impl Outline {
         }
     }
 
+    /// A turned rectangle without its corners.
+    pub fn cut(center: At, size: At, degrees: f64, cut: f64) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (x, y) = (size[0] / 2.0, size[1] / 2.0);
+        let corners = [
+            [x - cut, y],
+            [cut - x, y],
+            [-x, y - cut],
+            [-x, cut - y],
+            [cut - x, -y],
+            [x - cut, -y],
+            [x, cut - y],
+            [x, y - cut],
+        ];
+        let place = |[x, y]: At| [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos];
+        Self::area(corners.map(place).to_vec(), Vec::new())
+    }
+
     pub fn bounds(&self) -> [f64; 4] {
         let r = self.radius;
         let start = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
