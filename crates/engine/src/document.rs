@@ -93,6 +93,16 @@ pub struct Zone {
 pub trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
 
+    /// Finds a way for a track.
+    fn route(&self, _: &Page, _: &crate::Request) -> crate::Route {
+        crate::Route::default()
+    }
+
+    /// What the rules prefer for new tracks and vias.
+    fn sizes_for(&self, _: &Page, _: &str, _: i32) -> Option<crate::Sizes> {
+        None
+    }
+
     /// What a board's design rules don't allow.
     fn check_rules(&self, _: &Page) -> Vec<crate::Violation> {
         Vec::new()
@@ -314,6 +324,16 @@ impl Page {
         let all = self.objects.iter().enumerate();
         let of_kind = all.filter(|(_, o)| o.kind == kind).map(|(i, _)| i as u32);
         of_kind.filter(|&o| wanted.is_empty() || fits(o)).collect()
+    }
+
+    /// Finds a way for a track on a board.
+    pub fn route(&self, request: &crate::Request) -> crate::Route {
+        self.content.route(self, request)
+    }
+
+    /// What a board's rules prefer for new tracks and vias of a net.
+    pub fn sizes_for(&self, net: &str, layer: i32) -> Option<crate::Sizes> {
+        self.content.sizes_for(self, net, layer)
     }
 
     /// Checks a board against its design rules.

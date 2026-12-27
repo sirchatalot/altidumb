@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use altium::pcb::Document;
 use altium::{Coord, PadHoleType};
 
+use super::route::{Sizes, ViaSize};
 use super::rules::{Classes, Rule, Subject};
 use super::{Board, Item};
 use crate::check::Violation;
@@ -27,7 +28,7 @@ pub(super) struct Design {
 const NET_TIES: [i32; 2] = [3, 4];
 
 /// Rounding in files shouldn't make a violation.
-const SLACK: f64 = 0.002;
+pub(super) const SLACK: f64 = 0.002;
 /// The same for curves, which are made of short lines.
 const CURVE_SLACK: f64 = 0.05;
 
@@ -91,20 +92,15 @@ struct Hole {
     bounds: [f64; 4],
 }
 
-struct Check<'a> {
+pub(super) struct Check<'a> {
     board: &'a Board,
-    page: &'a Page,
+    pub page: &'a Page,
     subjects: HashMap<u32, Subject>,
     found: Vec<Violation>,
 }
 
 pub(super) fn check(board: &Board, page: &Page) -> Vec<Violation> {
-    let mut check = Check {
-        board,
-        page,
-        subjects: HashMap::new(),
-        found: Vec::new(),
-    };
+    let mut check = Check::new(board, page);
     let pieces = page.copper();
     let index = Index::new(&pieces);
     check.clearance(&pieces, &index);
@@ -131,6 +127,66 @@ fn mil(value: f64) -> String {
 }
 
 impl<'a> Check<'a> {
+    pub fn new(board: &'a Board, page: &'a Page) -> Self {
+        Self {
+            board,
+            page,
+            subjects: HashMap::new(),
+            found: Vec::new(),
+        }
+    }
+
+    pub fn layer_name(&self, layer: i32) -> String {
+        self.board.info.name(layer)
+    }
+
+    /// The clearance that something new has to keep to an object.
+    pub fn clearance_from(&self, new: &Subject, object: u32) -> f64 {
+        let design = &self.board.design;
+        let (own, classes) = (self.describe(object), &design.classes);
+        let mut rules = design.rules.iter().filter(|r| r.kind == "Clearance");
+        let rule = rules.find(|r| {
+            let [first, second] = &r.scopes;
+            first.fits(new, classes) && second.fits(&own, classes)
+                || first.fits(&own, classes) && second.fits(new, classes)
+        });
+        rule.and_then(|r| r.length("GAP")).unwrap_or(0.0)
+    }
+
+    /// The sizes that rules prefer for new tracks and vias of a net.
+    pub fn sizes_for(&self, net: &str, layer: i32) -> Sizes {
+        let design = &self.board.design;
+        let find = |kind: &str, subject: &Subject| {
+            let mut rules = design.rules.iter().filter(|r| r.kind == kind);
+            rules.find(|r| r.scopes[0].fits(subject, &design.classes))
+        };
+        let subject = |kind, layer| Subject {
+            kind,
+            net: net.to_owned(),
+            layer: self.layer_name(layer),
+            ..Subject::default()
+        };
+        let width = find("Width", &subject("Track", layer));
+        let own = match layer {
+            layers::TOP => "TOPLAYER".to_owned(),
+            layers::BOTTOM => "BOTTOMLAYER".to_owned(),
+            _ => format!("MIDLAYER{}", layer - 1),
+        };
+        let width = width.and_then(|r| {
+            let own = r.length(&format!("{own}_PREFWIDTH"));
+            own.or_else(|| r.length("PREFEREDWIDTH"))
+        });
+        let via = find("RoutingVias", &subject("Via", layers::MULTI));
+        let size = |key: &str| via.and_then(|r| r.length(key)).filter(|v| *v > 0.0);
+        Sizes {
+            width: width.filter(|w| *w > 0.0).unwrap_or(10.0),
+            via: ViaSize {
+                diameter: size("WIDTH").unwrap_or(50.0),
+                hole: size("HOLEWIDTH").unwrap_or(28.0),
+            },
+        }
+    }
+
     fn add(&mut self, level: Level, text: String, objects: Vec<u32>) {
         self.found.push(Violation {
             level,
@@ -219,7 +275,7 @@ impl<'a> Check<'a> {
     }
 
     /// The largest value that rules of a kind have, to know how far to look.
-    fn largest(&self, kind: &str, field: &str) -> f64 {
+    pub fn largest(&self, kind: &str, field: &str) -> f64 {
         let rules = self.board.design.rules.iter().filter(|r| r.kind == kind);
         rules.filter_map(|r| r.length(field)).fold(0.0, f64::max)
     }

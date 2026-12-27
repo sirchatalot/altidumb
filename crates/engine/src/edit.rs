@@ -62,6 +62,10 @@ pub enum Edit {
     Synchronize {
         changes: Vec<crate::pcb::Change>,
     },
+    /// Adds tracks along the way that is found for them, and a via if there is room for it.
+    Route {
+        request: crate::Request,
+    },
     /// Gives parts on a sheet other designators.
     Annotate {
         /// Records of designators with their new texts.
@@ -135,6 +139,7 @@ impl Edit {
         match self {
             Self::Set { .. } => "Change Properties",
             Self::Annotate { .. } => "Annotate",
+            Self::Route { .. } => "Interactive Routing",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Reshape { .. } => "Reshape",

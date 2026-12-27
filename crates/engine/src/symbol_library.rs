@@ -304,7 +304,9 @@ impl Format for Symbols {
             | Edit::PlacePart { .. }
             | Edit::RemoveComponent
             | Edit::Rename { .. } => Vec::new(),
-            Edit::Annotate { .. } | Edit::Synchronize { .. } => return Err(Fault::ReadOnly),
+            Edit::Annotate { .. } | Edit::Synchronize { .. } | Edit::Route { .. } => {
+                return Err(Fault::ReadOnly);
+            }
         };
         Ok((part, select))
     }

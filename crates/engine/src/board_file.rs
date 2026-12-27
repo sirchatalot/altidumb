@@ -101,10 +101,52 @@ impl BoardFile {
                 }
                 board.add(things)?
             }
+            Edit::Route { request } => {
+                let things = routed(board, &self.page, request)?;
+                board.add(things)?
+            }
             Edit::Synchronize { changes } => board.synchronize(changes, &clipboard.footprints)?,
             _ => return Err(Fault::ReadOnly),
         })
     }
+}
+
+/// Makes the tracks and the via of a route.
+fn routed(board: &mut Board, page: &Page, request: &crate::Request) -> Outcomes<Vec<Thing>> {
+    use crate::Value;
+    let route = page.route(request);
+    let net = match &request.net {
+        Some(name) => board.net_named(name)?,
+        None => None,
+    };
+    let item = |kind, points: Vec<[f64; 2]>, fields: &[(&str, Value)]| NewItem {
+        kind,
+        points,
+        motions: Vec::new(),
+        fields: fields
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect(),
+    };
+    let mut things = Vec::new();
+    for side in route.points.windows(2) {
+        let fields = [
+            ("Layer", Value::Choice(request.layer)),
+            ("Width", Value::Length(request.width)),
+        ];
+        things.push(build(&item(ItemKind::Track, side.to_vec(), &fields))?);
+    }
+    if let (Some(size), true, Some(end)) = (request.via, route.via, route.points.last()) {
+        let fields = [
+            ("Diameter", Value::Length(size.diameter)),
+            ("HoleSize", Value::Length(size.hole)),
+        ];
+        things.push(build(&item(ItemKind::Via, vec![*end], &fields))?);
+    }
+    for thing in &mut things {
+        thing.set_links(net, None, None);
+    }
+    Ok(things)
 }
 
 /// Makes the objects of a new item, on the net that one of its fields names.

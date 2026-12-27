@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::sync::OnceLock;
 
 use altium::pcb::{
     Arc, Component, ComponentBody, Document, Fill, Library, Pad, Polygon, PolygonVertex, Region,
@@ -21,7 +22,10 @@ use crate::layers::{self, BoardLayers};
 use crate::{LayerInfo, Net, Object, Page, Section, pcb, stroke_font};
 
 mod drc;
+mod route;
 mod rules;
+
+pub use route::{Conflicts, Request, Route, Sizes, ViaSize};
 
 use drc::Design;
 
@@ -1031,8 +1035,10 @@ impl Builder {
             objects: self.objects,
             nets: members,
             content: Box::new(Board {
+                obstacles: OnceLock::new(),
                 design: self.design,
                 own_nets: self.own_nets,
+                connections: connections(&parts),
                 parts,
                 items: self.items,
                 info,
@@ -1175,6 +1181,64 @@ fn copper_of(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
                 }
             }
             Item::Component(_) | Item::Text(_) | Item::Body(_) => {}
+        }
+    }
+    pieces
+}
+
+/// Where new tracks can start or end, for attracting the pointer.
+fn connections(parts: &Parts) -> Vec<(Vec<[f64; 2]>, bool)> {
+    let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let is_copper = |layer: i32| (layers::TOP..=layers::BOTTOM).contains(&layer);
+    let pads = parts.pads.iter().map(|p| (vec![at(p.location)], false));
+    let vias = parts.vias.iter().map(|v| (vec![at(v.location)], false));
+    let tracks = parts.tracks.iter().filter(|t| is_copper(t.layer));
+    let tracks = tracks.map(|t| (vec![at(t.start), at(t.end)], true));
+    pads.chain(vias).chain(tracks).collect()
+}
+
+/// Areas that no track may enter, as copper without a net.
+fn keepouts(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
+    const KEEP_OUT: i32 = 56;
+    let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let on = |layer: i32, is_keepout: bool| match layer {
+        KEEP_OUT => u32::MAX,
+        layers::TOP..=layers::BOTTOM if is_keepout => 1u32 << (layer - layers::TOP),
+        _ => 0,
+    };
+    let mut pieces = Vec::new();
+    for (number, (item, object)) in items.iter().zip(objects).enumerate() {
+        let (layers, outline) = match *item {
+            Item::Track(i) => {
+                let track = &parts.tracks[i];
+                let ends = vec![at(track.start), at(track.end)];
+                let outline = Outline::line(ends, track.width.to_mils());
+                (on(track.layer, track.is_keepout), outline)
+            }
+            Item::Arc(i) => {
+                let arc = &parts.arcs[i];
+                let (center, radius) = (mils(arc.center), arc.radius.to_mils());
+                let points = arc_points(center, radius, arc.start_angle, arc.end_angle);
+                let points = points.into_iter().map(|p| p.map(f64::from)).collect();
+                let outline = Outline::line(points, arc.width.to_mils());
+                (on(arc.layer, arc.is_keepout), outline)
+            }
+            Item::Region(i) => {
+                let region = &parts.regions[i];
+                let points = region.outline.iter().map(|p| at(*p)).collect();
+                let layers = on(region.layer, region.is_keepout);
+                (layers, Outline::area(points, Vec::new()))
+            }
+            _ => continue,
+        };
+        if layers != 0 && object.record.is_some() && !outline.points.is_empty() {
+            pieces.push(Copper::new(
+                number as u32,
+                None,
+                layers,
+                outline,
+                Vec::new(),
+            ));
         }
     }
     pieces
@@ -1404,8 +1468,12 @@ impl Nets<'_> {
 }
 
 struct Board {
+    /// Everything a new track has to keep away from, once it was needed.
+    obstacles: OnceLock<(Vec<Copper>, copper::Index)>,
     design: Design,
     own_nets: usize,
+    /// Where tracks can connect: the middle of pads and vias, and along tracks.
+    connections: Vec<(Vec<[f64; 2]>, bool)>,
     parts: Parts,
     items: Vec<Item>,
     info: BoardLayers,
@@ -1413,6 +1481,24 @@ struct Board {
 }
 
 impl PageContent for Board {
+    fn route(&self, page: &Page, request: &Request) -> Route {
+        let (pieces, index) = self.obstacles.get_or_init(|| {
+            let mut pieces = copper_of(&self.parts, &self.items, &page.objects);
+            pieces.extend(keepouts(&self.parts, &self.items, &page.objects));
+            let index = copper::Index::new(&pieces);
+            (pieces, index)
+        });
+        route::route(&drc::Check::new(self, page), pieces, index, request)
+    }
+
+    fn sizes_for(&self, page: &Page, net: &str, layer: i32) -> Option<Sizes> {
+        Some(drc::Check::new(self, page).sizes_for(net, layer))
+    }
+
+    fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
+        &self.connections
+    }
+
     fn check_rules(&self, page: &Page) -> Vec<Violation> {
         drc::shorten(drc::check(self, page))
     }
