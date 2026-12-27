@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "tauri": "tauri",
-    "bench": "tauri build --no-bundle && ALTIDUMB_BENCH=1 ./target/release/altidumb"
+    "bench": "tauri build --no-bundle && ALTIDUMB_BENCH=1 ./target/release/altidumb",
+    "dev:browser": "cargo run -p altidumb --example bridge & vite; kill %1",
+    "test": "node --test ui/test/*.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

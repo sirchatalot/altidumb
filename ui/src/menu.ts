@@ -1,0 +1,162 @@
+// Which menus are open, and what typing does to them.
+//
+// Pressing P, W quickly has to work even before the P menu has been drawn, so this doesn't depend
+// on what is on the screen.
+
+import { active } from "./app";
+import { isEnabled, run } from "./commands";
+import { keyName } from "./keys";
+import { shortcut } from "./keymap";
+import { bars, letterOf, popups, type Entry, type Item, type MenuSet } from "./menus";
+import { Signal } from "./signal";
+
+export interface OpenMenu {
+  items: Entry[];
+  /** Where the menu's corner goes. Null if it hangs from the menu bar. */
+  at: { x: number; y: number } | null;
+  /** For a menu from the bar, which one. */
+  bar: number | null;
+  /** The chosen item at each level. Every one but the last has its submenu open. */
+  path: number[];
+}
+
+export const openMenu = new Signal<OpenMenu | null>(null);
+
+const lastPointer = { x: 200, y: 200 };
+window.addEventListener("pointermove", (event) => {
+  lastPointer.x = event.clientX;
+  lastPointer.y = event.clientY;
+});
+
+export function menuSet(): MenuSet {
+  const space = active.value;
+  if (!space) return "none";
+  if (space.kind === "schematic") return "sch";
+  if (space.kind === "board") return "pcb";
+  return space.editor === "sch" ? "schlib" : "pcblib";
+}
+
+export function openFromBar(index: number) {
+  const { items } = bars[menuSet()][index];
+  openMenu.value = { items: items ?? [], at: null, bar: index, path: [-1] };
+}
+
+export function openAt(items: Entry[], at: { x: number; y: number }) {
+  openMenu.value = { items, at, bar: null, path: [-1] };
+}
+
+export function closeMenu() {
+  openMenu.value = null;
+}
+
+/** The items of the innermost open menu. */
+function innermost(menu: OpenMenu): Entry[] {
+  return menu.path.slice(0, -1).reduce<Entry[]>((items, index) => {
+    const item = items[index];
+    return item === "-" ? [] : (item.items ?? []);
+  }, menu.items);
+}
+
+/** Points at an item, opening its submenu if it has one. */
+export function point(menu: OpenMenu, level: number, index: number, items: Entry[]) {
+  const item = items[index];
+  const path = [...menu.path.slice(0, level), index];
+  if (item !== "-" && item.items?.length) path.push(-1);
+  openMenu.value = { ...menu, path };
+}
+
+export function choose(item: Item) {
+  if (item.items) return;
+  if (!isEnabled(item.command)) return;
+  closeMenu();
+  run(item.command!);
+}
+
+/** Handles a key while a menu is open. */
+function menuKey(menu: OpenMenu, key: string) {
+  const items = innermost(menu);
+  const level = menu.path.length - 1;
+  const at = menu.path[level];
+  const step = (by: 1 | -1) => {
+    for (let i = 1, next = at; i <= items.length; i++) {
+      next = (next + by + items.length) % items.length;
+      if (items[next] !== "-") {
+        openMenu.value = { ...menu, path: [...menu.path.slice(0, level), next] };
+        return;
+      }
+    }
+  };
+  const open = (index: number) => {
+    const item = items[index];
+    if (!item || item === "-") return;
+    if (item.items?.length) point(menu, level, index, items);
+    else if (isEnabled(item.command)) choose(item);
+    else closeMenu();
+  };
+  switch (key) {
+    case "Esc":
+      if (level === 0) closeMenu();
+      else openMenu.value = { ...menu, path: menu.path.slice(0, level) };
+      return;
+    case "Up":
+      return step(-1);
+    case "Down":
+      return step(1);
+    case "Enter":
+      return open(at);
+    case "Right":
+    case "Left": {
+      const item = items[at];
+      if (key === "Right" && item && item !== "-" && item.items) return open(at);
+      if (key === "Left" && level > 0) {
+        openMenu.value = { ...menu, path: menu.path.slice(0, level) };
+        return;
+      }
+      if (menu.bar === null) return;
+      const count = bars[menuSet()].length;
+      return openFromBar((menu.bar + (key === "Right" ? 1 : -1) + count) % count);
+    }
+    default: {
+      const index = items.findIndex((item) => item !== "-" && letterOf(item) === key);
+      if (index >= 0) open(index);
+    }
+  }
+}
+
+function isTyping(event: KeyboardEvent): boolean {
+  const target = event.target;
+  return target instanceof HTMLElement && target.closest("input, textarea, select, dialog") !== null;
+}
+
+export function handleKey(event: KeyboardEvent) {
+  if (isTyping(event)) return;
+  const key = keyName(event);
+  if (key === null) return;
+
+  if (openMenu.value) {
+    event.preventDefault();
+    menuKey(openMenu.value, key.replace(/^(Shift|Alt)\+/, ""));
+    return;
+  }
+  const space = active.value;
+  if (key === "Esc") {
+    space?.cancelPick();
+    return;
+  }
+  const editor = space?.editor ?? "sch";
+  const command = shortcut(key, editor);
+  if (command) {
+    event.preventDefault();
+    if (isEnabled(command)) run(command);
+    return;
+  }
+  // A letter alone opens a menu at the pointer. With Alt it always means the menu bar.
+  const letter = key.replace(/^Alt\+/, "");
+  if (!/^[A-Z]$/.test(letter)) return;
+  const popup = space && letter === key ? popups(editor)[letter] : undefined;
+  const items = popup ?? bars[menuSet()].find((menu) => letterOf(menu) === letter)?.items;
+  if (items) {
+    event.preventDefault();
+    openAt(items, { ...lastPointer });
+  }
+}

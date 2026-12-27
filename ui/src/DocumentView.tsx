@@ -1,0 +1,133 @@
+import type { DockviewPanelApi } from "dockview-react";
+import { useEffect, useRef, useState } from "react";
+import type { LayerInfo } from "./api";
+import { active, attempt, documents, showPanel, spaceFor } from "./app";
+import { openAt } from "./menu";
+import { contextMenu } from "./menus";
+import type { Space } from "./space";
+import { length } from "./units";
+
+/** A document's tab: its design space, and for boards the layer tabs below it. */
+export function DocumentView({ path, panel }: { path: string; panel: DockviewPanelApi }) {
+  const document = documents.use().find((d) => d.path === path);
+  const page = document?.page.use() ?? 0;
+  const [space, setSpace] = useState<Space | null>(null);
+  const [visible, setVisible] = useState(panel.isVisible);
+  const [current, setCurrent] = useState(panel.isActive);
+
+  useEffect(() => {
+    const watching = [
+      panel.onDidVisibilityChange((event) => setVisible(event.isVisible)),
+      panel.onDidActiveChange((event) => setCurrent(event.isActive)),
+    ];
+    return () => watching.forEach((w) => w.dispose());
+  }, [panel]);
+
+  useEffect(() => {
+    if (!document || document.info.pages.length === 0) return;
+    let wanted = true;
+    const opening = spaceFor({ path, page }, document.info.kind).then((opened) => {
+      if (wanted) setSpace(opened);
+    });
+    attempt(opening, document.name);
+    return () => {
+      wanted = false;
+    };
+  }, [document, path, page]);
+
+  // Panels such as Projects can be active too, which doesn't change what is being worked on.
+  useEffect(() => {
+    if (space && current && visible) active.value = space;
+  }, [space, current, visible]);
+
+  if (document && document.info.pages.length === 0) {
+    return <p className="empty">This library has no components.</p>;
+  }
+  if (!space) return <p className="empty">Opening</p>;
+  return (
+    <div className="document">
+      {visible && <Canvas key={`${path}:${space.place.page}`} space={space} />}
+      {space.editor === "pcb" && <LayerTabs space={space} />}
+    </div>
+  );
+}
+
+function Canvas({ space }: { space: Space }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    space.onOpen = () => showPanel("properties");
+    space.onMenu = (at) => openAt(contextMenu(space.editor), at);
+    return space.attach(canvas.current!);
+  }, [space]);
+  const choosing = space.prompt.use() !== null;
+  return (
+    <div className="canvas">
+      <canvas
+        ref={canvas}
+        tabIndex={0}
+        className={choosing ? "choosing" : ""}
+        onPointerDown={() => (active.value = space)}
+      />
+      {space.editor === "pcb" && <HeadsUp space={space} />}
+      <Filter space={space} />
+    </div>
+  );
+}
+
+/** Altium's heads-up display: the position, how far it is from the last click, and what is there. */
+function HeadsUp({ space }: { space: Space }) {
+  const at = space.pointer.use();
+  const units = space.units.use();
+  const hover = space.hover.use();
+  space.version.use();
+  const [x, y] = space.toUser(at);
+  const layer = space.layers.find((l) => l.id === space.currentLayer);
+  return (
+    <div className="heads-up">
+      <div className="place">
+        <span>x: {length(x, units)}</span>
+        <span>dx: {length(at[0] - space.mark[0], units)}</span>
+        <span>y: {length(y, units)}</span>
+        <span>dy: {length(at[1] - space.mark[1], units)}</span>
+      </div>
+      <div>{layer?.name}</div>
+      {hover.slice(0, 3).map((o) => (
+        <div key={o.object} className="found">
+          {o.kind} {o.net && o.kind !== "Pad" ? "" : o.name} {o.net && `(${o.net})`}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Filter({ space }: { space: Space }) {
+  const highlight = space.highlight.use();
+  if (!highlight) return null;
+  return (
+    <button className="filter" onClick={() => space.setHighlight(null)} title="Shift+C">
+      {highlight.name} &times;
+    </button>
+  );
+}
+
+const css = ([r, g, b]: LayerInfo["color"]) => `rgb(${r} ${g} ${b})`;
+
+function LayerTabs({ space }: { space: Space }) {
+  space.version.use();
+  return (
+    <div className="layer-tabs" role="tablist">
+      {space.tabLayers().map((layer) => (
+        <button
+          key={layer.id}
+          role="tab"
+          aria-selected={layer.id === space.currentLayer}
+          onClick={() => space.setLayer(layer.id)}
+          onDoubleClick={() => showPanel("layers")}
+        >
+          <i style={{ background: css(layer.color) }} />
+          {layer.name}
+        </button>
+      ))}
+    </div>
+  );
+}

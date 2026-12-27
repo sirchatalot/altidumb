@@ -3,8 +3,6 @@
 //!
 //! It answers only this computer, and only pages from the development server.
 
-use std::io::Read;
-
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
 use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
 use tauri::webview::InvokeRequest;

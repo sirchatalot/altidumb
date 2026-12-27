@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { keyName } from "../src/keys.ts";
+import { keysFor, shortcut } from "../src/keymap.ts";
+import { bars, contextMenu, letterOf, popups, type Entry } from "../src/menus.ts";
+import { length, parseLength } from "../src/units.ts";
+
+type Press = Partial<KeyboardEvent> & { key: string };
+const press = (event: Press) => keyName({ code: "", ...event } as KeyboardEvent);
+
+const menus: [string, Entry[]][] = [
+  ...Object.entries(bars),
+  ...(["sch", "pcb"] as const).flatMap((editor) => [
+    ...Object.entries(popups(editor)).map(([letter, items]): [string, Entry[]] => {
+      return [`${editor} popup ${letter}`, items];
+    }),
+    [`${editor} context menu`, contextMenu(editor)] as [string, Entry[]],
+  ]),
+];
+
+/** Calls `visit` for each menu and submenu. */
+function walk(name: string, items: Entry[], visit: (name: string, items: Entry[]) => void) {
+  visit(name, items);
+  for (const item of items) {
+    if (item !== "-" && item.items) walk(`${name} > ${item.label}`, item.items, visit);
+  }
+}
+
+test("no two items of a menu share a letter", () => {
+  const clashes: string[] = [];
+  for (const [name, items] of menus) {
+    walk(name, items, (menu, entries) => {
+      const seen = new Map<string, string>();
+      for (const item of entries) {
+        if (item === "-" || !letterOf(item)) continue;
+        const letter = letterOf(item);
+        if (seen.has(letter)) clashes.push(`${menu}: ${seen.get(letter)} and ${item.label}`);
+        seen.set(letter, item.label);
+      }
+    });
+  }
+  assert.deepEqual([...new Set(clashes)], []);
+});
+
+test("menus and shortcuts only name commands that exist", () => {
+  const source = readFileSync(new URL("../src/commands.tsx", import.meta.url), "utf8");
+  const known = new Set([...source.matchAll(/^ {2}"([\w.]+)": \{/gm)].map((m) => m[1]));
+  assert.ok(known.size > 30);
+  const exists = (command: string) => command.startsWith("panel.") || known.has(command);
+  for (const [name, items] of menus) {
+    walk(name, items, (menu, entries) => {
+      for (const item of entries) {
+        if (item !== "-" && item.command) assert.ok(exists(item.command), `${menu}: ${item.command}`);
+      }
+    });
+  }
+  const keymap = readFileSync(new URL("../src/keymap.ts", import.meta.url), "utf8");
+  for (const [, command] of keymap.matchAll(/^ {2}\["[^"]+", "([\w.]+)"/gm)) {
+    assert.ok(exists(command), command);
+  }
+});
+
+test("the sequences Altium documents lead to the right command", () => {
+  const follow = (editor: "sch" | "pcb", letters: string) => {
+    let items: Entry[] | undefined;
+    let command: string | undefined;
+    for (const [index, letter] of [...letters].entries()) {
+      const popup = index === 0 ? popups(editor)[letter] : undefined;
+      if (popup) {
+        items = popup;
+        continue;
+      }
+      const from: Entry[] = index === 0 ? bars[editor] : (items ?? []);
+      const item = from.find((i) => i !== "-" && letterOf(i) === letter);
+      assert.ok(item && item !== "-", `${letters}: nothing for ${letter}`);
+      items = item.items;
+      command = item.command ?? item.label;
+    }
+    return command;
+  };
+  assert.equal(follow("sch", "VD"), "view.fit");
+  assert.equal(follow("sch", "VF"), "view.fitObjects");
+  assert.equal(follow("sch", "XA"), "select.none");
+  assert.equal(follow("sch", "PW"), "&Wire");
+  assert.equal(follow("sch", "PP"), "&Part...");
+  assert.equal(follow("sch", "EW"), "Break &Wire");
+  assert.equal(follow("sch", "MM"), "&Move");
+  assert.equal(follow("sch", "TP"), "&Preferences...");
+  assert.equal(follow("pcb", "VF"), "view.fit");
+  assert.equal(follow("pcb", "SY"), "select.layer");
+  assert.equal(follow("pcb", "PT"), "&Track");
+  assert.equal(follow("pcb", "PS"), "&String");
+  assert.equal(follow("pcb", "DR"), "&Rules...");
+  assert.equal(follow("pcb", "TD"), "&Design Rule Check...");
+  assert.equal(follow("pcb", "TM"), "Reset Error &Markers");
+  assert.equal(follow("pcb", "MM"), "&Move");
+  assert.equal(follow("pcb", "TP"), "&Preferences...");
+});
+
+test("key presses get Altium's names", () => {
+  assert.equal(press({ key: "v", code: "KeyV" }), "V");
+  assert.equal(press({ key: "S", code: "KeyS", shiftKey: true }), "Shift+S");
+  assert.equal(press({ key: "f", code: "KeyF", ctrlKey: true }), "Ctrl+F");
+  assert.equal(press({ key: "PageUp", ctrlKey: true }), "Ctrl+PgUp");
+  // Cmd works like Ctrl, except where macOS needs it.
+  assert.equal(press({ key: "f", code: "KeyF", metaKey: true }), "Ctrl+F");
+  assert.equal(press({ key: "q", code: "KeyQ", metaKey: true }), null);
+  // Option changes the letter, but not the key.
+  assert.equal(press({ key: "\u0192", code: "KeyF", altKey: true }), "Alt+F");
+  // The numeric keypad and the main keys both change layers.
+  assert.equal(press({ key: "+", code: "NumpadAdd" }), "+");
+  assert.equal(press({ key: "+", code: "Equal", shiftKey: true }), "+");
+  assert.equal(press({ key: "=", code: "Equal" }), "+");
+  assert.equal(press({ key: "*", code: "Digit8", shiftKey: true }), "*");
+  assert.equal(press({ key: "*", code: "NumpadMultiply", shiftKey: true }), "Shift+*");
+  assert.equal(press({ key: "Shift" }), null);
+});
+
+test("shortcuts depend on the editor", () => {
+  assert.equal(shortcut("Ctrl+F", "sch"), "edit.find");
+  assert.equal(shortcut("Ctrl+F", "pcb"), "view.flip");
+  assert.equal(shortcut("Q", "sch"), undefined);
+  assert.equal(keysFor("view.flip", "pcb"), "Ctrl+F");
+  assert.equal(keysFor("view.flip", "sch"), undefined);
+});
+
+test("lengths are read and written in either unit", () => {
+  assert.equal(length(100, "mil"), "100mil");
+  assert.equal(length(100, "mm"), "2.54mm");
+  assert.equal(length(-0.00001, "mil"), "0mil");
+  assert.equal(length(0, "mm"), "0mm");
+  assert.equal(parseLength("2.54mm", "mil"), 100);
+  assert.equal(parseLength("100", "mil"), 100);
+  assert.equal(parseLength("0.1in", "mm"), 100);
+  assert.equal(parseLength("ten", "mm"), null);
+});

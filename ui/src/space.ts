@@ -1,0 +1,604 @@
+// A design space: one page of a document, how it is being looked at, and what is selected.
+//
+// It outlives the canvas it is drawn on. Canvases come and go with their tabs, because browsers
+// allow only a few WebGL canvases at a time.
+
+import {
+  api,
+  type Description,
+  type Kind,
+  type LayerInfo,
+  type PageInfo,
+  type Place,
+  type Point,
+  type Rect,
+  type Summary,
+} from "./api";
+import { Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
+import { Signal } from "./signal";
+import type { Units } from "./units";
+
+export type SingleLayer = "off" | "gray" | "mono" | "hide";
+
+const MULTI_LAYER = 74;
+const BOTTOM = 32;
+const BOTTOM_LABELS = 84;
+/** Layers that stay on top of the current layer. */
+const ALWAYS_ABOVE = new Set([MULTI_LAYER, 81, 82, 83]);
+/** Pixels (of the page, not the screen) the pointer may move during a click. */
+const CLICK_SLACK = 4;
+/** How close to an object a click has to be, in the same pixels. */
+const REACH = 4;
+
+const YELLOW = [255, 255, 0, 255];
+const GREEN = [0, 160, 0, 255];
+const WHITE = [255, 255, 255, 255];
+
+interface Pick {
+  resolve: (at: Point | null) => void;
+  /** Lines to draw while choosing, given the pointer's position. */
+  preview?: (at: Point) => [Point, Point][];
+  /** Whether to draw a rectangle from this point to the pointer. */
+  corner?: Point;
+}
+
+export interface Highlight {
+  name: string;
+  objects: number[];
+}
+
+export class Space {
+  readonly editor: "sch" | "pcb";
+  /** Changes when anything the panels show has changed. */
+  readonly version = new Signal(0);
+  readonly selection = new Signal<Description | null>(null);
+  readonly highlight = new Signal<Highlight | null>(null);
+  readonly units: Signal<Units>;
+  readonly prompt = new Signal<string | null>(null);
+  readonly hover = new Signal<Summary[]>([]);
+  /** Position of the pointer relative to the scene's origin. */
+  readonly pointer = new Signal<Point>([0, 0]);
+  /** Where the pointer was last clicked, for the distances in the heads-up display. */
+  mark: Point = [0, 0];
+
+  layers: LayerInfo[];
+  currentLayer: number;
+  singleLayer: SingleLayer = "off";
+  gridShown = true;
+
+  private view: View = { x: 0, y: 0, scale: 1, mirrored: false };
+  private fitted = false;
+  private renderer: Renderer | null = null;
+  private drawQueued = false;
+  private selected: number[] = [];
+  private under: Summary[] = [];
+  private pick: Pick | null = null;
+  private band: { from: Point; to: Point } | null = null;
+  private overlayDrawn = false;
+  private hovering = false;
+
+  /** What to do about a double click, a click with the right button, and a click on a net. */
+  onOpen: () => void = () => {};
+  onMenu: (at: { x: number; y: number }) => void = () => {};
+
+  static async open(place: Place, kind: Kind): Promise<Space> {
+    const [info, scene] = await Promise.all([api.pageInfo(place), api.pageScene(place)]);
+    return new Space(place, kind, info, scene);
+  }
+
+  private constructor(
+    readonly place: Place,
+    readonly kind: Kind,
+    readonly info: PageInfo,
+    private scene: ArrayBuffer,
+  ) {
+    this.editor = info.layers.length > 0 ? "pcb" : "sch";
+    this.layers = info.layers.map((layer) => ({ ...layer }));
+    const top = this.layers.find((l) => l.id === 1);
+    this.currentLayer = top?.id ?? 0;
+    this.units = new Signal<Units>(info.metric ? "mm" : "mil");
+  }
+
+  private bump() {
+    this.version.value++;
+  }
+
+  // The canvas.
+
+  attach(canvas: HTMLCanvasElement): () => void {
+    const renderer = new Renderer(canvas);
+    renderer.onLoad = () => this.redraw();
+    renderer.load(this.scene);
+    this.renderer = renderer;
+    this.updateStates();
+    const resize = () => {
+      if (canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
+      canvas.width = Math.round(canvas.clientWidth * devicePixelRatio);
+      canvas.height = Math.round(canvas.clientHeight * devicePixelRatio);
+      if (!this.fitted) this.fit();
+      this.redraw();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    resize();
+    const stopListening = this.listen(canvas);
+    return () => {
+      observer.disconnect();
+      stopListening();
+      this.cancelPick();
+      renderer.dispose();
+      if (this.renderer === renderer) this.renderer = null;
+    };
+  }
+
+  redraw() {
+    if (this.drawQueued) return;
+    this.drawQueued = true;
+    requestAnimationFrame(() => {
+      this.drawQueued = false;
+      this.drawNow();
+    });
+  }
+
+  drawNow() {
+    const { renderer } = this;
+    if (!renderer) return;
+    this.drawOverlay(renderer);
+    renderer.draw(this.view, this.styles(), {
+      background: this.editor === "sch" ? this.paper() : [0.2, 0.2, 0.2],
+      grid: this.gridShown ? this.grid() : null,
+      dim: this.highlight.value ? 0.8 : 0,
+      whiten: this.editor === "pcb",
+    });
+  }
+
+  private paper(): [number, number, number] {
+    // Symbols have no sheet of their own, so the whole design space is the paper.
+    return this.kind === "schematic" ? [0.44, 0.44, 0.44] : [1, 0.988, 0.972];
+  }
+
+  private grid(): Grid {
+    const area = this.kind === "schematic" ? this.info.area : null;
+    if (this.editor === "sch") {
+      const above = this.kind === "schematic" ? 0 : null;
+      return { above, area, offset: [0, 0], pitch: 100, color: [0.55, 0.55, 0.6, 0.35] };
+    }
+    const offset: Point = [
+      this.info.datum[0] - this.info.origin[0],
+      this.info.datum[1] - this.info.origin[1],
+    ];
+    const pitch = this.units.value === "mm" ? 1 / 0.0254 : 50;
+    const above = this.layers.some((l) => l.id === 0 && l.used) ? 0 : null;
+    return { above, area, offset, pitch, color: [0.55, 0.55, 0.6, 0.35] };
+  }
+
+  /** Every layer on show, bottom first, with the current one brought to the front. */
+  private styles(): LayerStyle[] {
+    if (this.editor === "sch") {
+      const layers = new DataView(this.scene).getUint32(0, true);
+      return Array.from({ length: layers }, (_, id) => ({ id, opacity: 1, tint: 0 }));
+    }
+    const front = this.currentLayer === BOTTOM ? [BOTTOM, BOTTOM_LABELS] : [this.currentLayer];
+    const shown = this.layers.filter((l) => l.shown);
+    const isFront = (l: LayerInfo) => front.includes(l.id) && !ALWAYS_ABOVE.has(l.id);
+    const order = [
+      ...shown.filter((l) => !isFront(l) && !ALWAYS_ABOVE.has(l.id)),
+      ...shown.filter(isFront),
+      ...shown.filter((l) => ALWAYS_ABOVE.has(l.id)),
+    ];
+    const labels = this.view.scale / devicePixelRatio > 0.35;
+    return order
+      .filter((l) => l.group !== "labels" || labels)
+      .flatMap((l): LayerStyle[] => {
+        const plain = l.id === 0 || front.includes(l.id) || ALWAYS_ABOVE.has(l.id);
+        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0 }];
+        if (this.singleLayer === "hide") return [];
+        return [{ id: l.id, opacity: 1, tint: this.singleLayer === "gray" ? 1 : 2 }];
+      });
+  }
+
+  /** Ids of the layers that can be clicked. */
+  private clickable(): number[] {
+    return this.styles().map((s) => s.id);
+  }
+
+  private drawOverlay(renderer: Renderer) {
+    const lines = new Lines();
+    const pixel = devicePixelRatio / this.view.scale;
+    let any = false;
+    if (this.editor === "sch" && this.selection.value) {
+      for (const [left, bottom, right, top] of this.selection.value.boxes) {
+        const box: Rect = [left - 3 * pixel, bottom - 3 * pixel, right + 3 * pixel, top + 3 * pixel];
+        lines.box(box, pixel, GREEN);
+        for (const x of [box[0], box[2]]) {
+          for (const y of [box[1], box[3]]) lines.handle([x, y], 5 * pixel, GREEN);
+        }
+        any = true;
+      }
+    }
+    const at = this.pointer.value;
+    const color = this.editor === "sch" ? [0, 0, 200, 255] : YELLOW;
+    const corner = this.band?.from ?? this.pick?.corner;
+    if (corner) {
+      const to = this.band?.to ?? at;
+      const box = rect(corner, to);
+      // As in Altium, dragging left also takes objects that are only touched.
+      lines.box(box, pixel, this.band && !this.touching() ? [60, 120, 255, 255] : color);
+      any = true;
+    }
+    if (this.pick) {
+      for (const [a, b] of this.pick.preview?.(at) ?? []) lines.line(a, b, 1.5 * pixel, color);
+      const far = 1e6;
+      const cross = this.editor === "sch" ? [90, 90, 90, 255] : WHITE;
+      lines.line([at[0] - far, at[1]], [at[0] + far, at[1]], pixel, cross);
+      lines.line([at[0], at[1] - far], [at[0], at[1] + far], pixel, cross);
+      any = true;
+    }
+    if (any || this.overlayDrawn) renderer.setOverlay(lines.pack());
+    this.overlayDrawn = any;
+  }
+
+  // Looking around.
+
+  private get size(): { width: number; height: number } {
+    return this.renderer?.canvas ?? { width: 1400, height: 900 };
+  }
+
+  private toScene(x: number, y: number): Point {
+    const { width, height } = this.size;
+    const { view } = this;
+    const across = (x * devicePixelRatio - width / 2) / view.scale;
+    const up = (height / 2 - y * devicePixelRatio) / view.scale;
+    return [view.x + (view.mirrored ? -across : across), view.y + up];
+  }
+
+  /** Shows all of an area, or the whole document. */
+  fit(area: Rect = this.info.area) {
+    const { width, height } = this.size;
+    const across = Math.max(area[2] - area[0], 1);
+    const up = Math.max(area[3] - area[1], 1);
+    this.view.x = (area[0] + area[2]) / 2;
+    this.view.y = (area[1] + area[3]) / 2;
+    this.setScale(Math.min(width / across, height / up));
+    this.fitted = true;
+  }
+
+  private setScale(scale: number) {
+    this.view.scale = Math.min(500, Math.max(0.002, scale));
+    this.redraw();
+  }
+
+  /** Zooms while keeping what is under the pointer in place. */
+  zoom(factor: number, at: Point = this.pointer.value) {
+    const before = this.view.scale;
+    this.setScale(before * factor);
+    const keep = before / this.view.scale;
+    this.view.x = at[0] - (at[0] - this.view.x) * keep;
+    this.view.y = at[1] - (at[1] - this.view.y) * keep;
+  }
+
+  /** Shows the document at its real size, times `times`. */
+  zoomTo(times: number) {
+    this.zoom(((96 * devicePixelRatio) / 1000) * times / this.view.scale);
+  }
+
+  center(at: Point = this.pointer.value) {
+    [this.view.x, this.view.y] = at;
+    this.redraw();
+  }
+
+  private pan(dx: number, dy: number) {
+    const across = (dx * devicePixelRatio) / this.view.scale;
+    this.view.x += this.view.mirrored ? -across : across;
+    this.view.y -= (dy * devicePixelRatio) / this.view.scale;
+    this.redraw();
+  }
+
+  /** Zooms to an area with some room around it. */
+  show(area: Rect) {
+    const room = Math.max(area[2] - area[0], area[3] - area[1], 100) * 0.75;
+    this.fit([area[0] - room, area[1] - room, area[2] + room, area[3] + room]);
+  }
+
+  flip() {
+    this.view.mirrored = !this.view.mirrored;
+    this.redraw();
+    this.bump();
+  }
+
+  get mirrored(): boolean {
+    return this.view.mirrored;
+  }
+
+  toggleGrid() {
+    this.gridShown = !this.gridShown;
+    this.redraw();
+    this.bump();
+  }
+
+  toggleUnits() {
+    this.units.value = this.units.value === "mm" ? "mil" : "mm";
+    this.redraw();
+    this.bump();
+  }
+
+  /** A position as the user knows it: relative to the document's origin. */
+  toUser([x, y]: Point): Point {
+    const { origin, datum } = this.info;
+    return [x + origin[0] - datum[0], y + origin[1] - datum[1]];
+  }
+
+  fromUser([x, y]: Point): Point {
+    const { origin, datum } = this.info;
+    return [x - origin[0] + datum[0], y - origin[1] + datum[1]];
+  }
+
+  // Layers.
+
+  setLayer(id: number) {
+    const layer = this.layers.find((l) => l.id === id);
+    if (!layer) return;
+    layer.shown = true;
+    this.currentLayer = id;
+    this.redraw();
+    this.bump();
+  }
+
+  /** Goes to the next layer on show, or the previous one, among signal layers or all of them. */
+  stepLayer(step: 1 | -1, signalOnly: boolean) {
+    const layers = this.tabLayers().filter((l) => !signalOnly || l.group === "signal");
+    if (layers.length === 0) return;
+    const at = layers.findIndex((l) => l.id === this.currentLayer);
+    this.setLayer(layers[(at + step + layers.length) % layers.length].id);
+  }
+
+  /** The layers with a tab below the board, in the order Altium lists them. */
+  tabLayers(): LayerInfo[] {
+    const groups = ["signal", "plane", "mechanical", "componentPair", "other"];
+    const listed = this.layers.filter((l) => l.shown && l.id > 0 && l.id !== 81 && l.id !== 82);
+    const rank = (l: LayerInfo) => groups.indexOf(l.group) * 10_000 + l.id;
+    return listed.filter((l) => l.group !== "labels").sort((a, b) => rank(a) - rank(b));
+  }
+
+  showLayers(ids: readonly number[], shown: boolean) {
+    for (const layer of this.layers) if (ids.includes(layer.id)) layer.shown = shown;
+    this.redraw();
+    this.bump();
+  }
+
+  nextSingleLayer() {
+    const modes: SingleLayer[] = ["off", "gray", "mono", "hide"];
+    this.singleLayer = modes[(modes.indexOf(this.singleLayer) + 1) % modes.length];
+    this.redraw();
+    this.bump();
+  }
+
+  // Selecting.
+
+  get selectedObjects(): readonly number[] {
+    return this.selected;
+  }
+
+  async select(objects: readonly number[]): Promise<Description | null> {
+    this.selected = [...new Set(objects)];
+    const wanted = this.selected;
+    const description = wanted.length > 0 ? await api.describe(this.place, wanted) : null;
+    // Something else may have been selected in the meantime.
+    if (this.selected !== wanted) return null;
+    this.selection.value = description;
+    this.updateStates();
+    this.redraw();
+    return description;
+  }
+
+  selectAll() {
+    void this.selectIn([-1e9, -1e9, 1e9, 1e9], true, false);
+  }
+
+  private async selectIn(area: Rect, touching: boolean, add: boolean) {
+    const found = await api.selectArea(this.place, area, touching, this.clickable());
+    await this.select(add ? [...this.selected, ...found] : found);
+  }
+
+  /** Selects the next object where the last click was. */
+  selectNext() {
+    if (this.under.length === 0) return;
+    const at = this.under.findIndex((o) => o.object === this.selected[0]);
+    void this.select([this.under[(at + 1) % this.under.length].object]);
+  }
+
+  setHighlight(highlight: Highlight | null) {
+    this.highlight.value = highlight;
+    this.updateStates();
+    this.redraw();
+  }
+
+  async highlightNet(name: string, zoom = false) {
+    const objects = await api.netObjects(this.place, name);
+    if (objects.length === 0) return;
+    this.setHighlight({ name, objects });
+    if (zoom) {
+      const { bounds } = await api.describe(this.place, objects);
+      if (bounds) this.show(bounds);
+    }
+  }
+
+  private updateStates() {
+    const selected = this.selection.value?.members ?? [];
+    this.renderer?.setStates(selected, this.highlight.value?.objects ?? []);
+  }
+
+  // Asking for points.
+
+  /** Lets the user choose a point. Gives null if they cancel. */
+  choose(prompt: string, options: Omit<Pick, "resolve"> = {}): Promise<Point | null> {
+    this.cancelPick();
+    this.prompt.value = prompt;
+    this.redraw();
+    return new Promise((resolve) => {
+      this.pick = { ...options, resolve };
+    });
+  }
+
+  get choosing(): boolean {
+    return this.pick !== null;
+  }
+
+  cancelPick() {
+    this.finishPick(null);
+  }
+
+  private finishPick(at: Point | null) {
+    const { pick } = this;
+    if (!pick) return;
+    this.pick = null;
+    this.prompt.value = null;
+    this.redraw();
+    pick.resolve(at);
+  }
+
+  // The mouse, as in Altium: drag the right button to pan, Ctrl and the wheel to zoom, the wheel
+  // to scroll, Shift and the wheel to scroll sideways, drag the middle button to zoom. A pinch on
+  // a trackpad arrives as Ctrl and the wheel.
+
+  private listen(canvas: HTMLCanvasElement): () => void {
+    let down: { button: number; x: number; y: number; moved: boolean } | null = null;
+    const stop = new AbortController();
+    const on = <K extends keyof HTMLElementEventMap>(
+      name: K,
+      handle: (event: HTMLElementEventMap[K]) => void,
+    ) => canvas.addEventListener(name, handle, { signal: stop.signal, passive: false });
+
+    on("pointerdown", (event) => {
+      canvas.focus();
+      canvas.setPointerCapture(event.pointerId);
+      down = { button: event.button, x: event.offsetX, y: event.offsetY, moved: false };
+    });
+    on("pointermove", (event) => {
+      const at = this.toScene(event.offsetX, event.offsetY);
+      this.pointer.value = at;
+      if (!down) {
+        if (this.pick) this.redraw();
+        else void this.lookUnder(at);
+        return;
+      }
+      const far = Math.hypot(event.offsetX - down.x, event.offsetY - down.y) > CLICK_SLACK;
+      if (!down.moved && !far) return;
+      const first = !down.moved;
+      down.moved = true;
+      if (down.button === 2) {
+        this.pan(-event.movementX, -event.movementY);
+      } else if (down.button === 1) {
+        this.zoom(Math.exp(-event.movementY / 100), this.toScene(down.x, down.y));
+      } else if (!this.pick) {
+        if (first) this.band = { from: this.toScene(down.x, down.y), to: at };
+        else if (this.band) this.band.to = at;
+        this.redraw();
+      }
+    });
+    on("pointerup", (event) => {
+      const start = down;
+      down = null;
+      if (!start) return;
+      const at = this.toScene(event.offsetX, event.offsetY);
+      if (this.band) {
+        const { from, to } = this.band;
+        const touching = this.touching();
+        this.band = null;
+        this.redraw();
+        void this.selectIn(rect(from, to), touching, event.shiftKey);
+      } else if (this.pick && start.button === 0) {
+        this.finishPick(at);
+      } else if (!start.moved && start.button === 0) {
+        void this.click(at, event);
+      } else if (!start.moved && start.button === 2) {
+        if (this.pick) this.cancelPick();
+        else this.onMenu({ x: event.clientX, y: event.clientY });
+      }
+    });
+    on("pointercancel", () => {
+      down = null;
+      this.band = null;
+      this.redraw();
+    });
+    on("dblclick", (event) => {
+      if (!this.pick && !event.ctrlKey && !event.metaKey) this.onOpen();
+    });
+    // macOS sends this for Ctrl and click as well, which Altium uses for nets.
+    on("contextmenu", (event) => event.preventDefault());
+    on("wheel", (event) => {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        const at = this.toScene(event.offsetX, event.offsetY);
+        this.zoom(Math.exp(-event.deltaY / 200), at);
+        return;
+      }
+      // macOS already turns Shift and a mouse wheel sideways.
+      const sideways = event.shiftKey && event.deltaX === 0;
+      if (sideways) this.pan(event.deltaY, 0);
+      else this.pan(event.deltaX, event.deltaY);
+    });
+    return () => stop.abort();
+  }
+
+  private touching(): boolean {
+    if (!this.band) return false;
+    const left = this.band.to[0] < this.band.from[0];
+    return left !== this.view.mirrored;
+  }
+
+  private hit(at: Point): Promise<Summary[]> {
+    const reach = (REACH * devicePixelRatio) / this.view.scale;
+    return api.hit(this.place, at, reach, this.clickable());
+  }
+
+  private async click(at: Point, event: PointerEvent) {
+    this.mark = at;
+    const found = await this.hit(at);
+    this.under = found;
+    const wire = found.find((o) => o.net !== null);
+    const control = event.ctrlKey || event.metaKey;
+    if (control || event.altKey) {
+      if (wire?.net) await this.highlightNet(wire.net);
+      else this.setHighlight(null);
+      return;
+    }
+    if (found.length === 0) {
+      if (!event.shiftKey) await this.select([]);
+      return;
+    }
+    const { object } = found[0];
+    if (!event.shiftKey) await this.select([object]);
+    else if (this.selected.includes(object)) {
+      await this.select(this.selected.filter((o) => o !== object));
+    } else await this.select([...this.selected, object]);
+  }
+
+  /** Finds what the heads-up display should say about the pointer's position. */
+  private async lookUnder(at: Point) {
+    if (this.editor !== "pcb" || this.hovering) return;
+    this.hovering = true;
+    try {
+      this.hover.value = await this.hit(at);
+      // Give the pointer time to move on before asking again.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    } finally {
+      this.hovering = false;
+    }
+  }
+
+  // For measuring, see bench.ts.
+
+  get measuring() {
+    return { renderer: this.renderer!, view: this.view, styles: this.styles() };
+  }
+}
+
+function rect(a: Point, b: Point): Rect {
+  return [
+    Math.min(a[0], b[0]),
+    Math.min(a[1], b[1]),
+    Math.max(a[0], b[0]),
+    Math.max(a[1], b[1]),
+  ];
+}

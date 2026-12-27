@@ -1,7 +1,7 @@
-// Measures drawing speed in the real app window: `npm run bench`.
+// Measures drawing speed in the real app window: `npm run bench -- FILE`.
 
-import { invoke } from "@tauri-apps/api/core";
-import type { Renderer, View } from "./renderer";
+import { api, type Point } from "./api";
+import { active } from "./app";
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -21,16 +21,22 @@ const nextFrame = () =>
     });
   });
 
-export async function benchmark(renderer: Renderer, canvas: HTMLCanvasElement, fit: View, loadMs: number) {
+async function measure() {
+  while (!active.value?.measuring.renderer) await nextFrame();
+  const space = active.value;
+  const { renderer, view } = space.measuring;
+  space.fit();
+  const fit = { ...view };
+
   // Milliseconds between frames while panning and zooming. Shows dropped frames, but can't go
   // below the display's refresh interval.
   const intervals: number[] = [];
   let last = await nextFrame();
   for (let i = 0; i < 480; i++) {
     const t = i / 480;
-    const zoom = Math.exp(Math.sin(t * Math.PI * 4) ** 2 * 4);
-    const view = { x: Math.sin(t * 20) * 2000, y: Math.cos(t * 17) * 1500, scale: fit.scale * zoom };
-    renderer.draw(view);
+    view.scale = fit.scale * Math.exp(Math.sin(t * Math.PI * 4) ** 2 * 4);
+    view.x = fit.x + (Math.sin(t * 20) * 600) / fit.scale;
+    space.drawNow();
     const now = await nextFrame();
     intervals.push(now - last);
     last = now;
@@ -41,46 +47,39 @@ export async function benchmark(renderer: Renderer, canvas: HTMLCanvasElement, f
     const samples: number[] = [];
     for (let i = 0; i < 100; i++) {
       const start = performance.now();
-      renderer.draw({ x: i, y: i, scale });
+      Object.assign(view, fit, { x: fit.x + i, scale });
+      space.drawNow();
       renderer.finish();
       samples.push(performance.now() - start);
     }
     return summarize(samples);
   };
 
-  // Milliseconds from a pointer position to its preview being drawn, including the trip to Rust.
-  // The view stays still, as it does while routing.
-  const view = { ...fit, scale: fit.scale * 6 };
-  const total: number[] = [];
-  const trip: number[] = [];
-  let previewShapes = 0;
-  for (let i = 0; i < 400; i++) {
-    const x = Math.sin(i / 25) * 800;
-    const y = Math.cos(i / 31) * 450;
+  // Milliseconds from a click to the selection being drawn, including both trips to Rust.
+  Object.assign(view, fit, { scale: fit.scale * 4 });
+  const clicks: number[] = [];
+  const shown = space.layers.map((l) => l.id);
+  for (let i = 0; i < 200; i++) {
+    const at: Point = [fit.x + Math.sin(i / 9) * 1200, fit.y + Math.cos(i / 13) * 700];
     const start = performance.now();
-    const data = await invoke<ArrayBuffer>("preview", { x, y });
-    trip.push(performance.now() - start);
-    renderer.load("overlay", data);
-    renderer.draw(view);
+    const [found] = await api.hit(space.place, at, 4 / view.scale, shown);
+    await space.select(found ? [found.object] : []);
+    space.drawNow();
     renderer.finish();
-    total.push(performance.now() - start);
-    previewShapes += new Uint32Array(data)[5];
-    // Real pointer events arrive with gaps between them.
+    clicks.push(performance.now() - start);
     if (i % 4 === 0) await nextFrame();
   }
+  return {
+    file: space.place.path,
+    canvas: `${renderer.canvas.width} x ${renderer.canvas.height}`,
+    frameIntervalMs: summarize(intervals),
+    drawWholeMs: drawCost(fit.scale),
+    drawZoomedInMs: drawCost(fit.scale * 10),
+    clickToSelectionMs: summarize(clicks),
+  };
+}
 
-  await invoke("finish_benchmark", {
-    report: {
-      renderer: renderer.description,
-      canvas: `${canvas.width} x ${canvas.height}`,
-      visible: document.visibilityState,
-      boardLoadMs: round(loadMs),
-      frameIntervalMs: summarize(intervals),
-      drawWholeBoardMs: drawCost(fit.scale),
-      drawZoomedInMs: drawCost(fit.scale * 10),
-      previewTripMs: summarize(trip),
-      previewTotalMs: summarize(total),
-      previewShapes: Math.round(previewShapes / 400),
-    },
-  });
+export async function benchmark() {
+  const report = await measure().catch((error) => ({ error: String(error) }));
+  await api.finishBenchmark(report);
 }

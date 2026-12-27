@@ -1,0 +1,36 @@
+// Turns key presses into names like "Ctrl+Shift+G".
+
+/** Shortcuts that belong to macOS. Every other Cmd shortcut works like the one with Ctrl. */
+const RESERVED = new Set(["Q", "H", "M", ",", "`", "Tab", "Space"]);
+
+const NAMES: Record<string, string> = {
+  " ": "Space",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  PageUp: "PgUp",
+  PageDown: "PgDn",
+  Escape: "Esc",
+  // Laptops have no numeric keypad, so the main keys work as well.
+  "=": "+",
+  _: "-",
+};
+
+/** The name of a key press, or null if it means nothing to the editors. */
+export function keyName(event: KeyboardEvent): string | null {
+  if (["Control", "Shift", "Alt", "Meta", "Dead"].includes(event.key)) return null;
+  // With Alt or Shift the key's character changes, so go by its place on the keyboard.
+  const letter = /^Key([A-Z])$/.exec(event.code)?.[1];
+  const digit = /^Digit(\d)$/.exec(event.code)?.[1];
+  let key = letter ?? (event.key === "*" ? "*" : digit) ?? NAMES[event.key] ?? event.key;
+  // Typing "+" and "*" on the main keys takes Shift, which isn't part of the shortcut.
+  const typed = (key === "+" || key === "*") && !event.code.startsWith("Numpad");
+  if (key.length === 1) key = key.toUpperCase();
+  if (event.metaKey && RESERVED.has(key)) return null;
+  const parts = [];
+  if (event.ctrlKey || event.metaKey) parts.push("Ctrl");
+  if (event.altKey) parts.push("Alt");
+  if (event.shiftKey && !typed) parts.push("Shift");
+  return [...parts, key].join("+");
+}

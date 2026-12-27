@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use altium::pcb::{
-    Arc, Component, ComponentBody, Document, Fill, Library, Pad, PolygonVertex, Region, RegionKind,
-    ShapeVertex, Text, Track, VertexKind, Via,
+    Arc, Component, ComponentBody, Document, Fill, Library, Pad, Polygon, PolygonVertex, Region,
+    RegionKind, ShapeVertex, Text, Track, VertexKind, Via,
 };
 use altium::{
     Coord, CoordPoint, Diagnostic, MaskExpansionMode, PadHoleType, PadShape, PcbTextKind,
@@ -53,6 +53,7 @@ struct Parts {
     fills: Vec<Fill>,
     regions: Vec<Region>,
     bodies: Vec<ComponentBody>,
+    polygons: Vec<Polygon>,
 }
 
 /// How far masks reach past their pads, unless a pad says otherwise.
@@ -97,6 +98,7 @@ pub(crate) fn board_page(
         fills: document.fills,
         regions: document.regions,
         bodies: document.component_bodies,
+        polygons: document.polygons,
     };
     let page = Builder::new(name, parts, expansions, &outline).page(info, &nets, datum, metric);
     (page, diagnostics)
@@ -134,6 +136,7 @@ pub(crate) fn footprint_pages(library: Library) -> Vec<Page> {
             regions: std::mem::take(&mut footprint.regions),
             bodies: std::mem::take(&mut footprint.component_bodies),
             components: Vec::new(),
+            polygons: Vec::new(),
         };
         let parts = take(&mut footprint);
         let expansions = Expansions {
@@ -318,11 +321,18 @@ impl Builder {
         };
 
         for (i, region) in parts.regions.iter().enumerate() {
+            let link = Link::of(region);
+            let polygon = link.polygon.and_then(|p| parts.polygons.get(p));
+            // A polygon gives its net by number.
+            let net = link
+                .net
+                .or_else(|| polygon?.net.as_deref()?.trim().parse().ok());
+            let net = net.filter(|n| *n < nets.len());
             let object = Object {
                 kind: region_kind(region),
-                name: region.net.clone().unwrap_or_default(),
+                name: net.map(|n| nets[n].clone()).unwrap_or_default(),
                 owner: self.owner(region.component_index),
-                net: find(&region.net),
+                net: net.map(|n| n as u32),
                 unique_id: None,
             };
             let object = self.add(Item::Region(i), object);
@@ -1050,6 +1060,42 @@ fn draw_pad_shape(
     ));
 }
 
+/// The net and polygon pour a region belongs to, which only its raw record says.
+#[derive(Debug, Default, PartialEq)]
+struct Link {
+    net: Option<usize>,
+    polygon: Option<usize>,
+}
+
+impl Link {
+    /// Every board object starts with its layer (1 byte), flags (2), net (2) and polygon (2).
+    /// 0xFFFF stands for none.
+    fn of(region: &Region) -> Self {
+        let raw = region.raw_record.as_deref().unwrap_or_default();
+        let number = |at: usize| {
+            let value = u16::from_le_bytes(raw.get(at..at + 2)?.try_into().ok()?);
+            (value != u16::MAX).then_some(usize::from(value))
+        };
+        Self {
+            net: number(3),
+            polygon: number(5),
+        }
+    }
+}
+
+/// Newer files write a polygon's name as the numbers of its letters: `71,78,68` for `GND`.
+fn polygon_name(polygon: &Polygon) -> Option<String> {
+    let name = polygon.name.as_deref()?;
+    let letters = name
+        .split(',')
+        .map(|n| n.trim().parse().ok().and_then(char::from_u32));
+    Some(
+        letters
+            .collect::<Option<String>>()
+            .unwrap_or_else(|| name.to_owned()),
+    )
+}
+
 fn region_kind(region: &Region) -> &'static str {
     match region.kind {
         _ if region.is_board_cutout => "Board Cutout",
@@ -1181,12 +1227,14 @@ impl PageContent for Board {
             Item::Region(i) => {
                 let region = &parts.regions[i];
                 let corners = region.outline.len().to_string();
+                let polygon = Link::of(region).polygon.and_then(|p| parts.polygons.get(p));
                 vec![
                     general
                         .net(net)
                         .text("Kind", region_kind(region))
                         .text("Layer", layer(region.layer))
                         .some_text("Name", region.name.as_deref())
+                        .some_text("Polygon", polygon.and_then(polygon_name).as_deref())
                         .text("Vertices", corners)
                         .text("Holes", region.holes.len().to_string()),
                 ]
@@ -1273,5 +1321,47 @@ fn shape_name(shape: PadShape) -> &'static str {
         PadShape::ChamferedRectangle => "Chamfered Rectangle",
         PadShape::CustomShape => "Custom Shape",
         PadShape::NoShape | PadShape::Unknown(_) => "Unknown",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regions_know_their_net_and_polygon() {
+        let region = |raw: &[u8]| Region {
+            raw_record: Some(raw.to_vec()),
+            ..Region::default()
+        };
+        let poured = Link::of(&region(&[32, 12, 0, 0xFF, 0xFF, 7, 0]));
+        assert_eq!(
+            poured,
+            Link {
+                net: None,
+                polygon: Some(7)
+            }
+        );
+        let drawn = Link::of(&region(&[1, 12, 0, 0x02, 0x01, 0xFF, 0xFF]));
+        assert_eq!(
+            drawn,
+            Link {
+                net: Some(258),
+                polygon: None
+            }
+        );
+        assert_eq!(Link::of(&region(&[1])), Link::default());
+    }
+
+    #[test]
+    fn polygon_names_are_spelled_out() {
+        let named = |name: &str| {
+            polygon_name(&Polygon {
+                name: Some(name.into()),
+                ..Polygon::default()
+            })
+        };
+        assert_eq!(named("71,78,68,95,49").as_deref(), Some("GND_1"));
+        assert_eq!(named("Top GND").as_deref(), Some("Top GND"));
     }
 }

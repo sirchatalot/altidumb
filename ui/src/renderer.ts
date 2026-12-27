@@ -1,172 +1,480 @@
-// Draws the shapes packed by the `scene` crate.
+// Draws scenes packed by the `scene` crate with WebGL2.
 
-const FLOATS_PER_SHAPE = 7;
+import type { Rect } from "./api";
 
-const VERTEX = `#version 300 es
-layout(location = 0) in vec2 center;
-layout(location = 1) in vec2 axis;
-layout(location = 2) in vec3 size; // half width, corner radius, hole radius
-uniform vec2 viewCenter;
-uniform vec2 viewport; // in pixels
-uniform float scale;   // pixels per mil
+const SHAPE_BYTES = 36;
+/** Width of the texture that holds the state of each object. */
+const STATE_WIDTH = 2048;
+
+export const SELECTED = 1;
+export const HIGHLIGHTED = 2;
+
+const SHAPE_VERTEX = `#version 300 es
+layout(location = 0) in vec2 a; // center of a box, or first point of a triangle
+layout(location = 1) in vec2 b; // from the center to one end, or second point
+layout(location = 2) in vec2 c; // half width and corner radius, or third point
+layout(location = 3) in float hole; // radius, or negative for a triangle
+layout(location = 4) in vec4 color;
+layout(location = 5) in uint object;
+uniform vec2 center;
+uniform vec2 viewport;
+uniform float scale;
+uniform float mirror;
+uniform highp usampler2D states;
 out vec2 local;
-flat out vec2 halfSize;
-flat out float corner;
-flat out float hole;
-flat out float coverage;
+out vec4 shade;
+flat out vec4 box; // half size, corner radius and hole radius, or zeros for a triangle
+flat out uint state;
 void main() {
-  float halfLength = length(axis);
-  vec2 along = halfLength > 0.0 ? axis / halfLength : vec2(1.0, 0.0);
-  vec2 trueSize = vec2(halfLength, size.x) * scale;
-  // Shapes thinner than a pixel stay one pixel wide but fade, so they don't flicker or vanish.
-  halfSize = max(trueSize, vec2(0.5));
-  coverage = clamp(trueSize.y / 0.5, 0.3, 1.0);
-  corner = min(size.y * scale, min(halfSize.x, halfSize.y));
-  hole = size.z * scale;
-  vec2 unit = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
-  local = unit * (halfSize + 1.0);
-  vec2 offset = along * local.x + vec2(-along.y, along.x) * local.y;
-  gl_Position = vec4(((center - viewCenter) * scale + offset) * 2.0 / viewport, 0.0, 1.0);
+  bool real = object != 0xffffffffu;
+  state = real
+    ? texelFetch(states, ivec2(object % ${STATE_WIDTH}u, object / ${STATE_WIDTH}u), 0).r
+    : ${SELECTED | HIGHLIGHTED}u << 2;
+  shade = color;
+  vec2 at;
+  if (hole < 0.0) {
+    at = (gl_VertexID == 0 ? a : gl_VertexID == 1 ? b : c) - center;
+    at *= scale;
+    box = vec4(0.0);
+    local = vec2(0.0);
+  } else {
+    float halfLength = length(b);
+    vec2 along = halfLength > 0.0 ? b / halfLength : vec2(1.0, 0.0);
+    vec2 trueSize = vec2(halfLength, c.x) * scale;
+    // Lines thinner than a pixel stay a pixel wide but fade, so they don't flicker or vanish.
+    vec2 size = max(trueSize, vec2(0.5));
+    shade.a *= clamp(trueSize.y / 0.5, 0.45, 1.0);
+    box = vec4(size, min(c.y * scale, min(size.x, size.y)), hole * scale);
+    vec2 unit = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+    local = unit * (size + 1.0);
+    at = (a - center) * scale + along * local.x + vec2(-along.y, along.x) * local.y;
+  }
+  gl_Position = vec4(at * vec2(mirror, 1.0) * 2.0 / viewport, 0.0, 1.0);
 }`;
 
-const FRAGMENT = `#version 300 es
+const SHAPE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 local;
-flat in vec2 halfSize;
-flat in float corner;
-flat in float hole;
-flat in float coverage;
-uniform vec4 color;
+in vec4 shade;
+flat in vec4 box;
+flat in uint state;
+uniform float opacity;
+uniform float dim;       // how far to fade what isn't highlighted
+uniform int tint;        // 0: own color, 1: gray, 2: one dark color
+uniform bool whiten;     // whether selected objects turn white
 out vec4 result;
 void main() {
-  vec2 q = abs(local) - halfSize + corner;
-  float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
-  if (hole > 0.0) edge = max(edge, hole - length(local));
-  float alpha = clamp(0.5 - edge, 0.0, 1.0) * coverage * color.a;
+  float alpha = shade.a * opacity;
+  if (box.x > 0.0) {
+    vec2 q = abs(local) - box.xy + box.z;
+    float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - box.z;
+    if (box.w > 0.0) edge = max(edge, box.w - length(local));
+    alpha *= clamp(0.5 - edge, 0.0, 1.0);
+  }
+  vec3 color = shade.rgb;
+  if (tint == 1) color = vec3(dot(color, vec3(0.3, 0.5, 0.2)) * 0.45 + 0.08);
+  if (tint == 2) color = vec3(0.22);
+  if (whiten && (state & ${SELECTED}u) != 0u) color = mix(color, vec3(1.0), 0.65);
+  // Scenery has neither bit, but isn't faded.
+  if (state < 4u && (state & ${HIGHLIGHTED}u) == 0u) alpha *= 1.0 - dim;
+  if (alpha <= 0.0) discard;
+  result = vec4(color * alpha, alpha);
+}`;
+
+const PICTURE_VERTEX = `#version 300 es
+uniform vec2 center;
+uniform vec2 viewport;
+uniform float scale;
+uniform float mirror;
+uniform vec4 bounds;
+out vec2 uv;
+void main() {
+  uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  vec2 at = (mix(bounds.xy, bounds.zw, uv) - center) * scale;
+  gl_Position = vec4(at * vec2(mirror, 1.0) * 2.0 / viewport, 0.0, 1.0);
+}`;
+
+const PICTURE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D picture;
+out vec4 result;
+void main() {
+  vec4 color = texture(picture, vec2(uv.x, 1.0 - uv.y));
+  result = vec4(color.rgb * color.a, color.a);
+}`;
+
+// Lines one device pixel wide, fading out as they get close together.
+const GRID_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 uv;
+uniform vec4 bounds;
+uniform vec2 offset; // of the grid's lines from the scene's origin
+uniform float pitch;
+uniform float scale;
+uniform vec4 color;
+out vec4 result;
+float lines(vec2 at, float pitch) {
+  vec2 away = abs(fract(at / pitch + 0.5) - 0.5) * pitch * scale;
+  float visible = clamp((pitch * scale - 5.0) / 15.0, 0.0, 1.0);
+  return clamp(1.0 - min(away.x, away.y), 0.0, 1.0) * visible;
+}
+void main() {
+  vec2 at = mix(bounds.xy, bounds.zw, uv) - offset;
+  float alpha = max(lines(at, pitch), lines(at, pitch * 10.0)) * color.a;
   if (alpha <= 0.0) discard;
   result = vec4(color.rgb * alpha, alpha);
 }`;
 
 export interface View {
+  /** Middle of the screen, relative to the scene's origin. */
   x: number;
   y: number;
   /** Device pixels per mil. */
   scale: number;
+  /** Seen from below, as after flipping a board. */
+  mirrored: boolean;
+}
+
+export interface LayerStyle {
+  id: number;
+  opacity: number;
+  /** 0: own color, 1: gray, 2: one dark color. */
+  tint: 0 | 1 | 2;
+}
+
+export interface Grid {
+  /** Drawn just above this layer, or below everything if there is no such layer. */
+  above: number | null;
+  /** Drawn inside this area, or everywhere. */
+  area: Rect | null;
+  offset: [number, number];
+  pitch: number;
+  /** Red, green, blue and opacity, from 0 to 1. */
+  color: [number, number, number, number];
+}
+
+export interface Look {
+  background: [number, number, number];
+  grid: Grid | null;
+  /** How far to fade what isn't highlighted, from 0 to 1. */
+  dim: number;
+  /** Whether selected objects turn white. */
+  whiten: boolean;
 }
 
 interface Batch {
-  color: Float32Array;
+  id: number;
   count: number;
   vertices: WebGLVertexArrayObject;
   buffer: WebGLBuffer;
 }
 
+interface Picture {
+  before: number;
+  bounds: Rect;
+  texture: WebGLTexture;
+}
+
 export class Renderer {
   private gl: WebGL2RenderingContext;
-  private uniforms: Record<"viewCenter" | "viewport" | "scale" | "color", WebGLUniformLocation>;
-  private groups: Record<"board" | "overlay", Batch[]> = { board: [], overlay: [] };
+  private shapes: Program;
+  private pictureProgram: Program;
+  private gridProgram: Program;
+  private batches: Batch[] = [];
+  private pictures: Picture[] = [];
+  private overlay: Batch;
+  private states: WebGLTexture;
+  private stateData = new Uint8Array(STATE_WIDTH);
+  /** Called when something finishes loading and the picture should be redrawn. */
+  onLoad: () => void = () => {};
 
-  constructor(private canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+  constructor(readonly canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
     if (!gl) throw new Error("WebGL2 is not available");
     this.gl = gl;
-    const program = link(gl);
-    const uniform = (name: string) => gl.getUniformLocation(program, name)!;
-    this.uniforms = {
-      viewCenter: uniform("viewCenter"),
-      viewport: uniform("viewport"),
-      scale: uniform("scale"),
-      color: uniform("color"),
-    };
-    gl.useProgram(program);
+    this.shapes = new Program(gl, SHAPE_VERTEX, SHAPE_FRAGMENT);
+    this.pictureProgram = new Program(gl, PICTURE_VERTEX, PICTURE_FRAGMENT);
+    this.gridProgram = new Program(gl, PICTURE_VERTEX, GRID_FRAGMENT);
+    this.overlay = this.createBatch(0);
+    this.states = this.createTexture(gl.NEAREST);
+    this.uploadStates();
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.clearColor(0, 0, 0, 1);
   }
 
-  /** Replaces everything in a group with packed layers. */
-  load(group: "board" | "overlay", data: ArrayBuffer) {
+  /** Frees the graphics memory now. Browsers allow only a few canvases to hold on to theirs. */
+  dispose() {
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+
+  load(scene: ArrayBuffer) {
     const { gl } = this;
-    const words = new Uint32Array(data);
-    const batches = this.groups[group];
-    const layers = words[0];
-    let at = 1;
-    for (let i = 0; i < layers; i++) {
-      const color = new Float32Array(data, at * 4, 4);
-      const count = words[at + 4];
-      const shapes = new Float32Array(data, (at + 5) * 4, count * FLOATS_PER_SHAPE);
-      at += 5 + shapes.length;
-      const batch = (batches[i] ??= this.createBatch());
-      batch.color = color;
-      batch.count = count;
-      gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, shapes, group === "board" ? gl.STATIC_DRAW : gl.STREAM_DRAW);
+    for (const batch of this.batches) {
+      gl.deleteBuffer(batch.buffer);
+      gl.deleteVertexArray(batch.vertices);
     }
-    for (const unused of batches.splice(layers)) {
-      gl.deleteBuffer(unused.buffer);
-      gl.deleteVertexArray(unused.vertices);
+    for (const picture of this.pictures) gl.deleteTexture(picture.texture);
+    this.pictures = [];
+
+    const data = new DataView(scene);
+    let at = 0;
+    const word = () => data.getUint32((at += 4) - 4, true);
+    const float = () => data.getFloat32((at += 4) - 4, true);
+    this.batches = Array.from({ length: word() }, () => {
+      const batch = this.createBatch(word() | 0);
+      batch.count = word();
+      const bytes = new Uint8Array(scene, at, batch.count * SHAPE_BYTES);
+      at += bytes.length;
+      gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
+      return batch;
+    });
+    for (let pictures = word(); pictures > 0; pictures--) {
+      const before = word();
+      word(); // the object number, which only hit-testing needs
+      const bounds: Rect = [float(), float(), float(), float()];
+      const length = word();
+      const file = new Blob([new Uint8Array(scene, at, length)]);
+      at += Math.ceil(length / 4) * 4;
+      void this.loadPicture(before, bounds, file);
     }
   }
 
-  private createBatch(): Batch {
+  private async loadPicture(before: number, bounds: Rect, file: Blob) {
+    const { gl } = this;
+    let image: ImageBitmap;
+    try {
+      image = await createImageBitmap(file, { premultiplyAlpha: "none" });
+    } catch {
+      return; // A kind of picture that can't be shown.
+    }
+    if (gl.isContextLost()) return;
+    const texture = this.createTexture(gl.LINEAR_MIPMAP_LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    this.pictures.push({ before, bounds, texture });
+    this.onLoad();
+  }
+
+  /** Sets which objects are selected and highlighted. */
+  setStates(selected: readonly number[], highlighted: readonly number[]) {
+    const last = (list: readonly number[]) => list.reduce((a, b) => Math.max(a, b), 0);
+    const size = Math.max(last(selected), last(highlighted)) + 1;
+    const rows = Math.ceil(size / STATE_WIDTH);
+    if (this.stateData.length < rows * STATE_WIDTH) {
+      this.stateData = new Uint8Array(rows * STATE_WIDTH);
+    } else {
+      this.stateData.fill(0);
+    }
+    for (const object of selected) this.stateData[object] |= SELECTED;
+    for (const object of highlighted) this.stateData[object] |= HIGHLIGHTED;
+    this.uploadStates();
+  }
+
+  private uploadStates() {
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, this.states);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    const rows = this.stateData.length / STATE_WIDTH;
+    const { R8UI, RED_INTEGER, UNSIGNED_BYTE, TEXTURE_2D } = gl;
+    gl.texImage2D(TEXTURE_2D, 0, R8UI, STATE_WIDTH, rows, 0, RED_INTEGER, UNSIGNED_BYTE, this.stateData);
+  }
+
+  /** Sets lines drawn on top of everything. */
+  setOverlay(shapes: ArrayBuffer) {
+    const { gl, overlay } = this;
+    overlay.count = shapes.byteLength / SHAPE_BYTES;
+    gl.bindBuffer(gl.ARRAY_BUFFER, overlay.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, shapes, gl.STREAM_DRAW);
+  }
+
+  /** Draws the layers in the order given. */
+  draw(view: View, layers: readonly LayerStyle[], look: Look) {
+    const { gl, canvas } = this;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(...look.background, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const byId = new Map(this.batches.map((batch, index) => [batch.id, { batch, index }]));
+    if (look.grid?.above === null) this.drawGrid(view, look.grid);
+    for (const style of layers) {
+      const found = byId.get(style.id);
+      if (!found) continue;
+      this.drawPictures(view, found.index);
+      this.drawBatch(found.batch, view, style, look);
+      if (look.grid?.above === style.id) this.drawGrid(view, look.grid);
+    }
+    this.drawPictures(view, this.batches.length);
+    this.drawBatch(this.overlay, view, { id: 0, opacity: 1, tint: 0 }, { ...look, dim: 0 });
+  }
+
+  private setView(program: Program, view: View) {
+    const { gl, canvas } = this;
+    gl.uniform2f(program.at("center"), view.x, view.y);
+    gl.uniform2f(program.at("viewport"), canvas.width, canvas.height);
+    gl.uniform1f(program.at("scale"), view.scale);
+    gl.uniform1f(program.at("mirror"), view.mirrored ? -1 : 1);
+  }
+
+  private drawBatch(batch: Batch, view: View, style: LayerStyle, look: Look) {
+    if (batch.count === 0) return;
+    const { gl, shapes } = this;
+    shapes.use();
+    this.setView(shapes, view);
+    gl.uniform1f(shapes.at("opacity"), style.opacity);
+    gl.uniform1i(shapes.at("tint"), style.tint);
+    gl.uniform1f(shapes.at("dim"), look.dim);
+    gl.uniform1i(shapes.at("whiten"), look.whiten ? 1 : 0);
+    gl.bindTexture(gl.TEXTURE_2D, this.states);
+    gl.bindVertexArray(batch.vertices);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+  }
+
+  private drawPictures(view: View, before: number) {
+    const { gl, pictureProgram } = this;
+    for (const picture of this.pictures.filter((p) => p.before === before)) {
+      pictureProgram.use();
+      this.setView(pictureProgram, view);
+      gl.uniform4f(pictureProgram.at("bounds"), ...picture.bounds);
+      gl.bindTexture(gl.TEXTURE_2D, picture.texture);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
+
+  private drawGrid(view: View, grid: Grid) {
+    const { gl, gridProgram, canvas } = this;
+    const across = canvas.width / 2 / view.scale;
+    const up = canvas.height / 2 / view.scale;
+    const screen: Rect = [view.x - across, view.y - up, view.x + across, view.y + up];
+    const area = grid.area ?? screen;
+    const bounds: Rect = [
+      Math.max(area[0], screen[0]),
+      Math.max(area[1], screen[1]),
+      Math.min(area[2], screen[2]),
+      Math.min(area[3], screen[3]),
+    ];
+    if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) return;
+    gridProgram.use();
+    this.setView(gridProgram, view);
+    gl.uniform4f(gridProgram.at("bounds"), ...bounds);
+    gl.uniform2f(gridProgram.at("offset"), ...grid.offset);
+    gl.uniform1f(gridProgram.at("pitch"), grid.pitch);
+    gl.uniform4f(gridProgram.at("color"), ...grid.color);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private createBatch(id: number): Batch {
     const { gl } = this;
     const vertices = gl.createVertexArray()!;
     const buffer = gl.createBuffer()!;
     gl.bindVertexArray(vertices);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    const stride = FLOATS_PER_SHAPE * 4;
-    [2, 2, 3].reduce((offset, size, location) => {
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
-      gl.vertexAttribDivisor(location, 1);
+    [2, 2, 2, 1].reduce((offset, size, location) => {
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, SHAPE_BYTES, offset);
       return offset + size * 4;
     }, 0);
-    return { color: new Float32Array(4), count: 0, vertices, buffer };
+    gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, SHAPE_BYTES, 28);
+    gl.vertexAttribIPointer(5, 1, gl.UNSIGNED_INT, SHAPE_BYTES, 32);
+    for (let location = 0; location < 6; location++) {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribDivisor(location, 1);
+    }
+    return { id, count: 0, vertices, buffer };
   }
 
-  draw(view: View) {
-    const { gl, canvas, uniforms } = this;
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform2f(uniforms.viewCenter, view.x, view.y);
-    gl.uniform2f(uniforms.viewport, canvas.width, canvas.height);
-    gl.uniform1f(uniforms.scale, view.scale);
-    for (const batch of [...this.groups.board, ...this.groups.overlay]) {
-      gl.uniform4fv(uniforms.color, batch.color);
-      gl.bindVertexArray(batch.vertices);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
-    }
+  private createTexture(filter: number): WebGLTexture {
+    const { gl } = this;
+    const texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    const near = filter === gl.NEAREST ? gl.NEAREST : gl.LINEAR;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, near);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return texture;
   }
 
   /** Waits until everything drawn so far has really been drawn. For measuring only. */
-  finish(): Uint8Array {
+  finish() {
     const pixel = new Uint8Array(4);
-    const { gl, canvas } = this;
-    gl.readPixels(canvas.width / 2, canvas.height / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    return pixel;
-  }
-
-  get description(): string {
-    const info = this.gl.getExtension("WEBGL_debug_renderer_info");
-    return String(this.gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : this.gl.RENDERER));
+    this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixel);
   }
 }
 
-function link(gl: WebGL2RenderingContext): WebGLProgram {
-  const program = gl.createProgram()!;
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, VERTEX],
-    [gl.FRAGMENT_SHADER, FRAGMENT],
-  ] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
+class Program {
+  private program: WebGLProgram;
+  private uniforms = new Map<string, WebGLUniformLocation | null>();
+
+  constructor(
+    private gl: WebGL2RenderingContext,
+    vertex: string,
+    fragment: string,
+  ) {
+    const program = (this.program = gl.createProgram()!);
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vertex],
+      [gl.FRAGMENT_SHADER, fragment],
+    ] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const logs = gl.getAttachedShaders(program)!.map((s) => gl.getShaderInfoLog(s));
+      throw new Error(`Shader failed: ${gl.getProgramInfoLog(program)} ${logs.join(" ")}`);
+    }
   }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const logs = gl.getAttachedShaders(program)!.map((s) => gl.getShaderInfoLog(s));
-    throw new Error(`Shader failed: ${gl.getProgramInfoLog(program)} ${logs.join(" ")}`);
+
+  use() {
+    this.gl.useProgram(this.program);
   }
-  return program;
+
+  at(name: string): WebGLUniformLocation | null {
+    let location = this.uniforms.get(name);
+    if (location === undefined) {
+      location = this.gl.getUniformLocation(this.program, name);
+      this.uniforms.set(name, location);
+    }
+    return location;
+  }
+}
+
+/** Collects lines for {@link Renderer.setOverlay}. */
+export class Lines {
+  private shapes: { values: number[]; color: number[] }[] = [];
+
+  line(from: [number, number], to: [number, number], width: number, color: number[]): this {
+    const [dx, dy] = [(to[0] - from[0]) / 2, (to[1] - from[1]) / 2];
+    const length = Math.hypot(dx, dy) || 1;
+    const grow = (length + width / 2) / length;
+    const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    const half = width / 2;
+    this.shapes.push({ values: [...middle, dx * grow, dy * grow, half, half, 0], color });
+    return this;
+  }
+
+  box([left, bottom, right, top]: Rect, width: number, color: number[]): this {
+    return this.line([left, bottom], [right, bottom], width, color)
+      .line([right, bottom], [right, top], width, color)
+      .line([right, top], [left, top], width, color)
+      .line([left, top], [left, bottom], width, color);
+  }
+
+  /** A filled square, `size` wide. */
+  handle(at: [number, number], size: number, color: number[]): this {
+    this.shapes.push({ values: [...at, size / 2, 0, size / 2, 0, 0], color });
+    return this;
+  }
+
+  pack(): ArrayBuffer {
+    const data = new DataView(new ArrayBuffer(this.shapes.length * SHAPE_BYTES));
+    this.shapes.forEach(({ values, color }, i) => {
+      values.forEach((v, j) => data.setFloat32(i * SHAPE_BYTES + j * 4, v, true));
+      color.forEach((v, j) => data.setUint8(i * SHAPE_BYTES + 28 + j, v));
+      data.setUint32(i * SHAPE_BYTES + 32, 0xffffffff, true);
+    });
+    return data.buffer;
+  }
 }

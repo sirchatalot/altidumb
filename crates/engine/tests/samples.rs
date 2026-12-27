@@ -140,3 +140,27 @@ fn every_project_lists_its_files() {
         );
     }
 }
+
+/// Copper has to know its net for highlighting to work.
+#[test]
+fn copper_pours_have_nets() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    for board in ["odrive/v3/PCB.PcbDoc", "usb2can/circuit/USB2CAN.PcbDoc"] {
+        let document = Document::open(&corpus.join(board)).unwrap();
+        let page = &document.pages[0];
+        // Pours are the biggest copper areas, so count by triangle.
+        let copper = page.scene.layers.iter().filter(|l| l.id == 1 || l.id == 32);
+        let regions = copper.flat_map(|l| &l.shapes).filter(|s| {
+            s.as_triangle().is_some() && page.object(s.object).is_some_and(|o| o.kind == "Region")
+        });
+        let (mut with, mut without) = (0, 0);
+        for shape in regions {
+            match page.net_name(shape.object) {
+                Some(_) => with += 1,
+                None => without += 1,
+            }
+        }
+        println!("{board}: {with} with a net, {without} without");
+        assert!(with > 20 * without, "{board}");
+    }
+}
