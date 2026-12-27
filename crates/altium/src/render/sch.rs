@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
-use super::context::{FontFace, RenderContext, RenderOptions, TextAnchorH, TextAnchorV};
+use super::context::{FontFace, RenderContext, RenderOptions, TextAnchorH, TextAnchorV, SchItem};
 use super::svg::SvgContext;
 use super::transform::CoordTransform;
 use super::{overline, text};
@@ -882,8 +882,8 @@ fn render_net_label<C: RenderContext>(ctx: &mut C, s: &Scene, nl: &NetLabel) {
 
 /// Part-letter suffix for a multi-part designator (`U1A`), when the component has parts.
 fn part_suffix(c: &Component) -> Option<char> {
-    // `PartCount` counts the shared part 0 too.
-    (c.part_count > 2 && (1..=26).contains(&c.current_part_id))
+    // The reader has already taken the shared part 0 off `PartCount`.
+    (c.part_count > 1 && (1..=26).contains(&c.current_part_id))
         .then(|| (b'A' + (c.current_part_id - 1) as u8) as char)
 }
 
@@ -1313,6 +1313,7 @@ fn render_sheet_symbol<C: RenderContext>(
     s: &Scene,
     ss: &SheetSymbol,
     own_labels: bool,
+    index: usize,
 ) {
     let (x, y) = s.pt(ss.location);
     let w = s.len(ss.x_size);
@@ -1345,7 +1346,8 @@ fn render_sheet_symbol<C: RenderContext>(
             );
         }
     }
-    for e in &ss.entries {
+    for (i, e) in ss.entries.iter().enumerate() {
+        ctx.set_item(SchItem::SheetEntry(index, i));
         render_sheet_entry(ctx, s, ss, e);
     }
 }
@@ -2092,7 +2094,13 @@ pub fn part_visible(c: &PrimitiveCommon, component: &Component) -> bool {
     component.shows(c)
 }
 
-fn render_component_in<C: RenderContext>(ctx: &mut C, s: &Scene, component: &Component) {
+fn render_component_in<C: RenderContext>(
+    ctx: &mut C,
+    s: &Scene,
+    component: &Component,
+    index: usize,
+) {
+    ctx.set_item(SchItem::Component(index));
     let comp = Some(component);
     let vis = |c: &PrimitiveCommon| component.shows(c);
     // Filled shapes first, then strokes, then pins and text.
@@ -2142,15 +2150,19 @@ fn render_component_in<C: RenderContext>(ctx: &mut C, s: &Scene, component: &Com
     for j in component.junctions.iter().filter(|x| vis(&x.common)) {
         render_junction(ctx, s, j);
     }
-    for pin in component.pins.iter().filter(|x| vis(&x.common)) {
+    for (i, pin) in component.pins.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(SchItem::Pin(index, i));
         render_pin(ctx, s, pin, component.show_hidden_pins);
     }
+    ctx.set_item(SchItem::Component(index));
     for l in component.labels.iter().filter(|x| vis(&x.common)) {
         render_label(ctx, s, l, comp);
     }
-    for p in component.parameters.iter().filter(|x| vis(&x.common)) {
+    for (i, p) in component.parameters.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(SchItem::ComponentParameter(index, i));
         render_parameter(ctx, s, p, comp);
     }
+    ctx.set_item(SchItem::Component(index));
     for nl in component.net_labels.iter().filter(|x| vis(&x.common)) {
         render_net_label(ctx, s, nl);
     }
@@ -2172,7 +2184,7 @@ pub fn render_component_with_style<C: RenderContext>(
     style: &SchStyle,
 ) {
     let s = Scene::new(t, style);
-    render_component_in(ctx, &s, component);
+    render_component_in(ctx, &s, component, 0);
 }
 
 /// Render a whole sheet, including the paper, grid and border.
@@ -2231,92 +2243,119 @@ pub fn render_document_with_style<C: RenderContext>(
     }
 
     if let Some(sheet) = document.sheet() {
+        ctx.set_item(SchItem::Sheet);
         render_sheet(ctx, &s, &sheet, grid);
     }
 
     // Filled document-level shapes behind everything else.
-    for r in &document.rectangles {
+    for (i, r) in document.rectangles.iter().enumerate() {
+        ctx.set_item(SchItem::Rectangle(i));
         render_rectangle(ctx, &s, r);
     }
-    for r in &document.rounded_rectangles {
+    for (i, r) in document.rounded_rectangles.iter().enumerate() {
+        ctx.set_item(SchItem::RoundedRectangle(i));
         render_rounded_rect(ctx, &s, r);
     }
-    for p in &document.polygons {
+    for (i, p) in document.polygons.iter().enumerate() {
+        ctx.set_item(SchItem::Polygon(i));
         render_polygon(ctx, &s, p);
     }
-    for e in &document.ellipses {
+    for (i, e) in document.ellipses.iter().enumerate() {
+        ctx.set_item(SchItem::Ellipse(i));
         render_ellipse(ctx, &s, e);
     }
-    for p in &document.pies {
+    for (i, p) in document.pies.iter().enumerate() {
+        ctx.set_item(SchItem::Pie(i));
         render_pie(ctx, &s, p);
     }
-    for b in &document.blankets {
+    for (i, b) in document.blankets.iter().enumerate() {
+        ctx.set_item(SchItem::Blanket(i));
         render_blanket(ctx, &s, b);
     }
-    for tf in &document.text_frames {
+    for (i, tf) in document.text_frames.iter().enumerate() {
+        ctx.set_item(SchItem::TextFrame(i));
         render_text_frame(ctx, &s, tf);
     }
-    for img in &document.images {
+    for (i, img) in document.images.iter().enumerate() {
+        ctx.set_item(SchItem::Image(i));
         render_image(ctx, &s, img);
     }
-    for c in &document.components {
-        render_component_in(ctx, &s, c);
+    for (i, c) in document.components.iter().enumerate() {
+        ctx.set_item(SchItem::Component(i));
+        render_component_in(ctx, &s, c, i);
     }
-    for l in &document.lines {
+    for (i, l) in document.lines.iter().enumerate() {
+        ctx.set_item(SchItem::Line(i));
         render_line(ctx, &s, l);
     }
-    for a in &document.arcs {
+    for (i, a) in document.arcs.iter().enumerate() {
+        ctx.set_item(SchItem::Arc(i));
         render_arc(ctx, &s, a);
     }
-    for ea in &document.elliptical_arcs {
+    for (i, ea) in document.elliptical_arcs.iter().enumerate() {
+        ctx.set_item(SchItem::EllipticalArc(i));
         render_elliptical_arc(ctx, &s, ea);
     }
-    for p in &document.polylines {
+    for (i, p) in document.polylines.iter().enumerate() {
+        ctx.set_item(SchItem::Polyline(i));
         render_polyline(ctx, &s, p);
     }
-    for b in &document.beziers {
+    for (i, b) in document.beziers.iter().enumerate() {
+        ctx.set_item(SchItem::Bezier(i));
         render_bezier(ctx, &s, b);
     }
-    for b in &document.buses {
+    for (i, b) in document.buses.iter().enumerate() {
+        ctx.set_item(SchItem::Bus(i));
         render_bus(ctx, &s, b);
     }
-    for be in &document.bus_entries {
+    for (i, be) in document.bus_entries.iter().enumerate() {
+        ctx.set_item(SchItem::BusEntry(i));
         render_bus_entry(ctx, &s, be);
     }
-    for sh in &document.signal_harnesses {
+    for (i, sh) in document.signal_harnesses.iter().enumerate() {
+        ctx.set_item(SchItem::SignalHarness(i));
         render_signal_harness(ctx, &s, sh);
     }
-    for w in &document.wires {
+    for (i, w) in document.wires.iter().enumerate() {
+        ctx.set_item(SchItem::Wire(i));
         render_wire(ctx, &s, w);
     }
-    for hc in &document.harness_connectors {
+    for (i, hc) in document.harness_connectors.iter().enumerate() {
+        ctx.set_item(SchItem::HarnessConnector(i));
         render_harness_connector(ctx, &s, hc);
     }
     let own_labels = document.sheet_name_annotations.is_empty()
         && document.sheet_filename_annotations.is_empty();
-    for ss in &document.sheet_symbols {
-        render_sheet_symbol(ctx, &s, ss, own_labels);
+    for (i, ss) in document.sheet_symbols.iter().enumerate() {
+        ctx.set_item(SchItem::SheetSymbol(i));
+        render_sheet_symbol(ctx, &s, ss, own_labels, i);
     }
-    for p in &document.ports {
+    for (i, p) in document.ports.iter().enumerate() {
+        ctx.set_item(SchItem::Port(i));
         render_port(ctx, &s, p);
     }
-    for j in &document.junctions {
+    for (i, j) in document.junctions.iter().enumerate() {
+        ctx.set_item(SchItem::Junction(i));
         render_junction(ctx, &s, j);
     }
-    for n in &document.no_ercs {
+    for (i, n) in document.no_ercs.iter().enumerate() {
+        ctx.set_item(SchItem::NoErc(i));
         render_no_erc(ctx, &s, n);
     }
-    for ps in &document.parameter_sets {
+    for (i, ps) in document.parameter_sets.iter().enumerate() {
+        ctx.set_item(SchItem::ParameterSet(i));
         render_parameter_set(ctx, &s, ps);
     }
-    for ann in document
-        .sheet_name_annotations
-        .iter()
-        .chain(&document.sheet_filename_annotations)
-    {
+    for (i, ann) in document.sheet_name_annotations.iter().enumerate() {
+        ctx.set_item(SchItem::SheetName(i));
         render_sheet_annotation(ctx, &s, ann);
     }
-    for l in &document.labels {
+    for (i, ann) in document.sheet_filename_annotations.iter().enumerate() {
+        ctx.set_item(SchItem::SheetFileName(i));
+        render_sheet_annotation(ctx, &s, ann);
+    }
+    for (i, l) in document.labels.iter().enumerate() {
+        ctx.set_item(SchItem::Label(i));
         render_label(ctx, &s, l, None);
     }
     // Document-level parameters belong to the sheet itself, to sim models, or to graphical
@@ -2332,17 +2371,21 @@ pub fn render_document_with_style<C: RenderContext>(
         .chain(document.blankets.iter().map(|p| &p.common))
         .filter_map(|c| c.source_index)
         .collect();
-    for p in document
+    for (i, p) in document
         .parameters
         .iter()
-        .filter(|p| shown_owners.contains(&p.common.owner_index))
+        .enumerate()
+        .filter(|(_, p)| shown_owners.contains(&p.common.owner_index))
     {
+        ctx.set_item(SchItem::Parameter(i));
         render_parameter(ctx, &s, p, None);
     }
-    for nl in &document.net_labels {
+    for (i, nl) in document.net_labels.iter().enumerate() {
+        ctx.set_item(SchItem::NetLabel(i));
         render_net_label(ctx, &s, nl);
     }
-    for po in &document.power_objects {
+    for (i, po) in document.power_objects.iter().enumerate() {
+        ctx.set_item(SchItem::PowerObject(i));
         render_power_object(ctx, &s, po, None);
     }
 }

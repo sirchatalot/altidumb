@@ -36,6 +36,50 @@ pub struct TextStyle {
     pub rotation: f64,
 }
 
+/// What is being drawn, as an index into the matching list of [`crate::sch::Document`] (or of
+/// [`crate::sch::Component`] for the child items). Lets a backend tell objects apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SchItem {
+    /// Paper, border, title block and grid.
+    Sheet,
+    Component(usize),
+    /// A parameter of a component, by component and parameter index.
+    ComponentParameter(usize, usize),
+    /// A pin of a component, by component and pin index.
+    Pin(usize, usize),
+    Rectangle(usize),
+    RoundedRectangle(usize),
+    Polygon(usize),
+    Ellipse(usize),
+    Pie(usize),
+    Blanket(usize),
+    TextFrame(usize),
+    Image(usize),
+    Line(usize),
+    Arc(usize),
+    EllipticalArc(usize),
+    Polyline(usize),
+    Bezier(usize),
+    Bus(usize),
+    BusEntry(usize),
+    SignalHarness(usize),
+    Wire(usize),
+    HarnessConnector(usize),
+    SheetSymbol(usize),
+    /// An entry of a sheet symbol, by symbol and entry index.
+    SheetEntry(usize, usize),
+    Port(usize),
+    Junction(usize),
+    NoErc(usize),
+    ParameterSet(usize),
+    SheetName(usize),
+    SheetFileName(usize),
+    Label(usize),
+    Parameter(usize),
+    NetLabel(usize),
+    PowerObject(usize),
+}
+
 /// Backend-neutral 2D drawing primitives.
 ///
 /// Coordinates are in screen pixels (post-`CoordTransform`). All angles are in
@@ -246,6 +290,9 @@ pub trait RenderContext {
             current_x += seg.text.chars().count() as f64 * approx_advance;
         }
     }
+
+    /// Everything drawn after this belongs to `item`, until the next call.
+    fn set_item(&mut self, _item: SchItem) {}
 
     // Optional state-stack ops
     //

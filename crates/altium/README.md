@@ -11,5 +11,9 @@ for example). Save through `altium-io` instead.
 Changes from upstream:
 
 - `CompoundFile::class_id` added.
+- The renderer reports which object it is drawing (`SchItem`, `RenderContext::set_item`), and
+  its text layout functions are public.
 - `strip_utf8_prefix` no longer panics on damaged files.
+- Two-part components get their part letter.
+- Symbols whose storage name ends in a space are found.
 - Tests that fail on our sample files are ignored, each with its reason.

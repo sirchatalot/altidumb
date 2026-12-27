@@ -36,8 +36,11 @@ impl Library {
         library.section_keys = section_keys.clone();
 
         for name in component_names {
+            // The key loses a trailing space when it is read, so the storage it names may not
+            // exist. The shortened name still has it.
             let section_key = section_keys
                 .get(&name)
+                .filter(|key| cf.is_storage(key.as_str()))
                 .cloned()
                 .unwrap_or_else(|| section_key_from_name(&name));
             if let Some(component) = read_component(&mut cf, &section_key)? {

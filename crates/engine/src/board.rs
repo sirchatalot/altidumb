@@ -1,0 +1,1277 @@
+//! Pages for boards and footprints.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use altium::pcb::{
+    Arc, Component, ComponentBody, Document, Fill, Library, Pad, PolygonVertex, Region, RegionKind,
+    ShapeVertex, Text, Track, VertexKind, Via,
+};
+use altium::{
+    Coord, CoordPoint, Diagnostic, MaskExpansionMode, PadHoleType, PadShape, PcbTextKind,
+};
+use scene::{Color, Font, NO_OBJECT, Painter, Point, Scene, Shape};
+
+use crate::document::{PageContent, Zone};
+use crate::layers::{self, BoardLayers};
+use crate::{LayerInfo, Net, Object, Page, Section, stroke_font};
+
+/// The gray around the board, which also shows through its cutouts.
+const OUTSIDE: [u8; 3] = [51; 3];
+
+const LABEL_FONT: Font = Font {
+    family: "Arial",
+    bold: false,
+    italic: false,
+};
+/// In mils, so that labels on big pads don't hide the board.
+const LARGEST_LABEL: f32 = 40.0;
+
+/// What an object number stands for, as an index into the matching list.
+#[derive(Debug, Clone, Copy)]
+enum Item {
+    Component(usize),
+    Track(usize),
+    Arc(usize),
+    Pad(usize),
+    Via(usize),
+    Text(usize),
+    Fill(usize),
+    Region(usize),
+    Body(usize),
+}
+
+/// The objects of a board or footprint.
+#[derive(Default)]
+struct Parts {
+    components: Vec<Component>,
+    tracks: Vec<Track>,
+    arcs: Vec<Arc>,
+    pads: Vec<Pad>,
+    vias: Vec<Via>,
+    texts: Vec<Text>,
+    fills: Vec<Fill>,
+    regions: Vec<Region>,
+    bodies: Vec<ComponentBody>,
+}
+
+/// How far masks reach past their pads, unless a pad says otherwise.
+#[derive(Debug, Clone, Copy)]
+struct Expansions {
+    solder: f64,
+    via_solder: f64,
+    paste: f64,
+}
+
+pub(crate) fn board_page(
+    name: &str,
+    mut document: Document,
+    folder: &Path,
+) -> (Page, Vec<Diagnostic>) {
+    let mut diagnostics = document.diagnostics.clone();
+    if !document.embedded_boards.is_empty() {
+        // Panels refer to other files, whose contents are drawn in place.
+        let loader = altium::pcb::FileBoardLoader::new(folder);
+        let known = document.diagnostics.len();
+        document = document.flatten_embedded_boards_with(&loader);
+        diagnostics.extend(document.diagnostics.iter().skip(known).cloned());
+    }
+    let info = BoardLayers::read(&document);
+    let outline = document.board_outline().ok().flatten().unwrap_or_default();
+    let outline = trace(&outline.iter().map(Corner::from).collect::<Vec<_>>());
+    let expansions = Expansions {
+        solder: rule(&document, "SolderMaskExpansion", "IsPad").unwrap_or(4.0),
+        via_solder: rule(&document, "SolderMaskExpansion", "IsVia").unwrap_or(4.0),
+        paste: rule(&document, "PasteMaskExpansion", "IsPad").unwrap_or(0.0),
+    };
+    let datum = document.board_origin();
+    let metric = document.display_unit() == Some(0);
+    let nets: Vec<_> = document.nets.iter().map(|n| n.name.clone()).collect();
+    let parts = Parts {
+        components: document.components,
+        tracks: document.tracks,
+        arcs: document.arcs,
+        pads: document.pads,
+        vias: document.vias,
+        texts: document.texts,
+        fills: document.fills,
+        regions: document.regions,
+        bodies: document.component_bodies,
+    };
+    let page = Builder::new(name, parts, expansions, &outline).page(info, &nets, datum, metric);
+    (page, diagnostics)
+}
+
+/// The value of the first enabled rule of a kind that covers everything or just `only`.
+fn rule(document: &Document, kind: &str, only: &str) -> Option<f64> {
+    let rules = document
+        .rules
+        .iter()
+        .filter(|r| r.enabled && r.rule_kind == kind);
+    let get = |parameters: &[(String, String)], key: &str| {
+        parameters
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    };
+    let mut matching = rules.filter(|r| {
+        get(&r.parameters, "SCOPE1EXPRESSION")
+            .is_some_and(|s| s.eq_ignore_ascii_case("All") || s.eq_ignore_ascii_case(only))
+    });
+    let value = get(&matching.next()?.parameters, "EXPANSION")?;
+    Some(Coord::parse_altium(&value).ok()?.to_mils())
+}
+
+pub(crate) fn footprint_pages(library: Library) -> Vec<Page> {
+    let pages = library.components.into_iter().map(|mut footprint| {
+        let take = |footprint: &mut Component| Parts {
+            tracks: std::mem::take(&mut footprint.tracks),
+            arcs: std::mem::take(&mut footprint.arcs),
+            pads: std::mem::take(&mut footprint.pads),
+            vias: std::mem::take(&mut footprint.vias),
+            texts: std::mem::take(&mut footprint.texts),
+            fills: std::mem::take(&mut footprint.fills),
+            regions: std::mem::take(&mut footprint.regions),
+            bodies: std::mem::take(&mut footprint.component_bodies),
+            components: Vec::new(),
+        };
+        let parts = take(&mut footprint);
+        let expansions = Expansions {
+            solder: 4.0,
+            via_solder: 4.0,
+            paste: 0.0,
+        };
+        let mut page = Builder::new(&footprint.name, parts, expansions, &[]).page(
+            BoardLayers::default(),
+            &[],
+            CoordPoint::ZERO,
+            false,
+        );
+        page.description = footprint.description.unwrap_or_default();
+        page
+    });
+    pages.collect()
+}
+
+/// One corner of an outline, and the arc that follows it, if any.
+struct Corner {
+    at: Point,
+    /// Center, radius, and start and end angle in degrees, counterclockwise.
+    arc: Option<(Point, f64, f64, f64)>,
+}
+
+impl From<&PolygonVertex> for Corner {
+    fn from(v: &PolygonVertex) -> Self {
+        let arc = (v.kind == VertexKind::Arc).then(|| {
+            (
+                mils(v.arc_center),
+                v.radius.to_mils(),
+                v.start_angle,
+                v.end_angle,
+            )
+        });
+        Self {
+            at: mils(v.point),
+            arc,
+        }
+    }
+}
+
+impl From<&ShapeVertex> for Corner {
+    fn from(v: &ShapeVertex) -> Self {
+        let arc = v.is_round.then(|| {
+            (
+                mils(v.center),
+                v.radius.to_mils(),
+                v.start_angle,
+                v.end_angle,
+            )
+        });
+        Self {
+            at: mils(v.point),
+            arc,
+        }
+    }
+}
+
+/// Follows an outline, turning its arcs into short lines.
+fn trace(corners: &[Corner]) -> Vec<Point> {
+    let mut points = Vec::with_capacity(corners.len());
+    for corner in corners {
+        points.push(corner.at);
+        let Some((center, radius, start, end)) = corner.arc else {
+            continue;
+        };
+        let mut arc = arc_points(center, radius, start, end);
+        // Angles always run counterclockwise, but the outline may go the other way.
+        let gap = |p: &Point| (p[0] - corner.at[0]).hypot(p[1] - corner.at[1]);
+        if arc.last().map(gap) < arc.first().map(gap) {
+            arc.reverse();
+        }
+        points.extend(arc);
+    }
+    points
+}
+
+/// Points along an arc. Angles are in degrees.
+fn arc_points(center: Point, radius: f64, start: f64, end: f64) -> Vec<Point> {
+    let mut sweep = (end - start).rem_euclid(360.0);
+    if sweep < 1e-6 {
+        sweep = 360.0;
+    }
+    let steps = scene::arc_steps(radius, sweep.to_radians());
+    let point = |i: usize| {
+        let (sin, cos) = (start + sweep * i as f64 / steps as f64)
+            .to_radians()
+            .sin_cos();
+        [
+            center[0] + (radius * cos) as f32,
+            center[1] + (radius * sin) as f32,
+        ]
+    };
+    (0..=steps).map(point).collect()
+}
+
+fn mils(p: CoordPoint) -> Point {
+    [p.x.to_mils() as f32, p.y.to_mils() as f32]
+}
+
+fn opaque([r, g, b]: [u8; 3]) -> Color {
+    [r, g, b, 255]
+}
+
+fn turn(at: Point, by: Point, angle: f32) -> Point {
+    let (sin, cos) = angle.sin_cos();
+    [
+        at[0] + by[0] * cos - by[1] * sin,
+        at[1] + by[0] * sin + by[1] * cos,
+    ]
+}
+
+struct Builder {
+    name: String,
+    parts: Parts,
+    expansions: Expansions,
+    /// Drawings by layer, in two steps so that areas end up below lines.
+    areas: BTreeMap<i32, Painter>,
+    lines: BTreeMap<i32, Painter>,
+    items: Vec<Item>,
+    objects: Vec<Object>,
+    outline: Vec<Point>,
+    /// Object numbers of components.
+    owners: Vec<u32>,
+}
+
+impl Builder {
+    fn new(name: &str, parts: Parts, expansions: Expansions, outline: &[Point]) -> Self {
+        Self {
+            name: name.to_owned(),
+            parts,
+            expansions,
+            areas: BTreeMap::new(),
+            lines: BTreeMap::new(),
+            items: Vec::new(),
+            objects: Vec::new(),
+            outline: outline.to_vec(),
+            owners: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, item: Item, object: Object) -> u32 {
+        self.items.push(item);
+        self.objects.push(object);
+        self.items.len() as u32 - 1
+    }
+
+    fn area(&mut self, layer: i32, object: u32) -> &mut Painter {
+        let painter = self.areas.entry(layer).or_default();
+        painter.set_object(object);
+        painter
+    }
+
+    fn line(&mut self, layer: i32, object: u32) -> &mut Painter {
+        let painter = self.lines.entry(layer).or_default();
+        painter.set_object(object);
+        painter
+    }
+
+    fn owner(&self, component: i32) -> Option<u32> {
+        self.owners.get(usize::try_from(component).ok()?).copied()
+    }
+
+    fn page(mut self, info: BoardLayers, nets: &[String], datum: CoordPoint, metric: bool) -> Page {
+        self.draw_board_area();
+        self.number_components();
+        let parts = std::mem::take(&mut self.parts);
+        let net = |index: u16| (usize::from(index) < nets.len()).then_some(u32::from(index));
+        let named = |index: u16| net(index).map_or("", |i| nets[i as usize].as_str());
+        // Only names decide in the file's text records, so prefer them where they exist.
+        let by_name: HashMap<_, _> = nets
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.as_str(), i))
+            .collect();
+        let find = |name: &Option<String>| {
+            name.as_deref()
+                .and_then(|n| by_name.get(n))
+                .map(|&i| i as u32)
+        };
+
+        for (i, region) in parts.regions.iter().enumerate() {
+            let object = Object {
+                kind: region_kind(region),
+                name: region.net.clone().unwrap_or_default(),
+                owner: self.owner(region.component_index),
+                net: find(&region.net),
+                unique_id: None,
+            };
+            let object = self.add(Item::Region(i), object);
+            self.draw_region(region, object);
+        }
+        for (i, fill) in parts.fills.iter().enumerate() {
+            let object = Object {
+                kind: "Fill",
+                name: fill.net.clone().unwrap_or_default(),
+                owner: self.owner(fill.component_index),
+                net: find(&fill.net),
+                unique_id: None,
+            };
+            let object = self.add(Item::Fill(i), object);
+            self.draw_fill(fill, object);
+        }
+        for (i, body) in parts.bodies.iter().enumerate() {
+            let object = Object {
+                kind: "3D Body",
+                name: body.name.clone().unwrap_or_default(),
+                owner: self.owner(body.component_index),
+                ..Object::default()
+            };
+            let object = self.add(Item::Body(i), object);
+            self.draw_body(body, object);
+        }
+        for (i, track) in parts.tracks.iter().enumerate() {
+            let object = Object {
+                kind: "Track",
+                name: track.net.clone().unwrap_or_default(),
+                owner: self.owner(track.component_index),
+                net: find(&track.net),
+                unique_id: None,
+            };
+            let object = self.add(Item::Track(i), object);
+            let layer = layers::of_object(track.layer, track.layer_v7);
+            let color = opaque(layers::color(layer));
+            let width = track.width.to_mils() as f32;
+            self.line(layer, object)
+                .draw_line(mils(track.start), mils(track.end), width, color);
+        }
+        for (i, arc) in parts.arcs.iter().enumerate() {
+            let object = Object {
+                kind: "Arc",
+                name: arc.net.clone().unwrap_or_default(),
+                owner: self.owner(arc.component_index),
+                net: find(&arc.net),
+                unique_id: None,
+            };
+            let object = self.add(Item::Arc(i), object);
+            let layer = layers::of_object(arc.layer, arc.layer_v7);
+            let color = opaque(layers::color(layer));
+            let points = arc_points(
+                mils(arc.center),
+                arc.radius.to_mils(),
+                arc.start_angle,
+                arc.end_angle,
+            );
+            self.line(layer, object)
+                .draw_lines(&points, arc.width.to_mils() as f32, color);
+        }
+        for (i, via) in parts.vias.iter().enumerate() {
+            let object = Object {
+                kind: "Via",
+                name: via
+                    .net
+                    .clone()
+                    .unwrap_or_else(|| named(via.net_index).to_owned()),
+                owner: self.owner(via.component_index),
+                net: find(&via.net),
+                unique_id: None,
+            };
+            let object = self.add(Item::Via(i), object);
+            self.draw_via(via, object);
+        }
+        for (i, pad) in parts.pads.iter().enumerate() {
+            let number = pad.designator.as_deref().unwrap_or_default();
+            let owner = self.owner(pad.component_index);
+            let name = match owner {
+                Some(owner) => format!("{}-{number}", self.objects[owner as usize].name),
+                None => number.to_owned(),
+            };
+            let object = Object {
+                kind: "Pad",
+                name,
+                owner,
+                net: find(&pad.net),
+                unique_id: None,
+            };
+            let object = self.add(Item::Pad(i), object);
+            let shape = parts.regions.iter().any(|r| r.pad_ref == Some(i));
+            self.draw_pad(pad, object, shape);
+        }
+        for (i, text) in parts.texts.iter().enumerate() {
+            let component = usize::try_from(text.component_index).ok();
+            let component = component.and_then(|c| parts.components.get(c));
+            let content = content(text, component, &info);
+            let kind = if text.is_designator {
+                "Designator"
+            } else if text.is_comment {
+                "Comment"
+            } else {
+                "Text"
+            };
+            let owner = self.owner(text.component_index);
+            let object = Object {
+                kind,
+                name: content.clone(),
+                owner,
+                ..Object::default()
+            };
+            let object = self.add(Item::Text(i), object);
+            let hidden = component.is_some_and(|c| {
+                text.is_designator && !c.name_on || text.is_comment && !c.comment_on
+            });
+            if !hidden && !text.is_hidden {
+                self.draw_text(text, &content, object);
+            }
+        }
+        self.finish(parts, info, nets, datum, metric)
+    }
+
+    fn draw_board_area(&mut self) {
+        let outline = std::mem::take(&mut self.outline);
+        if outline.len() < 3 {
+            return;
+        }
+        self.area(layers::BOARD, NO_OBJECT)
+            .draw_area(&outline, &[], [0, 0, 0, 255]);
+        self.outline = outline;
+    }
+
+    /// Components come first, so that their numbers are known when drawing their parts.
+    fn number_components(&mut self) {
+        let mut names = HashMap::new();
+        for text in self.parts.texts.iter().filter(|t| t.is_designator) {
+            names.insert(text.component_index, text.text.clone());
+        }
+        for i in 0..self.parts.components.len() {
+            let component = &self.parts.components[i];
+            let name = names.remove(&(i as i32)).filter(|n| !n.starts_with('.'));
+            let name = name.or_else(|| component.source_designator.clone());
+            let object = Object {
+                kind: "Component",
+                name: name.unwrap_or_default(),
+                unique_id: component.source_unique_id.clone(),
+                ..Object::default()
+            };
+            let object = self.add(Item::Component(i), object);
+            self.owners.push(object);
+        }
+    }
+
+    fn draw_region(&mut self, region: &Region, object: u32) {
+        let outline: Vec<_> = match &region.shape_outline {
+            Some(shape) => trace(&shape.iter().map(Corner::from).collect::<Vec<_>>()),
+            None => region.outline.iter().map(|p| mils(*p)).collect(),
+        };
+        let v7 = region
+            .additional_parameters
+            .as_ref()
+            .and_then(|p| p.get("V7_LAYER"));
+        let layer = v7.map_or(region.layer, |name| layers::by_name(name, region.layer));
+        let color = opaque(layers::color(layer));
+        if region.is_board_cutout {
+            self.area(layers::BOARD, object)
+                .draw_area(&outline, &[], opaque(OUTSIDE));
+        } else if region.kind == RegionKind::Copper {
+            let holes: Vec<Vec<_>> = region
+                .holes
+                .iter()
+                .map(|h| h.iter().map(|p| mils(*p)).collect())
+                .collect();
+            self.area(layer, object).draw_area(&outline, &holes, color);
+        } else {
+            self.draw_outline(layer, object, &outline, 1.0, color);
+        }
+    }
+
+    fn draw_outline(
+        &mut self,
+        layer: i32,
+        object: u32,
+        points: &[Point],
+        width: f32,
+        color: Color,
+    ) {
+        let mut closed = points.to_vec();
+        closed.extend(points.first());
+        self.line(layer, object).draw_lines(&closed, width, color);
+    }
+
+    fn draw_fill(&mut self, fill: &Fill, object: u32) {
+        let ([ax, ay], [bx, by]) = (mils(fill.corner1), mils(fill.corner2));
+        let color = opaque(layers::color(fill.layer));
+        let size = [(bx - ax).abs(), (by - ay).abs()];
+        let angle = fill.rotation.to_radians() as f32;
+        let center = [(ax + bx) / 2.0, (ay + by) / 2.0];
+        let shape = Shape::rounded_box(center, size, angle, 0.0, color, object);
+        self.area(fill.layer, object).push(shape);
+    }
+
+    fn draw_body(&mut self, body: &ComponentBody, object: u32) {
+        let outline: Vec<_> = body.outline.iter().map(|p| mils(*p)).collect();
+        let layer = layers::by_name(&body.layer_name, body.layer);
+        let [r, g, b] = layers::color(layer);
+        self.area(layer, object)
+            .draw_area(&outline, &[], [r, g, b, 40]);
+        self.draw_outline(layer, object, &outline, 1.0, [r, g, b, 160]);
+    }
+
+    fn draw_via(&mut self, via: &Via, object: u32) {
+        let at = mils(via.location);
+        let (diameter, hole) = (
+            via.diameter.to_mils() as f32,
+            via.hole_size.to_mils() as f32,
+        );
+        let through = via.start_layer == layers::TOP && via.end_layer == layers::BOTTOM;
+        if through {
+            let color = opaque(layers::color(layers::MULTI));
+            self.line(layers::MULTI, object)
+                .push(Shape::disc(at, diameter, color, object));
+        } else {
+            // Blind and buried vias show the layers they join, half and half.
+            for (layer, start) in [(via.start_layer, 90.0), (via.end_layer, 270.0)] {
+                let color = opaque(layers::color(layer));
+                let half = arc_points(at, f64::from(diameter) / 2.0, start, start + 180.0);
+                self.line(layers::MULTI, object)
+                    .draw_area(&half, &[], color);
+            }
+        }
+        let color = opaque(layers::color(layers::VIA_HOLES));
+        self.line(layers::VIA_HOLES, object)
+            .push(Shape::disc(at, hole, color, object));
+
+        let expansion = if via.solder_mask_expansion_manual {
+            via.solder_mask_expansion.to_mils()
+        } else {
+            self.expansions.via_solder
+        };
+        let opening = diameter + 2.0 * expansion as f32;
+        for (layer, covered, side) in [
+            (
+                layers::TOP_SOLDER,
+                via.is_tenting_top,
+                via.start_layer == layers::TOP,
+            ),
+            (
+                layers::BOTTOM_SOLDER,
+                via.is_tenting_bottom,
+                via.end_layer == layers::BOTTOM,
+            ),
+        ] {
+            if side && !covered && !via.is_tented && opening > 0.0 {
+                let color = opaque(layers::color(layer));
+                self.area(layer, object)
+                    .push(Shape::disc(at, opening, color, object));
+            }
+        }
+    }
+
+    fn draw_pad(&mut self, pad: &Pad, object: u32, custom: bool) {
+        let through = pad.layer == layers::MULTI;
+        let sides: &[(CoordPoint, PadShape, usize)] = &[
+            (pad.size_top, pad.shape_top, 0),
+            (pad.size_middle, pad.shape_middle, 1),
+            (pad.size_bottom, pad.shape_bottom, 31),
+        ];
+        // A pad on one layer has one shape. One through all layers may have three.
+        let sides = match (through, pad.mode) {
+            (false, _) => &sides[..1],
+            (true, 0) => &sides[..1],
+            (true, _) => sides,
+        };
+        let color = opaque(layers::color(pad.layer));
+        if !custom {
+            for &(size, shape, index) in sides {
+                let painter = self.line(pad.layer, object);
+                draw_pad_shape(painter, pad, size, shape, index, 0.0, color, object);
+            }
+        }
+        self.draw_pad_masks(pad, object, through, custom);
+        self.draw_hole(pad, object);
+        self.draw_pad_label(pad, object);
+    }
+
+    fn draw_pad_masks(&mut self, pad: &Pad, object: u32, through: bool, custom: bool) {
+        if custom {
+            return;
+        }
+        let expand = |mode: MaskExpansionMode, own: Coord, rule: f64| match mode {
+            MaskExpansionMode::Manual => own.to_mils(),
+            _ => rule,
+        };
+        let solder = expand(
+            pad.solder_mask_expansion_mode,
+            pad.solder_mask_expansion,
+            self.expansions.solder,
+        );
+        let paste = expand(
+            pad.paste_mask_expansion_mode,
+            pad.paste_mask_expansion,
+            self.expansions.paste,
+        );
+        let (top, bottom) = (
+            through || pad.layer == layers::TOP,
+            through || pad.layer == layers::BOTTOM,
+        );
+        let size = [pad.size_top, pad.size_bottom];
+        let shape = [pad.shape_top, pad.shape_bottom];
+        for (layer, wanted, side, grow) in [
+            (layers::TOP_SOLDER, top && !pad.is_tenting_top, 0, solder),
+            (
+                layers::BOTTOM_SOLDER,
+                bottom && !pad.is_tenting_bottom,
+                1,
+                solder,
+            ),
+            // Paste is only for pads that parts sit on.
+            (layers::TOP_PASTE, top && !through, 0, paste),
+            (layers::BOTTOM_PASTE, bottom && !through, 1, paste),
+        ] {
+            if wanted {
+                // A pad on one layer keeps its shape in the top fields, whichever side it is on.
+                let side = if through { side } else { 0 };
+                let color = opaque(layers::color(layer));
+                let painter = self.area(layer, object);
+                draw_pad_shape(
+                    painter,
+                    pad,
+                    size[side],
+                    shape[side],
+                    0,
+                    grow,
+                    color,
+                    object,
+                );
+            }
+        }
+    }
+
+    fn draw_hole(&mut self, pad: &Pad, object: u32) {
+        let size = pad.hole_size.to_mils() as f32;
+        if size <= 0.0 {
+            return;
+        }
+        let color = opaque(layers::color(layers::PAD_HOLES));
+        let angle = (pad.rotation + pad.hole_rotation).to_radians() as f32;
+        let (length, corner) = match pad.hole_type {
+            PadHoleType::Round => (size, size / 2.0),
+            PadHoleType::Square => (size, 0.0),
+            PadHoleType::Slot => (
+                (Coord::from_raw(pad.hole_slot_length).to_mils() as f32).max(size),
+                size / 2.0,
+            ),
+        };
+        let shape = Shape::rounded_box(
+            mils(pad.location),
+            [length, size],
+            angle,
+            corner,
+            color,
+            object,
+        );
+        self.line(layers::PAD_HOLES, object).push(shape);
+    }
+
+    /// Writes the pad's number and net, as large as fits.
+    fn draw_pad_label(&mut self, pad: &Pad, object: u32) {
+        let (width, height) = (
+            pad.size_top.x.to_mils() as f32,
+            pad.size_top.y.to_mils() as f32,
+        );
+        let number = pad.designator.as_deref().unwrap_or_default();
+        let net = pad.net.as_deref().unwrap_or_default();
+        // Read upright or from the right, whichever way the pad is longer.
+        let quarter = (pad.rotation / 90.0).round() as i32 % 2 != 0;
+        let (across, up) = if quarter {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        let tall = up > across * 1.2;
+        let (long, short) = if tall { (up, across) } else { (across, up) };
+        let angle = if tall {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            0.0
+        };
+        let rows: Vec<_> = [number, net]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect();
+        let row = short * 0.85 / rows.len().max(1) as f32;
+        for (i, text) in rows.iter().enumerate() {
+            // Letters average a little over half as wide as they are high.
+            let fits = (row * 0.8).min(long * 0.85 / (text.chars().count() as f32 * 0.6));
+            let size = fits.min(LARGEST_LABEL);
+            let y = ((rows.len() as f32 - 1.0) / 2.0 - i as f32) * row;
+            let triangles = scene::text_triangles(LABEL_FONT, size.into(), text);
+            let [left, bottom, right, top] = ink(&triangles);
+            let shift = [-(left + right) / 2.0, y - (bottom + top) / 2.0];
+            let at = mils(pad.location);
+            let layer = if pad.layer == layers::BOTTOM {
+                layers::BOTTOM_LABELS
+            } else {
+                layers::LABELS
+            };
+            let painter = self.line(layer, object);
+            for triangle in triangles {
+                let points = triangle.map(|p| turn(at, [p[0] + shift[0], p[1] + shift[1]], angle));
+                painter.push(Shape::triangle(points, [255; 4], object));
+            }
+        }
+    }
+
+    fn draw_text(&mut self, text: &Text, content: &str, object: u32) {
+        let layer = layers::of_object(text.layer, text.layer_v7);
+        let color = opaque(layers::color(layer));
+        let height = text.height.to_mils() as f32;
+        let at = mils(text.location);
+        let angle = text.rotation.to_radians() as f32;
+        let flip = if text.is_mirrored { -1.0 } else { 1.0 };
+        let place = |p: Point| turn(at, [p[0] * flip, p[1]], angle);
+
+        if text.text_kind == PcbTextKind::BarCode {
+            self.draw_barcode(text, object, layer, color, place);
+            return;
+        }
+        if text.text_kind == PcbTextKind::Stroke {
+            if let Some(strokes) = stroke_font::layout(content, height) {
+                let width = text.stroke_width.to_mils() as f32;
+                let painter = self.line(layer, object);
+                for line in strokes.lines {
+                    let points: Vec<_> = line.into_iter().map(place).collect();
+                    painter.draw_lines(&points, width, color);
+                }
+                return;
+            }
+        }
+        // TrueType, and letters the stroke font lacks.
+        let family = text
+            .font_name
+            .as_deref()
+            .unwrap_or("Arial")
+            .trim_matches('"');
+        let font = Font {
+            family,
+            bold: text.font_bold,
+            italic: text.font_italic,
+        };
+        // The height covers a line from its highest to its lowest point.
+        let metrics = scene::face_metrics(font);
+        let em = metrics.em_for_cell(height.into());
+        let rows: Vec<_> = content
+            .split('\n')
+            .map(|r| r.trim_end_matches('\r'))
+            .collect();
+        let mut triangles = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            let y = (rows.len() - 1 - i) as f32 * height;
+            let letters = scene::text_triangles(font, em, row);
+            triangles.extend(letters.into_iter().map(|t| t.map(|p| [p[0], p[1] + y])));
+        }
+        // The text sits with the edges of its ink on its location, or of its box if inverted.
+        let mut bounds = ink(&triangles);
+        let mut ink_color = color;
+        if text.is_inverted {
+            let border = text.inverted_border.to_mils() as f32;
+            let (mut width, mut depth) = (
+                bounds[2] - bounds[0] + 2.0 * border,
+                bounds[3] - bounds[1] + 2.0 * border,
+            );
+            if text.use_inverted_rectangle {
+                width = text.inverted_rect_width.to_mils() as f32;
+                depth = text.inverted_rect_height.to_mils() as f32;
+            }
+            let corners = [[0.0, 0.0], [width, 0.0], [width, depth], [0.0, depth]].map(place);
+            self.line(layer, object).draw_area(&corners, &[], color);
+            bounds[0] -= (width - (bounds[2] - bounds[0])) / 2.0;
+            bounds[1] -= (depth - (bounds[3] - bounds[1])) / 2.0;
+            ink_color = [0, 0, 0, 255];
+        }
+        let painter = self.line(layer, object);
+        for triangle in triangles {
+            let points = triangle.map(|p| place([p[0] - bounds[0], p[1] - bounds[1]]));
+            painter.push(Shape::triangle(points, ink_color, object));
+        }
+    }
+
+    /// Draws the bars Altium stored with the text.
+    fn draw_barcode(
+        &mut self,
+        text: &Text,
+        object: u32,
+        layer: i32,
+        color: Color,
+        place: impl Fn(Point) -> Point,
+    ) {
+        let width = text.bar_code_full_width.to_mils() as f32;
+        let height = text.bar_code_full_height.to_mils() as f32;
+        let bars: Vec<_> = text
+            .bar_code_bit_pattern
+            .as_deref()
+            .unwrap_or_default()
+            .bytes()
+            .collect();
+        let margin = text.bar_code_x_margin.to_mils() as f32;
+        let bar = (width - 2.0 * margin) / bars.len().max(1) as f32;
+        let painter = self.line(layer, object);
+        for (i, _) in bars
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| (**b == b'1') != text.bar_code_inverted)
+        {
+            let left = margin + i as f32 * bar;
+            let corners = [
+                [left, 0.0],
+                [left + bar, 0.0],
+                [left + bar, height],
+                [left, height],
+            ];
+            painter.draw_area(&corners.map(&place), &[], color);
+        }
+        if bars.is_empty() {
+            let corners = [[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]].map(place);
+            self.draw_outline(layer, object, &corners, 1.0, color);
+        }
+    }
+
+    fn finish(
+        self,
+        parts: Parts,
+        info: BoardLayers,
+        nets: &[String],
+        datum: CoordPoint,
+        metric: bool,
+    ) -> Page {
+        let mut drawn: BTreeMap<i32, Vec<Shape>> = BTreeMap::new();
+        for (layer, painter) in self.areas.into_iter().chain(self.lines) {
+            drawn
+                .entry(layer)
+                .or_default()
+                .extend(painter.into_shapes());
+        }
+        drawn.retain(|_, shapes| !shapes.is_empty());
+        let described = info.describe(drawn.keys().copied());
+
+        // Moving the middle to (0, 0) keeps the numbers small.
+        let everything = drawn
+            .values()
+            .flatten()
+            .map(Shape::bounds)
+            .reduce(scene::join);
+        let everything = everything.unwrap_or([-500.0, -500.0, 500.0, 500.0]);
+        let origin = [0, 1].map(|i| f64::from((everything[i] + everything[i + 2]) / 2.0).round());
+        let shift = origin.map(|v| -v as f32);
+        let layers = described.iter().map(|layer| {
+            let mut shapes = drawn.remove(&layer.id).unwrap_or_default();
+            shapes.iter_mut().for_each(|s| s.shift(shift));
+            scene::Layer {
+                id: layer.id,
+                shapes,
+            }
+        });
+        let scene = Scene {
+            origin,
+            layers: layers.collect(),
+            pictures: Vec::new(),
+        };
+
+        let area = if self.outline.len() >= 3 {
+            let shape = |p: &Point| [p[0] + shift[0], p[1] + shift[1]];
+            let points = self
+                .outline
+                .iter()
+                .map(shape)
+                .map(|p| [p[0], p[1], p[0], p[1]]);
+            points.reduce(scene::join)
+        } else {
+            scene.bounds()
+        };
+        let mut members: Vec<Net> = nets
+            .iter()
+            .map(|name| Net {
+                name: name.clone(),
+                objects: Vec::new(),
+            })
+            .collect();
+        for (i, object) in self.objects.iter().enumerate() {
+            if let Some(net) = object.net {
+                members[net as usize].objects.push(i as u32);
+            }
+        }
+        let zones = component_zones(&scene, &self.objects, &parts.components, &described);
+        Page {
+            name: self.name,
+            description: String::new(),
+            area: with_margin(area.unwrap_or([-500.0, -500.0, 500.0, 500.0])),
+            scene,
+            layers: described,
+            zones,
+            datum: [datum.x.to_mils(), datum.y.to_mils()],
+            metric,
+            objects: self.objects,
+            nets: members,
+            content: Box::new(Board {
+                parts,
+                items: self.items,
+                info,
+            }),
+        }
+    }
+}
+
+fn with_margin([left, bottom, right, top]: [f32; 4]) -> [f32; 4] {
+    let margin = 0.03 * (right - left).max(top - bottom).max(50.0);
+    [left - margin, bottom - margin, right + margin, top + margin]
+}
+
+/// The space each component's pads and drawing take up. Texts don't count.
+fn component_zones(
+    scene: &Scene,
+    objects: &[Object],
+    components: &[Component],
+    layers: &[LayerInfo],
+) -> Vec<Zone> {
+    let mut bounds: Vec<Option<[f32; 4]>> = vec![None; components.len()];
+    for shape in scene
+        .layers
+        .iter()
+        .flat_map(|l| &l.shapes)
+        .filter(|s| s.object != NO_OBJECT)
+    {
+        let object = &objects[shape.object as usize];
+        // Component objects are numbered first, in the same order as `components`.
+        let owner = object.owner.and_then(|o| bounds.get_mut(o as usize));
+        if let (Some(owner), false) = (
+            owner,
+            matches!(object.kind, "Designator" | "Comment" | "Text"),
+        ) {
+            *owner = Some(owner.map_or(shape.bounds(), |b| scene::join(b, shape.bounds())));
+        }
+    }
+    let zones = bounds
+        .into_iter()
+        .zip(components)
+        .enumerate()
+        .filter_map(|(i, (bounds, c))| {
+            let layer = layers.iter().position(|l| l.id == c.layer);
+            Some(Zone {
+                object: i as u32,
+                bounds: bounds?,
+                layer,
+            })
+        });
+    zones.collect()
+}
+
+/// The bounds of some triangles, or zeros if there are none.
+fn ink(triangles: &[[Point; 3]]) -> [f32; 4] {
+    let points = triangles.iter().flatten().map(|p| [p[0], p[1], p[0], p[1]]);
+    points.reduce(scene::join).unwrap_or_default()
+}
+
+/// Draws a pad's outline, `grow` mils larger on every side.
+fn draw_pad_shape(
+    painter: &mut Painter,
+    pad: &Pad,
+    size: CoordPoint,
+    shape: PadShape,
+    index: usize,
+    grow: f64,
+    color: Color,
+    object: u32,
+) {
+    let width = (size.x.to_mils() + 2.0 * grow) as f32;
+    let height = (size.y.to_mils() + 2.0 * grow) as f32;
+    if width <= 0.0 || height <= 0.0 {
+        return;
+    }
+    let angle = pad.rotation.to_radians() as f32;
+    let offset = [
+        pad.offset_x_from_hole_center[index],
+        pad.offset_y_from_hole_center[index],
+    ];
+    let offset = offset.map(|v| Coord::from_raw(v).to_mils() as f32);
+    let at = turn(mils(pad.location), offset, angle);
+    let short = width.min(height);
+    let percent = pad.corner_radius_percentage.clamp(0, 100) as f32 / 100.0;
+    // Growing a rounded corner also grows its radius.
+    let corner = (short - 2.0 * grow as f32) / 2.0 * percent + grow as f32;
+    let radius = match shape {
+        PadShape::Round => short / 2.0,
+        PadShape::RoundedRectangle => corner.max(0.0),
+        PadShape::Octagonal | PadShape::ChamferedRectangle => {
+            let cut = if shape == PadShape::Octagonal {
+                short / 4.0
+            } else {
+                corner.max(0.0)
+            };
+            let (x, y) = (width / 2.0, height / 2.0);
+            let corners = [
+                [x - cut, y],
+                [cut - x, y],
+                [-x, y - cut],
+                [-x, cut - y],
+                [cut - x, -y],
+                [x - cut, -y],
+                [x, cut - y],
+                [x, y - cut],
+            ];
+            painter.draw_area(&corners.map(|p| turn(at, p, angle)), &[], color);
+            return;
+        }
+        _ => 0.0,
+    };
+    painter.push(Shape::rounded_box(
+        at,
+        [width, height],
+        angle,
+        radius,
+        color,
+        object,
+    ));
+}
+
+fn region_kind(region: &Region) -> &'static str {
+    match region.kind {
+        _ if region.is_board_cutout => "Board Cutout",
+        RegionKind::PolygonCutout => "Polygon Pour Cutout",
+        RegionKind::Cavity => "Cavity",
+        _ => "Region",
+    }
+}
+
+/// What a text says, with the common special strings filled in.
+fn content(text: &Text, component: Option<&Component>, info: &BoardLayers) -> String {
+    let raw = text
+        .converted_string
+        .as_deref()
+        .filter(|t| !t.is_empty())
+        .unwrap_or(&text.text);
+    let special = raw.to_ascii_uppercase();
+    let filled = match (special.as_str(), component) {
+        (".DESIGNATOR", Some(c)) => c.source_designator.clone(),
+        (".COMMENT", Some(c)) => c.comment.clone(),
+        (".LAYER_NAME", _) => Some(info.name(layers::of_object(text.layer, text.layer_v7))),
+        _ => None,
+    };
+    filled.unwrap_or_else(|| raw.to_owned())
+}
+
+struct Board {
+    parts: Parts,
+    items: Vec<Item>,
+    info: BoardLayers,
+}
+
+impl PageContent for Board {
+    fn properties(&self, page: &Page, object: u32) -> Vec<Section> {
+        let parts = &self.parts;
+        let net = page.net_name(object);
+        let owner = page
+            .object(object)
+            .and_then(|o| page.object(o.owner?))
+            .map(|o| &*o.name);
+        let layer = |layer: i32| self.info.name(layer);
+        let general = Section::new("Properties").some_text("Component", owner);
+        match self.items[object as usize] {
+            Item::Component(i) => self.component_sections(page, object, &parts.components[i]),
+            Item::Track(i) => {
+                let track = &parts.tracks[i];
+                let (dx, dy) = (
+                    (track.end.x - track.start.x).to_mils(),
+                    (track.end.y - track.start.y).to_mils(),
+                );
+                vec![
+                    general
+                        .net(net)
+                        .text(
+                            "Layer",
+                            layer(layers::of_object(track.layer, track.layer_v7)),
+                        )
+                        .point("Start", track.start)
+                        .point("End", track.end)
+                        .length("Width", track.width)
+                        .row("Length", crate::Value::Length(dx.hypot(dy)))
+                        .flag("Locked", track.is_locked)
+                        .flag("Keepout", track.is_keepout),
+                ]
+            }
+            Item::Arc(i) => {
+                let arc = &parts.arcs[i];
+                vec![
+                    general
+                        .net(net)
+                        .text("Layer", layer(layers::of_object(arc.layer, arc.layer_v7)))
+                        .point("Center", arc.center)
+                        .length("Radius", arc.radius)
+                        .length("Width", arc.width)
+                        .angle("Start Angle", arc.start_angle)
+                        .angle("End Angle", arc.end_angle)
+                        .flag("Locked", arc.is_locked),
+                ]
+            }
+            Item::Pad(i) => self.pad_sections(general, net, &parts.pads[i]),
+            Item::Via(i) => {
+                let via = &parts.vias[i];
+                vec![
+                    general
+                        .net(net)
+                        .text("From", layer(via.start_layer))
+                        .text("To", layer(via.end_layer))
+                        .point("Location", via.location)
+                        .length("Diameter", via.diameter)
+                        .length("Hole Size", via.hole_size)
+                        .flag("Tented Top", via.is_tenting_top)
+                        .flag("Tented Bottom", via.is_tenting_bottom)
+                        .flag("Locked", via.is_locked),
+                ]
+            }
+            Item::Text(i) => {
+                let text = &parts.texts[i];
+                let font = match text.text_kind {
+                    PcbTextKind::Stroke => format!("Stroke, {:?}", text.stroke_font),
+                    PcbTextKind::TrueType => {
+                        let name = text.font_name.as_deref().unwrap_or("Arial");
+                        format!("TrueType, {}", name.trim_matches('"'))
+                    }
+                    PcbTextKind::BarCode => "Barcode".to_owned(),
+                };
+                vec![
+                    general
+                        .text("Text", content(text, None, &self.info))
+                        .text("Layer", layer(layers::of_object(text.layer, text.layer_v7)))
+                        .point("Location", text.location)
+                        .angle("Rotation", text.rotation)
+                        .length("Text Height", text.height)
+                        .length("Stroke Width", text.stroke_width)
+                        .text("Font", font)
+                        .flag("Mirrored", text.is_mirrored),
+                ]
+            }
+            Item::Fill(i) => {
+                let fill = &parts.fills[i];
+                vec![
+                    general
+                        .net(net)
+                        .text("Layer", layer(fill.layer))
+                        .point("Corner 1", fill.corner1)
+                        .point("Corner 2", fill.corner2)
+                        .angle("Rotation", fill.rotation),
+                ]
+            }
+            Item::Region(i) => {
+                let region = &parts.regions[i];
+                let corners = region.outline.len().to_string();
+                vec![
+                    general
+                        .net(net)
+                        .text("Kind", region_kind(region))
+                        .text("Layer", layer(region.layer))
+                        .some_text("Name", region.name.as_deref())
+                        .text("Vertices", corners)
+                        .text("Holes", region.holes.len().to_string()),
+                ]
+            }
+            Item::Body(i) => {
+                let body = &parts.bodies[i];
+                vec![
+                    general
+                        .some_text("Identifier", body.name.as_deref())
+                        .some_text("Model", body.model_name.as_deref())
+                        .length("Standoff Height", body.standoff_height)
+                        .length("Overall Height", body.overall_height),
+                ]
+            }
+        }
+    }
+}
+
+impl Board {
+    fn component_sections(&self, page: &Page, object: u32, c: &Component) -> Vec<Section> {
+        let name = page
+            .object(object)
+            .map(|o| o.name.clone())
+            .unwrap_or_default();
+        let general = Section::new("General")
+            .text("Designator", name)
+            .some_text("Comment", c.comment.as_deref())
+            .some_text("Description", c.source_description.as_deref())
+            .some_text("Design Item ID", c.source_comp_design_item_id.as_deref());
+        let location = Section::new("Location")
+            .point("(X/Y)", CoordPoint::new(c.x, c.y))
+            .angle("Rotation", c.rotation)
+            .text("Layer", self.info.name(c.layer));
+        let footprint = Section::new("Footprint")
+            .some_text("Name", c.pattern.as_deref())
+            .some_text("Library", c.source_footprint_library.as_deref())
+            .some_text("Description", c.footprint_description.as_deref())
+            .length("Height", c.height);
+        let pads = page
+            .objects
+            .iter()
+            .filter(|o| o.owner == Some(object) && o.kind == "Pad");
+        let pads = pads.fold(Section::new("Pads"), |section, pad| {
+            let number = pad.name.rsplit_once('-').map_or(&*pad.name, |(_, n)| n);
+            match pad.net.and_then(|n| page.nets.get(n as usize)) {
+                Some(net) => section.row(number, crate::Value::Net(net.name.clone())),
+                None => section.text(number, "No Net"),
+            }
+        });
+        vec![general, location, footprint, pads]
+    }
+
+    fn pad_sections(&self, general: Section, net: Option<&str>, pad: &Pad) -> Vec<Section> {
+        let general = general
+            .some_text("Designator", pad.designator.as_deref())
+            .net(net)
+            .text("Layer", self.info.name(pad.layer))
+            .point("Location", pad.location)
+            .angle("Rotation", pad.rotation);
+        let shape = Section::new("Pad Stack")
+            .text("Shape", shape_name(pad.shape_top))
+            .length("Size X", pad.size_top.x)
+            .length("Size Y", pad.size_top.y);
+        let mut sections = vec![general, shape];
+        if pad.hole_size.to_raw() > 0 {
+            let mut hole = Section::new("Hole")
+                .text("Shape", format!("{:?}", pad.hole_type))
+                .length("Hole Size", pad.hole_size);
+            if pad.hole_type == PadHoleType::Slot {
+                hole = hole.length("Length", Coord::from_raw(pad.hole_slot_length));
+            }
+            sections.push(hole.flag("Plated", pad.is_plated));
+        }
+        sections
+    }
+}
+
+fn shape_name(shape: PadShape) -> &'static str {
+    match shape {
+        PadShape::Round => "Round",
+        PadShape::Rectangular => "Rectangular",
+        PadShape::Octagonal => "Octagonal",
+        PadShape::RoundedRectangle => "Rounded Rectangle",
+        PadShape::ChamferedRectangle => "Chamfered Rectangle",
+        PadShape::CustomShape => "Custom Shape",
+        PadShape::NoShape | PadShape::Unknown(_) => "Unknown",
+    }
+}

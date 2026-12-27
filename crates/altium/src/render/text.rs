@@ -71,7 +71,7 @@ pub fn generic_family(family: &str) -> &'static str {
 }
 
 /// Process-wide font database. Loading system fonts is slow, so it happens once.
-pub(crate) fn font_system() -> &'static Mutex<FontSystem> {
+pub fn font_system() -> &'static Mutex<FontSystem> {
     static FS: OnceLock<Mutex<FontSystem>> = OnceLock::new();
     FS.get_or_init(|| Mutex::new(FontSystem::new()))
 }
@@ -83,7 +83,7 @@ pub(crate) fn swash_cache() -> &'static Mutex<SwashCache> {
 
 /// Lock one of the shared caches. A panic while one was held leaves it poisoned; its
 /// contents are caches that stay usable, so carry on rather than drop all text.
-pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -192,7 +192,7 @@ pub fn face_metrics(face: FontFace) -> FaceMetrics {
 }
 
 /// Run `f` with cosmic-text attributes for `face` and the locked font system.
-pub(crate) fn with_attrs<R>(
+pub fn with_attrs<R>(
     face: FontFace,
     f: impl FnOnce(&mut FontSystem, Attrs) -> R,
 ) -> Option<R> {
@@ -212,7 +212,7 @@ pub(crate) fn with_attrs<R>(
 }
 
 /// Lay `text` out as a single unwrapped line at `em` pixels.
-pub(crate) fn shape(fs: &mut FontSystem, attrs: Attrs, em: f64, text: &str) -> Buffer {
+pub fn shape(fs: &mut FontSystem, attrs: Attrs, em: f64, text: &str) -> Buffer {
     let em = em.max(0.01) as f32;
     let mut buffer = Buffer::new(fs, Metrics::new(em, em * 1.2));
     buffer.set_size(fs, None, None);
@@ -222,7 +222,7 @@ pub(crate) fn shape(fs: &mut FontSystem, attrs: Attrs, em: f64, text: &str) -> B
 }
 
 /// Width of the widest laid-out line of a shaped buffer.
-pub(crate) fn buffer_width(buffer: &Buffer) -> f64 {
+pub fn buffer_width(buffer: &Buffer) -> f64 {
     buffer
         .layout_runs()
         .map(|r| f64::from(r.line_w))

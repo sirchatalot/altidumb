@@ -7,7 +7,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 corpus="$root/corpus"
 mkdir -p "$corpus"
 
-# fetch NAME URL COMMIT PATH...
+# fetch NAME URL COMMIT PATTERN...   (patterns as in .gitignore)
 fetch() {
     name=$1 url=$2 commit=$3
     shift 3
@@ -23,7 +23,7 @@ fetch() {
     echo "$name: fetching $commit"
     git init -q "$dest"
     git -C "$dest" remote add origin "$url"
-    git -C "$dest" sparse-checkout set "$@"
+    git -C "$dest" sparse-checkout set --no-cone "$@"
     git -C "$dest" fetch -q --depth 1 --filter=blob:none origin "$commit"
     git -C "$dest" checkout -q --detach FETCH_HEAD
 }
@@ -31,7 +31,17 @@ fetch() {
 # MIT licensed.
 fetch altiumsharp https://github.com/issus/AltiumSharp.git \
     544728d4aad1cc7fc4a484b49e4baeae5622e0b8 \
-    TestData src/OriginalCircuit.Altium/Templates
+    /TestData/ /src/OriginalCircuit.Altium/Templates/ /LICENSE
+
+# Real projects, all MIT licensed. Only the Altium files and the licence.
+project() {
+    fetch "$1" "https://github.com/$2.git" "$3" \
+        '*.PrjPcb' '*.SchDoc' '*.PcbDoc' '*.SchLib' '*.PcbLib' '*.IntLib' '/LICENSE*'
+}
+project odrive odriverobotics/ODriveHardware 079f30ac58f193226fcc552e4d6ba24553027ee1
+project usb2can rm-controls/rm_usb2can d1b1335065ebdc5208f7ab43b1d73c406fbe0e91
+project lorabug OpenChirp/LoRaBug a6c35323bd2f560d3068d2bbe08ab8e84bf242f0
+project snes-tap defparam/snes-tap 077a5c6763dcb347dad2b30f85d84aebaf9b1488
 
 # The tests inherited from altiumrs look for a testdata/ directory.
 [ -e "$root/testdata" ] || ln -s corpus/altiumsharp/TestData "$root/testdata"

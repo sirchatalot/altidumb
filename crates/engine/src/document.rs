@@ -1,0 +1,256 @@
+//! Open files and the pages they show.
+
+use std::path::{Path, PathBuf};
+
+use scene::Scene;
+use serde::Serialize;
+
+use crate::board;
+use crate::schematic::{Sheet, Symbol};
+use crate::{Error, Result, Section};
+
+/// The kinds of file with an editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Schematic,
+    SymbolLibrary,
+    Board,
+    FootprintLibrary,
+    IntegratedLibrary,
+}
+
+impl Kind {
+    pub fn of(path: &Path) -> Option<Self> {
+        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+        Some(match extension.as_str() {
+            "schdoc" => Self::Schematic,
+            "schlib" => Self::SymbolLibrary,
+            "pcbdoc" => Self::Board,
+            "pcblib" => Self::FootprintLibrary,
+            "intlib" => Self::IntegratedLibrary,
+            _ => return None,
+        })
+    }
+}
+
+/// An open file: one page for a sheet or board, one page per component for a library.
+pub struct Document {
+    pub path: PathBuf,
+    pub kind: Kind,
+    pub pages: Vec<Page>,
+    /// Problems met while reading.
+    pub warnings: Vec<String>,
+}
+
+/// Something shown in the design space.
+pub struct Page {
+    pub name: String,
+    pub description: String,
+    pub scene: Scene,
+    /// What fitting the document shows, relative to the scene's origin.
+    pub area: [f32; 4],
+    /// Matches the scene's layers one to one. Empty for schematics, which have no layers to choose.
+    pub layers: Vec<LayerInfo>,
+    /// Areas that count as part of an object when clicked, though nothing is drawn there.
+    pub zones: Vec<Zone>,
+    /// What displayed positions are measured from, in mils.
+    pub datum: [f64; 2],
+    /// Whether the file was last used with metric units.
+    pub metric: bool,
+    /// Indexed by the object numbers in the scene.
+    pub objects: Vec<Object>,
+    pub nets: Vec<Net>,
+    pub content: Box<dyn PageContent>,
+}
+
+/// The space a component takes up, relative to the scene's origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Zone {
+    pub object: u32,
+    pub bounds: [f32; 4],
+    /// Index into the scene's layers of the side it is on.
+    pub layer: Option<usize>,
+}
+
+/// Answers questions that need the file's own data.
+pub trait PageContent: Send + Sync {
+    fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Object {
+    /// In Altium's words, such as "Net Label".
+    pub kind: &'static str,
+    /// What the user would call it: a designator, a net name or a text.
+    pub name: String,
+    /// The component this is part of.
+    pub owner: Option<u32>,
+    /// Index into [`Page::nets`].
+    pub net: Option<u32>,
+    /// For components, what ties a symbol to its footprint.
+    pub unique_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Net {
+    pub name: String,
+    pub objects: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LayerGroup {
+    /// Copper that is drawn as it will be made.
+    Signal,
+    /// Copper that is drawn where it will be removed.
+    Plane,
+    ComponentPair,
+    Mechanical,
+    /// Pad numbers and net names.
+    Labels,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerInfo {
+    pub id: i32,
+    pub name: String,
+    pub group: LayerGroup,
+    pub color: [u8; 3],
+    pub shown: bool,
+    /// Whether anything is drawn on it.
+    pub used: bool,
+}
+
+impl Document {
+    pub fn open(path: &Path) -> Result<Self> {
+        let kind = Kind::of(path).ok_or(Error::UnknownKind)?;
+        Self::read(path, kind, std::fs::read(path)?)
+    }
+
+    fn read(path: &Path, kind: Kind, bytes: Vec<u8>) -> Result<Self> {
+        let title = path.file_name().unwrap_or_default().to_string_lossy();
+        let (pages, diagnostics) = match kind {
+            Kind::Schematic => {
+                let document = altium::sch::Document::from_bytes(bytes)?;
+                let diagnostics = document.diagnostics.clone();
+                (vec![Sheet::page(&title, document)], diagnostics)
+            }
+            Kind::SymbolLibrary => {
+                let library = altium::sch::Library::from_bytes(bytes)?;
+                let diagnostics = library.diagnostics.clone();
+                (Symbol::pages(library), diagnostics)
+            }
+            Kind::Board => {
+                let document = altium::pcb::Document::from_bytes(bytes)?;
+                let folder = path.parent().unwrap_or(Path::new("."));
+                let page = board::board_page(&title, document, folder);
+                let diagnostics = page.1;
+                (vec![page.0], diagnostics)
+            }
+            Kind::FootprintLibrary => {
+                let library = altium::pcb::Library::from_bytes(bytes)?;
+                let diagnostics = library.diagnostics.clone();
+                (board::footprint_pages(library), diagnostics)
+            }
+            Kind::IntegratedLibrary => {
+                let library = altium::IntegratedLibrary::from_bytes(bytes)?;
+                let symbols = library.schematic_libraries.into_iter();
+                let mut pages: Vec<_> = symbols.flat_map(|l| Symbol::pages(l.library)).collect();
+                for part in library.footprint_libraries {
+                    pages.extend(board::footprint_pages(part.library));
+                }
+                (pages, library.diagnostics)
+            }
+        };
+        let warnings = diagnostics.into_iter().map(|d| d.message).collect();
+        Ok(Self {
+            path: path.to_owned(),
+            kind,
+            pages,
+            warnings,
+        })
+    }
+}
+
+impl Page {
+    pub fn properties(&self, object: u32) -> Vec<Section> {
+        if self.objects.get(object as usize).is_none() {
+            return Vec::new();
+        }
+        self.content.properties(self, object)
+    }
+
+    pub fn object(&self, object: u32) -> Option<&Object> {
+        self.objects.get(object as usize)
+    }
+
+    pub fn net_name(&self, object: u32) -> Option<&str> {
+        let net = self.object(object)?.net?;
+        Some(&self.nets.get(net as usize)?.name)
+    }
+
+    /// Objects at a point (relative to the scene's origin), in the order repeated clicks go
+    /// through them. `visible` says which layers to look at.
+    pub fn hit(&self, at: [f32; 2], reach: f32, visible: impl Fn(usize) -> bool) -> Vec<u32> {
+        let mut found: Vec<u32> = Vec::new();
+        let mut add = |object: u32| {
+            if !found.contains(&object) {
+                found.push(object);
+            }
+        };
+        let hits = self.scene.hit(at, reach, &visible);
+        for hit in &hits {
+            // Clicking the drawing of a component means the component. Pads and texts are
+            // useful on their own, so they come before it.
+            let object = &self.objects[hit.object as usize];
+            match object.owner {
+                Some(owner) if object.kind != "Pad" && !is_text(object.kind) => {
+                    add(owner);
+                    add(hit.object);
+                }
+                Some(owner) => {
+                    add(hit.object);
+                    add(owner);
+                }
+                None => add(hit.object),
+            }
+        }
+        // The smallest component first, so that one inside another can be reached.
+        let inside = |z: &&Zone| {
+            let [left, bottom, right, top] = z.bounds;
+            (left..=right).contains(&at[0])
+                && (bottom..=top).contains(&at[1])
+                && z.layer.is_none_or(&visible)
+        };
+        let mut zones: Vec<_> = self.zones.iter().filter(inside).collect();
+        let area = |z: &Zone| (z.bounds[2] - z.bounds[0]) * (z.bounds[3] - z.bounds[1]);
+        zones.sort_by(|a, b| area(a).total_cmp(&area(b)));
+        zones.iter().for_each(|z| add(z.object));
+        found
+    }
+
+    /// The object and everything it is made of.
+    pub fn members(&self, object: u32) -> Vec<u32> {
+        let mut members = vec![object];
+        let parts = self
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.owner == Some(object));
+        members.extend(parts.map(|(i, _)| i as u32));
+        members
+    }
+
+    /// Objects of a kind and name, ignoring case.
+    pub fn find(&self, kind: &str, name: &str) -> Option<u32> {
+        let found = |o: &Object| o.kind == kind && o.name.eq_ignore_ascii_case(name);
+        self.objects.iter().position(found).map(|i| i as u32)
+    }
+}
+
+fn is_text(kind: &str) -> bool {
+    matches!(kind, "Text" | "Designator" | "Comment" | "Parameter")
+}

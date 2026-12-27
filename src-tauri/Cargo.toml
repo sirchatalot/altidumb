@@ -10,6 +10,13 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-scene = { workspace = true }
+engine = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[dev-dependencies]
+# For the bridge example, which lets the interface run in a browser during development.
+tauri = { version = "2", features = ["test"] }
+tiny_http = "0.12"

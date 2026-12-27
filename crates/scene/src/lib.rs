@@ -1,118 +1,121 @@
-//! Drawing data sent to the canvas.
+//! Drawing data for the canvas.
 //!
-//! Every flat shape on a board is one [`Shape`]: a box with rounded corners, at any angle, with
-//! an optional round hole. A track is a box as round as it is wide, a via is a round box with a
-//! hole, and pads are the cases in between. One kind of shape means one shader and one draw call
-//! per layer.
+//! Everything flat is made of [`Shape`]s: rounded boxes and triangles in one list, drawn in
+//! order by one shader. Clicks are tested against the same shapes ([`Scene::hit`]), so what can be
+//! clicked is exactly what can be seen.
+//!
+//! Units are mils with Y pointing up. Coordinates are relative to [`Scene::origin`], which keeps
+//! the numbers small enough for 32-bit floats to resolve about 1/1000 mil.
 
-/// Units are mils, relative to an origin near the middle of the board. That keeps the numbers
-/// small enough for 32-bit floats to resolve about 1/1000 mil.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Shape {
-    pub center: [f32; 2],
-    /// From the center to the middle of one end. Its length is half the shape's length.
-    pub axis: [f32; 2],
-    pub half_width: f32,
-    pub corner_radius: f32,
-    pub hole_radius: f32,
-}
+mod glyphs;
+mod hit;
+mod painter;
+mod raster;
+mod shape;
 
-impl Shape {
-    pub const FLOATS: usize = 7;
+pub use altium::render::text::face_metrics;
+pub use glyphs::{Font, text_triangles, text_width};
+pub use hit::Hit;
+pub use painter::{Painter, arc_steps};
+pub use raster::render_png;
+pub use shape::{Color, Point, Shape};
 
-    /// A line with round ends, `width` wide.
-    pub fn track(from: [f32; 2], to: [f32; 2], width: f32) -> Self {
-        let half = width / 2.0;
-        let (dx, dy) = ((to[0] - from[0]) / 2.0, (to[1] - from[1]) / 2.0);
-        let length = dx.hypot(dy);
-        let axis = if length > 0.0 {
-            // The round ends reach past the end points.
-            let grow = (length + half) / length;
-            [dx * grow, dy * grow]
-        } else {
-            [half, 0.0]
-        };
-        Self {
-            center: [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0],
-            axis,
-            half_width: half,
-            corner_radius: half,
-            hole_radius: 0.0,
-        }
-    }
+/// Marks shapes that belong to no object: paper, grids and other scenery.
+pub const NO_OBJECT: u32 = u32::MAX;
 
-    /// A disc, with a hole if `hole` is more than zero.
-    pub fn round(center: [f32; 2], diameter: f32, hole: f32) -> Self {
-        Self {
-            hole_radius: hole / 2.0,
-            ..Self::track(center, center, diameter)
-        }
-    }
-
-    fn write(&self, out: &mut Vec<u8>) {
-        let [x, y] = self.center;
-        let [ax, ay] = self.axis;
-        for value in [
-            x,
-            y,
-            ax,
-            ay,
-            self.half_width,
-            self.corner_radius,
-            self.hole_radius,
-        ] {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-    }
-}
-
-/// Shapes of one color, drawn together.
+/// Shapes that are shown, hidden and ordered together.
 #[derive(Debug, Clone, Default)]
 pub struct Layer {
-    /// Red, green, blue and opacity, from 0 to 1.
-    pub color: [f32; 4],
+    /// What the layer is. Board layers use their own numbering; schematics count up from 0.
+    pub id: i32,
     pub shapes: Vec<Shape>,
 }
 
-/// Packs layers for the canvas, bottom layer first. Everything is a little-endian 32-bit value:
-/// the number of layers, then for each one its color, its shape count and its shapes.
-pub fn encode(layers: &[Layer]) -> Vec<u8> {
-    let shapes: usize = layers.iter().map(|l| l.shapes.len()).sum();
-    let mut out = Vec::with_capacity(4 * (1 + layers.len() * 5 + shapes * Shape::FLOATS));
-    out.extend_from_slice(&(layers.len() as u32).to_le_bytes());
-    for layer in layers {
-        for value in layer.color {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
-        out.extend_from_slice(&(layer.shapes.len() as u32).to_le_bytes());
-        for shape in &layer.shapes {
-            shape.write(&mut out);
-        }
-    }
-    out
+/// A picture, drawn just before layer `before`.
+#[derive(Debug, Clone)]
+pub struct Picture {
+    pub before: usize,
+    pub object: u32,
+    /// Left, bottom, right and top.
+    pub bounds: [f32; 4],
+    /// The contents of a PNG, JPEG or BMP file.
+    pub data: Vec<u8>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[derive(Debug, Clone, Default)]
+pub struct Scene {
+    /// Where the scene's (0, 0) is in the document, in mils.
+    pub origin: [f64; 2],
+    /// Bottom layer first.
+    pub layers: Vec<Layer>,
+    pub pictures: Vec<Picture>,
+}
 
-    #[test]
-    fn track_ends_reach_past_its_end_points() {
-        let track = Shape::track([0.0, 0.0], [100.0, 0.0], 10.0);
-        assert_eq!(track.center, [50.0, 0.0]);
-        assert_eq!(track.axis, [55.0, 0.0]);
-        assert_eq!(track.corner_radius, 5.0);
+impl Scene {
+    /// Left, bottom, right and top of everything drawn, or `None` if that is nothing.
+    pub fn bounds(&self) -> Option<[f32; 4]> {
+        let shapes = self
+            .layers
+            .iter()
+            .flat_map(|l| &l.shapes)
+            .map(Shape::bounds);
+        shapes
+            .chain(self.pictures.iter().map(|p| p.bounds))
+            .reduce(join)
     }
 
-    #[test]
-    fn encoded_size_matches_the_format() {
-        let layer = Layer {
-            color: [1.0; 4],
-            shapes: vec![Shape::default(); 3],
-        };
-        assert_eq!(
-            encode(&[layer.clone(), layer]).len(),
-            4 * (1 + 2 * (5 + 3 * Shape::FLOATS))
-        );
+    /// The bounds of the shapes of some objects.
+    pub fn bounds_of(&self, wanted: impl Fn(u32) -> bool) -> Option<[f32; 4]> {
+        let shapes = self.layers.iter().flat_map(|l| &l.shapes);
+        let shapes = shapes
+            .filter(|s| s.object != NO_OBJECT && wanted(s.object))
+            .map(Shape::bounds);
+        let pictures = self
+            .pictures
+            .iter()
+            .filter(|p| wanted(p.object))
+            .map(|p| p.bounds);
+        shapes.chain(pictures).reduce(join)
     }
+
+    /// Packs the scene for the canvas. All numbers are little-endian and 32 bits wide:
+    ///
+    /// - layer count, then for each layer: id, shape count, shapes ([`Shape::SIZE`] bytes each)
+    /// - picture count, then for each picture: before, object, bounds, data length, data
+    ///   (padded to a multiple of 4)
+    pub fn encode(&self) -> Vec<u8> {
+        let shapes: usize = self.layers.iter().map(|l| l.shapes.len()).sum();
+        let mut out = Vec::with_capacity(shapes * Shape::SIZE + 1024);
+        let word = |out: &mut Vec<u8>, value: u32| out.extend_from_slice(&value.to_le_bytes());
+        word(&mut out, self.layers.len() as u32);
+        for layer in &self.layers {
+            word(&mut out, layer.id as u32);
+            word(&mut out, layer.shapes.len() as u32);
+            for shape in &layer.shapes {
+                shape.write(&mut out);
+            }
+        }
+        word(&mut out, self.pictures.len() as u32);
+        for picture in &self.pictures {
+            word(&mut out, picture.before as u32);
+            word(&mut out, picture.object);
+            for value in picture.bounds {
+                word(&mut out, value.to_bits());
+            }
+            word(&mut out, picture.data.len() as u32);
+            out.extend_from_slice(&picture.data);
+            out.resize(out.len().next_multiple_of(4), 0);
+        }
+        out
+    }
+}
+
+/// The smallest bounds around both.
+pub fn join(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
 }

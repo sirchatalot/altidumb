@@ -39,3 +39,8 @@ insta.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 criterion.workspace = true
+
+# Upstream code is kept as it was; its warnings are not ours to fix.
+[lints.rust]
+unused_mut = "allow"
+dead_code = "allow"

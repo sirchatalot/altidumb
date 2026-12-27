@@ -13,6 +13,7 @@ repository = "https://github.com/korbin/altiumrs"
 altium = { path = "crates/altium" }
 altium-derive = { path = "crates/altium-derive" }
 altium-io = { path = "crates/altium-io" }
+engine = { path = "crates/engine" }
 scene = { path = "crates/scene" }
 
 # Used by the altium crates
@@ -25,6 +26,7 @@ encoding_rs = "0.8"
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 fontdb = "0.21"
 indexmap = { version = "2", features = ["serde"] }
+lyon_tessellation = "1"
 insta = { version = "1", features = ["json"] }
 pretty_assertions = "1"
 proc-macro2 = "1"
@@ -39,10 +41,19 @@ tokio = { version = "1", default-features = false }
 
 # Light debug info keeps builds small and quick.
 [profile.dev]
+opt-level = 1
 debug = "line-tables-only"
 
 # File parsing is slow without optimisation, which makes the sample tests slow.
 [profile.dev.package.altium]
 opt-level = 2
 [profile.dev.package.cfb]
+opt-level = 2
+[profile.dev.package.scene]
+opt-level = 2
+[profile.dev.package.lyon_tessellation]
+opt-level = 2
+[profile.dev.package.tiny-skia]
+opt-level = 2
+[profile.dev.package.cosmic-text]
 opt-level = 2
