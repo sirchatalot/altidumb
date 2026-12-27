@@ -673,41 +673,43 @@ impl Document {
     /// Parse a `.SchDoc` from an in-memory buffer.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
         let mut cf = CompoundFile::open(bytes)?;
-        let mut document = Self::default();
-
-        if let Some(data) = cf.try_read_stream("FileHeader")? {
-            read_document_records(&mut document, &data)?;
-        }
-        // Altium parks harness connectors (215-217) and signal harnesses
-        // (218) in a second record stream with its own header block.
-        if let Some(data) = cf.try_read_stream("Additional")? {
-            read_record_stream(&mut document, &data, true)?;
-        }
-
-        let entries = cf.list_children("/")?;
-        for entry in entries {
-            if SCH_DOC_KNOWN_STREAMS
-                .iter()
-                .any(|n| entry.name.eq_ignore_ascii_case(n))
-            {
-                continue;
-            }
+        let mut streams = BTreeMap::new();
+        for entry in cf.list_children("/")? {
             if entry.is_stream {
-                let data = cf.read_stream(&entry.name)?;
-                document.additional_streams.insert(entry.name, data);
+                streams.insert(entry.name.clone(), cf.read_stream(&entry.name)?);
             } else {
-                let inner = cf.list_children(&entry.name)?;
-                for sub in inner {
+                for sub in cf.list_children(&entry.name)? {
                     if sub.is_stream {
-                        let data = cf.read_stream(format!("{}/{}", entry.name, sub.name))?;
-                        document
-                            .additional_streams
-                            .insert(format!("{}/{}", entry.name, sub.name), data);
+                        let name = format!("{}/{}", entry.name, sub.name);
+                        let data = cf.read_stream(&name)?;
+                        streams.insert(name, data);
                     }
                 }
             }
         }
+        Self::from_streams(streams)
+    }
 
+    /// Reads a sheet from the streams of its file, by name.
+    pub fn from_streams(mut streams: BTreeMap<String, Vec<u8>>) -> Result<Self> {
+        let mut document = Self::default();
+        // Names in compound files ignore case.
+        let mut take = |name: &str| {
+            let key = streams.keys().find(|k| k.eq_ignore_ascii_case(name))?.clone();
+            streams.remove(&key)
+        };
+        if let Some(data) = take("FileHeader") {
+            read_document_records(&mut document, &data)?;
+        }
+        // Altium parks harness connectors (215-217) and signal harnesses
+        // (218) in a second record stream with its own header block.
+        if let Some(data) = take("Additional") {
+            read_record_stream(&mut document, &data, true)?;
+        }
+        streams.retain(|name, _| {
+            !SCH_DOC_KNOWN_STREAMS.iter().any(|n| name.eq_ignore_ascii_case(n))
+        });
+        document.additional_streams = streams;
         Ok(document)
     }
 

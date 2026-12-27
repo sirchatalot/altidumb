@@ -9,6 +9,7 @@ use altium_io::{Layout, Package, Params, Records};
 use crate::edit::{Clipboard, Edit, Fault, Transaction};
 use crate::handles::At;
 use crate::library::{Entry, Format, Outcomes, Streams};
+use crate::sheet::LibraryPart;
 use crate::symbol::{Item, Symbol, fields, kind, raw, unique_id};
 use crate::{Kind, Page, Result, schematic};
 
@@ -94,6 +95,18 @@ fn style(header: &Header) -> SchStyle {
         .filter_map(|key| Some((header.params.get(&key)?, key)))
         .collect();
     SchStyle::from_header(texts.iter().map(|(v, k)| (k.as_str(), v.as_str())))
+}
+
+/// A copied symbol with what placing it on a sheet needs.
+pub(crate) fn part(package: &Package, copied: &Clipboard, library: &str) -> Outcomes<LibraryPart> {
+    let copied = copied.component.clone();
+    let copied = copied.filter(|(kind, ..)| *kind == Kind::SymbolLibrary);
+    let (_, _, streams) = copied.ok_or(Fault::NothingCopied)?;
+    Ok(LibraryPart {
+        streams,
+        settings: header(package)?.params,
+        library: library.to_owned(),
+    })
 }
 
 fn decode(streams: Streams) -> Result<altium::sch::Component> {
@@ -249,7 +262,7 @@ impl Format for Symbols {
                 }
                 symbol.draw(items)?
             }
-            Edit::AddParameter { name, value } => {
+            Edit::AddParameter { name, value, .. } => {
                 symbol.add_parameter(name, value)?;
                 Vec::new()
             }
@@ -288,6 +301,7 @@ impl Format for Symbols {
             Edit::AddComponent { .. }
             | Edit::DuplicateComponent { .. }
             | Edit::PasteComponent
+            | Edit::PlacePart { .. }
             | Edit::RemoveComponent
             | Edit::Rename { .. } => Vec::new(),
         };

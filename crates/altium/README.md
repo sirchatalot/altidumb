@@ -10,7 +10,7 @@ for example). Save through `altium-io` instead.
 
 Changes from upstream:
 
-- `CompoundFile::class_id`, `sch::Component::from_streams`, `pcb::Component::from_streams` and
+- `CompoundFile::class_id`, `sch::Component::from_streams`, `sch::Document::from_streams`, `pcb::Component::from_streams` and
   `pcb::Component::primitive_records` added, and `pcb::writer::v7_layer_id` made public.
 - Custom pin text margins are in the same units whether read from a sheet or a library.
 - The renderer reports which object it is drawing (`SchItem`, `RenderContext::set_item`), and
@@ -20,6 +20,7 @@ Changes from upstream:
 - Schematic drawing follows PDFs that Altium itself exported (published by the projects in
   `corpus/`): sheet entry shapes, pin arrows, pin name margins, title block, zones on A2 and A3
   sheets, differential pair markers, and no hops where wires cross.
+- Pins on sheets show their inside and outside symbols.
 - Footprints with empty records of type 16 are read to the end.
 - Symbols whose storage name ends in a space are found.
 - Tests that fail on our sample files are ignored, each with its reason.

@@ -129,10 +129,12 @@ fn changes(editor: &Editor) -> Vec<Edit> {
                     around,
                 },
             ],
+            keep: false,
         });
         edits.push(Edit::Transform {
             objects: all.clone(),
             motions: vec![Motion::FlipX { around }],
+            keep: false,
         });
     }
     if let Some(&pad) = objects(&page, "Pad").first() {
@@ -238,6 +240,7 @@ fn motions_cancel_out() {
                 let edit = Edit::Transform {
                     objects,
                     motions: motions.clone(),
+                    keep: false,
                 };
                 editor
                     .apply(page, &edit, &Clipboard::default())
@@ -287,6 +290,7 @@ fn objects_turn_as_drawn() {
                 let edit = Edit::Transform {
                     objects,
                     motions: vec![motion],
+                    keep: false,
                 };
                 editor.apply(page, &edit, &Clipboard::default()).unwrap();
                 let after = editor.pages()[page].clone();

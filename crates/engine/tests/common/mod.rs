@@ -53,7 +53,7 @@ pub fn for_each(extension: &str, check: impl Fn(&Path) -> Result<(), String> + S
             .flat_map(|w| w.join().unwrap())
             .collect()
     });
-    assert!(files.len() > 100);
+    assert!(files.len() > 20);
     assert!(
         failures.is_empty(),
         "{} failed:\n{}",

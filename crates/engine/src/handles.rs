@@ -3,6 +3,14 @@
 /// Lengths in Altium's units.
 pub(crate) type At = (i32, i32);
 
+pub(crate) fn in_mils(points: Vec<At>) -> Vec<[f64; 2]> {
+    let mils = |v: i32| f64::from(v) / 10_000.0;
+    points
+        .into_iter()
+        .map(|(x, y)| [mils(x), mils(y)])
+        .collect()
+}
+
 /// Corners and middles of an area's sides, counterclockwise from the bottom left.
 pub(crate) fn of_area(a: At, b: At) -> Vec<At> {
     let (left, right) = (a.0.min(b.0), a.0.max(b.0));

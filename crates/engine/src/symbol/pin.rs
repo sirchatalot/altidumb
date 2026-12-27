@@ -38,7 +38,7 @@ pub struct Pin {
     pub name: Vec<u8>,
     pub designator: Vec<u8>,
     /// Swap group, part and sequence, and default value.
-    rest: [Vec<u8>; 3],
+    pub rest: [Vec<u8>; 3],
 }
 
 impl Pin {

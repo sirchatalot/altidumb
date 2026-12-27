@@ -26,6 +26,75 @@ const MILS: CoordTransform = CoordTransform {
     flip_y: true,
 };
 
+/// Calls `$then` with the primitive a symbol's item stands for, whatever its type.
+macro_rules! with_primitive {
+    ($component:expr, $item:expr, |$it:ident| $then:expr, $otherwise:expr) => {
+        match $item {
+            SchItem::Pin(_, i) => {
+                let $it = &$component.pins[i];
+                $then
+            }
+            SchItem::ComponentParameter(_, i) => {
+                let $it = &$component.parameters[i];
+                $then
+            }
+            SchItem::Rectangle(i) => {
+                let $it = &$component.rectangles[i];
+                $then
+            }
+            SchItem::RoundedRectangle(i) => {
+                let $it = &$component.rounded_rectangles[i];
+                $then
+            }
+            SchItem::Polygon(i) => {
+                let $it = &$component.polygons[i];
+                $then
+            }
+            SchItem::Ellipse(i) => {
+                let $it = &$component.ellipses[i];
+                $then
+            }
+            SchItem::Pie(i) => {
+                let $it = &$component.pies[i];
+                $then
+            }
+            SchItem::TextFrame(i) => {
+                let $it = &$component.text_frames[i];
+                $then
+            }
+            SchItem::Image(i) => {
+                let $it = &$component.images[i];
+                $then
+            }
+            SchItem::Line(i) => {
+                let $it = &$component.lines[i];
+                $then
+            }
+            SchItem::Arc(i) => {
+                let $it = &$component.arcs[i];
+                $then
+            }
+            SchItem::EllipticalArc(i) => {
+                let $it = &$component.elliptical_arcs[i];
+                $then
+            }
+            SchItem::Polyline(i) => {
+                let $it = &$component.polylines[i];
+                $then
+            }
+            SchItem::Bezier(i) => {
+                let $it = &$component.beziers[i];
+                $then
+            }
+            SchItem::Label(i) => {
+                let $it = &$component.labels[i];
+                $then
+            }
+            _ => $otherwise,
+        }
+    };
+}
+
 /// Gives items object numbers in the order they are first met.
 #[derive(Default)]
 struct Numbers {
@@ -71,7 +140,10 @@ impl Sheet {
         let mut objects: Vec<_> = numbers
             .items
             .iter()
-            .map(|&item| describe(&document, item, &numbers.of))
+            .map(|&item| Object {
+                record: record_of(&document, item),
+                ..describe(&document, item, &numbers.of)
+            })
             .collect();
         let nets = nets::connect(&contacts, &mut objects);
         name_wires(&mut objects, &nets);
@@ -281,6 +353,56 @@ fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>)
     }
 }
 
+/// The position of the record an item is drawn from. Harnesses have none, because theirs are in
+/// another stream.
+fn record_of(document: &Document, item: SchItem) -> Option<u32> {
+    let annotation = |a: &BTreeMap<String, String>| {
+        let own = a.iter().find(|(k, _)| k.as_str() == "__SOURCEINDEX")?;
+        own.1.parse::<u32>().ok()?.checked_sub(1)
+    };
+    let d = document;
+    let common = match item {
+        SchItem::Component(i) => {
+            return d.components[i]
+                .source_index
+                .and_then(|r| u32::try_from(r).ok());
+        }
+        SchItem::Pin(i, _) | SchItem::ComponentParameter(i, _) => {
+            return with_primitive!(d.components[i], item, |it| position(&it.common), None);
+        }
+        SchItem::Wire(i) => &d.wires[i].common,
+        SchItem::Bus(i) => &d.buses[i].common,
+        SchItem::BusEntry(i) => &d.bus_entries[i].common,
+        SchItem::Junction(i) => &d.junctions[i].common,
+        SchItem::NetLabel(i) => &d.net_labels[i].common,
+        SchItem::PowerObject(i) => &d.power_objects[i].common,
+        SchItem::Port(i) => &d.ports[i].common,
+        SchItem::SheetSymbol(i) => &d.sheet_symbols[i].common,
+        SchItem::SheetEntry(i, j) => &d.sheet_symbols[i].entries[j].common,
+        SchItem::SheetName(i) => return annotation(&d.sheet_name_annotations[i]),
+        SchItem::SheetFileName(i) => return annotation(&d.sheet_filename_annotations[i]),
+        SchItem::Label(i) => &d.labels[i].common,
+        SchItem::Parameter(i) => &d.parameters[i].common,
+        SchItem::ParameterSet(i) => &d.parameter_sets[i].common,
+        SchItem::NoErc(i) => &d.no_ercs[i].common,
+        SchItem::TextFrame(i) => &d.text_frames[i].common,
+        SchItem::Image(i) => &d.images[i].common,
+        SchItem::Blanket(i) => &d.blankets[i].common,
+        SchItem::Line(i) => &d.lines[i].common,
+        SchItem::Polyline(i) => &d.polylines[i].common,
+        SchItem::Rectangle(i) => &d.rectangles[i].common,
+        SchItem::RoundedRectangle(i) => &d.rounded_rectangles[i].common,
+        SchItem::Polygon(i) => &d.polygons[i].common,
+        SchItem::Ellipse(i) => &d.ellipses[i].common,
+        SchItem::Pie(i) => &d.pies[i].common,
+        SchItem::Arc(i) => &d.arcs[i].common,
+        SchItem::EllipticalArc(i) => &d.elliptical_arcs[i].common,
+        SchItem::Bezier(i) => &d.beziers[i].common,
+        SchItem::HarnessConnector(_) | SchItem::SignalHarness(_) | SchItem::Sheet => return None,
+    };
+    position(common)
+}
+
 fn text_of(annotation: &BTreeMap<String, String>) -> &str {
     let found = annotation
         .iter()
@@ -296,6 +418,18 @@ fn sheet_symbol_name(document: &Document, index: usize) -> String {
         .or(symbol.sheet_name.as_deref())
         .unwrap_or_default()
         .to_owned()
+}
+
+/// The record of the annotation that a sheet symbol owns.
+fn owned_record(annotations: &[BTreeMap<String, String>], owner: Option<i32>) -> Option<u32> {
+    let owner = owner?.to_string();
+    let field = |a: &BTreeMap<String, String>, key: &str| {
+        let found = a.iter().find(|(k, _)| k.eq_ignore_ascii_case(key));
+        found.map(|(_, v)| v.trim().to_owned())
+    };
+    let owned = |a: &&BTreeMap<String, String>| field(a, "OwnerIndex").as_ref() == Some(&owner);
+    let index = field(annotations.iter().find(owned)?, "__SOURCEINDEX")?;
+    index.parse::<u32>().ok()?.checked_sub(1)
 }
 
 fn owned_text(annotations: &[BTreeMap<String, String>], owner: Option<i32>) -> Option<&str> {
@@ -321,9 +455,11 @@ impl PageContent for Sheet {
             SchItem::Parameter(i) => vec![parameter_section(&d.parameters[i])],
             SchItem::Wire(i) => {
                 let wire = &d.wires[i];
-                let mut section = general.net(net).color("Color", wire.color);
+                let mut section = general.net(net).color("Color", wire.color).key("Color");
                 for (n, at) in wire.vertices.iter().enumerate() {
-                    section = section.point(&format!("Vertex {}", n + 1), *at);
+                    section = section
+                        .point(&format!("Vertex {}", n + 1), *at)
+                        .key(&format!("Vertex{}", n + 1));
                 }
                 vec![section]
             }
@@ -335,10 +471,13 @@ impl PageContent for Sheet {
                 vec![
                     general
                         .text("Net Name", &label.text)
+                        .key("Text")
                         .net(net)
                         .point("Location", label.location)
-                        .angle("Rotation", f64::from(label.orientation) * 90.0)
-                        .color("Color", label.color),
+                        .key("Location")
+                        .choice("Rotation", "Orientation", label.orientation, TURNS)
+                        .color("Color", label.color)
+                        .key("Color"),
                 ]
             }
             SchItem::PowerObject(i) => {
@@ -346,12 +485,21 @@ impl PageContent for Sheet {
                 vec![
                     general
                         .text("Name", &port.text)
+                        .key("Text")
                         .net(net)
-                        .text("Style", format!("{:?}", port.style))
+                        .choice("Style", "Style", port.style as i32, POWER_STYLES)
                         .flag("Show Net Name", port.show_net_name)
+                        .key("ShowNetName")
                         .point("Location", port.location)
-                        .angle("Rotation", port.rotation)
-                        .color("Color", port.color),
+                        .key("Location")
+                        .choice(
+                            "Rotation",
+                            "Orientation",
+                            (port.rotation / 90.0).round() as i32,
+                            TURNS,
+                        )
+                        .color("Color", port.color)
+                        .key("Color"),
                 ]
             }
             SchItem::Port(i) => {
@@ -359,14 +507,20 @@ impl PageContent for Sheet {
                 vec![
                     general
                         .text("Name", &port.name)
+                        .key("Name")
                         .net(net)
-                        .text("I/O Type", io_type(port.io_type))
+                        .choice("I/O Type", "IOType", port.io_type, IO_TYPES)
                         .some_text("Harness Type", port.harness_type.as_deref())
                         .point("Location", port.location)
+                        .key("Location")
                         .length("Width", port.width)
+                        .key("Width")
                         .length("Height", port.height)
+                        .key("Height")
                         .color("Border", port.color)
-                        .color("Fill", port.area_color),
+                        .key("Color")
+                        .color("Fill", port.area_color)
+                        .key("AreaColor"),
                 ]
             }
             SchItem::SheetSymbol(i) => {
@@ -375,10 +529,23 @@ impl PageContent for Sheet {
                 vec![
                     general
                         .text("Designator", sheet_symbol_name(d, i))
-                        .some_text("File Name", file.or(symbol.file_name.as_deref()))
+                        .key_of(
+                            owned_record(&d.sheet_name_annotations, symbol.common.source_index),
+                            "Text",
+                        )
+                        .text(
+                            "File Name",
+                            file.or(symbol.file_name.as_deref()).unwrap_or_default(),
+                        )
+                        .key_of(
+                            owned_record(&d.sheet_filename_annotations, symbol.common.source_index),
+                            "Text",
+                        )
                         .point("Location", symbol.location)
                         .length("Width", symbol.x_size)
-                        .length("Height", symbol.y_size),
+                        .key("XSize")
+                        .length("Height", symbol.y_size)
+                        .key("YSize"),
                     symbol
                         .entries
                         .iter()
@@ -392,8 +559,9 @@ impl PageContent for Sheet {
                 vec![
                     general
                         .text("Name", &entry.name)
+                        .key("Name")
                         .net(net)
-                        .text("I/O Type", io_type(entry.io_type))
+                        .choice("I/O Type", "IOType", entry.io_type, IO_TYPES)
                         .some_text("Harness Type", entry.harness_type.as_deref()),
                 ]
             }
@@ -402,14 +570,32 @@ impl PageContent for Sheet {
                 vec![
                     general
                         .text("Text", &label.text)
+                        .key("Text")
                         .point("Location", label.location)
-                        .angle("Rotation", label.rotation)
-                        .color("Color", label.color),
+                        .key("Location")
+                        .choice(
+                            "Rotation",
+                            "Orientation",
+                            (label.rotation / 90.0).round() as i32,
+                            TURNS,
+                        )
+                        .choice(
+                            "Justification",
+                            "Justification",
+                            label.justification as i32,
+                            ANCHORS,
+                        )
+                        .color("Color", label.color)
+                        .key("Color"),
                 ]
             }
             SchItem::TextFrame(i) => {
                 let frame = &d.text_frames[i];
-                vec![general.text("Text", frame.text.replace("~1", "\n"))]
+                vec![
+                    general
+                        .text("Text", frame.text.replace("~1", "\n"))
+                        .key("Text"),
+                ]
             }
             SchItem::NoErc(i) => vec![general.point("Location", d.no_ercs[i].location)],
             SchItem::Image(i) => {
@@ -433,25 +619,46 @@ impl PageContent for Sheet {
 
 fn component_sections(component: &Component) -> Vec<Section> {
     let comment = parameter(component, "Comment").map(|c| resolve(component, c));
-    let mut general = Section::new("General")
-        .text("Designator", designator(component))
-        .some_text("Comment", comment);
+    let own = |name: &str| {
+        let named = |p: &&Parameter| p.name.eq_ignore_ascii_case(name);
+        position(&component.parameters.iter().find(named)?.common)
+    };
+    let record = component.source_index.and_then(|r| u32::try_from(r).ok());
+    let mut general = Section::new("General").text("Designator", designator(component));
+    if let Some(record) = own("Designator") {
+        general = general.key_of(Some(record), "Text");
+    }
+    if let Some(comment) = comment {
+        general = general.text("Comment", comment);
+        // A value like `=Voltage` stands for another parameter, which is the one to change.
+        let plain = parameter(component, "Comment").is_some_and(|c| !c.starts_with('='));
+        if let Some(record) = own("Comment").filter(|_| plain) {
+            general = general.key_of(Some(record), "Text");
+        }
+    }
     if component.part_count > 1 {
-        let part = format!("{} of {}", component.current_part_id, component.part_count);
-        general = general.text("Part", part);
+        let parts: Vec<_> = (1..=component.part_count)
+            .map(|n| (n, format!("{n} of {}", component.part_count)))
+            .collect();
+        let parts: Vec<_> = parts.iter().map(|(n, text)| (*n, &**text)).collect();
+        general = general.choice("Part", "CurrentPartId", component.current_part_id, &parts);
     }
     let library = component
         .source_library_name
         .as_deref()
         .or(component.library_path.as_deref());
     general = general
-        .some_text("Description", component.description.as_deref())
+        .text(
+            "Description",
+            component.description.as_deref().unwrap_or_default(),
+        )
+        .key_of(record, "ComponentDescription")
         .some_text("Design Item ID", component.design_item_id.as_deref())
         .some_text("Library Reference", component.lib_reference.as_deref())
         .some_text("Source", library);
     let location = Section::new("Location")
         .point("(X/Y)", component.location)
-        .angle("Rotation", f64::from(component.orientation) * 90.0)
+        .choice("Rotation", "Rotation", component.orientation, TURNS)
         .flag("Mirrored", component.is_mirrored);
     let mut sections = vec![general, location];
     let parameters = component.parameters.iter().filter(|p| {
@@ -460,7 +667,11 @@ fn component_sections(component: &Component) -> Vec<Section> {
             .any(|n| p.name.eq_ignore_ascii_case(n))
     });
     let parameters = parameters.fold(Section::new("Parameters"), |section, p| {
-        section.text(&p.name, resolve(component, &p.value))
+        let record = position(&p.common);
+        section
+            .text(&p.name, resolve(component, &p.value))
+            .key_of(record, "Text")
+            .removable(record)
     });
     sections.push(parameters);
     sections.push(footprint_section(&component.implementations));
@@ -522,23 +733,40 @@ fn electrical_type(pin: &Pin) -> &'static str {
     }
 }
 
+const IO_TYPES: &[(i32, &str)] = &[
+    (0, "Unspecified"),
+    (1, "Output"),
+    (2, "Input"),
+    (3, "Bidirectional"),
+];
+
 fn io_type(value: i32) -> &'static str {
-    match value {
-        1 => "Output",
-        2 => "Input",
-        3 => "Bidirectional",
-        _ => "Unspecified",
-    }
+    let known = IO_TYPES.iter().find(|(n, _)| *n == value);
+    known.map_or("Unspecified", |(_, name)| name)
 }
+
+const POWER_STYLES: &[(i32, &str)] = &[
+    (0, "Circle"),
+    (1, "Arrow"),
+    (2, "Bar"),
+    (3, "Wave"),
+    (4, "Power Ground"),
+    (5, "Signal Ground"),
+    (6, "Earth"),
+];
 
 fn parameter_section(parameter: &Parameter) -> Section {
     Section::new("Parameter")
         .text("Name", &parameter.name)
         .text("Value", &parameter.value)
+        .key("Text")
         .flag("Visible", parameter.is_visible)
+        .key("!IsHidden")
         .point("Location", parameter.location)
-        .angle("Rotation", f64::from(parameter.orientation) * 90.0)
+        .key("Location")
+        .choice("Rotation", "Orientation", parameter.orientation, TURNS)
         .color("Color", parameter.color)
+        .key("Color")
 }
 
 /// Pages of a library whose symbols are already decoded.
@@ -607,75 +835,6 @@ pub(crate) fn symbol_page(
             items: numbers.items,
         }),
     }
-}
-
-/// Calls `$then` with the primitive a symbol's item stands for, whatever its type.
-macro_rules! with_primitive {
-    ($component:expr, $item:expr, |$it:ident| $then:expr, $otherwise:expr) => {
-        match $item {
-            SchItem::Pin(_, i) => {
-                let $it = &$component.pins[i];
-                $then
-            }
-            SchItem::ComponentParameter(_, i) => {
-                let $it = &$component.parameters[i];
-                $then
-            }
-            SchItem::Rectangle(i) => {
-                let $it = &$component.rectangles[i];
-                $then
-            }
-            SchItem::RoundedRectangle(i) => {
-                let $it = &$component.rounded_rectangles[i];
-                $then
-            }
-            SchItem::Polygon(i) => {
-                let $it = &$component.polygons[i];
-                $then
-            }
-            SchItem::Ellipse(i) => {
-                let $it = &$component.ellipses[i];
-                $then
-            }
-            SchItem::Pie(i) => {
-                let $it = &$component.pies[i];
-                $then
-            }
-            SchItem::TextFrame(i) => {
-                let $it = &$component.text_frames[i];
-                $then
-            }
-            SchItem::Image(i) => {
-                let $it = &$component.images[i];
-                $then
-            }
-            SchItem::Line(i) => {
-                let $it = &$component.lines[i];
-                $then
-            }
-            SchItem::Arc(i) => {
-                let $it = &$component.arcs[i];
-                $then
-            }
-            SchItem::EllipticalArc(i) => {
-                let $it = &$component.elliptical_arcs[i];
-                $then
-            }
-            SchItem::Polyline(i) => {
-                let $it = &$component.polylines[i];
-                $then
-            }
-            SchItem::Bezier(i) => {
-                let $it = &$component.beziers[i];
-                $then
-            }
-            SchItem::Label(i) => {
-                let $it = &$component.labels[i];
-                $then
-            }
-            _ => $otherwise,
-        }
-    };
 }
 
 fn position(common: &altium::sch::PrimitiveCommon) -> Option<u32> {

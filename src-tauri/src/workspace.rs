@@ -31,7 +31,7 @@ impl Workspace {
         }
         // Not locked while reading, so that other documents stay usable.
         let editor = match Kind::of(path) {
-            Some(Kind::SymbolLibrary | Kind::FootprintLibrary) => {
+            Some(Kind::SymbolLibrary | Kind::FootprintLibrary | Kind::Schematic) => {
                 Editor::open(path, std::fs::read(path)?)?
             }
             _ => None,

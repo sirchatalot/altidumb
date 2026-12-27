@@ -1,0 +1,445 @@
+//! Edits sheets that Altium saved, and checks that only what should change does.
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+use altium_io::{Layout, Params, Records};
+use common::{Streams, changed, objects, open, place, streams};
+use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Page};
+
+fn sheets() -> Vec<PathBuf> {
+    common::libraries("SchDoc")
+}
+
+fn for_each(check: impl Fn(&Path) -> Result<(), String> + Sync) {
+    common::for_each("SchDoc", check);
+}
+
+fn records(streams: &Streams) -> Vec<Params> {
+    let records = Records::parse(Layout::Blocks, &streams["/FileHeader"]).unwrap();
+    records.items.iter().map(|r| r.params().unwrap()).collect()
+}
+
+fn number(params: &Params, key: &str) -> i64 {
+    params
+        .get(key)
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn owner(params: &Params) -> Option<usize> {
+    params.get("OwnerIndex")?.trim().parse().ok()
+}
+
+/// Checks the rules every sample sheet keeps: the count, and what comes after what.
+fn check_rules(streams: &Streams) -> Result<(), String> {
+    let records = records(streams);
+    if number(&records[0], "Weight") != records.len() as i64 - 1 {
+        return Err("wrong count".into());
+    }
+    let records = &records[1..];
+    let mut open_groups: Vec<usize> = Vec::new();
+    let mut children: HashMap<usize, i64> = HashMap::new();
+    for (i, record) in records.iter().enumerate() {
+        match owner(record) {
+            None => open_groups = vec![i],
+            Some(owner) => {
+                while open_groups.last().is_some_and(|last| *last != owner) {
+                    open_groups.pop();
+                }
+                if open_groups.is_empty() {
+                    return Err(format!("record {i} is away from its owner {owner}"));
+                }
+                open_groups.push(i);
+                let place = children.entry(owner).or_default();
+                let index = number(record, "IndexInSheet");
+                if record.has("IndexInSheet") && index != -1 && index != *place {
+                    return Err(format!("record {i} is number {place}, not {index}"));
+                }
+                *place += 1;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What is on each net, by the ids of its parts and the numbers of their pins.
+fn nets(page: &Page) -> BTreeMap<BTreeSet<String>, usize> {
+    let mut found = BTreeMap::new();
+    for net in &page.nets {
+        let objects = net.objects.iter().map(|&o| &page.objects[o as usize]);
+        let pins = objects.filter(|o| o.kind == "Pin").map(|o| {
+            let part = o.owner.map(|p| &page.objects[p as usize]);
+            let id = part.and_then(|p| p.unique_id.clone()).unwrap_or_default();
+            format!("{id} {}", o.name)
+        });
+        let pins: BTreeSet<_> = pins.collect();
+        if pins.len() > 1 {
+            *found.entry(pins).or_default() += 1;
+        }
+    }
+    found
+}
+
+fn everything(page: &Page) -> Vec<u32> {
+    let all = page.objects.iter().enumerate();
+    all.filter(|(_, o)| o.record.is_some())
+        .map(|(i, _)| i as u32)
+        .collect()
+}
+
+fn transform(objects: Vec<u32>, motion: Motion, keep: bool) -> Edit {
+    Edit::Transform {
+        objects,
+        motions: vec![motion],
+        keep,
+    }
+}
+
+#[test]
+fn moving_the_whole_sheet_keeps_every_net() {
+    for_each(|path| {
+        let (bytes, mut editor) = open(path);
+        let original = streams(bytes);
+        check_rules(&original).map_err(|e| format!("before any change: {e}"))?;
+        let page = editor.pages()[0].clone();
+        let before = nets(&page);
+        let around = [5000.0, 4000.0];
+        for motion in [
+            Motion::Move { by: [130.0, -70.0] },
+            Motion::Turn {
+                quarters: 1,
+                around,
+            },
+            Motion::Turn {
+                quarters: 2,
+                around,
+            },
+            Motion::FlipX { around },
+            Motion::FlipY { around },
+        ] {
+            let edit = transform(everything(&page), motion, false);
+            // Sheet symbols are never turned, so their entries can't stay on turned wires.
+            let turned = !matches!(motion, Motion::Move { .. });
+            if turned && !objects(&page, "Sheet Symbol").is_empty() {
+                continue;
+            }
+            editor
+                .apply(0, &edit, &Clipboard::default())
+                .map_err(|e| e.to_string())?;
+            let after = nets(&editor.pages()[0]);
+            if before != after {
+                let gone = before.keys().filter(|k| !after.contains_key(*k)).count();
+                return Err(format!(
+                    "{motion:?}: {gone} of {} nets changed",
+                    before.len()
+                ));
+            }
+            check_rules(&streams(editor.to_bytes().map_err(|e| e.to_string())?))?;
+            editor.undo().unwrap();
+            if streams(editor.to_bytes().unwrap()) != original {
+                return Err("undo left something".into());
+            }
+        }
+        Ok(())
+    });
+}
+
+const KINDS: &[(ItemKind, &[[f64; 2]])] = &[
+    (ItemKind::Wire, &[[0.0, 0.0], [300.0, 0.0], [300.0, 200.0]]),
+    (ItemKind::Bus, &[[0.0, 0.0], [300.0, 0.0]]),
+    (ItemKind::BusEntry, &[[0.0, 0.0]]),
+    (ItemKind::Junction, &[[0.0, 0.0]]),
+    (ItemKind::NetLabel, &[[100.0, 0.0]]),
+    (ItemKind::PowerPort, &[[0.0, 0.0]]),
+    (ItemKind::Port, &[[0.0, 0.0], [500.0, 0.0]]),
+    (ItemKind::NoErc, &[[0.0, 0.0]]),
+    (ItemKind::SheetSymbol, &[[0.0, 0.0], [1000.0, 800.0]]),
+    (ItemKind::Line, &[[0.0, 0.0], [100.0, 0.0]]),
+    (ItemKind::Rectangle, &[[0.0, 0.0], [100.0, 100.0]]),
+    (
+        ItemKind::Arc,
+        &[[0.0, 0.0], [50.0, 0.0], [50.0, 0.0], [0.0, 50.0]],
+    ),
+    (ItemKind::Text, &[[0.0, 0.0]]),
+    (ItemKind::TextFrame, &[[0.0, 0.0], [400.0, 300.0]]),
+];
+
+#[test]
+fn every_change_keeps_the_rules_and_can_be_undone() {
+    for_each(|path| {
+        let (bytes, mut editor) = open(path);
+        let original = streams(bytes);
+        let page = editor.pages()[0].clone();
+        let none = Clipboard::default();
+        let mut edits: Vec<_> = KINDS.iter().map(|(k, p)| place(*k, p)).collect();
+        let turn = Motion::Turn {
+            quarters: 1,
+            around: [2000.0, 2000.0],
+        };
+        for kind in [
+            "Part",
+            "Wire",
+            "Power Port",
+            "Port",
+            "Sheet Symbol",
+            "Sheet Entry",
+            "Parameter",
+        ] {
+            if let Some(&object) = objects(&page, kind).first() {
+                edits.push(transform(vec![object], turn, true));
+                edits.push(transform(
+                    vec![object],
+                    Motion::FlipX { around: [0.0; 2] },
+                    true,
+                ));
+                edits.push(Edit::Delete {
+                    objects: vec![object],
+                });
+                if kind == "Part" {
+                    edits.push(Edit::AddParameter {
+                        name: "Made By".into(),
+                        value: "Altidumb".into(),
+                        object: Some(object),
+                    });
+                }
+            }
+        }
+        let everything = everything(&page);
+        edits.push(Edit::Delete {
+            objects: everything.iter().copied().step_by(3).collect(),
+        });
+        for edit in edits {
+            let problem = |e: String| {
+                format!("{edit:?}: {e}")
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            };
+            if let Err(e) = editor.apply(0, &edit, &none) {
+                // The designator can only be hidden.
+                if e.to_string().contains("hidden") {
+                    continue;
+                }
+                return Err(problem(e.to_string()));
+            }
+            let now = streams(editor.to_bytes().map_err(|e| problem(e.to_string()))?);
+            check_rules(&now).map_err(problem)?;
+            // Entries can already be as far as they go.
+            if !matches!(&changed(&original, &now)[..], [] | [_]) {
+                return Err(problem(format!("changed {:?}", changed(&original, &now))));
+            }
+            editor.undo().unwrap();
+        }
+        if streams(editor.to_bytes().unwrap()) != original {
+            return Err("undo left something".into());
+        }
+        // A copy of everything is like the original.
+        if !everything.is_empty() {
+            let copied = editor.copy(0, &everything).map_err(|e| e.to_string())?;
+            let motions = vec![Motion::Move {
+                by: [20_000.0, 0.0],
+            }];
+            let before = objects(&page, "Part").len();
+            if let Err(e) = editor.apply(0, &Edit::Paste { motions }, &copied) {
+                return if before == 0 {
+                    Ok(())
+                } else {
+                    Err(e.to_string())
+                };
+            }
+            check_rules(&streams(editor.to_bytes().unwrap())).map_err(|e| format!("paste: {e}"))?;
+            let after = objects(&editor.pages()[0], "Part").len();
+            if after != 2 * before {
+                return Err(format!("{before} parts became {after}"));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// The library a part came from, if the samples have it.
+fn library_parts() -> HashMap<(String, String), (PathBuf, usize)> {
+    let mut found = HashMap::new();
+    for path in common::libraries("SchLib") {
+        let file = path.file_name().unwrap().to_string_lossy().to_lowercase();
+        let (_, editor) = open(&path);
+        for (index, page) in editor.pages().iter().enumerate() {
+            found
+                .entry((file.clone(), page.component.clone()))
+                .or_insert((path.clone(), index));
+        }
+    }
+    found
+}
+
+/// Places parts from the samples' own libraries the way Altium did, and compares the records.
+#[test]
+fn placed_parts_match_altiums() {
+    let libraries = library_parts();
+    let mut editors: HashMap<PathBuf, Editor> = HashMap::new();
+    let (mut same, mut turned, mut problems) = (0, 0, BTreeMap::<String, usize>::new());
+    for path in sheets() {
+        let (bytes, mut editor) = open(&path);
+        let original = streams(bytes);
+        let before = records(&original);
+        for (i, part) in before
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, p)| number(p, "RECORD") == 1)
+        {
+            let of = |key: &str| part.get(key).unwrap_or_default();
+            let from = (of("SourceLibraryName").to_lowercase(), of("LibReference"));
+            let Some((library, page)) = libraries.get(&from) else {
+                continue;
+            };
+            let library = editors
+                .entry(library.clone())
+                .or_insert_with(|| open(library).1);
+            let chosen = library.library_part(*page).unwrap();
+            let turns = number(part, "Orientation") as u8;
+            let mirrored = part.has("IsMirrored");
+            let mils = |key: &str| {
+                let rest = number(part, &format!("{key}_Frac")) as f64 / 10_000.0;
+                number(part, key) as f64 * 10.0 + rest
+            };
+            let mut motions = vec![Motion::Turn {
+                quarters: turns,
+                around: [0.0; 2],
+            }];
+            if mirrored {
+                motions.push(Motion::FlipX { around: [0.0; 2] });
+            }
+            motions.push(Motion::Move {
+                by: [mils("Location.X"), mils("Location.Y")],
+            });
+            let edit = Edit::PlacePart {
+                part: number(part, "CurrentPartId") as i32,
+                motions,
+            };
+            editor.apply(0, &edit, &chosen).unwrap();
+            let after = streams(editor.to_bytes().unwrap());
+            check_rules(&after).unwrap();
+            editor.undo().unwrap();
+
+            let group = |all: &[Params], at: usize| -> Vec<Params> {
+                let mut end = at + 1;
+                while end < all.len() && owner(&all[end]).is_some_and(|o| o + 1 >= at) {
+                    end += 1;
+                }
+                all[at..end].to_vec()
+            };
+            let altiums = group(&before, i);
+            let all = records(&after);
+            let ids: BTreeSet<_> = before.iter().filter_map(|p| p.get("UniqueID")).collect();
+            let is_new = |p: &Params| {
+                number(p, "RECORD") == 1 && !ids.contains(&p.get("UniqueID").unwrap_or_default())
+            };
+            let at = all.iter().position(is_new).unwrap();
+            let ours = group(&all, at);
+
+            // Libraries change after a part was placed, so compare only parts with the same
+            // drawings and pins.
+            let count = |g: &[Params]| {
+                let kinds = g.iter().map(|p| number(p, "RECORD"));
+                kinds.filter(|k| (2..=14).contains(k)).collect::<Vec<_>>()
+            };
+            let (mut a, mut b) = (count(&altiums), count(&ours));
+            a.sort_unstable();
+            b.sort_unstable();
+            if a != b {
+                continue;
+            }
+            let keys = |g: &[Params], kinds: std::ops::RangeInclusive<i64>| -> BTreeSet<String> {
+                let drawn = g.iter().filter(|p| kinds.contains(&number(p, "RECORD")));
+                drawn
+                    .map(|p| {
+                        let skip = ["OWNERINDEX", "INDEXINSHEET", "UNIQUEID"];
+                        let mut fields: Vec<_> = p
+                            .keys()
+                            .map(|k| k.to_uppercase())
+                            .filter(|k| {
+                                !skip.contains(&k.as_str())
+                                    && !k.contains("CONGLOMERATE")
+                                    && !k.contains("CUSTOM")
+                                    && !k.contains("PROPAGATION")
+                            })
+                            .map(|k| format!("{k}={}", p.get(&k).unwrap()))
+                            .filter(|f| f != "STARTANGLE=360.000")
+                            .collect();
+                        fields.sort();
+                        fields.join("|")
+                    })
+                    .collect()
+            };
+            let (a, b) = (keys(&altiums, 2..=14), keys(&ours, 2..=14));
+            if a == b {
+                same += 1;
+                turned += usize::from(turns > 0 || mirrored);
+            } else {
+                let first = a.difference(&b).next().cloned().unwrap_or_default();
+                let other = b.difference(&a).next().cloned().unwrap_or_default();
+                *problems
+                    .entry(format!(
+                        "m{mirrored} o{turns} {}\n    A {first}\n    B {other}",
+                        from.1
+                    ))
+                    .or_default() += 1;
+            }
+        }
+    }
+    let list: Vec<_> = problems.keys().map(String::as_str).collect();
+    assert!(
+        problems.is_empty(),
+        "{} differ:\n{}",
+        problems.len(),
+        list.join("\n")
+    );
+    assert!(same > 500 && turned > 200, "{same} {turned}");
+}
+
+/// Which pins each pin of a part is connected to, by the part's id and the pin's name.
+fn connections(page: &Page, part: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let mut found = BTreeMap::new();
+    for pins in nets(page).into_keys() {
+        for pin in pins.iter().filter(|p| p.starts_with(part)) {
+            found.insert(pin.clone(), pins.clone());
+        }
+    }
+    found
+}
+
+/// Dragging a part takes its wires along. It can run into others, but never loses a connection.
+#[test]
+fn dragged_parts_stay_connected() {
+    for_each(|path| {
+        let (_, mut editor) = open(path);
+        let page = editor.pages()[0].clone();
+        for &object in objects(&page, "Part").iter().take(12) {
+            let id = page.objects[object as usize]
+                .unique_id
+                .clone()
+                .unwrap_or_default();
+            let before = connections(&page, &id);
+            for by in [[100.0, 0.0], [0.0, -100.0], [250.0, 130.0]] {
+                let edit = transform(vec![object], Motion::Move { by }, true);
+                editor
+                    .apply(0, &edit, &Clipboard::default())
+                    .map_err(|e| e.to_string())?;
+                let after = connections(&editor.pages()[0], &id);
+                editor.undo().unwrap();
+                for (pin, others) in &before {
+                    let now = after.get(pin).cloned().unwrap_or_default();
+                    let lost = others.difference(&now).count();
+                    if lost > 0 {
+                        return Err(format!("{pin} by {by:?} lost {lost} of {}", others.len()));
+                    }
+                }
+            }
+        }
+        Ok(())
+    });
+}

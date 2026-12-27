@@ -27,6 +27,8 @@ use crate::parameter::{ParameterMap, format_bool_long};
 pub fn component_apply_record(component: &mut Component, params: &ParameterMap) {
     let d = dto::ComponentDto::from_params(params);
     component.extra = d.extra.clone();
+    component.source_index =
+        params.get_i32("__SOURCEINDEX").filter(|v| *v > 0).map(|v| v - 1);
     component.location = CoordPoint::new(
         coord_from_dxp_frac(d.location_x, d.location_x_frac),
         coord_from_dxp_frac(d.location_y, d.location_y_frac),
@@ -331,8 +333,9 @@ pub fn pin_from_params(params: &ParameterMap) -> Pin {
         formal_type: d.formal_type,
         symbol_inner_edge: d.symbol_inner_edge,
         symbol_outer_edge: d.symbol_outer_edge,
-        symbol_inside: d.symbol_inside,
-        symbol_outside: d.symbol_outside,
+        // Sheets have shorter names for these than libraries.
+        symbol_inside: params.get_i32("SYMBOL_INNER").unwrap_or(d.symbol_inside),
+        symbol_outside: params.get_i32("SYMBOL_OUTER").unwrap_or(d.symbol_outside),
         symbol_line_width: d.symbol_line_width,
         swap_id_part: d.swap_id_part.clone(),
         pin_propagation_delay: d.pin_propagation_delay,

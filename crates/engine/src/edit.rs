@@ -8,11 +8,12 @@ use altium_io::Package;
 use serde::{Deserialize, Serialize};
 
 use crate::footprint_library::Footprints;
-use crate::library::{AnyLibrary, Format, Library};
+use crate::library::{Editable, Format, Library};
 pub use crate::properties::Value as FieldValue;
+use crate::sheet_file::SheetFile;
 use crate::symbol::{Motion, NewItem};
 use crate::symbol_library::Symbols;
-use crate::{Document, Error, Kind, Page, Result};
+use crate::{Document, Error, Kind, Page, Result, symbol_library};
 
 /// Why a change can't be made.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -37,6 +38,8 @@ pub enum Fault {
     Required,
     #[error("nothing has been copied")]
     NothingCopied,
+    #[error("sheet entries go on a sheet symbol")]
+    NoSymbol,
     #[error("there is nothing like that here")]
     Missing,
 }
@@ -55,6 +58,9 @@ pub enum Edit {
     Transform {
         objects: Vec<u32>,
         motions: Vec<Motion>,
+        /// Whether wires on a sheet stay attached.
+        #[serde(default)]
+        keep: bool,
     },
     /// Moves one of an object's handles to a point.
     Reshape {
@@ -75,9 +81,17 @@ pub enum Edit {
     AddParameter {
         name: String,
         value: String,
+        /// The part on a sheet to add it to.
+        #[serde(default)]
+        object: Option<u32>,
     },
     AddFootprint {
         name: String,
+    },
+    /// Adds the part last chosen from a library, after moving or turning it.
+    PlacePart {
+        part: i32,
+        motions: Vec<Motion>,
     },
     /// Removes a parameter or footprint link by its record.
     RemoveRecord {
@@ -110,6 +124,7 @@ impl Edit {
             Self::Delete { .. } => "Delete",
             Self::Place { .. } => "Place",
             Self::Paste { .. } => "Paste",
+            Self::PlacePart { .. } => "Place Part",
             Self::AddParameter { .. } => "Add Parameter",
             Self::AddFootprint { .. } => "Add Footprint",
             Self::RemoveRecord { .. } => "Remove",
@@ -176,7 +191,7 @@ impl Transaction<'_> {
 pub struct Editor {
     path: PathBuf,
     package: Package,
-    library: Box<dyn AnyLibrary>,
+    library: Box<dyn Editable>,
     done: Vec<Step>,
     undone: Vec<Step>,
     /// Whether it has never been saved, so that `path` is only a name.
@@ -191,14 +206,21 @@ pub struct Editor {
 pub struct Clipboard {
     pub(crate) items: Vec<crate::symbol::Item>,
     pub(crate) shapes: Vec<crate::footprint::Object>,
+    pub(crate) groups: Vec<crate::sheet::Group>,
+    /// The library part to place, which is chosen and not copied.
+    pub(crate) part: Option<crate::sheet::LibraryPart>,
     /// A whole component: the kind of library it is from, its name and its streams.
     pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
 }
 
-fn read(kind: Kind, package: &Package) -> Result<Box<dyn AnyLibrary>> {
+fn read(kind: Kind, path: &Path, package: &Package) -> Result<Box<dyn Editable>> {
     Ok(match kind {
         Kind::SymbolLibrary => Box::new(Library::<Symbols>::read(package)?),
         Kind::FootprintLibrary => Box::new(Library::<Footprints>::read(package)?),
+        Kind::Schematic => {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            Box::new(SheetFile::read(&name, package)?)
+        }
         _ => return Err(Fault::ReadOnly.into()),
     })
 }
@@ -207,11 +229,12 @@ impl Editor {
     /// Opens a file for editing. `None` for kinds that can't be edited yet.
     pub fn open(path: &Path, bytes: Vec<u8>) -> Result<Option<Self>> {
         let kind = Kind::of(path);
-        let Some(kind @ (Kind::SymbolLibrary | Kind::FootprintLibrary)) = kind else {
+        let Some(kind @ (Kind::SymbolLibrary | Kind::FootprintLibrary | Kind::Schematic)) = kind
+        else {
             return Ok(None);
         };
         let package = Package::open(bytes)?;
-        let library = read(kind, &package)?;
+        let library = read(kind, path, &package)?;
         let (done, undone) = (Vec::new(), Vec::new());
         Ok(Some(Self {
             path: path.to_owned(),
@@ -276,6 +299,20 @@ impl Editor {
 
     pub fn copy(&self, page: usize, objects: &[u32]) -> std::result::Result<Clipboard, Fault> {
         self.library.copy(&self.package, page, objects)
+    }
+
+    /// Takes a symbol from this library, for placing it on a sheet.
+    pub fn library_part(&self, page: usize) -> std::result::Result<Clipboard, Fault> {
+        let library = self.path.file_name().unwrap_or_default().to_string_lossy();
+        let part = symbol_library::part(
+            &self.package,
+            &self.library.copy_component(&self.package, page)?,
+            &library,
+        )?;
+        Ok(Clipboard {
+            part: Some(part),
+            ..Clipboard::default()
+        })
     }
 
     pub fn copy_component(&self, page: usize) -> std::result::Result<Clipboard, Fault> {
@@ -380,7 +417,7 @@ impl Editor {
         let path = to.unwrap_or(&self.path).to_owned();
         // Reading the result the way the viewer does must work, or nothing is replaced.
         let check = Package::open(bytes.clone())?;
-        read(self.library.kind(), &check)?;
+        read(self.library.kind(), &path, &check)?;
         crate::save::replace(&path, &bytes)?;
         self.package = check;
         self.path = path;

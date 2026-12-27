@@ -14,6 +14,7 @@ pub use motion::Motion;
 pub use new::{ItemKind, NewItem, unique_id};
 
 use crate::edit::{Fault, FieldValue};
+use crate::handles::At;
 use pin::{Extras, Pin};
 
 /// Kinds of record, by number.
@@ -51,6 +52,24 @@ impl Item {
             record: Record::from_params(params),
             extras: Extras::new(),
         }
+    }
+
+    pub fn from_record(record: Record) -> Self {
+        Self {
+            record,
+            extras: Extras::new(),
+        }
+    }
+
+    pub fn location(&self) -> At {
+        let at = |p: &Params, key: &str| fields::length(p, key);
+        self.params()
+            .map_or((0, 0), |p| (at(&p, "Location.X"), at(&p, "Location.Y")))
+    }
+
+    pub fn text_pin(&self) -> Option<TextPin> {
+        let params = self.params()?;
+        (fields::int(&params, "RECORD") == 2).then(|| TextPin::read(&params))
     }
 
     pub fn from_pin(pin: &Pin) -> Self {
@@ -143,6 +162,52 @@ impl Item {
             FieldValue::Net(_) | FieldValue::Mixed => {}
         });
         Ok(())
+    }
+}
+
+/// A hidden parameter of a symbol or part.
+pub(crate) fn parameter(name: &str, value: &str) -> Item {
+    let mut params = Params::parse(
+        b"|RECORD=41|IndexInSheet=0|OwnerPartId=-1|Color=8388608|FontID=1|IsHidden=T\0",
+    );
+    fields::set(&mut params, "Text", value);
+    fields::set(&mut params, "Name", name);
+    fields::set(&mut params, "UniqueID", &unique_id());
+    Item::text(&params)
+}
+
+/// A pin as sheets have it.
+pub struct TextPin {
+    pub at: At,
+    pub length: i32,
+    /// In quarter turns from pointing right.
+    pub orientation: i32,
+    pub hidden: bool,
+}
+
+impl TextPin {
+    pub fn read(params: &Params) -> Self {
+        let flags = fields::int(params, "PinConglomerate");
+        Self {
+            at: (
+                fields::length(params, "Location.X"),
+                fields::length(params, "Location.Y"),
+            ),
+            length: fields::length(params, "PinLength"),
+            orientation: flags & 3,
+            hidden: flags & 4 != 0,
+        }
+    }
+
+    /// Where wires connect.
+    pub fn end(&self) -> At {
+        let (x, y) = self.at;
+        match self.orientation {
+            0 => (x + self.length, y),
+            1 => (x, y + self.length),
+            2 => (x - self.length, y),
+            _ => (x, y - self.length),
+        }
     }
 }
 
@@ -407,13 +472,7 @@ impl Symbol {
             .iter()
             .rposition(|i| matches!(i.kind(), kind::DESIGNATOR | kind::PARAMETER));
         let at = last.map_or_else(|| self.end_of_drawing(), |last| last + 1);
-        let mut params = Params::parse(
-            b"|RECORD=41|IndexInSheet=0|OwnerPartId=-1|Color=8388608|FontID=1|IsHidden=T\0",
-        );
-        fields::set(&mut params, "Text", value);
-        fields::set(&mut params, "Name", name);
-        fields::set(&mut params, "UniqueID", &unique_id());
-        Ok(self.insert(at, vec![Item::text(&params)])?[0])
+        Ok(self.insert(at, vec![parameter(name, value)])?[0])
     }
 
     /// Links a footprint. The first one becomes the current one.

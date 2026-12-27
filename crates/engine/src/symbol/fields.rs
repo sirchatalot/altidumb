@@ -13,7 +13,14 @@ const ORDER: &[&str] = &[
     "INDEXINSHEET",
     "OWNERPARTID",
     "OWNERPARTDISPLAYMODE",
+    "SIDE",
+    "DISTANCEFROMTOP",
     "SYMBOL",
+    "STYLE",
+    "IOTYPE",
+    "SHOWNETNAME",
+    "WIDTH",
+    "WIDTH_FRAC",
     "LOCATION.X",
     "LOCATION.X_FRAC",
     "LOCATION.Y",
@@ -28,6 +35,10 @@ const ORDER: &[&str] = &[
     "CORNERYRADIUS_FRAC",
     "SCALEFACTOR",
     "SCALEFACTOR_FRAC",
+    "XSIZE",
+    "XSIZE_FRAC",
+    "YSIZE",
+    "YSIZE_FRAC",
     "RADIUS",
     "RADIUS_FRAC",
     "SECONDARYRADIUS",
@@ -60,6 +71,7 @@ const ORDER: &[&str] = &[
     "TEXTMARGIN",
     "TEXTMARGIN_FRAC",
     "UNIQUEID",
+    "NOTAUTOPOSITION",
 ];
 
 /// A field's place in [`ORDER`]. The points of a line, `X1`, `X1_Frac`, `Y1` and so on, follow

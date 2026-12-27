@@ -1,0 +1,205 @@
+//! `.SchDoc` files.
+
+use std::sync::Arc;
+
+use altium_io::Package;
+
+use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
+use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of, only};
+use crate::sheet::{self, Sheet};
+use crate::symbol::{Item, ItemKind, Motion, raw};
+use crate::{Kind, Page, Result, schematic};
+
+pub(crate) struct SheetFile {
+    /// The file's name, which sheets can show.
+    name: String,
+    page: Arc<Page>,
+}
+
+impl SheetFile {
+    pub fn read(name: &str, package: &Package) -> Result<Self> {
+        Ok(Self {
+            name: name.to_owned(),
+            page: Arc::new(page(name, package)?),
+        })
+    }
+
+    fn records(&self, objects: &[u32]) -> Vec<usize> {
+        let records = objects.iter().filter_map(|&o| self.page.object(o)?.record);
+        let mut records: Vec<_> = records.map(|r| r as usize).filter(|&r| r > 0).collect();
+        records.sort_unstable();
+        records.dedup();
+        records
+    }
+
+    fn changed(
+        &self,
+        package: &Package,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Outcomes<(Sheet, Vec<usize>)> {
+        let mut sheet = Sheet::load(package)?;
+        let dots = sheet.automatic_junctions();
+        let select = change(&mut sheet, edit, self.records(objects_of(edit)), clipboard)?;
+        sheet.update_junctions(&dots);
+        Ok((sheet, select))
+    }
+}
+
+fn page(name: &str, package: &Package) -> Result<Page> {
+    let streams = package.contents().streams.iter();
+    let streams = streams.map(|(k, v)| (k.trim_start_matches('/').to_owned(), v.clone()));
+    let document = altium::sch::Document::from_streams(streams.collect())?;
+    Ok(schematic::Sheet::page(name, document))
+}
+
+/// Makes a change and returns the records to select.
+fn change(
+    sheet: &mut Sheet,
+    edit: &Edit,
+    records: Vec<usize>,
+    clipboard: &Clipboard,
+) -> Outcomes<Vec<usize>> {
+    let place = |sheet: &mut Sheet, groups: Vec<sheet::Group>, motions: &[Motion]| {
+        let added = sheet.add(groups);
+        sheet.transform(&added, motions, false);
+        added
+    };
+    Ok(match edit {
+        Edit::Set {
+            record, key, value, ..
+        } => {
+            let changed = record.map_or_else(|| records.clone(), |r| vec![r as usize]);
+            for record in changed {
+                sheet.set_field(record, key, value)?;
+            }
+            records
+        }
+        Edit::Transform { motions, keep, .. } => {
+            sheet.transform(&records, motions, *keep);
+            records
+        }
+        Edit::Reshape { handle, to, .. } => {
+            for &record in &records {
+                sheet.items[record].reshape(*handle, (raw(to[0]), raw(to[1])))?;
+            }
+            records
+        }
+        Edit::Delete { .. } => {
+            sheet.remove(&records)?;
+            Vec::new()
+        }
+        Edit::Place { item } if item.kind == ItemKind::SheetEntry => vec![sheet.add_entry(item)?],
+        Edit::Place { item } => sheet.add(vec![sheet::build(item)?]),
+        Edit::PlacePart { part, motions } => {
+            let from = clipboard.part.as_ref().ok_or(Fault::NothingCopied)?;
+            let group = sheet::from_library(sheet, from, *part)?;
+            place(sheet, vec![group], motions)
+        }
+        Edit::Paste { motions } => {
+            if clipboard.groups.is_empty() {
+                return Err(Fault::NothingCopied);
+            }
+            place(sheet, clipboard.groups.clone(), motions)
+        }
+        Edit::AddParameter { name, value, .. } => {
+            for &record in records.iter().rev() {
+                let owner = sheet.component(record).ok_or(Fault::Missing)?;
+                sheet.add_child(owner, crate::symbol::parameter(name, value));
+            }
+            records
+        }
+        Edit::RemoveRecord { record } => {
+            sheet.remove(&[*record as usize])?;
+            Vec::new()
+        }
+        _ => return Err(Fault::ReadOnly),
+    })
+}
+
+impl Editable for SheetFile {
+    fn kind(&self) -> Kind {
+        Kind::Schematic
+    }
+
+    fn shows_texts(&self) -> bool {
+        true
+    }
+
+    fn show_texts(&mut self, _: &Package, _: bool) -> Result<()> {
+        Ok(())
+    }
+
+    fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
+        if !touched.is_empty() {
+            self.page = Arc::new(page(&self.name, package)?);
+        }
+        Ok(())
+    }
+
+    fn pages(&self) -> Vec<Arc<Page>> {
+        vec![Arc::clone(&self.page)]
+    }
+
+    fn place(&self, page: usize) -> Option<Place> {
+        (page == 0).then(|| (String::new(), 1))
+    }
+
+    fn outcome(&self, _: &Place, records: &[usize]) -> Outcome {
+        Outcome {
+            page: 0,
+            objects: numbers_of(&self.page, records),
+        }
+    }
+
+    fn copy(&self, package: &Package, _: usize, objects: &[u32]) -> Outcomes<Clipboard> {
+        let sheet = Sheet::load(package)?;
+        Ok(Clipboard {
+            groups: sheet.copy(&self.records(objects)),
+            ..Clipboard::default()
+        })
+    }
+
+    fn copy_component(&self, _: &Package, _: usize) -> Outcomes<Clipboard> {
+        Err(Fault::NothingCopied)
+    }
+
+    fn handles(&self, package: &Package, _: usize, object: u32) -> Vec<[f64; 2]> {
+        let (Ok(sheet), Some(&record)) = (Sheet::load(package), self.records(&[object]).first())
+        else {
+            return Vec::new();
+        };
+        // The drawings of a part can't be reshaped on a sheet.
+        if sheet.component(record).is_some() {
+            return Vec::new();
+        }
+        let handles = sheet.items.get(record).map(Item::handles);
+        crate::handles::in_mils(handles.unwrap_or_default())
+    }
+
+    fn apply(
+        &self,
+        transaction: &mut Transaction,
+        _: usize,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Outcomes<(Place, Vec<usize>)> {
+        let (sheet, select) = self.changed(transaction.package, edit, clipboard)?;
+        transaction.put(sheet::STREAM, Some(sheet.to_bytes()));
+        Ok(((String::new(), 1), select))
+    }
+
+    fn preview(
+        &self,
+        package: &Package,
+        _: usize,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Result<Preview> {
+        let (sheet, select) = self.changed(package, edit, clipboard)?;
+        let mut package = package.clone();
+        package.put(sheet::STREAM, Some(sheet.to_bytes()));
+        let page = page(&self.name, &package)?;
+        Ok(only(page, &select))
+    }
+}

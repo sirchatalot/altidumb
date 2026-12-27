@@ -34,6 +34,17 @@ pub enum ItemKind {
     Region,
     /// A string on a board, which isn't like one on a sheet.
     PcbText,
+    // On sheets, along with lines, shapes and texts.
+    Wire,
+    Bus,
+    BusEntry,
+    Junction,
+    NetLabel,
+    PowerPort,
+    Port,
+    NoErc,
+    SheetSymbol,
+    SheetEntry,
 }
 
 /// An object to add: its points, then any fields the user set beforehand, then how it was turned
@@ -83,7 +94,7 @@ impl NewItem {
         self.points.get(index).copied().ok_or(Fault::Points)
     }
 
-    fn shape(&self, part: i32) -> Result<Item, Fault> {
+    pub(crate) fn shape(&self, part: i32) -> Result<Item, Fault> {
         if self.kind == ItemKind::Pin {
             let mut item = Item::from_pin(&Pin::new(part as i16));
             Motion::Move { by: self.point(0)? }.apply(&mut item);
@@ -108,13 +119,6 @@ impl NewItem {
         let mut p = Params::parse(start.as_bytes());
         let p = &mut p;
         match self.kind {
-            ItemKind::Pin
-            | ItemKind::Pad
-            | ItemKind::Via
-            | ItemKind::Track
-            | ItemKind::Fill
-            | ItemKind::Region
-            | ItemKind::PcbText => {}
             ItemKind::Line | ItemKind::Polygon | ItemKind::Bezier => self.path(p)?,
             ItemKind::Rectangle | ItemKind::RoundRectangle | ItemKind::TextFrame => self.area(p)?,
             ItemKind::Arc | ItemKind::FullCircle | ItemKind::Pie => self.arc(p)?,
@@ -132,6 +136,8 @@ impl NewItem {
                 fields::set_int(p, "FontID", 1);
                 fields::set(p, "Text", "Text");
             }
+            // Refused above, or not made of text.
+            _ => {}
         }
         fields::set(p, "UniqueID", &unique_id());
         Ok(Item::text(p))

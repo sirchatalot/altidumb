@@ -34,6 +34,9 @@ pub struct Component {
     /// verbatim for round trips.
     #[cfg_attr(feature = "serde", serde(default))]
     pub extra: Vec<(String, String, bool)>,
+    /// On a sheet, the position of the component's record, counting from the sheet's settings.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub source_index: Option<i32>,
     pub name: String,
     pub description: Option<String>,
     pub comment: Option<String>,
@@ -139,6 +142,7 @@ impl Default for Component {
         // "Library Path: <unset>" warning even on round-trip.
         Self {
             extra: Vec::new(),
+            source_index: None,
             name: String::new(),
             description: None,
             comment: None,

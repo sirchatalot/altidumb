@@ -90,9 +90,9 @@ impl Motion {
         }
     }
 
-    fn apply_to_text(self, kind: i32, params: &mut Params) {
+    pub fn apply_to_text(self, kind: i32, params: &mut Params) {
         // Lines, areas and curves given by their corners.
-        if matches!(kind, 5 | 6 | 7 | 27) {
+        if matches!(kind, 5 | 6 | 7 | 26 | 27) {
             for i in 1..=fields::int(params, "LocationCount") {
                 self.move_point(params, &format!("X{i}"), &format!("Y{i}"));
             }
@@ -103,13 +103,13 @@ impl Motion {
             return;
         }
         self.move_point(params, "Location.X", "Location.Y");
-        if matches!(kind, 10 | 13 | 14 | 28 | 30) {
+        if matches!(kind, 10 | 13 | 14 | 28 | 30 | 37 | 209 | 225) {
             self.move_point(params, "Corner.X", "Corner.Y");
         }
         if matches!(self, Self::Move { .. }) {
             return;
         }
-        if matches!(kind, 10 | 14 | 28 | 30) {
+        if matches!(kind, 10 | 14 | 28 | 30 | 209 | 225) {
             // Boxes keep their first corner at the bottom left.
             for axis in ["X", "Y"] {
                 let (low, high) = (format!("Location.{axis}"), format!("Corner.{axis}"));
@@ -133,12 +133,32 @@ impl Motion {
         if matches!(kind, 9 | 11 | 12) {
             self.turn_angles(params);
         }
-        if matches!(kind, 3 | 4 | 17 | 25 | 34 | 41) {
-            self.turn_text(params);
+        match kind {
+            4 | 25 | 34 | 41 => self.turn_text(params),
+            3 => {
+                let (mirrored, turned) = self.placement(
+                    fields::flag(params, "Mirror"),
+                    fields::int(params, "Orientation"),
+                );
+                fields::set_int(params, "Orientation", turned);
+                fields::set_flag(params, "Mirror", mirrored);
+            }
+            // These point somewhere, and their texts follow.
+            17 | 22 | 43 => {
+                let orientation = self.direction(fields::int(params, "Orientation"));
+                fields::set_int(params, "Orientation", orientation);
+            }
+            2 => {
+                let flags = fields::int(params, "PinConglomerate");
+                let flags = flags & !3 | self.direction(flags & 3);
+                fields::set_int(params, "PinConglomerate", flags);
+            }
+            18 => self.turn_port(params),
+            _ => {}
         }
     }
 
-    fn move_point(self, params: &mut Params, x: &str, y: &str) {
+    pub fn move_point(self, params: &mut Params, x: &str, y: &str) {
         let from = (fields::length(params, x), fields::length(params, y));
         let to = self.point(from);
         if to.0 != from.0 {
@@ -170,6 +190,58 @@ impl Motion {
         fields::set_angle(params, "StartAngle", start.rem_euclid(360.0));
         let end = end.rem_euclid(360.0);
         fields::set_angle(params, "EndAngle", if end == 0.0 { 360.0 } else { end });
+    }
+
+    /// How something that can be mirrored lies afterwards. It is turned first and mirrored after
+    /// that.
+    pub fn placement(self, mirrored: bool, turned: i32) -> (bool, i32) {
+        let (mirrored, turned) = match self {
+            Self::Move { .. } => (mirrored, turned),
+            Self::Turn { quarters, .. } if mirrored => (true, turned - i32::from(quarters)),
+            Self::Turn { quarters, .. } => (false, turned + i32::from(quarters)),
+            Self::FlipX { .. } => (!mirrored, turned),
+            Self::FlipY { .. } => (!mirrored, turned + 2),
+        };
+        (mirrored, turned.rem_euclid(4))
+    }
+
+    /// Ports lie along an axis from their left or bottom end. Their style says which ends point
+    /// outwards, and which axis it is.
+    fn turn_port(self, params: &mut Params) {
+        let style = fields::int(params, "Style");
+        let width = fields::length(params, "Width");
+        let (upright, ends) = (style >= 4, style % 4);
+        let swapped = match ends {
+            1 => 2,
+            2 => 1,
+            same => same,
+        };
+        let quarters = match self {
+            Self::Turn { quarters, .. } => i32::from(quarters % 4),
+            _ => 0,
+        };
+        let flipped = match self {
+            Self::FlipX { .. } => !upright,
+            Self::FlipY { .. } => upright,
+            // Turning right to up keeps the order of the ends. Up to left swaps them.
+            _ => (quarters + i32::from(upright)) / 2 % 2 == 1,
+        };
+        if flipped {
+            // The other end is now the first.
+            let still_upright = upright != (quarters % 2 == 1);
+            let axis = if still_upright {
+                "Location.Y"
+            } else {
+                "Location.X"
+            };
+            let at = fields::length(params, axis);
+            fields::set_length(params, axis, at - width);
+        }
+        // Upright ports count their ends from the top.
+        let turned = upright != (quarters % 2 == 1);
+        let swap = flipped != (upright != turned);
+        let ends = if swap { swapped } else { ends };
+        fields::set_int(params, "Style", if turned { 4 + ends } else { ends });
     }
 
     /// Text is never drawn mirrored. Its anchor moves to the other side instead.

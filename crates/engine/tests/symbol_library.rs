@@ -102,6 +102,7 @@ fn changes(editor: &Editor) -> Vec<Edit> {
                         around,
                     },
                 ],
+                keep: false,
             },
             Edit::Set {
                 objects: vec![last],
@@ -126,6 +127,7 @@ fn changes(editor: &Editor) -> Vec<Edit> {
         Edit::AddParameter {
             name: "Made By".into(),
             value: "Altidumb \u{3a9}".into(),
+            object: None,
         },
         Edit::AddFootprint {
             name: "R0402".into(),
@@ -383,6 +385,7 @@ fn previews_show_what_will_happen() {
         Edit::Transform {
             objects: pins[..2].to_vec(),
             motions,
+            keep: false,
         },
     ] {
         let preview = editor.preview(0, &edit, &none).unwrap();

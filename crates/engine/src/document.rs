@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::board;
 use crate::footprint_library::Footprints;
-use crate::library::{AnyLibrary, Library};
+use crate::library::{Editable, Library};
 use crate::schematic::{self, Sheet};
 use crate::symbol_library::Symbols;
 use crate::{Error, Result, Section, properties};

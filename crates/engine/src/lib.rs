@@ -14,6 +14,8 @@ mod project;
 mod properties;
 mod save;
 mod schematic;
+mod sheet;
+mod sheet_file;
 mod stroke_font;
 mod symbol;
 mod symbol_library;

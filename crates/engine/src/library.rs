@@ -84,7 +84,7 @@ pub(crate) trait Format: Send + 'static {
 }
 
 /// Any library, for the [`Editor`](crate::Editor).
-pub(crate) trait AnyLibrary: Send {
+pub(crate) trait Editable: Send {
     fn kind(&self) -> Kind;
     fn shows_texts(&self) -> bool;
     fn show_texts(&mut self, package: &Package, shown: bool) -> Result<()>;
@@ -142,24 +142,46 @@ fn streams_of(package: &Package, storage: &str) -> Streams {
 }
 
 /// The objects a change is about.
-fn objects_of(edit: &Edit) -> &[u32] {
+pub(crate) fn objects_of(edit: &Edit) -> &[u32] {
     match edit {
         Edit::Set { objects, .. } | Edit::Transform { objects, .. } | Edit::Delete { objects } => {
             objects
         }
-        Edit::Reshape { object, .. } => std::slice::from_ref(object),
+        Edit::Reshape { object, .. }
+        | Edit::AddParameter {
+            object: Some(object),
+            ..
+        } => std::slice::from_ref(object),
         _ => &[],
     }
 }
 
 /// The objects of a page that some records are drawn as.
-fn numbers_of(page: &Page, records: &[usize]) -> Vec<u32> {
+pub(crate) fn numbers_of(page: &Page, records: &[usize]) -> Vec<u32> {
     let wanted = |o: &crate::Object| o.record.is_some_and(|r| records.contains(&(r as usize)));
     let objects = page.objects.iter().enumerate();
     objects
         .filter(|(_, o)| wanted(o))
         .map(|(i, _)| i as u32)
         .collect()
+}
+
+/// Leaves only what some records are drawn as.
+pub(crate) fn only(mut page: Page, records: &[usize]) -> Preview {
+    let objects: Vec<_> = numbers_of(&page, records)
+        .into_iter()
+        .flat_map(|o| page.members(o))
+        .collect();
+    let sections = page.properties_of(&numbers_of(&page, records));
+    let wanted = |object: u32| objects.contains(&object);
+    for layer in &mut page.scene.layers {
+        layer.shapes.retain(|s| wanted(s.object));
+    }
+    page.scene.pictures.retain(|p| wanted(p.object));
+    Preview {
+        scene: page.scene,
+        sections,
+    }
 }
 
 impl<F: Format> Library<F> {
@@ -340,7 +362,7 @@ impl<F: Format> Library<F> {
     }
 }
 
-impl<F: Format> AnyLibrary for Library<F> {
+impl<F: Format> Editable for Library<F> {
     fn kind(&self) -> Kind {
         F::KIND
     }
@@ -440,11 +462,7 @@ impl<F: Format> AnyLibrary for Library<F> {
         let handles = component
             .map(|c| F::handles(&c, record))
             .unwrap_or_default();
-        let mils = |v: i32| f64::from(v) / 10_000.0;
-        handles
-            .into_iter()
-            .map(|(x, y)| [mils(x), mils(y)])
-            .collect()
+        crate::handles::in_mils(handles)
     }
 
     fn apply(
@@ -508,17 +526,7 @@ impl<F: Format> AnyLibrary for Library<F> {
                 None => streams.remove(&name),
             };
         }
-        let mut page = F::page(package, streams, part, self.texts)?;
-        let objects = numbers_of(&page, &records);
-        let sections = page.properties_of(&objects);
-        let wanted = |object: u32| objects.contains(&object);
-        for layer in &mut page.scene.layers {
-            layer.shapes.retain(|s| wanted(s.object));
-        }
-        page.scene.pictures.retain(|p| wanted(p.object));
-        Ok(Preview {
-            scene: page.scene,
-            sections,
-        })
+        let page = F::page(package, streams, part, self.texts)?;
+        Ok(only(page, &records))
     }
 }
