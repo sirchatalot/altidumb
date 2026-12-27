@@ -31,7 +31,9 @@ impl Workspace {
         }
         // Not locked while reading, so that other documents stay usable.
         let editor = match Kind::of(path) {
-            Some(Kind::SymbolLibrary) => Editor::open(path, std::fs::read(path)?)?,
+            Some(Kind::SymbolLibrary | Kind::FootprintLibrary) => {
+                Editor::open(path, std::fs::read(path)?)?
+            }
             _ => None,
         };
         let file = match editor {
@@ -48,6 +50,21 @@ impl Workspace {
             .entry(path.to_owned())
             .or_insert(file)
             .clone())
+    }
+
+    /// Starts a new library, and returns the name it has until it is saved.
+    pub fn create(&self, name: &str, extension: &str) -> Result<PathBuf> {
+        let mut files = lock(&self.files);
+        let names = (1..).map(|n: u32| PathBuf::from(format!("{name}{n}.{extension}")));
+        let path = names.into_iter().find(|p| !files.contains_key(p));
+        let path = path.unwrap_or_default();
+        let editor = Editor::create(&path)?;
+        let file = Open {
+            document: Arc::new(editor.document()),
+            editor: Some(Arc::new(Mutex::new(editor))),
+        };
+        files.insert(path.clone(), file);
+        Ok(path)
     }
 
     /// Reads a file, or returns it if it was read before.

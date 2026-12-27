@@ -8,8 +8,10 @@ use scene::Scene;
 use serde::Serialize;
 
 use crate::board;
+use crate::footprint_library::Footprints;
+use crate::library::{AnyLibrary, Library};
 use crate::schematic::{self, Sheet};
-use crate::symbol_library::SymbolLibrary;
+use crate::symbol_library::Symbols;
 use crate::{Error, Result, Section, properties};
 
 /// The kinds of file with an editor.
@@ -150,9 +152,13 @@ impl Document {
                 let diagnostics = document.diagnostics.clone();
                 (vec![Sheet::page(&title, document)], diagnostics)
             }
-            Kind::SymbolLibrary => {
-                let library = SymbolLibrary::read(&Package::open(bytes)?)?;
-                return Ok(Self::from_pages(path, kind, library.pages()));
+            Kind::SymbolLibrary | Kind::FootprintLibrary => {
+                let package = Package::open(bytes)?;
+                let pages = match kind {
+                    Kind::SymbolLibrary => Library::<Symbols>::read(&package)?.pages(),
+                    _ => Library::<Footprints>::read(&package)?.pages(),
+                };
+                return Ok(Self::from_pages(path, kind, pages));
             }
             Kind::Board => {
                 let document = altium::pcb::Document::from_bytes(bytes)?;
@@ -160,11 +166,6 @@ impl Document {
                 let page = board::board_page(&title, document, folder);
                 let diagnostics = page.1;
                 (vec![page.0], diagnostics)
-            }
-            Kind::FootprintLibrary => {
-                let library = altium::pcb::Library::from_bytes(bytes)?;
-                let diagnostics = library.diagnostics.clone();
-                (board::footprint_pages(library), diagnostics)
             }
             Kind::IntegratedLibrary => {
                 let library = altium::IntegratedLibrary::from_bytes(bytes)?;

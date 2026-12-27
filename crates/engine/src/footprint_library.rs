@@ -1,0 +1,260 @@
+//! `.PcbLib` files.
+
+use std::collections::BTreeMap;
+
+use altium::encoding;
+use altium_io::{Package, Params};
+
+use crate::edit::{Clipboard, Edit, Fault, FieldValue, Transaction};
+use crate::footprint::{Footprint, build, guid_text};
+use crate::library::{Entry, Format, Outcomes, Streams};
+use crate::symbol::unique_id;
+use crate::{Kind, Page, Result, board};
+
+/// An empty library with the usual layers. See `templates/LICENSE.txt`.
+const TEMPLATE: &[u8] = include_bytes!("../templates/Blank.PcbLib");
+
+/// The library's settings, then the names of its footprints.
+const LIST: &str = "/Library/Data";
+/// A table of the footprints for searching, one line each.
+const TABLE: &str = "/Library/ComponentParamsTOC/Data";
+
+pub(crate) struct Footprints;
+
+/// Reads a text with its length in front, twice: as four bytes with the first, then as one.
+fn take_name(rest: &mut &[u8]) -> Option<String> {
+    let length = u32::from_le_bytes(*rest.first_chunk()?) as usize;
+    let text = rest.get(4..4 + length)?;
+    let name = encoding::decode(text.get(1..)?.get(..usize::from(text[0]))?);
+    *rest = &rest[4 + length..];
+    Some(name)
+}
+
+fn put_name(out: &mut Vec<u8>, name: &str) {
+    let name = encoding::encode(name);
+    let name = &name[..name.len().min(255)];
+    out.extend((name.len() as u32 + 1).to_le_bytes());
+    out.push(name.len() as u8);
+    out.extend(name);
+}
+
+/// Splits the list into the settings, the names, and anything after them.
+fn read_list(stream: &[u8]) -> Option<(&[u8], Vec<String>, &[u8])> {
+    let length = u32::from_le_bytes(*stream.first_chunk()?) as usize;
+    let (settings, rest) = stream.split_at_checked(4 + length)?;
+    let count = u32::from_le_bytes(*rest.first_chunk()?);
+    let mut rest = &rest[4..];
+    let names = (0..count).map(|_| take_name(&mut rest));
+    let names = names.collect::<Option<Vec<_>>>()?;
+    Some((settings, names, rest))
+}
+
+/// One line of the table.
+fn line(name: &str, footprint: &Footprint) -> String {
+    let height = footprint.param("HEIGHT").unwrap_or_default();
+    let height = height.trim_end_matches("mil");
+    let height = if height.is_empty() { "0" } else { height };
+    let description = footprint.param("DESCRIPTION").unwrap_or_default();
+    let pads = footprint.pads();
+    format!("Name={name}|Pad Count={pads}|Height={height}|Description={description}")
+}
+
+fn write_table(transaction: &mut Transaction, entries: &[Entry], touched: &[&str]) -> Outcomes<()> {
+    let Some(table) = transaction.stream(TABLE).and_then(|t| t.get(4..)) else {
+        return Ok(()); // Older files don't have it.
+    };
+    let table = encoding::decode(table.strip_suffix(&[0]).unwrap_or(table));
+    let mut lines: Vec<String> = table
+        .split("\r\n")
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let named = |line: &str| {
+        let name = line.strip_prefix("Name=")?;
+        Some(name.split('|').next()?.to_owned())
+    };
+    lines.retain(|l| named(l).is_none_or(|n| entries.iter().any(|e| e.name == n)));
+    for entry in entries.iter().filter(|e| touched.contains(&&*e.storage)) {
+        let new = line(&entry.name, &load(transaction, &entry.storage)?);
+        match lines
+            .iter_mut()
+            .find(|l| named(l).as_ref() == Some(&entry.name))
+        {
+            Some(line) => *line = new,
+            None => lines.push(new),
+        }
+    }
+    let mut out: Vec<u8> = lines
+        .iter()
+        .flat_map(|l| [&*encoding::encode(l), b"\r\n"].concat())
+        .collect();
+    out.push(0);
+    let out = [&(out.len() as u32).to_le_bytes(), &out[..]].concat();
+    transaction.put(TABLE, Some(out));
+    Ok(())
+}
+
+fn load(transaction: &Transaction, storage: &str) -> Outcomes<Footprint> {
+    let streams = &transaction.package.contents().streams;
+    let inside = format!("/{storage}/");
+    let own = streams
+        .iter()
+        .filter_map(|(k, v)| Some((k.strip_prefix(&inside)?.to_owned(), v.clone())));
+    Footprint::load(&own.collect())
+}
+
+fn decode(streams: Streams) -> Result<altium::pcb::Component> {
+    Ok(altium::pcb::Component::from_streams(streams)?.ok_or(Fault::Unreadable)?)
+}
+
+impl Format for Footprints {
+    const KIND: Kind = Kind::FootprintLibrary;
+    type Component = Footprint;
+
+    fn names(package: &Package) -> Outcomes<Vec<String>> {
+        let list = package.contents().streams.get(LIST);
+        let (_, names, _) = list.and_then(|l| read_list(l)).ok_or(Fault::Unreadable)?;
+        Ok(names)
+    }
+
+    fn list(transaction: &mut Transaction, entries: &[Entry], touched: &[&str]) -> Outcomes<()> {
+        let list = transaction.stream(LIST).and_then(read_list);
+        let (settings, names, rest) = list.ok_or(Fault::Unreadable)?;
+        if !names.iter().eq(entries.iter().map(|e| &e.name)) {
+            let mut out = settings.to_vec();
+            out.extend((entries.len() as u32).to_le_bytes());
+            entries.iter().for_each(|e| put_name(&mut out, &e.name));
+            out.extend(rest);
+            transaction.put(LIST, Some(out));
+        }
+        write_table(transaction, entries, touched)
+    }
+
+    fn read_keys(stream: &[u8]) -> Vec<(String, String)> {
+        let mut rest = stream.get(4..).unwrap_or_default();
+        std::iter::from_fn(|| Some((take_name(&mut rest)?, take_name(&mut rest)?))).collect()
+    }
+
+    fn write_keys(keys: &[(String, String)]) -> Vec<u8> {
+        let mut out = (keys.len() as u32).to_le_bytes().to_vec();
+        for (name, storage) in keys {
+            put_name(&mut out, name);
+            put_name(&mut out, storage);
+        }
+        out
+    }
+
+    fn pages(package: &Package, streams: Streams, texts: bool) -> Result<Vec<Page>> {
+        Ok(vec![Self::page(package, streams, 1, texts)?])
+    }
+
+    fn page(_: &Package, streams: Streams, _: i32, _: bool) -> Result<Page> {
+        Ok(board::footprint_page(decode(streams)?))
+    }
+
+    fn load(streams: &Streams) -> Outcomes<Footprint> {
+        Footprint::load(streams)
+    }
+
+    fn changes(after: &Footprint, before: &Footprint) -> BTreeMap<String, Option<Vec<u8>>> {
+        after.changes(before)
+    }
+
+    fn change(
+        footprint: &mut Footprint,
+        edit: &Edit,
+        records: Vec<usize>,
+        part: i32,
+        clipboard: &Clipboard,
+    ) -> Outcomes<(i32, Vec<usize>)> {
+        let select = match edit {
+            Edit::Set {
+                record: Some(0),
+                key,
+                value,
+                ..
+            } => {
+                match (key.as_str(), value) {
+                    ("Description", FieldValue::Text(text)) => {
+                        footprint.set_param("DESCRIPTION", text);
+                    }
+                    ("Height", FieldValue::Length(mils)) => {
+                        footprint.set_param("HEIGHT", &crate::footprint::mil(*mils));
+                    }
+                    _ => return Err(Fault::Field(key.clone())),
+                }
+                records
+            }
+            Edit::Set { key, value, .. } => {
+                for &record in &records {
+                    footprint.object(record)?.set_field(key, value)?;
+                }
+                records
+            }
+            Edit::Transform { motions, .. } => {
+                for &record in &records {
+                    let object = footprint.object(record)?;
+                    motions.iter().for_each(|m| object.shape.apply(*m));
+                }
+                records
+            }
+            Edit::Delete { .. } => {
+                footprint.remove(&records)?;
+                Vec::new()
+            }
+            Edit::Place { item } => footprint.draw(vec![build(item)?])?,
+            Edit::Paste { motions } => {
+                if clipboard.shapes.is_empty() {
+                    return Err(Fault::NothingCopied);
+                }
+                let mut objects = clipboard.shapes.clone();
+                for object in &mut objects {
+                    motions.iter().for_each(|m| object.shape.apply(*m));
+                }
+                footprint.draw(objects)?
+            }
+            _ => return Err(Fault::ReadOnly),
+        };
+        Ok((part, select))
+    }
+
+    fn copy(footprint: &Footprint, records: &[usize]) -> Clipboard {
+        let copied = records.iter().map(|&r| footprint.objects[r - 1].clone());
+        Clipboard {
+            shapes: copied.collect(),
+            ..Clipboard::default()
+        }
+    }
+
+    fn rename(footprint: &mut Footprint, name: &str, _: bool) {
+        footprint.set_name(name);
+    }
+
+    fn blank(name: &str) -> Streams {
+        Footprint::blank(name)
+    }
+
+    fn new_library() -> Result<Vec<u8>> {
+        let mut package = Package::open(TEMPLATE.to_vec())?;
+        // Libraries are told apart by ids, which end the header and name the pad library.
+        let header = "/FileHeader";
+        if let Some(old) = package.contents().streams.get(header) {
+            let kept = old.len().saturating_sub(8);
+            let new = [&old[..kept], unique_id().as_bytes()].concat();
+            package.put(header, Some(new));
+        }
+        let pads = "/Library/PadViaLibrary/Data";
+        let fields = package
+            .contents()
+            .streams
+            .get(pads)
+            .and_then(|s| s.get(4..));
+        if let Some(mut fields) = fields.map(Params::parse) {
+            fields.set("PADVIALIBRARY.LIBRARYID", &guid_text());
+            let fields = fields.to_bytes();
+            let new = [&(fields.len() as u32).to_le_bytes(), &fields[..]].concat();
+            package.put(pads, Some(new));
+        }
+        Ok(package.save()?)
+    }
+}

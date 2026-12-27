@@ -75,11 +75,12 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
   const size: Point = [area[2] - area[0], area[3] - area[1]];
   const snap = space.snapPitch.use();
   const document = documents.use().find((d) => d.path === space.place.path);
-  if (space.kind === "symbolLibrary") {
+  if (space.kind === "symbolLibrary" || space.kind === "footprintLibrary") {
+    const symbol = space.editor === "sch";
     return (
       <div className="panel properties">
-        <h3>Component</h3>
-        {document?.info.state && (
+        <h3>{symbol ? "Component" : "Footprint"}</h3>
+        {symbol && document?.info.state && (
           <label className="option">
             <input
               type="checkbox"
@@ -90,7 +91,7 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
           </label>
         )}
         <Sections sections={sections} space={space} units={units} set={setter(space)} />
-        {space.editable && (
+        {symbol && space.editable && (
           <p className="buttons">
             <button onClick={() => run("tools.addParameter")}>Add Parameter</button>
             <button onClick={() => run("tools.addFootprint")}>Add Footprint</button>

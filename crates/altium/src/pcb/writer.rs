@@ -1477,7 +1477,7 @@ fn text_v7(text: &Text) -> u32 {
 
 /// Altium's V7 layer identifier for a legacy layer byte (the value stored in
 /// the extended tails of text/fill/arc records and in `LAYER_V8_*LAYERID`).
-pub(crate) fn v7_layer_id(layer: i32) -> u32 {
+pub fn v7_layer_id(layer: i32) -> u32 {
     match layer {
         32 => 0x0100_FFFF,
         1..=31 => 0x0100_0000 + layer as u32,

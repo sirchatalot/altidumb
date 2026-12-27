@@ -195,6 +195,16 @@ export function change(space: Space, edit: () => Edit | null, select = true): Pr
   });
 }
 
+/** Shows the next part of a component with several, or the previous one. */
+export function stepPart(step: 1 | -1) {
+  const document = documents.value.find((d) => d.path === active.value?.place.path);
+  if (!document) return;
+  const { pages } = document.info;
+  const page = document.page.value;
+  const component = (index: number) => pages[index]?.name.replace(/ \(Part \d+\)$/, "");
+  if (component(page + step) === component(page)) document.page.value = page + step;
+}
+
 /** Shows or hides the designator and comment of a library's symbols. */
 export function showTexts(space: Space, shown: boolean): Promise<void> {
   return inTurn(async () => showChange(await api.showTexts(space.place, shown)));
@@ -240,7 +250,7 @@ async function showChange({ document: info, page, objects }: Changed) {
 export async function save(path: string, elsewhere = false): Promise<boolean> {
   const document = documents.value.find((d) => d.path === path);
   if (!document?.info.state) return false;
-  if (!elsewhere) {
+  if (!elsewhere && !document.info.state.is_new) {
     update(await inTurn(() => api.save(path, null)));
     return true;
   }
@@ -250,6 +260,9 @@ export async function save(path: string, elsewhere = false): Promise<boolean> {
     filters: [{ name: "Altium library", extensions: [extension] }],
   });
   if (!to) return false;
+  if (to !== path && documents.value.some((d) => d.path === to)) {
+    throw new Error(`${fileName(to)} is already open. Close it first, or choose another name.`);
+  }
   const info = await inTurn(() => api.save(path, to));
   if (info.path === path) {
     update(info);
@@ -260,6 +273,11 @@ export async function save(path: string, elsewhere = false): Promise<boolean> {
   layout?.getPanel(path)?.api.close();
   (await openDocument(info.path)).page.value = page;
   return true;
+}
+
+/** Starts a new library. */
+export async function newLibrary(footprints: boolean) {
+  await openDocument(await api.newLibrary(footprints));
 }
 
 export async function saveAll() {
@@ -362,6 +380,12 @@ export function showPanel(id: PanelId) {
       ? { position: { referenceGroup: group.id } }
       : { position: { direction: side }, initialWidth: 300, initialHeight: 180 }),
   });
+}
+
+/** The library panel goes by the kind of library it shows, as Altium's two panels do. */
+export function nameLibraryPanel(space: Space | null) {
+  const title = { sch: "SCH Library", pcb: "PCB Library" };
+  layout?.getPanel("library")?.api.setTitle(space ? title[space.editor] : PANELS.library.title);
 }
 
 export function panelIsOpen(id: PanelId): boolean {

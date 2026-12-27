@@ -26,6 +26,14 @@ pub enum ItemKind {
     Bezier,
     Text,
     TextFrame,
+    // In footprints, along with arcs and full circles.
+    Pad,
+    Via,
+    Track,
+    Fill,
+    Region,
+    /// A string on a board, which isn't like one on a sheet.
+    PcbText,
 }
 
 /// An object to add: its points, then any fields the user set beforehand, then how it was turned
@@ -93,13 +101,20 @@ impl NewItem {
             ItemKind::Arc | ItemKind::FullCircle => 12,
             ItemKind::Rectangle => 14,
             ItemKind::TextFrame => 28,
+            _ => return Err(Fault::Field("This object".to_owned())),
         };
         let start =
             format!("|RECORD={record}|IsNotAccesible=T|IndexInSheet=0|OwnerPartId={part}\0");
         let mut p = Params::parse(start.as_bytes());
         let p = &mut p;
         match self.kind {
-            ItemKind::Pin => {}
+            ItemKind::Pin
+            | ItemKind::Pad
+            | ItemKind::Via
+            | ItemKind::Track
+            | ItemKind::Fill
+            | ItemKind::Region
+            | ItemKind::PcbText => {}
             ItemKind::Line | ItemKind::Polygon | ItemKind::Bezier => self.path(p)?,
             ItemKind::Rectangle | ItemKind::RoundRectangle | ItemKind::TextFrame => self.area(p)?,
             ItemKind::Arc | ItemKind::FullCircle | ItemKind::Pie => self.arc(p)?,

@@ -7,9 +7,11 @@ use std::sync::Arc;
 use altium_io::Package;
 use serde::{Deserialize, Serialize};
 
+use crate::footprint_library::Footprints;
+use crate::library::{AnyLibrary, Format, Library};
 pub use crate::properties::Value as FieldValue;
 use crate::symbol::{Motion, NewItem};
-use crate::symbol_library::SymbolLibrary;
+use crate::symbol_library::Symbols;
 use crate::{Document, Error, Kind, Page, Result};
 
 /// Why a change can't be made.
@@ -21,11 +23,11 @@ pub enum Fault {
     Field(String),
     #[error("this needs a different number of points")]
     Points,
-    #[error("pins can't be added or removed here, because {0} isn't understood")]
+    #[error("objects can't be added or removed here, because {0} isn't understood")]
     PinStream(String),
     #[error("there is already a component called {0}")]
     NameTaken(String),
-    #[error("a component needs a name")]
+    #[error("this needs a name")]
     NoName,
     #[error("a library needs at least one component")]
     LastComponent,
@@ -167,30 +169,42 @@ impl Transaction<'_> {
 pub struct Editor {
     path: PathBuf,
     package: Package,
-    library: SymbolLibrary,
+    library: Box<dyn AnyLibrary>,
     done: Vec<Step>,
     undone: Vec<Step>,
+    /// Whether it has never been saved, so that `path` is only a name.
+    is_new: bool,
     /// How many steps were done when the file was last saved. `None` if that state can't be
     /// reached any more.
     saved: Option<usize>,
 }
 
-/// Parts of a symbol that were copied.
+/// What was copied: objects of a symbol or a footprint, or a whole component.
 #[derive(Debug, Clone, Default)]
 pub struct Clipboard {
     pub(crate) items: Vec<crate::symbol::Item>,
-    /// The streams of a whole copied component, by name, and what it is called.
-    pub(crate) component: Option<(String, BTreeMap<String, Vec<u8>>)>,
+    pub(crate) shapes: Vec<crate::footprint::Object>,
+    /// A whole component: the kind of library it is from, its name and its streams.
+    pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
+}
+
+fn read(kind: Kind, package: &Package) -> Result<Box<dyn AnyLibrary>> {
+    Ok(match kind {
+        Kind::SymbolLibrary => Box::new(Library::<Symbols>::read(package)?),
+        Kind::FootprintLibrary => Box::new(Library::<Footprints>::read(package)?),
+        _ => return Err(Fault::ReadOnly.into()),
+    })
 }
 
 impl Editor {
     /// Opens a file for editing. `None` for kinds that can't be edited yet.
     pub fn open(path: &Path, bytes: Vec<u8>) -> Result<Option<Self>> {
-        if Kind::of(path) != Some(Kind::SymbolLibrary) {
+        let kind = Kind::of(path);
+        let Some(kind @ (Kind::SymbolLibrary | Kind::FootprintLibrary)) = kind else {
             return Ok(None);
-        }
+        };
         let package = Package::open(bytes)?;
-        let library = SymbolLibrary::read(&package)?;
+        let library = read(kind, &package)?;
         let (done, undone) = (Vec::new(), Vec::new());
         Ok(Some(Self {
             path: path.to_owned(),
@@ -198,8 +212,25 @@ impl Editor {
             library,
             done,
             undone,
+            is_new: false,
             saved: Some(0),
         }))
+    }
+
+    /// Starts a library with one empty component.
+    pub fn create(path: &Path) -> Result<Self> {
+        let bytes = match Kind::of(path) {
+            Some(Kind::SymbolLibrary) => Symbols::new_library()?,
+            Some(Kind::FootprintLibrary) => Footprints::new_library()?,
+            _ => return Err(Fault::ReadOnly.into()),
+        };
+        let mut editor = Self::open(path, bytes)?.ok_or(Fault::ReadOnly)?;
+        (editor.is_new, editor.saved) = (true, None);
+        Ok(editor)
+    }
+
+    pub fn is_new(&self) -> bool {
+        self.is_new
     }
 
     pub fn path(&self) -> &Path {
@@ -212,12 +243,12 @@ impl Editor {
 
     /// The file as the viewer shows it.
     pub fn document(&self) -> Document {
-        Document::from_pages(&self.path, Kind::SymbolLibrary, self.pages())
+        Document::from_pages(&self.path, self.library.kind(), self.pages())
     }
 
     /// Whether the designator and comment of symbols are drawn.
     pub fn shows_texts(&self) -> bool {
-        self.library.shows_texts
+        self.library.shows_texts()
     }
 
     pub fn show_texts(&mut self, shown: bool) -> Result<()> {
@@ -330,14 +361,18 @@ impl Editor {
 
     /// Saves the file, to a new place if one is given.
     pub fn save(&mut self, to: Option<&Path>) -> Result<()> {
+        if self.is_new && to.is_none() {
+            return Err(Fault::NoName.into());
+        }
         let bytes = self.to_bytes()?;
         let path = to.unwrap_or(&self.path).to_owned();
         // Reading the result the way the viewer does must work, or nothing is replaced.
         let check = Package::open(bytes.clone())?;
-        SymbolLibrary::read(&check)?;
+        read(self.library.kind(), &check)?;
         crate::save::replace(&path, &bytes)?;
         self.package = check;
         self.path = path;
+        self.is_new = false;
         self.saved = Some(self.done.len());
         Ok(())
     }

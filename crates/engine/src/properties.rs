@@ -69,6 +69,11 @@ impl Section {
         self
     }
 
+    /// Lets `add` decide what to add, without interrupting a chain of rows.
+    pub fn with(self, add: impl FnOnce(Self) -> Self) -> Self {
+        add(self)
+    }
+
     /// Makes the last row changeable, through the field `key` of the selected object's record.
     pub fn key(self, key: &str) -> Self {
         self.key_of(None, key)

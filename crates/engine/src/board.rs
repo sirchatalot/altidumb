@@ -13,6 +13,7 @@ use altium::{
 use scene::{Color, Font, NO_OBJECT, Painter, Point, Scene, Shape};
 
 use crate::document::{PageContent, Zone};
+use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
 use crate::{LayerInfo, Net, Object, Page, Section, stroke_font};
 
@@ -125,35 +126,34 @@ fn rule(document: &Document, kind: &str, only: &str) -> Option<f64> {
 }
 
 pub(crate) fn footprint_pages(library: Library) -> Vec<Page> {
-    let pages = library.components.into_iter().map(|mut footprint| {
-        let take = |footprint: &mut Component| Parts {
-            tracks: std::mem::take(&mut footprint.tracks),
-            arcs: std::mem::take(&mut footprint.arcs),
-            pads: std::mem::take(&mut footprint.pads),
-            vias: std::mem::take(&mut footprint.vias),
-            texts: std::mem::take(&mut footprint.texts),
-            fills: std::mem::take(&mut footprint.fills),
-            regions: std::mem::take(&mut footprint.regions),
-            bodies: std::mem::take(&mut footprint.component_bodies),
-            components: Vec::new(),
-            polygons: Vec::new(),
-        };
-        let parts = take(&mut footprint);
-        let expansions = Expansions {
-            solder: 4.0,
-            via_solder: 4.0,
-            paste: 0.0,
-        };
-        let mut page = Builder::new(&footprint.name, parts, expansions, &[]).page(
-            BoardLayers::default(),
-            &[],
-            CoordPoint::ZERO,
-            false,
-        );
-        page.description = footprint.description.unwrap_or_default();
-        page
-    });
-    pages.collect()
+    let footprints = library.components.into_iter();
+    footprints.map(footprint_page).collect()
+}
+
+pub(crate) fn footprint_page(footprint: Component) -> Page {
+    let mut footprint = footprint;
+    let parts = Parts {
+        tracks: std::mem::take(&mut footprint.tracks),
+        arcs: std::mem::take(&mut footprint.arcs),
+        pads: std::mem::take(&mut footprint.pads),
+        vias: std::mem::take(&mut footprint.vias),
+        texts: std::mem::take(&mut footprint.texts),
+        fills: std::mem::take(&mut footprint.fills),
+        regions: std::mem::take(&mut footprint.regions),
+        bodies: std::mem::take(&mut footprint.component_bodies),
+        components: Vec::new(),
+        polygons: Vec::new(),
+    };
+    let expansions = Expansions {
+        solder: 4.0,
+        via_solder: 4.0,
+        paste: 0.0,
+    };
+    let name = footprint.name.clone();
+    let mut builder = Builder::new(&name, parts, expansions, &[]);
+    builder.footprint = Some(footprint);
+    let layers = BoardLayers::for_footprint();
+    builder.page(layers, &[], CoordPoint::ZERO, false)
 }
 
 /// One corner of an outline, and the arc that follows it, if any.
@@ -263,6 +263,8 @@ struct Builder {
     outline: Vec<Point>,
     /// Object numbers of components.
     owners: Vec<u32>,
+    /// In a library, the footprint without its objects.
+    footprint: Option<Component>,
 }
 
 impl Builder {
@@ -277,6 +279,7 @@ impl Builder {
             objects: Vec::new(),
             outline: outline.to_vec(),
             owners: Vec::new(),
+            footprint: None,
         }
     }
 
@@ -860,14 +863,43 @@ impl Builder {
         }
     }
 
+    /// Ties the objects of a footprint to their records.
+    fn number_records(&mut self) {
+        let Some(footprint) = &self.footprint else {
+            return;
+        };
+        // Where the objects of each kind are. The first record is the footprint's name.
+        let mut records: HashMap<u8, Vec<u32>> = HashMap::new();
+        let order = footprint.primitive_order.iter();
+        for (kind, record) in order.zip(&footprint.primitive_records) {
+            let list = records.entry(*kind).or_default();
+            list.push(*record as u32 + 1);
+        }
+        for (object, item) in self.objects.iter_mut().zip(&self.items) {
+            let (kind, index) = match *item {
+                Item::Arc(i) => (kind::ARC, i),
+                Item::Pad(i) => (kind::PAD, i),
+                Item::Via(i) => (kind::VIA, i),
+                Item::Track(i) => (kind::TRACK, i),
+                Item::Text(i) => (kind::TEXT, i),
+                Item::Fill(i) => (kind::FILL, i),
+                Item::Region(i) => (kind::REGION, i),
+                Item::Body(i) => (kind::BODY, i),
+                Item::Component(_) => continue,
+            };
+            object.record = records.get(&kind).and_then(|r| r.get(index)).copied();
+        }
+    }
+
     fn finish(
-        self,
+        mut self,
         parts: Parts,
         info: BoardLayers,
         nets: &[String],
         datum: CoordPoint,
         metric: bool,
     ) -> Page {
+        self.number_records();
         let mut drawn: BTreeMap<i32, Vec<Shape>> = BTreeMap::new();
         for (layer, painter) in self.areas.into_iter().chain(self.lines) {
             drawn
@@ -885,7 +917,11 @@ impl Builder {
             .map(Shape::bounds)
             .reduce(scene::join);
         let everything = everything.unwrap_or([-500.0, -500.0, 500.0, 500.0]);
-        let origin = [0, 1].map(|i| f64::from((everything[i] + everything[i + 2]) / 2.0).round());
+        let origin = [0, 1].map(|i| match self.footprint {
+            // Small already, and it shouldn't move while the footprint changes.
+            Some(_) => 0.0,
+            None => f64::from((everything[i] + everything[i + 2]) / 2.0).round(),
+        });
         let shift = origin.map(|v| -v as f32);
         let layers = described.iter().map(|layer| {
             let mut shapes = drawn.remove(&layer.id).unwrap_or_default();
@@ -925,11 +961,18 @@ impl Builder {
             }
         }
         let zones = component_zones(&scene, &self.objects, &parts.components, &described);
+        let area = match self.footprint {
+            Some(_) => scene::join(area.unwrap_or_default(), [-100.0, -100.0, 100.0, 100.0]),
+            None => area.unwrap_or([-500.0, -500.0, 500.0, 500.0]),
+        };
+        let footprint = |get: fn(&Component) -> Option<String>| {
+            self.footprint.as_ref().and_then(get).unwrap_or_default()
+        };
         Page {
             name: self.name,
-            component: String::new(),
-            description: String::new(),
-            area: with_margin(area.unwrap_or([-500.0, -500.0, 500.0, 500.0])),
+            component: footprint(|f| Some(f.name.clone())),
+            description: footprint(|f| f.description.clone()),
+            area: with_margin(area),
             scene,
             layers: described,
             zones,
@@ -941,6 +984,7 @@ impl Builder {
                 parts,
                 items: self.items,
                 info,
+                footprint: self.footprint.clone(),
             }),
         }
     }
@@ -1132,9 +1176,26 @@ struct Board {
     parts: Parts,
     items: Vec<Item>,
     info: BoardLayers,
+    footprint: Option<Component>,
 }
 
 impl PageContent for Board {
+    fn page_properties(&self) -> Vec<Section> {
+        let Some(footprint) = &self.footprint else {
+            return Vec::new();
+        };
+        let description = footprint.description.as_deref().unwrap_or_default();
+        vec![
+            Section::new("General")
+                .text("Name", &footprint.name)
+                .text("Description", description)
+                .key_of(Some(0), "Description")
+                .length("Height", footprint.height)
+                .key_of(Some(0), "Height")
+                .text("Pads", self.parts.pads.len().to_string()),
+        ]
+    }
+
     fn properties(&self, page: &Page, object: u32) -> Vec<Section> {
         let parts = &self.parts;
         let net = page.net_name(object);
@@ -1142,7 +1203,6 @@ impl PageContent for Board {
             .object(object)
             .and_then(|o| page.object(o.owner?))
             .map(|o| &*o.name);
-        let layer = |layer: i32| self.info.name(layer);
         let general = Section::new("Properties").some_text("Component", owner);
         match self.items[object as usize] {
             Item::Component(i) => self.component_sections(page, object, &parts.components[i]),
@@ -1155,16 +1215,18 @@ impl PageContent for Board {
                 vec![
                     general
                         .net(net)
-                        .text(
-                            "Layer",
-                            layer(layers::of_object(track.layer, track.layer_v7)),
-                        )
+                        .with(|s| self.layer(s, layers::of_object(track.layer, track.layer_v7)))
                         .point("Start", track.start)
+                        .key("Start")
                         .point("End", track.end)
+                        .key("End")
                         .length("Width", track.width)
+                        .key("Width")
                         .row("Length", crate::Value::Length(dx.hypot(dy)))
                         .flag("Locked", track.is_locked)
-                        .flag("Keepout", track.is_keepout),
+                        .key("Locked")
+                        .flag("Keepout", track.is_keepout)
+                        .key("Keepout"),
                 ]
             }
             Item::Arc(i) => {
@@ -1172,13 +1234,19 @@ impl PageContent for Board {
                 vec![
                     general
                         .net(net)
-                        .text("Layer", layer(layers::of_object(arc.layer, arc.layer_v7)))
+                        .with(|s| self.layer(s, layers::of_object(arc.layer, arc.layer_v7)))
                         .point("Center", arc.center)
+                        .key("Location")
                         .length("Radius", arc.radius)
+                        .key("Radius")
                         .length("Width", arc.width)
+                        .key("Width")
                         .angle("Start Angle", arc.start_angle)
+                        .key("StartAngle")
                         .angle("End Angle", arc.end_angle)
-                        .flag("Locked", arc.is_locked),
+                        .key("EndAngle")
+                        .flag("Locked", arc.is_locked)
+                        .key("Locked"),
                 ]
             }
             Item::Pad(i) => self.pad_sections(general, net, &parts.pads[i]),
@@ -1187,14 +1255,20 @@ impl PageContent for Board {
                 vec![
                     general
                         .net(net)
-                        .text("From", layer(via.start_layer))
-                        .text("To", layer(via.end_layer))
+                        .text("From", self.info.name(via.start_layer))
+                        .text("To", self.info.name(via.end_layer))
                         .point("Location", via.location)
+                        .key("Location")
                         .length("Diameter", via.diameter)
+                        .key("Diameter")
                         .length("Hole Size", via.hole_size)
+                        .key("HoleSize")
                         .flag("Tented Top", via.is_tenting_top)
+                        .key("TentedTop")
                         .flag("Tented Bottom", via.is_tenting_bottom)
-                        .flag("Locked", via.is_locked),
+                        .key("TentedBottom")
+                        .flag("Locked", via.is_locked)
+                        .key("Locked"),
                 ]
             }
             Item::Text(i) => {
@@ -1209,14 +1283,20 @@ impl PageContent for Board {
                 };
                 vec![
                     general
-                        .text("Text", content(text, None, &self.info))
-                        .text("Layer", layer(layers::of_object(text.layer, text.layer_v7)))
+                        .text("Text", self.shown_text(text))
+                        .key("Text")
+                        .with(|s| self.layer(s, layers::of_object(text.layer, text.layer_v7)))
                         .point("Location", text.location)
+                        .key("Location")
                         .angle("Rotation", text.rotation)
+                        .key("Rotation")
                         .length("Text Height", text.height)
+                        .key("Height")
                         .length("Stroke Width", text.stroke_width)
+                        .key("StrokeWidth")
                         .text("Font", font)
-                        .flag("Mirrored", text.is_mirrored),
+                        .flag("Mirrored", text.is_mirrored)
+                        .key("Mirrored"),
                 ]
             }
             Item::Fill(i) => {
@@ -1224,10 +1304,13 @@ impl PageContent for Board {
                 vec![
                     general
                         .net(net)
-                        .text("Layer", layer(fill.layer))
+                        .with(|s| self.layer(s, fill.layer))
                         .point("Corner 1", fill.corner1)
+                        .key("Corner1")
                         .point("Corner 2", fill.corner2)
-                        .angle("Rotation", fill.rotation),
+                        .key("Corner2")
+                        .angle("Rotation", fill.rotation)
+                        .key("Rotation"),
                 ]
             }
             Item::Region(i) => {
@@ -1238,7 +1321,7 @@ impl PageContent for Board {
                     general
                         .net(net)
                         .text("Kind", region_kind(region))
-                        .text("Layer", layer(region.layer))
+                        .with(|s| self.layer(s, region.layer))
                         .some_text("Name", region.name.as_deref())
                         .some_text("Polygon", polygon.and_then(polygon_name).as_deref())
                         .text("Vertices", corners)
@@ -1252,7 +1335,9 @@ impl PageContent for Board {
                         .some_text("Identifier", body.name.as_deref())
                         .some_text("Model", body.model_name.as_deref())
                         .length("Standoff Height", body.standoff_height)
-                        .length("Overall Height", body.overall_height),
+                        .key("STANDOFFHEIGHT")
+                        .length("Overall Height", body.overall_height)
+                        .key("OVERALLHEIGHT"),
                 ]
             }
         }
@@ -1295,28 +1380,100 @@ impl Board {
 
     fn pad_sections(&self, general: Section, net: Option<&str>, pad: &Pad) -> Vec<Section> {
         let general = general
-            .some_text("Designator", pad.designator.as_deref())
+            .text("Designator", pad.designator.as_deref().unwrap_or_default())
+            .key("Designator")
             .net(net)
-            .text("Layer", self.info.name(pad.layer))
+            .with(|s| self.layer(s, pad.layer))
             .point("Location", pad.location)
-            .angle("Rotation", pad.rotation);
+            .key("Location")
+            .angle("Rotation", pad.rotation)
+            .key("Rotation");
         let shape = Section::new("Pad Stack")
-            .text("Shape", shape_name(pad.shape_top))
+            .with(|s| match self.footprint {
+                Some(_) => s.choice("Shape", "Shape", pad.shape_top.into(), SHAPES),
+                None => s.text("Shape", shape_name(pad.shape_top)),
+            })
             .length("Size X", pad.size_top.x)
-            .length("Size Y", pad.size_top.y);
-        let mut sections = vec![general, shape];
-        if pad.hole_size.to_raw() > 0 {
-            let mut hole = Section::new("Hole")
-                .text("Shape", format!("{:?}", pad.hole_type))
-                .length("Hole Size", pad.hole_size);
-            if pad.hole_type == PadHoleType::Slot {
-                hole = hole.length("Length", Coord::from_raw(pad.hole_slot_length));
+            .key("SizeX")
+            .length("Size Y", pad.size_top.y)
+            .key("SizeY");
+        let shape = match (&self.footprint, pad.shape_top) {
+            (Some(_), PadShape::RoundedRectangle) => {
+                let corner = pad.corner_radius_percentage;
+                let mut choices: Vec<_> = (0..=20).map(|n| n * 5).collect();
+                choices.push(corner);
+                choices.sort_unstable();
+                choices.dedup();
+                let names: Vec<_> = choices.iter().map(|n| (*n, format!("{n}%"))).collect();
+                let choices: Vec<_> = names.iter().map(|(n, text)| (*n, &**text)).collect();
+                shape.choice("Corner Radius", "Corner", corner, &choices)
             }
-            sections.push(hole.flag("Plated", pad.is_plated));
+            _ => shape,
+        };
+        let mut sections = vec![general, shape];
+        if pad.hole_size.to_raw() > 0 || self.footprint.is_some() && pad.layer == layers::MULTI {
+            let mut hole = Section::new("Hole")
+                .with(|s| match self.footprint {
+                    Some(_) => s.choice("Shape", "HoleShape", pad.hole_type.into(), HOLES),
+                    None => s.text("Shape", format!("{:?}", pad.hole_type)),
+                })
+                .length("Hole Size", pad.hole_size)
+                .key("HoleSize");
+            if pad.hole_type == PadHoleType::Slot {
+                hole = hole
+                    .length("Length", Coord::from_raw(pad.hole_slot_length))
+                    .key("HoleLength");
+            }
+            sections.push(hole.flag("Plated", pad.is_plated).key("Plated"));
+        }
+        if self.footprint.is_some() {
+            let masks = Section::new("Mask Expansion");
+            let mask = |section: Section, name, key, mode, value| match mode {
+                MaskExpansionMode::Manual => section.length(name, value).key(key),
+                // The rules' value, which becomes the pad's own once it is changed.
+                _ => section.length(name, Coord::from_mils(4.0)).key(key),
+            };
+            let paste = match pad.paste_mask_expansion_mode {
+                MaskExpansionMode::Manual => pad.paste_mask_expansion,
+                _ => Coord::ZERO,
+            };
+            let masks = masks.length("Paste Mask", paste).key("PasteMask");
+            let (mode, value) = (pad.solder_mask_expansion_mode, pad.solder_mask_expansion);
+            sections.push(mask(masks, "Solder Mask", "SolderMask", mode, value));
         }
         sections
     }
+
+    /// The layer an object is on, which can be changed in a library.
+    fn layer(&self, section: Section, layer: i32) -> Section {
+        if self.footprint.is_none() {
+            return section.text("Layer", self.info.name(layer));
+        }
+        let mut choices = vec![(layers::MULTI, self.info.name(layers::MULTI))];
+        let others = (layers::TOP..=layers::TOP).chain(layers::BOTTOM..=layers::BOTTOM_SOLDER);
+        let others = others.chain([56]).chain(57..=72);
+        choices.extend(others.map(|id| (id, self.info.name(id))));
+        let choices: Vec<_> = choices.iter().map(|(id, name)| (*id, &**name)).collect();
+        section.choice("Layer", "Layer", layer, &choices)
+    }
+
+    /// In a library, special strings are shown as they are, so that they can be changed.
+    fn shown_text(&self, text: &Text) -> String {
+        match self.footprint {
+            Some(_) => text.text.clone(),
+            None => content(text, None, &self.info),
+        }
+    }
 }
+
+const SHAPES: &[(i32, &str)] = &[
+    (1, "Round"),
+    (2, "Rectangular"),
+    (3, "Octagonal"),
+    (9, "Rounded Rectangle"),
+];
+
+const HOLES: &[(i32, &str)] = &[(0, "Round"), (1, "Square"), (2, "Slot")];
 
 fn shape_name(shape: PadShape) -> &'static str {
     match shape {

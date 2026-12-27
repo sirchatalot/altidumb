@@ -243,48 +243,65 @@ fn read_footprint(
     if !cf.is_storage(section_key) {
         return Ok(None);
     }
-    let mut component = Component::default();
+    let mut streams = BTreeMap::new();
+    for entry in cf.list_children(section_key)? {
+        if entry.is_stream {
+            let data = cf.read_stream(format!("{section_key}/{}", entry.name))?;
+            streams.insert(entry.name, data);
+        } else {
+            for sub in cf.list_children(format!("{section_key}/{}", entry.name))? {
+                if sub.is_stream {
+                    let name = format!("{}/{}", entry.name, sub.name);
+                    let data = cf.read_stream(format!("{section_key}/{name}"))?;
+                    streams.insert(name, data);
+                }
+            }
+        }
+    }
+    Component::from_streams(streams)
+}
 
-    if let Some(data) = cf.try_read_stream(format!("{section_key}/Parameters"))? {
+impl Component {
+    /// Reads a footprint from the streams of its storage in a library, by their names inside it,
+    /// such as `Data` or `PrimitiveGuids/Data`.
+    pub fn from_streams(mut streams: BTreeMap<String, Vec<u8>>) -> Result<Option<Self>> {
+        // Names in compound files ignore case.
+        let mut take = |name: &str| {
+            let key = streams.keys().find(|k| k.eq_ignore_ascii_case(name))?.clone();
+            streams.remove(&key)
+        };
+        let (parameters, wide_strings) = (take("Parameters"), take("WideStrings"));
+        let (data, _) = (take("Data"), take("Header"));
+        decode_footprint(parameters, wide_strings, data, streams).map(Some)
+    }
+}
+
+fn decode_footprint(
+    parameters: Option<Vec<u8>>,
+    wide_strings: Option<Vec<u8>>,
+    data: Option<Vec<u8>>,
+    additional: BTreeMap<String, Vec<u8>>,
+) -> Result<Component> {
+    let mut component = Component { additional_streams: additional, ..Component::default() };
+
+    if let Some(data) = parameters {
         let mut br = BinaryReader::new(Cursor::new(data))?;
         let params = read_param_map(&mut br)?;
         apply_component_parameters(&mut component, &params);
     }
 
-    let wide_strings = read_wide_strings(cf, section_key)?;
+    let wide_strings = read_wide_strings(wide_strings)?;
 
-    // Preserve additional component-level streams.
-    let known: &[&str] = &["Header", "Parameters", "WideStrings", "Data"];
-    let entries = cf.list_children(section_key)?;
-    for entry in entries {
-        if known.iter().any(|n| entry.name.eq_ignore_ascii_case(n)) {
-            continue;
-        }
-        if entry.is_stream {
-            let data = cf.read_stream(format!("{section_key}/{}", entry.name))?;
-            component.additional_streams.insert(entry.name, data);
-        } else {
-            let inner = cf.list_children(format!("{section_key}/{}", entry.name))?;
-            for sub in inner {
-                if sub.is_stream {
-                    let data =
-                        cf.read_stream(format!("{section_key}/{}/{}", entry.name, sub.name))?;
-                    component
-                        .additional_streams
-                        .insert(format!("{}/{}", entry.name, sub.name), data);
-                }
-            }
-        }
-    }
-
-    if let Some(data) = cf.try_read_stream(format!("{section_key}/Data"))? {
+    if let Some(data) = data {
         let mut br = BinaryReader::new(Cursor::new(data))?;
         let pattern = br.read_pascal_string_block()?;
         if component.name.is_empty() {
             component.name = pattern;
         }
+        let mut record = 0;
         while br.has_more()? {
             let id = br.read_u8()?;
+            record += 1;
             if id == 16 {
                 // A record without contents, found in old footprints.
                 continue;
@@ -293,48 +310,56 @@ fn read_footprint(
                 Some(ObjectId::Arc) => {
                     if let Some(arc) = read_arc(&mut br)? {
                         component.primitive_order.push(id);
+                        component.primitive_records.push(record - 1);
                         component.arcs.push(arc);
                     }
                 }
                 Some(ObjectId::Pad) => {
                     if let Some(pad) = read_pad(&mut br)? {
                         component.primitive_order.push(id);
+                        component.primitive_records.push(record - 1);
                         component.pads.push(pad);
                     }
                 }
                 Some(ObjectId::Via) => {
                     if let Some(via) = read_via(&mut br)? {
                         component.primitive_order.push(id);
+                        component.primitive_records.push(record - 1);
                         component.vias.push(via);
                     }
                 }
                 Some(ObjectId::Track) => {
                     if let Some(track) = read_track(&mut br)? {
                         component.primitive_order.push(id);
+                        component.primitive_records.push(record - 1);
                         component.tracks.push(track);
                     }
                 }
                 Some(ObjectId::Text) => {
                     if let Some(text) = read_text(&mut br, &wide_strings)? {
                         component.primitive_order.push(id);
+                        component.primitive_records.push(record - 1);
                         component.texts.push(text);
                     }
                 }
                 Some(ObjectId::Fill) => {
                     if let Some(fill) = read_fill(&mut br)? {
                         component.primitive_order.push(id);
+                        component.primitive_records.push(record - 1);
                         component.fills.push(fill);
                     }
                 }
                 Some(ObjectId::Region) => {
                     if let Some(region) = read_region(&mut br)? {
                         component.primitive_order.push(id);
+                        component.primitive_records.push(record - 1);
                         component.regions.push(region);
                     }
                 }
                 Some(ObjectId::ComponentBody) => {
                     if let Some(body) = read_component_body(&mut br)? {
                         component.primitive_order.push(id);
+                        component.primitive_records.push(record - 1);
                         component.component_bodies.push(body);
                     }
                 }
@@ -348,11 +373,11 @@ fn read_footprint(
     let order = component.primitive_order.clone();
     super::guids::absorb_tables(&mut component, &order);
 
-    Ok(Some(component))
+    Ok(component)
 }
 
-fn read_wide_strings(cf: &mut CompoundFile, section_key: &str) -> Result<Vec<String>> {
-    let Some(data) = cf.try_read_stream(format!("{section_key}/WideStrings"))? else {
+fn read_wide_strings(stream: Option<Vec<u8>>) -> Result<Vec<String>> {
+    let Some(data) = stream else {
         return Ok(Vec::new());
     };
     let mut br = BinaryReader::new(Cursor::new(data))?;

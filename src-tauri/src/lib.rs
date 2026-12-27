@@ -63,6 +63,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::copy,
             commands::show_texts,
             commands::save,
+            commands::new_library,
             commands::page_info,
             commands::page_scene,
             commands::hit,

@@ -123,7 +123,8 @@ function menuKey(menu: OpenMenu, key: string) {
   }
 }
 
-function isTyping(event: KeyboardEvent): boolean {
+/** Whether an event is meant for a text box. */
+export function isTyping(event: Event): boolean {
   const target = event.target;
   return target instanceof HTMLElement && target.closest("input, textarea, select, dialog") !== null;
 }

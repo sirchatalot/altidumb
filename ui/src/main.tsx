@@ -4,12 +4,21 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { attempt, closeAll, openPath } from "./app";
 import { benchmark } from "./bench";
+import { isEnabled, run } from "./commands";
 import { MainWindow } from "./MainWindow";
-import { handleKey } from "./menu";
+import { handleKey, isTyping } from "./menu";
 import "dockview-react/dist/styles/dockview.css";
 import "./style.css";
 
 window.addEventListener("keydown", handleKey);
+// On macOS the Edit menu can take these keys. The page then gets events instead.
+for (const name of ["cut", "copy", "paste"] as const) {
+  window.addEventListener(name, (event) => {
+    if (isTyping(event)) return;
+    event.preventDefault();
+    if (isEnabled(`edit.${name}`)) run(`edit.${name}`);
+  });
+}
 // The webview's own menu offers things like reloading the page.
 window.addEventListener("contextmenu", (event) => event.preventDefault());
 

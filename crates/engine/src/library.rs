@@ -1,0 +1,500 @@
+//! Libraries that can be changed: a list of components, each with a storage of its own.
+//!
+//! What all libraries have in common is here. [`Format`] is what differs.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use altium_io::Package;
+
+use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
+use crate::{Kind, Page, Result};
+
+/// Lists the components whose names can't be storage names.
+const KEYS: &str = "/SectionKeys";
+/// Storage names can't be longer.
+pub(crate) const LONGEST: usize = 31;
+
+pub(crate) type Outcomes<T> = std::result::Result<T, Fault>;
+
+/// A page: the storage its component is in, and which part it shows.
+pub(crate) type Place = (String, i32);
+
+/// The streams of a component, by their names inside its storage.
+pub(crate) type Streams = BTreeMap<String, Vec<u8>>;
+
+/// One component as the library lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub name: String,
+    pub storage: String,
+}
+
+/// How a kind of library is written.
+pub(crate) trait Format: Send + 'static {
+    const KIND: Kind;
+    /// A component, taken apart for changing it.
+    type Component: Clone;
+
+    /// The components, in the library's order.
+    fn names(package: &Package) -> Outcomes<Vec<String>>;
+
+    /// Brings the library's own lists in line with its components. `touched` are the storages of
+    /// those that may have changed.
+    fn list(transaction: &mut Transaction, entries: &[Entry], touched: &[&str]) -> Outcomes<()>;
+
+    /// Reads the [`KEYS`] stream: names and storages.
+    fn read_keys(stream: &[u8]) -> Vec<(String, String)>;
+    fn write_keys(keys: &[(String, String)]) -> Vec<u8>;
+
+    fn pages(package: &Package, streams: Streams, texts: bool) -> Result<Vec<Page>>;
+    fn page(package: &Package, streams: Streams, part: i32, texts: bool) -> Result<Page>;
+
+    fn load(streams: &Streams) -> Outcomes<Self::Component>;
+    /// The streams that have to change to turn `before` into `after`. `None` removes one.
+    fn changes(
+        after: &Self::Component,
+        before: &Self::Component,
+    ) -> BTreeMap<String, Option<Vec<u8>>>;
+
+    /// Makes one of the changes that stay inside a component. `records` are those of the objects
+    /// it names. Returns the part to show and the records to select.
+    fn change(
+        component: &mut Self::Component,
+        edit: &Edit,
+        records: Vec<usize>,
+        part: i32,
+        clipboard: &Clipboard,
+    ) -> Outcomes<(i32, Vec<usize>)>;
+
+    fn copy(component: &Self::Component, records: &[usize]) -> Clipboard;
+
+    /// Gives the component a name, and an identity of its own if it is a new one.
+    fn rename(component: &mut Self::Component, name: &str, is_new: bool);
+
+    /// A component with nothing drawn.
+    fn blank(name: &str) -> Streams;
+
+    /// A library with one such component.
+    fn new_library() -> Result<Vec<u8>>;
+}
+
+/// Any library, for the [`Editor`](crate::Editor).
+pub(crate) trait AnyLibrary: Send {
+    fn kind(&self) -> Kind;
+    fn shows_texts(&self) -> bool;
+    fn show_texts(&mut self, package: &Package, shown: bool) -> Result<()>;
+    /// Catches up with streams that changed.
+    fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()>;
+    fn pages(&self) -> Vec<Arc<Page>>;
+    /// What a page shows.
+    fn place(&self, page: usize) -> Option<Place>;
+    /// Finds the objects drawn from some records.
+    fn outcome(&self, place: &Place, records: &[usize]) -> Outcome;
+    fn copy(&self, package: &Package, page: usize, objects: &[u32]) -> Outcomes<Clipboard>;
+    fn copy_component(&self, package: &Package, page: usize) -> Outcomes<Clipboard>;
+    /// Makes a change. Returns where to look afterwards, and the records to select there.
+    fn apply(
+        &self,
+        transaction: &mut Transaction,
+        page: usize,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Outcomes<(Place, Vec<usize>)>;
+    /// Draws what a change would add or alter, without changing anything.
+    fn preview(
+        &self,
+        package: &Package,
+        page: usize,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Result<Preview>;
+}
+
+/// The components of a library and their pages.
+pub(crate) struct Library<F> {
+    entries: Vec<Entry>,
+    /// Pages of each storage, one per part.
+    built: HashMap<String, Vec<Arc<Page>>>,
+    /// Whether designators and comments are drawn.
+    texts: bool,
+    format: std::marker::PhantomData<F>,
+}
+
+/// The storage name Altium derives from a component's name.
+fn storage_name(name: &str) -> String {
+    let allowed = |c| if "/\\:!*?\"<>|".contains(c) { '_' } else { c };
+    name.chars().map(allowed).take(LONGEST).collect()
+}
+
+fn streams_of(package: &Package, storage: &str) -> Streams {
+    let inside = format!("/{storage}/");
+    let streams = package.contents().streams.iter();
+    streams
+        .filter_map(|(k, v)| Some((k.strip_prefix(&inside)?.to_owned(), v.clone())))
+        .collect()
+}
+
+/// The objects a change is about.
+fn objects_of(edit: &Edit) -> &[u32] {
+    match edit {
+        Edit::Set { objects, .. } | Edit::Transform { objects, .. } | Edit::Delete { objects } => {
+            objects
+        }
+        _ => &[],
+    }
+}
+
+/// The objects of a page that some records are drawn as.
+fn numbers_of(page: &Page, records: &[usize]) -> Vec<u32> {
+    let wanted = |o: &crate::Object| o.record.is_some_and(|r| records.contains(&(r as usize)));
+    let objects = page.objects.iter().enumerate();
+    objects
+        .filter(|(_, o)| wanted(o))
+        .map(|(i, _)| i as u32)
+        .collect()
+}
+
+impl<F: Format> Library<F> {
+    pub fn read(package: &Package) -> Result<Self> {
+        let mut library = Self {
+            entries: Vec::new(),
+            built: HashMap::new(),
+            texts: false,
+            format: std::marker::PhantomData,
+        };
+        library.refresh(package, &[])?;
+        Ok(library)
+    }
+
+    fn page_at(&self, place: &Place) -> usize {
+        let mut page = 0;
+        for entry in &self.entries {
+            let parts = self.built[&entry.storage].len();
+            if entry.storage == place.0 {
+                return page + (place.1 as usize).clamp(1, parts.max(1)) - 1;
+            }
+            page += parts;
+        }
+        0
+    }
+
+    /// The records behind some objects of a page.
+    fn records(&self, page: usize, objects: &[u32]) -> Vec<usize> {
+        let pages = self.pages();
+        let Some(page) = pages.get(page) else {
+            return Vec::new();
+        };
+        let mut records: Vec<_> = objects
+            .iter()
+            .filter_map(|&o| Some(page.object(o)?.record? as usize))
+            .filter(|&r| r > 0)
+            .collect();
+        records.sort_unstable();
+        records.dedup();
+        records
+    }
+
+    fn check_name(&self, name: &str, except: Option<&str>) -> Outcomes<()> {
+        if name.trim().is_empty() {
+            return Err(Fault::NoName);
+        }
+        let taken = |e: &&Entry| {
+            e.name.eq_ignore_ascii_case(name) && except.is_none_or(|storage| e.storage != storage)
+        };
+        match self.entries.iter().find(taken) {
+            Some(entry) => Err(Fault::NameTaken(entry.name.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// A storage name for a component that nothing else uses.
+    fn free_storage(&self, package: &Package, name: &str) -> String {
+        // Storage names ignore case.
+        let taken = |s: &str| {
+            let mut storages = package.contents().storages.keys();
+            storages.any(|k| k.trim_start_matches('/').eq_ignore_ascii_case(s))
+        };
+        let first = storage_name(name);
+        if !taken(&first) {
+            return first;
+        }
+        let numbered = (1..).map(|n: u32| {
+            let end = n.to_string();
+            first
+                .chars()
+                .take(LONGEST - end.len())
+                .chain(end.chars())
+                .collect::<String>()
+        });
+        numbered.into_iter().find(|s| !taken(s)).unwrap_or(first)
+    }
+
+    /// Writes a component into a storage under a new name.
+    fn write(
+        &self,
+        transaction: &mut Transaction,
+        storage: &str,
+        streams: Streams,
+        name: &str,
+        is_new: bool,
+    ) -> Outcomes<()> {
+        let before = F::load(&streams)?;
+        let mut component = before.clone();
+        F::rename(&mut component, name, is_new);
+        let mut changed = F::changes(&component, &before);
+        for (stream, data) in streams {
+            let data = changed.remove(&stream).unwrap_or(Some(data));
+            transaction.put(&format!("/{storage}/{stream}"), data);
+        }
+        for (stream, data) in changed {
+            transaction.put(&format!("/{storage}/{stream}"), data);
+        }
+        Ok(())
+    }
+
+    fn add(&self, transaction: &mut Transaction, name: &str, streams: Streams) -> Outcomes<Place> {
+        self.check_name(name, None)?;
+        let storage = self.free_storage(transaction.package, name);
+        self.write(transaction, &storage, streams, name, true)?;
+        let mut entries = self.entries.clone();
+        entries.push(Entry {
+            name: name.to_owned(),
+            storage: storage.clone(),
+        });
+        self.write_lists(transaction, &entries, &[&storage])?;
+        Ok((storage, 1))
+    }
+
+    fn remove(&self, transaction: &mut Transaction, storage: &str) -> Outcomes<Place> {
+        if self.entries.len() < 2 {
+            return Err(Fault::LastComponent);
+        }
+        for stream in streams_of(transaction.package, storage).into_keys() {
+            transaction.put(&format!("/{storage}/{stream}"), None);
+        }
+        let position = self.entries.iter().position(|e| e.storage == storage);
+        let position = position.ok_or(Fault::Missing)?;
+        let mut entries = self.entries.clone();
+        entries.remove(position);
+        self.write_lists(transaction, &entries, &[])?;
+        let next = &entries[position.min(entries.len() - 1)];
+        Ok((next.storage.clone(), 1))
+    }
+
+    fn rename(&self, transaction: &mut Transaction, place: Place, name: &str) -> Outcomes<Place> {
+        let (storage, part) = place;
+        self.check_name(name, Some(&storage))?;
+        let streams = streams_of(transaction.package, &storage);
+        for stream in streams.keys() {
+            transaction.put(&format!("/{storage}/{stream}"), None);
+        }
+        let new = self.free_storage(transaction.package, name);
+        self.write(transaction, &new, streams, name, false)?;
+        let mut entries = self.entries.clone();
+        for entry in entries.iter_mut().filter(|e| e.storage == storage) {
+            *entry = Entry {
+                name: name.to_owned(),
+                storage: new.clone(),
+            };
+        }
+        self.write_lists(transaction, &entries, &[&new])?;
+        Ok((new, part))
+    }
+
+    /// Brings the library's lists in line with its components.
+    fn write_lists(
+        &self,
+        transaction: &mut Transaction,
+        entries: &[Entry],
+        touched: &[&str],
+    ) -> Outcomes<()> {
+        F::list(transaction, entries, touched)?;
+        // Reading trims names that end in a space, so leave the list alone if nothing changed.
+        if entries == self.entries {
+            return Ok(());
+        }
+        let needs_key =
+            |e: &&Entry| e.name.chars().count() >= LONGEST || storage_name(&e.name) != e.storage;
+        let keys: Vec<_> = entries
+            .iter()
+            .filter(needs_key)
+            .map(|e| (e.name.clone(), e.storage.clone()))
+            .collect();
+        let old = transaction
+            .stream(KEYS)
+            .map(F::read_keys)
+            .unwrap_or_default();
+        if old.len() != keys.len() || !keys.iter().all(|k| old.contains(k)) {
+            let stream = (!keys.is_empty()).then(|| F::write_keys(&keys));
+            transaction.put(KEYS, stream);
+        }
+        Ok(())
+    }
+}
+
+impl<F: Format> AnyLibrary for Library<F> {
+    fn kind(&self) -> Kind {
+        F::KIND
+    }
+
+    fn shows_texts(&self) -> bool {
+        self.texts
+    }
+
+    fn show_texts(&mut self, package: &Package, shown: bool) -> Result<()> {
+        self.texts = shown;
+        self.built.clear();
+        self.refresh(package, &[])
+    }
+
+    fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
+        let streams = &package.contents().streams;
+        let storages = &package.contents().storages;
+        let keys = streams
+            .get(KEYS)
+            .map(|s| F::read_keys(s))
+            .unwrap_or_default();
+        let find = |name: &str| {
+            let listed = keys.iter().find(|(n, _)| n == name).map(|(_, s)| s.clone());
+            // A name ending in a space loses it in the list, but not in the storage's name.
+            let exists = &|s: &String| storages.contains_key(&format!("/{s}"));
+            listed
+                .filter(exists)
+                .or_else(|| Some(storage_name(name)).filter(exists))
+        };
+        self.entries = F::names(package)?
+            .into_iter()
+            .filter_map(|name| {
+                let storage = find(&name)?;
+                Some(Entry { name, storage })
+            })
+            .collect();
+        for path in touched {
+            let mut parts = path.trim_start_matches('/').split('/');
+            self.built.remove(parts.next().unwrap_or_default());
+        }
+        for entry in &self.entries {
+            if !self.built.contains_key(&entry.storage) {
+                let pages = F::pages(package, streams_of(package, &entry.storage), self.texts)?;
+                let pages = pages.into_iter().map(Arc::new).collect();
+                self.built.insert(entry.storage.clone(), pages);
+            }
+        }
+        Ok(())
+    }
+
+    fn pages(&self) -> Vec<Arc<Page>> {
+        self.entries
+            .iter()
+            .flat_map(|e| self.built[&e.storage].iter().cloned())
+            .collect()
+    }
+
+    fn place(&self, page: usize) -> Option<Place> {
+        let mut parts = self.entries.iter().flat_map(|e| {
+            (1..=self.built[&e.storage].len()).map(|part| (e.storage.clone(), part as i32))
+        });
+        parts.nth(page)
+    }
+
+    fn outcome(&self, place: &Place, records: &[usize]) -> Outcome {
+        let page = self.page_at(place);
+        let objects = self.pages().get(page).map(|p| numbers_of(p, records));
+        Outcome {
+            page,
+            objects: objects.unwrap_or_default(),
+        }
+    }
+
+    fn copy(&self, package: &Package, page: usize, objects: &[u32]) -> Outcomes<Clipboard> {
+        let (storage, _) = self.place(page).ok_or(Fault::Missing)?;
+        let component = F::load(&streams_of(package, &storage))?;
+        Ok(F::copy(&component, &self.records(page, objects)))
+    }
+
+    fn copy_component(&self, package: &Package, page: usize) -> Outcomes<Clipboard> {
+        let (storage, _) = self.place(page).ok_or(Fault::Missing)?;
+        let entry = self.entries.iter().find(|e| e.storage == storage);
+        let name = entry.ok_or(Fault::Missing)?.name.clone();
+        Ok(Clipboard {
+            component: Some((F::KIND, name, streams_of(package, &storage))),
+            ..Clipboard::default()
+        })
+    }
+
+    fn apply(
+        &self,
+        transaction: &mut Transaction,
+        page: usize,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Outcomes<(Place, Vec<usize>)> {
+        let place = self.place(page).ok_or(Fault::Missing)?;
+        let elsewhere = match edit {
+            Edit::AddComponent { name } => Some(self.add(transaction, name, F::blank(name))?),
+            Edit::DuplicateComponent { name } => {
+                let streams = streams_of(transaction.package, &place.0);
+                Some(self.add(transaction, name, streams)?)
+            }
+            Edit::PasteComponent => {
+                let copied = clipboard.component.clone();
+                let copied = copied.filter(|(kind, ..)| *kind == F::KIND);
+                let (_, name, streams) = copied.ok_or(Fault::NothingCopied)?;
+                let numbered = (1..).map(|n: u32| format!("{name}_{n}"));
+                let mut names = std::iter::once(name.clone()).chain(numbered);
+                let free = names.find(|n| self.check_name(n, None).is_ok());
+                Some(self.add(transaction, &free.unwrap_or(name), streams)?)
+            }
+            Edit::RemoveComponent => Some(self.remove(transaction, &place.0)?),
+            Edit::Rename { name } => Some(self.rename(transaction, place.clone(), name)?),
+            _ => None,
+        };
+        if let Some(place) = elsewhere {
+            return Ok((place, Vec::new()));
+        }
+        let (storage, part) = place;
+        let before = F::load(&streams_of(transaction.package, &storage))?;
+        let mut component = before.clone();
+        let records = self.records(page, objects_of(edit));
+        let (part, select) = F::change(&mut component, edit, records, part, clipboard)?;
+        for (name, data) in F::changes(&component, &before) {
+            transaction.put(&format!("/{storage}/{name}"), data);
+        }
+        self.write_lists(transaction, &self.entries, &[&storage])?;
+        Ok(((storage, part), select))
+    }
+
+    fn preview(
+        &self,
+        package: &Package,
+        page: usize,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Result<Preview> {
+        let (storage, part) = self.place(page).ok_or(Fault::Missing)?;
+        let mut streams = streams_of(package, &storage);
+        let before = F::load(&streams)?;
+        let mut component = before.clone();
+        let records = self.records(page, objects_of(edit));
+        let (part, records) = F::change(&mut component, edit, records, part, clipboard)?;
+        for (name, data) in F::changes(&component, &before) {
+            match data {
+                Some(data) => streams.insert(name, data),
+                None => streams.remove(&name),
+            };
+        }
+        let mut page = F::page(package, streams, part, self.texts)?;
+        let objects = numbers_of(&page, &records);
+        let sections = page.properties_of(&objects);
+        let wanted = |object: u32| objects.contains(&object);
+        for layer in &mut page.scene.layers {
+            layer.shapes.retain(|s| wanted(s.object));
+        }
+        page.scene.pictures.retain(|p| wanted(p.object));
+        Ok(Preview {
+            scene: page.scene,
+            sections,
+        })
+    }
+}

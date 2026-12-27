@@ -42,6 +42,8 @@ export interface DocumentInfo {
 
 export interface EditState {
   modified: boolean;
+  /** Whether it has never been saved, so that saving has to ask where. */
+  is_new: boolean;
   /** What undo and redo would change. */
   undo: string | null;
   redo: string | null;
@@ -66,9 +68,12 @@ export interface PageInfo {
   layers: LayerInfo[];
   components: { object: number; name: string }[];
   nets: { name: string; nodes: number }[];
-  /** Designators of the pins, in a symbol library. */
+  /** Designators of the pins or pads, in a library. */
   pins: string[];
-  /** The component's name, in a symbol library. */
+  /** The pads of a footprint, and how many objects there are. */
+  pads: { object: number; name: string }[];
+  objects: number;
+  /** The component's name, in a library. */
   component: string;
   /** What the Properties panel shows when nothing is selected. */
   sections: Section[];
@@ -135,7 +140,14 @@ export type ItemKind =
   | "pie"
   | "bezier"
   | "text"
-  | "textFrame";
+  | "textFrame"
+  // In footprints, along with arcs and full circles.
+  | "pad"
+  | "via"
+  | "track"
+  | "fill"
+  | "region"
+  | "pcbText";
 
 export interface NewItem {
   kind: ItemKind;
@@ -203,6 +215,7 @@ export const api = {
     invoke<Section[]>("preview_properties", { place, edit }),
   showTexts: (place: Place, shown: boolean) => invoke<Changed>("show_texts", { place, shown }),
   copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
+  newLibrary: (footprints: boolean) => invoke<string>("new_library", { footprints }),
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
   pageScene: (place: Place) => invoke<ArrayBuffer>("page_scene", { place }),

@@ -1,6 +1,7 @@
 import type { DockviewPanelApi } from "dockview-react";
 import { useEffect, useRef, useState } from "react";
 import type { LayerInfo } from "./api";
+import { ActiveBar } from "./ActiveBar";
 import { active, attempt, documents, showPanel, spaceFor } from "./app";
 import { openAt } from "./menu";
 import { contextMenu } from "./menus";
@@ -72,6 +73,7 @@ function Canvas({ space }: { space: Space }) {
       />
       {space.editor === "pcb" && <HeadsUp space={space} />}
       <Filter space={space} />
+      <ActiveBar space={space} />
     </div>
   );
 }

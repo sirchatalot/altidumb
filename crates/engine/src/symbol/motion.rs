@@ -30,7 +30,21 @@ pub enum Motion {
 type At = (i32, i32);
 
 impl Motion {
-    fn point(self, (x, y): At) -> At {
+    /// Moves a point that isn't in whole units.
+    pub fn exact(self, (x, y): (f64, f64)) -> (f64, f64) {
+        let units = |[x, y]: [f64; 2]| (f64::from(raw(x)), f64::from(raw(y)));
+        match self {
+            Self::Move { by } => (x + units(by).0, y + units(by).1),
+            Self::Turn { quarters, around } => {
+                let (cx, cy) = units(around);
+                (0..quarters % 4).fold((x, y), |(x, y), _| (cx - (y - cy), cy + (x - cx)))
+            }
+            Self::FlipX { around } => (2.0 * units(around).0 - x, y),
+            Self::FlipY { around } => (x, 2.0 * units(around).1 - y),
+        }
+    }
+
+    pub fn point(self, (x, y): At) -> At {
         let about = |center: f64, v: i32| 2 * raw(center) - v;
         match self {
             Self::Move { by } => (x + raw(by[0]), y + raw(by[1])),

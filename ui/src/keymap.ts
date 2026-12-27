@@ -44,6 +44,7 @@ const SHORTCUTS: [string, string, Editor?][] = [
   ["Alt+End", "view.refresh"],
   ["Ctrl+Shift+G", "view.grid", "sch"],
   ["G", "view.nextSnap", "sch"],
+  ["Ctrl+G", "grid.set", "pcb"],
   ["Q", "view.units", "pcb"],
   ["Ctrl+Q", "view.units"],
   ["Ctrl+F", "edit.find", "sch"],

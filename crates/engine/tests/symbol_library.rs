@@ -1,87 +1,20 @@
 //! Edits symbol libraries that Altium saved, and checks that only what should change does.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+mod common;
 
-use altium_io::{Layout, Package, Params, Records};
-use engine::{Clipboard, Edit, Editor, ItemKind, Motion, NewItem, Outcome, Page, Value};
+use std::path::{Path, PathBuf};
+
+use altium_io::{Layout, Params, Records};
+use common::{Streams, changed, objects, open, place, streams};
+use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Outcome, Page, Value};
 
 fn libraries() -> Vec<PathBuf> {
-    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
-    assert!(
-        corpus.is_dir(),
-        "no sample files: run scripts/fetch-corpus.sh"
-    );
-    let mut found = Vec::new();
-    let mut pending = vec![corpus];
-    while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("SchLib"))
-            {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    found
+    common::libraries("SchLib")
 }
 
 /// Runs `check` on every library and reports all failures together.
 fn for_each(check: impl Fn(&Path) -> Result<(), String> + Sync) {
-    let files = libraries();
-    let next = AtomicUsize::new(0);
-    let failures: Vec<String> = std::thread::scope(|scope| {
-        let work = || {
-            let mut failures = Vec::new();
-            while let Some(path) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                if let Err(e) = check(path) {
-                    failures.push(format!("{}: {e}", path.display()));
-                }
-            }
-            failures
-        };
-        let workers: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
-        workers
-            .into_iter()
-            .flat_map(|w| w.join().unwrap())
-            .collect()
-    });
-    assert!(files.len() > 100);
-    assert!(
-        failures.is_empty(),
-        "{} failed:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
-}
-
-fn open(path: &Path) -> (Vec<u8>, Editor) {
-    let bytes = std::fs::read(path).unwrap();
-    (bytes.clone(), Editor::open(path, bytes).unwrap().unwrap())
-}
-
-type Streams = BTreeMap<String, Vec<u8>>;
-
-fn streams(bytes: Vec<u8>) -> Streams {
-    Package::open(bytes).unwrap().contents().streams.clone()
-}
-
-fn changed(before: &Streams, after: &Streams) -> Vec<String> {
-    let names = before
-        .keys()
-        .chain(after.keys())
-        .collect::<std::collections::BTreeSet<_>>();
-    names
-        .into_iter()
-        .filter(|n| before.get(*n) != after.get(*n))
-        .cloned()
-        .collect()
+    common::for_each("SchLib", check);
 }
 
 fn number(params: &Params, key: &str) -> i64 {
@@ -149,23 +82,6 @@ fn check_rules(streams: &Streams) -> Result<(), String> {
         return Err(format!("weight {weight} for {total} records"));
     }
     Ok(())
-}
-
-fn place(kind: ItemKind, points: &[[f64; 2]]) -> Edit {
-    let item = NewItem {
-        kind,
-        points: points.to_vec(),
-        motions: Vec::new(),
-        fields: Vec::new(),
-    };
-    Edit::Place { item }
-}
-
-fn objects(page: &Page, kind: &str) -> Vec<u32> {
-    let all = page.objects.iter().enumerate();
-    all.filter(|(_, o)| o.kind == kind && o.record.is_some())
-        .map(|(i, _)| i as u32)
-        .collect()
 }
 
 /// Every kind of change, on the first page, one after another.
@@ -516,4 +432,44 @@ fn the_designator_stays_and_is_not_copied() {
         .unwrap();
     assert_eq!(pasted.objects.len(), 1);
     assert_eq!(objects(&editor.pages()[0], "Designator").len(), 1);
+}
+
+#[test]
+fn a_new_library_can_be_saved_and_read() {
+    let name = Path::new("New1.SchLib");
+    let mut editor = Editor::create(name).unwrap();
+    assert!(editor.is_modified() && editor.is_new());
+    assert!(editor.save(None).is_err(), "it has no place yet");
+    let none = Clipboard::default();
+    editor
+        .apply(0, &place(ItemKind::Pin, &[[0.0, 0.0]]), &none)
+        .unwrap();
+    editor
+        .apply(
+            0,
+            &Edit::Rename {
+                name: "PART".into(),
+            },
+            &none,
+        )
+        .unwrap();
+
+    let folder = std::env::temp_dir().join(format!("altidumb-new-SchLib-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("Mine.SchLib");
+    editor.save(Some(&file)).unwrap();
+    assert!(!editor.is_modified() && !editor.is_new());
+    check_rules(&streams(std::fs::read(&file).unwrap())).unwrap();
+    let (_, again) = open(&file);
+    assert_eq!(again.pages().len(), 1);
+    assert_eq!(again.pages()[0].name, "PART");
+    assert_eq!(
+        again.pages()[0]
+            .objects
+            .iter()
+            .filter(|o| o.kind == "Pin")
+            .count(),
+        1
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
 }

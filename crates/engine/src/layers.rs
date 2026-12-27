@@ -244,6 +244,14 @@ impl BoardLayers {
     }
 
     /// Describes every layer that is enabled or drawn on, in drawing order.
+    /// A footprint can use any layer, but these are the usual ones.
+    pub fn for_footprint() -> Self {
+        Self {
+            enabled: vec![TOP, BOTTOM, 57],
+            ..Self::default()
+        }
+    }
+
     pub fn describe(&self, drawn: impl Iterator<Item = i32>) -> Vec<LayerInfo> {
         let drawn: Vec<_> = drawn.collect();
         let always = [

@@ -10,7 +10,8 @@ for example). Save through `altium-io` instead.
 
 Changes from upstream:
 
-- `CompoundFile::class_id` and `sch::Component::from_streams` added.
+- `CompoundFile::class_id`, `sch::Component::from_streams`, `pcb::Component::from_streams` and
+  `pcb::Component::primitive_records` added, and `pcb::writer::v7_layer_id` made public.
 - Custom pin text margins are in the same units whether read from a sheet or a library.
 - The renderer reports which object it is drawing (`SchItem`, `RenderContext::set_item`), and
   its text layout functions are public.

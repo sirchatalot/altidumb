@@ -105,6 +105,10 @@ pub struct Component {
     /// components built from scratch; the writer then groups by kind.
     #[cfg_attr(feature = "serde", serde(default))]
     pub primitive_order: Vec<u8>,
+    /// The position in the `Data` stream of each record in `primitive_order`. Records that were
+    /// skipped count too.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub primitive_records: Vec<usize>,
 }
 
 impl Component {

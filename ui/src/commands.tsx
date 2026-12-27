@@ -10,26 +10,29 @@ import {
   crossProbe,
   dialog,
   goTo,
+  newLibrary,
   openPath,
   PANELS,
   panelIsOpen,
   save,
   saveAll,
   step,
+  showPanel,
   stepDocument,
+  stepPart,
   togglePanel,
   type PanelId,
 } from "./app";
 import { askForText, FindDialog, JumpDialog, LocationDialog, MeasureDialog } from "./dialogs";
 import type { Space } from "./space";
 import * as tools from "./tools";
-import { parseLength } from "./units";
+import { length, parseLength } from "./units";
 
 export interface Command {
   /** Works only in this kind of editor. */
   editor?: "sch" | "pcb";
   /** Works only in documents that can be changed, of this kind if one is given. */
-  edits?: true | Kind;
+  edits?: true | "library" | Kind;
   /** Works without an open document. */
   always?: boolean;
   /** Whether a check mark shows next to it. */
@@ -149,6 +152,14 @@ async function selectLayer(space: Space) {
   await space.select(await api.selectArea(space.place, all, true, [space.currentLayer]));
 }
 
+async function chooseSnap(space: Space) {
+  const units = space.units.value;
+  const now = length(space.snapPitch.value, units);
+  const [text] = (await askForText("Snap Grid", [{ label: "Grid", text: now }])) ?? [];
+  const pitch = text === undefined ? null : parseLength(text, units);
+  if (pitch && pitch > 0) space.setSnap(pitch);
+}
+
 const rotate = (space: Space, quarters: number) =>
   tools.transformSelection(space, (around) => ({ type: "turn", quarters, around }));
 
@@ -176,7 +187,7 @@ async function ask(
 }
 
 const newComponent = (space: Space) =>
-  ask(space, "New Component", [{ label: "Design Item ID", text: "Component" }], ([name]) => {
+  ask(space, "New Component", [{ label: "Name", text: space.editor === "sch" ? "Component" : "PCBCOMPONENT" }], ([name]) => {
     return { type: "addComponent", name };
   });
 
@@ -213,6 +224,8 @@ const panels = Object.fromEntries(
 export const commands: Record<string, Command> = {
   ...panels,
   "file.open": { always: true, run: () => openFiles(DESIGNS, "Altium designs") },
+  "file.newSymbols": { always: true, run: () => newLibrary(false) },
+  "file.newFootprints": { always: true, run: () => newLibrary(true) },
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
   "file.close": { run: closeActive },
   "file.save": { edits: true, run: (space) => save(space.place.path) },
@@ -263,6 +276,10 @@ export const commands: Record<string, Command> = {
   "layer.previousSignal": { editor: "pcb", run: (space) => space.stepLayer(-1, true) },
   "layer.single": { editor: "pcb", run: (space) => space.nextSingleLayer() },
 
+  "grid.5": { editor: "pcb", run: (space) => space.setSnap(5) },
+  "grid.10": { editor: "pcb", run: (space) => space.setSnap(10) },
+  "grid.100um": { editor: "pcb", run: (space) => space.setSnap(0.1 / 0.0254) },
+  "grid.set": { run: chooseSnap },
   "view.nextSnap": { editor: "sch", run: (space) => space.nextSnap() },
 
   "edit.undo": { edits: true, run: () => step(true) },
@@ -296,23 +313,45 @@ export const commands: Record<string, Command> = {
   "place.rectangle": { edits: "symbolLibrary", run: shape("rectangle") },
   "place.roundRectangle": { edits: "symbolLibrary", run: shape("roundRectangle") },
   "place.textFrame": { edits: "symbolLibrary", run: shape("textFrame") },
-  "place.arc": { edits: "symbolLibrary", run: shape("arc") },
-  "place.fullCircle": { edits: "symbolLibrary", run: shape("fullCircle") },
+  "place.arc": { edits: "library", run: shape("arc") },
+  "place.fullCircle": { edits: "library", run: shape("fullCircle") },
   "place.ellipse": { edits: "symbolLibrary", run: shape("ellipse") },
   "place.pie": { edits: "symbolLibrary", run: shape("pie") },
 
-  "tools.newComponent": { edits: "symbolLibrary", run: newComponent },
+  "place.pad": { edits: "footprintLibrary", run: tools.placePad },
+  "place.via": { edits: "footprintLibrary", run: tools.placeVia },
+  "place.string": { edits: "footprintLibrary", run: tools.placeString },
+  "place.track": { edits: "footprintLibrary", run: tools.placeTracks },
+  "place.fill": { edits: "footprintLibrary", run: shape("fill") },
+  "place.region": {
+    edits: "footprintLibrary",
+    run: (space) => tools.placePath(space, "region"),
+  },
+  "edit.referencePin": {
+    edits: "footprintLibrary",
+    run: (space) => tools.setReference(space, "pin1"),
+  },
+  "edit.referenceCenter": {
+    edits: "footprintLibrary",
+    run: (space) => tools.setReference(space, "center"),
+  },
+  "edit.referenceLocation": {
+    edits: "footprintLibrary",
+    run: (space) => tools.setReference(space, "location"),
+  },
+
+  "tools.newComponent": { edits: "library", run: newComponent },
   "tools.removeComponent": {
-    edits: "symbolLibrary",
+    edits: "library",
     run: (space) => change(space, () => ({ type: "removeComponent" })),
   },
-  "tools.rename": { edits: "symbolLibrary", run: renameComponent },
-  "tools.copyComponent": { edits: true, run: (space) => api.copy(space.place, []) },
+  "tools.rename": { edits: "library", run: renameComponent },
+  "tools.copyComponent": { edits: "library", run: (space) => api.copy(space.place, []) },
   "tools.pasteComponent": {
-    edits: "symbolLibrary",
+    edits: "library",
     run: (space) => change(space, () => ({ type: "pasteComponent" })),
   },
-  "tools.duplicateComponent": { edits: "symbolLibrary", run: duplicateComponent },
+  "tools.duplicateComponent": { edits: "library", run: duplicateComponent },
   "tools.newPart": {
     edits: "symbolLibrary",
     run: (space) => change(space, () => ({ type: "addPart" })),
@@ -321,6 +360,8 @@ export const commands: Record<string, Command> = {
     edits: "symbolLibrary",
     run: (space) => change(space, () => ({ type: "removePart" })),
   },
+  "tools.nextPart": { edits: "symbolLibrary", run: () => stepPart(1) },
+  "tools.previousPart": { edits: "symbolLibrary", run: () => stepPart(-1) },
   "tools.addParameter": { edits: "symbolLibrary", run: addParameter },
   "tools.addFootprint": { edits: "symbolLibrary", run: addFootprint },
 
@@ -348,6 +389,13 @@ export const commands: Record<string, Command> = {
     run: (space) => askForNet(space, (_, name) => space.highlightNet(name, true)),
   },
 
+  "tools.documentOptions": {
+    run: async (space) => {
+      await space.select([]);
+      showPanel("properties");
+    },
+  },
+
   "edit.find": {
     always: true,
     run: () => {
@@ -365,7 +413,9 @@ export function isEnabled(name: string | undefined): boolean {
   if (command.always) return true;
   if (!space || (command.editor && command.editor !== space.editor)) return false;
   if (!command.edits) return true;
-  return space.editable && (command.edits === true || command.edits === space.kind);
+  const library = space.kind !== "schematic" && space.kind !== "board";
+  const { edits } = command;
+  return space.editable && (edits === true || edits === space.kind || (edits === "library" && library));
 }
 
 export function run(name: string) {

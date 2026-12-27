@@ -4,7 +4,7 @@ Altidumb is an open source schematic and PCB editor that works directly on Altiu
 Designer files and behaves like Altium Designer. Rust and Tauri, macOS first, Linux and
 Windows later.
 
-Status: milestones 0 and 1 done, 2026-12-27. Next is milestone 2, the library editor.
+Status: milestones 0 to 2 done, 2026-12-27. Next is milestone 3, the schematic editor.
 
 ## Ground rules
 
@@ -222,7 +222,6 @@ Altium user can get around without instructions.
 
 Still missing from the viewer:
 
-- The Active Bar, because there is nothing to place yet. It comes with milestone 2.
 - Nets are traced one sheet at a time. Following them through the hierarchy is part of
   compiling the project, in milestone 3.
 - Net names on tracks, text in picture frames whose file is missing, and the date in the title
@@ -246,6 +245,33 @@ are small and self-contained.
 
 **Done when** new and edited libraries pass every check in
 [Checking saved files](#checking-saved-files-without-altium).
+
+#### Results
+
+- **Every edit on every sample.** Placing, moving, turning, mirroring, changing, deleting and
+  adding were each tried on every symbol and footprint library in the samples. The result
+  must save, follow the same rules as Altium's own files (counts, positions, lists), change
+  nothing outside the edited component, and return to the original bytes when undone.
+- **Every object in every sample footprint** was turned and mirrored, and lands where it should.
+- **New footprint objects** match Altium's records in every byte that never varies in the samples.
+- **Another reader,** the `altium` crate's own, sees the same changes.
+- **Speed:** 1 to 13 ms for an edit in the largest sample libraries.
+
+Check 3 of [Checking saved files](#checking-saved-files-without-altium) is only partly done.
+AltiumSharp and KiCad's importer haven't read these files, because neither is installed here.
+
+Known differences and gaps:
+
+- Pads with a different size or shape on each layer, and custom pad shapes, are kept and can be
+  moved, but those sizes and shapes can't be changed.
+- 3D bodies can be moved and their heights changed, but not placed. Their models aren't drawn.
+- Objects can't be reshaped by dragging their corners. Corners can be typed in Properties.
+- No symbol or footprint wizards, IEEE symbols, Paste Array, alternate display modes or pin
+  functions yet, and no aligning.
+- "Always Show Comment/Designator" isn't saved with the library, because none of the samples
+  show how Altium stores it.
+- Libraries are files. Altium 365 workspaces, which its documentation now starts from, are not
+  planned.
 
 ### 3. Schematic editor
 
@@ -290,6 +316,8 @@ Pushing tracks well is the hardest feature in this plan. To limit the risk:
   Rust, is worth studying; it is early and routes at any angle.
 
 ### Later
+
+**On hold:** a browser version, for example on Cloudflare. Decided by the owner, 2026-12-27.
 
 Gerber, drill and pick-and-place output is the first item: until then, manufacturing
 a board made in Altidumb can't be sent to a manufacturer that needs them. Then Linux and Windows builds, 3D view with STEP models,

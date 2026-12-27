@@ -121,6 +121,8 @@ pub struct PageTitle {
 #[derive(Serialize)]
 pub struct EditState {
     modified: bool,
+    /// Whether it has never been saved, so that saving has to ask where.
+    is_new: bool,
     /// What undo and redo would change.
     undo: Option<&'static str>,
     redo: Option<&'static str>,
@@ -133,6 +135,7 @@ impl EditState {
         let (undo, redo) = editor.next_steps();
         Self {
             modified: editor.is_modified(),
+            is_new: editor.is_new(),
             undo,
             redo,
             texts: editor.shows_texts(),
@@ -260,6 +263,17 @@ pub fn copy(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Res
     Ok(())
 }
 
+/// Starts a library, and returns the name it has until it is saved.
+#[tauri::command(async)]
+pub fn new_library(workspace: State<Workspace>, footprints: bool) -> Result<PathBuf> {
+    let (name, extension) = if footprints {
+        ("PcbLib", "PcbLib")
+    } else {
+        ("Schlib", "SchLib")
+    };
+    workspace.create(name, extension).map_err(text)
+}
+
 /// Saves a document, under another name if one is given.
 #[tauri::command(async)]
 pub fn save(
@@ -288,9 +302,13 @@ pub struct PageReply {
     layers: Vec<LayerInfo>,
     components: Vec<Entry>,
     nets: Vec<NetEntry>,
-    /// Designators of the pins, in a symbol library.
+    /// Designators of the pins or pads, in a library.
     pins: Vec<String>,
-    /// The component's name, in a symbol library.
+    /// The pads of a footprint.
+    pads: Vec<Entry>,
+    /// How many objects there are.
+    objects: usize,
+    /// The component's name, in a library.
     component: String,
     /// What the Properties panel shows when nothing is selected.
     sections: Vec<Section>,
@@ -319,18 +337,31 @@ pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply>
         let objects = net.objects.iter().filter_map(|&o| page.object(o));
         objects.filter(|o| matches!(o.kind, "Pin" | "Pad")).count()
     };
+    let named = |kind: &str| -> Vec<Entry> {
+        let objects = page.objects.iter().enumerate();
+        let found = objects.filter(|(_, o)| o.kind == kind);
+        found
+            .map(|(i, o)| Entry {
+                object: i as u32,
+                name: o.name.clone(),
+            })
+            .collect()
+    };
     Ok(PageReply {
         origin: page.scene.origin,
         datum: page.datum,
         area: page.area,
         metric: page.metric,
         pins: match document.kind {
-            Kind::SymbolLibrary => {
-                let pins = page.objects.iter().filter(|o| o.kind == "Pin");
-                pins.map(|o| o.name.clone()).collect()
-            }
+            Kind::SymbolLibrary => named("Pin").into_iter().map(|e| e.name).collect(),
+            Kind::FootprintLibrary => named("Pad").into_iter().map(|e| e.name).collect(),
             _ => Vec::new(),
         },
+        pads: match document.kind {
+            Kind::FootprintLibrary => named("Pad"),
+            _ => Vec::new(),
+        },
+        objects: page.objects.len(),
         component: page.component.clone(),
         sections: page.own_properties(),
         layers: page.layers.clone(),

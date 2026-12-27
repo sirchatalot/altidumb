@@ -125,6 +125,9 @@ export class Space {
       api.pageScene(this.place),
     ]);
     const description = objects.length > 0 ? await api.describe(this.place, [...objects]) : null;
+    // The first object on a layer adds it. The user's choice of layers stays.
+    const shown = new Map(this.layers.map((l) => [l.id, l.shown]));
+    this.layers = this.info.layers.map((l) => ({ ...l, shown: shown.get(l.id) ?? l.shown }));
     this.renderer?.load(this.scene);
     this.under = [];
     this.selected = [...objects];
@@ -385,6 +388,11 @@ export class Space {
     this.redraw();
   }
 
+  setSnap(mils: number) {
+    this.snapPitch.value = mils;
+    this.redraw();
+  }
+
   /** The nearest point on the snap grid, which starts at the document's origin. */
   snapped(at: Point): Point {
     const pitch = this.snapPitch.value;
@@ -575,6 +583,7 @@ export class Space {
       canvas.focus();
       canvas.setPointerCapture(event.pointerId);
       down = { button: event.button, x: event.offsetX, y: event.offsetY, moved: false };
+      this.pointer.value = this.toScene(down.x, down.y);
       if (this.editable && !this.pick && event.button === 0 && !event.shiftKey) {
         down.found = this.hit(this.toScene(down.x, down.y));
       }

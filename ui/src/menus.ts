@@ -15,7 +15,17 @@ const menu = (label: string, ...items: Entry[]): Item => ({ label, items });
 
 const file = menu(
   "&File",
-  menu("&New", item("&Project..."), item("&Schematic"), item("P&CB"), item("&Library...")),
+  menu(
+    "&New",
+    item("&Project..."),
+    item("&Schematic"),
+    item("P&CB"),
+    menu(
+      "&Library",
+      item("Schematic &Library", "file.newSymbols"),
+      item("PCB Librar&y", "file.newFootprints"),
+    ),
+  ),
   item("&Open...", "file.open"),
   item("Open Pro&ject...", "file.openProject"),
   item("&Close", "file.close"),
@@ -32,7 +42,7 @@ const file = menu(
 );
 
 const panels = (editor: "sch" | "pcb"): Entry[] => [
-  item("&Library", "panel.library"),
+  item(editor === "sch" ? "SCH &Library" : "PCB &Library", "panel.library"),
   item("&Messages", "panel.messages"),
   ...(editor === "sch" ? [item("&Navigator", "panel.navigator")] : [item("P&CB", "panel.pcb")]),
   item("&Projects", "panel.projects"),
@@ -43,6 +53,7 @@ const panels = (editor: "sch" | "pcb"): Entry[] => [
 const jump = (editor: "sch" | "pcb"): Entry[] => [
   item("&Absolute Origin", "jump.absoluteOrigin"),
   item("Current &Origin", "jump.origin"),
+  ...(editor === "pcb" ? [item("&Reference", "jump.origin")] : []),
   item("New &Location...", "jump.location"),
   "-",
   item("&Component...", "jump.component"),
@@ -102,20 +113,27 @@ const move = (editor: "sch" | "pcb"): Entry[] =>
         item("Rotate Selection", "edit.rotate"),
       ]
     : [
-        item("&Move"),
+        item("&Move", "edit.move"),
         item("&Drag"),
         item("&Component"),
         item("&Re-Route"),
         item("&Break Track"),
         item("Drag Track &End"),
         "-",
-        item("Move &Selection"),
-        item("Move Selection by &X, Y..."),
-        item("R&otate Selection..."),
+        item("Move &Selection", "edit.moveSelection"),
+        item("Move Selection by &X, Y...", "edit.moveBy"),
+        item("R&otate Selection", "edit.rotate"),
         item("Fl&ip Selection"),
       ];
 
-const edit = (editor: "sch" | "pcb"): Item =>
+const reference = menu(
+  "Set Re&ference",
+  item("Pin &1", "edit.referencePin"),
+  item("&Center", "edit.referenceCenter"),
+  item("&Location", "edit.referenceLocation"),
+);
+
+const edit = (editor: "sch" | "pcb", library = false): Item =>
   menu(
     "&Edit",
     item("&Undo", "edit.undo"),
@@ -145,7 +163,10 @@ const edit = (editor: "sch" | "pcb"): Item =>
     menu("&Move", ...move(editor)),
     menu("Ali&gn", ...align),
     ...(editor === "pcb"
-      ? [menu("&Origin", item("&Set"), item("&Reset")), menu("&Jump", ...jump(editor))]
+      ? [
+          library ? reference : menu("&Origin", item("&Set"), item("&Reset")),
+          menu("&Jump", ...jump(editor)),
+        ]
       : [menu("&Jump", ...jump(editor))]),
     "-",
     item("Fi&nd Similar Objects"),
@@ -194,7 +215,7 @@ const view = (editor: "sch" | "pcb"): Item =>
       "&Grids",
       item("Toggle &Visible Grid", "view.grid"),
       item("Toggle Snap Grid"),
-      item("&Set Snap Grid..."),
+      item("&Set Snap Grid...", "grid.set"),
     ),
     item("Toggle &Units", "view.units"),
   );
@@ -236,16 +257,21 @@ const placeSheet = menu(
 
 const placeBoard = menu(
   "&Place",
-  menu("&Arc", item("Arc (&Center)"), item("Arc (&Edge)"), item("F&ull Circle")),
-  item("&Fill"),
-  item("Solid &Region"),
+  menu(
+    "&Arc",
+    item("Arc (&Center)", "place.arc"),
+    item("Arc (&Edge)"),
+    item("F&ull Circle", "place.fullCircle"),
+  ),
+  item("&Fill", "place.fill"),
+  item("Solid &Region", "place.region"),
   item("3D &Body"),
   "-",
-  item("&String"),
-  item("&Pad"),
-  item("&Via"),
-  item("&Track"),
-  item("&Line"),
+  item("&String", "place.string"),
+  item("&Pad", "place.pad"),
+  item("&Via", "place.via"),
+  item("&Track", "place.track"),
+  item("&Line", "place.track"),
   "-",
   item("&Component..."),
   item("Polygon Pour Cuto&ut"),
@@ -349,12 +375,16 @@ const toolsSymbol = menu(
   "-",
   item("Ne&w Part", "tools.newPart"),
   item("Remove Par&t", "tools.removePart"),
+  item("Ne&xt Part", "tools.nextPart"),
+  item("Pre&vious Part", "tools.previousPart"),
   "-",
   item("Add &Parameter...", "tools.addParameter"),
   item("Add &Footprint...", "tools.addFootprint"),
   "-",
   item("Component Rule &Check..."),
   item("&Update Schematic Sheets"),
+  "-",
+  item("&Document Options...", "tools.documentOptions"),
 );
 
 const toolsFootprint = menu(
@@ -449,7 +479,7 @@ export const bars: Record<MenuSet, Item[]> = {
   ],
   pcblib: [
     file,
-    edit("pcb"),
+    edit("pcb", true),
     view("pcb"),
     project,
     placeBoard,
@@ -466,13 +496,18 @@ export const popups = (editor: "sch" | "pcb"): Record<string, Entry[]> => ({
   J: jump(editor),
   K: panels(editor),
   M: move(editor),
-  O: [item("&Document Options..."), item("&Preferences..."), item("&Grids..."), item("&Units", "view.units")],
+  O: [item("&Document Options...", "tools.documentOptions"), item("&Preferences..."), item("&Grids..."), item("&Units", "view.units")],
   S: select(editor),
   X: deselect,
   Z: zoom(editor),
   ...(editor === "pcb"
     ? {
-        G: [item("&Set Global Snap Grid..."), item("&5 Mil"), item("&10 Mil"), item("0.1&00 mm")],
+        G: [
+          item("&Set Global Snap Grid...", "grid.set"),
+          item("&5 Mil", "grid.5"),
+          item("&10 Mil", "grid.10"),
+          item("0.1&00 mm", "grid.100um"),
+        ],
         N: [item("&Show Connections"), item("&Hide Connections")],
       }
     : {}),

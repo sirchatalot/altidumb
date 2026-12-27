@@ -1,39 +1,19 @@
-//! `.SchLib` files: a list of symbols, each with a storage of its own.
+//! `.SchLib` files.
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::collections::BTreeMap;
 
+use altium::compound::CompoundFile;
 use altium::render::sch::SchStyle;
 use altium_io::{Layout, Package, Params, Records};
 
-use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
+use crate::edit::{Clipboard, Edit, Fault, Transaction};
+use crate::library::{Entry, Format, Outcomes, Streams};
 use crate::symbol::{Item, Symbol, fields, kind, unique_id};
-use crate::{Page, Result, schematic};
+use crate::{Kind, Page, Result, schematic};
 
 const HEADER: &str = "/FileHeader";
-const KEYS: &str = "/SectionKeys";
-/// Storage names can't be longer.
-const LONGEST: usize = 31;
 
-type Outcomes<T> = std::result::Result<T, Fault>;
-
-/// A page: the storage its symbol is in, and which part it shows.
-type Place = (String, i32);
-
-/// One symbol as the library's header lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Entry {
-    name: String,
-    storage: String,
-}
-
-pub(crate) struct SymbolLibrary {
-    entries: Vec<Entry>,
-    /// Pages of each storage, one per part.
-    built: HashMap<String, Vec<Arc<Page>>>,
-    /// Whether designators and comments are drawn.
-    pub shows_texts: bool,
-}
+pub(crate) struct Symbols;
 
 /// The `FileHeader` stream: fields, then in some files the names once more.
 struct Header {
@@ -99,61 +79,11 @@ impl Header {
     }
 }
 
-/// The storages of symbols whose names are too long to be storage names, by symbol.
-fn section_keys(stream: Option<&[u8]>) -> Vec<(String, String)> {
-    let Some(params) = stream.and_then(|s| Some(Params::parse(s.get(4..)?))) else {
-        return Vec::new();
-    };
-    let keys = (0..).map_while(|i| {
-        Some((
-            params.get(&format!("LibRef{i}"))?,
-            params.get(&format!("SectionKey{i}"))?,
-        ))
-    });
-    keys.collect()
-}
-
-fn section_keys_stream(keys: &[(String, String)]) -> Option<Vec<u8>> {
-    if keys.is_empty() {
-        return None;
-    }
-    let mut params = Params::parse(format!("|KeyCount={}\0", keys.len()).as_bytes());
-    for (i, (name, storage)) in keys.iter().enumerate() {
-        params.set(&format!("LibRef{i}"), name);
-        params.set(&format!("SectionKey{i}"), storage);
-    }
-    let fields = params.to_bytes();
-    Some([&(fields.len() as u32).to_le_bytes(), &fields[..]].concat())
-}
-
-/// The storage name Altium derives from a symbol's name.
-fn storage_name(name: &str) -> String {
-    let allowed = |c| if "/\\:!*?\"<>|".contains(c) { '_' } else { c };
-    name.chars().map(allowed).take(LONGEST).collect()
-}
-
 fn header(package: &Package) -> Outcomes<Header> {
     let stream = package.contents().streams.get(HEADER);
     stream
         .and_then(|s| Header::read(s))
         .ok_or(Fault::Unreadable)
-}
-
-/// The streams of a symbol, by their names inside its storage.
-fn streams_of(package: &Package, storage: &str) -> BTreeMap<String, Vec<u8>> {
-    let inside = format!("/{storage}/");
-    let streams = package.contents().streams.iter();
-    streams
-        .filter_map(|(k, v)| Some((k.strip_prefix(&inside)?.to_owned(), v.clone())))
-        .collect()
-}
-
-fn load(package: &Package, storage: &str) -> Outcomes<Symbol> {
-    Symbol::load(&streams_of(package, storage))
-}
-
-fn decode(streams: BTreeMap<String, Vec<u8>>) -> Result<Option<altium::sch::Component>> {
-    Ok(altium::sch::Component::from_streams(streams)?)
 }
 
 /// How the library's own settings, such as its fonts, say to draw.
@@ -165,231 +95,124 @@ fn style(header: &Header) -> SchStyle {
     SchStyle::from_header(texts.iter().map(|(v, k)| (k.as_str(), v.as_str())))
 }
 
-impl SymbolLibrary {
-    pub fn read(package: &Package) -> Result<Self> {
-        let mut library = Self {
-            entries: Vec::new(),
-            built: HashMap::new(),
-            shows_texts: false,
-        };
-        library.refresh(package, &[])?;
-        Ok(library)
+fn decode(streams: Streams) -> Result<altium::sch::Component> {
+    Ok(altium::sch::Component::from_streams(streams)?.ok_or(Fault::Unreadable)?)
+}
+
+impl Format for Symbols {
+    const KIND: Kind = Kind::SymbolLibrary;
+    type Component = Symbol;
+
+    fn names(package: &Package) -> Outcomes<Vec<String>> {
+        Ok(header(package)?.names())
     }
 
-    pub fn show_texts(&mut self, package: &Package, shown: bool) -> Result<()> {
-        self.shows_texts = shown;
-        self.built.clear();
-        self.refresh(package, &[])
-    }
-
-    /// Catches up with streams that changed.
-    pub fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
-        let header = header(package)?;
-        let keys = section_keys(package.contents().streams.get(KEYS).map(Vec::as_slice));
-        let storages = &package.contents().storages;
-        let find = |name: &str| {
-            let listed = keys.iter().find(|(n, _)| n == name).map(|(_, s)| s.clone());
-            // A name ending in a space loses it in the list, but not in the storage's name.
-            let exists = &|s: &String| storages.contains_key(&format!("/{s}"));
-            listed
-                .filter(exists)
-                .or_else(|| Some(storage_name(name)).filter(exists))
-        };
-        let names = header.names().into_iter();
-        self.entries = names
-            .filter_map(|name| {
-                Some(Entry {
-                    storage: find(&name)?,
-                    name,
-                })
+    fn list(transaction: &mut Transaction, entries: &[Entry], _: &[&str]) -> Outcomes<()> {
+        let mut header = header(transaction.package)?;
+        let mut records = 0;
+        let mut listed = Vec::new();
+        for entry in entries {
+            let data = transaction.stream(&format!("/{}/Data", entry.storage));
+            let symbol = data.and_then(|d| Records::parse(Layout::Blocks, d));
+            let symbol = symbol.ok_or(Fault::Unreadable)?;
+            records += symbol.items.len();
+            let first = symbol.items.first().and_then(altium_io::Record::params);
+            let first = first.ok_or(Fault::Unreadable)?;
+            listed.push((
+                entry.name.clone(),
+                first.get("ComponentDescription").unwrap_or_default(),
+                (fields::int(&first, "PartCount") - 1).max(1),
+            ));
+        }
+        let old: Vec<_> = header
+            .names()
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let description = header
+                    .params
+                    .get(&format!("CompDescr{i}"))
+                    .unwrap_or_default();
+                let parts = fields::int(&header.params, &format!("PartCount{i}")) - 1;
+                (name, description, parts.max(1))
             })
             .collect();
-        for path in touched {
-            let storage = path
-                .trim_start_matches('/')
-                .split('/')
-                .next()
-                .unwrap_or_default();
-            self.built.remove(storage);
+        if old != listed {
+            header.list(&listed);
         }
-        let style = style(&header);
-        for entry in &self.entries {
-            if !self.built.contains_key(&entry.storage) {
-                let component = decode(streams_of(package, &entry.storage))?;
-                let pages = component.map(|c| schematic::symbol_pages(c, &style, self.shows_texts));
-                let pages = pages
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(Arc::new)
-                    .collect();
-                self.built.insert(entry.storage.clone(), pages);
-            }
-        }
+        fields::set(&mut header.params, "Weight", &(records + 1).to_string());
+        transaction.put(HEADER, Some(header.to_bytes()));
         Ok(())
     }
 
-    pub fn pages(&self) -> Vec<Arc<Page>> {
-        self.entries
-            .iter()
-            .flat_map(|e| self.built[&e.storage].iter().cloned())
-            .collect()
-    }
-
-    /// What a page shows.
-    pub fn place(&self, page: usize) -> Option<Place> {
-        let parts = self.entries.iter().flat_map(|e| {
-            (1..=self.built[&e.storage].len()).map(|part| (e.storage.clone(), part as i32))
-        });
-        parts.into_iter().nth(page)
-    }
-
-    fn page_at(&self, place: &Place) -> usize {
-        let mut page = 0;
-        for entry in &self.entries {
-            let parts = self.built[&entry.storage].len();
-            if entry.storage == place.0 {
-                return page + (place.1 as usize).clamp(1, parts.max(1)) - 1;
-            }
-            page += parts;
-        }
-        0
-    }
-
-    /// Finds the objects drawn from some records.
-    pub fn outcome(&self, place: &Place, records: &[usize]) -> Outcome {
-        let page = self.page_at(place);
-        let objects = self.pages().get(page).map(|p| numbers_of(p, records));
-        Outcome {
-            page,
-            objects: objects.unwrap_or_default(),
-        }
-    }
-
-    /// The records behind some objects of a page.
-    fn records(&self, page: usize, objects: &[u32]) -> Vec<usize> {
-        let pages = self.pages();
-        let Some(page) = pages.get(page) else {
+    fn read_keys(stream: &[u8]) -> Vec<(String, String)> {
+        let Some(params) = stream.get(4..).map(Params::parse) else {
             return Vec::new();
         };
-        let mut records: Vec<_> = objects
-            .iter()
-            .filter_map(|&o| Some(page.object(o)?.record? as usize))
-            .filter(|&r| r > 0)
-            .collect();
-        records.sort_unstable();
-        records.dedup();
-        records
+        let keys = (0..).map_while(|i| {
+            Some((
+                params.get(&format!("LibRef{i}"))?,
+                params.get(&format!("SectionKey{i}"))?,
+            ))
+        });
+        keys.collect()
     }
 
-    pub fn copy(&self, package: &Package, page: usize, objects: &[u32]) -> Outcomes<Clipboard> {
-        let (storage, _) = self.place(page).ok_or(Fault::Missing)?;
-        let symbol = load(package, &storage)?;
-        // A symbol has its own designator, comment and other parameters.
-        let copied = self
-            .records(page, objects)
-            .into_iter()
-            .map(|r| symbol.items[r].clone());
-        let items = copied.filter(|i| !matches!(i.kind(), kind::DESIGNATOR | kind::PARAMETER));
-        Ok(Clipboard {
-            items: items.collect(),
-            component: None,
-        })
-    }
-
-    pub fn copy_component(&self, package: &Package, page: usize) -> Outcomes<Clipboard> {
-        let (storage, _) = self.place(page).ok_or(Fault::Missing)?;
-        let name = self
-            .entries
-            .iter()
-            .find(|e| e.storage == storage)
-            .ok_or(Fault::Missing)?;
-        let streams = streams_of(package, &storage);
-        Ok(Clipboard {
-            items: Vec::new(),
-            component: Some((name.name.clone(), streams)),
-        })
-    }
-
-    /// Makes a change. Returns where to look afterwards, and the records to select there.
-    pub fn apply(
-        &self,
-        transaction: &mut Transaction,
-        page: usize,
-        edit: &Edit,
-        clipboard: &Clipboard,
-    ) -> Outcomes<(Place, Vec<usize>)> {
-        let place = self.place(page).ok_or(Fault::Missing)?;
-        match edit {
-            Edit::AddComponent { name } => {
-                let streams = blank_symbol(name);
-                let storage = self.add(transaction, name, streams)?;
-                return Ok(((storage, 1), Vec::new()));
-            }
-            Edit::DuplicateComponent { name } => {
-                let streams = streams_of(transaction.package, &place.0);
-                let storage = self.add(transaction, name, streams)?;
-                return Ok(((storage, 1), Vec::new()));
-            }
-            Edit::PasteComponent => {
-                let (name, streams) = clipboard.component.clone().ok_or(Fault::NothingCopied)?;
-                let numbered = (1..).map(|n: u32| format!("{name}_{n}"));
-                let mut names = std::iter::once(name.clone()).chain(numbered);
-                let free = names.find(|n| self.check_name(n, None).is_ok());
-                let storage = self.add(transaction, &free.unwrap_or(name), streams)?;
-                return Ok(((storage, 1), Vec::new()));
-            }
-            Edit::RemoveComponent => return self.remove(transaction, &place.0),
-            Edit::Rename { name } => {
-                let storage = self.rename(transaction, &place.0, name)?;
-                return Ok(((storage, place.1), Vec::new()));
-            }
-            _ => {}
+    fn write_keys(keys: &[(String, String)]) -> Vec<u8> {
+        let mut params = Params::parse(format!("|KeyCount={}\0", keys.len()).as_bytes());
+        for (i, (name, storage)) in keys.iter().enumerate() {
+            params.set(&format!("LibRef{i}"), name);
+            params.set(&format!("SectionKey{i}"), storage);
         }
-        let before = load(transaction.package, &place.0)?;
-        let mut symbol = before.clone();
-        let (part, select) = self.change(&mut symbol, page, place.1, edit, clipboard)?;
-        for (name, data) in symbol.changes(&before) {
-            transaction.put(&format!("/{}/{name}", place.0), data);
-        }
-        self.write_index(transaction, |entries| entries)?;
-        Ok(((place.0, part), select))
+        let fields = params.to_bytes();
+        [&(fields.len() as u32).to_le_bytes(), &fields[..]].concat()
     }
 
-    /// Changes one symbol. Returns the part to show and the records to select.
+    fn pages(package: &Package, streams: Streams, texts: bool) -> Result<Vec<Page>> {
+        let style = style(&header(package)?);
+        Ok(schematic::symbol_pages(decode(streams)?, &style, texts))
+    }
+
+    fn page(package: &Package, streams: Streams, part: i32, texts: bool) -> Result<Page> {
+        let style = style(&header(package)?);
+        Ok(schematic::symbol_page(
+            decode(streams)?,
+            part,
+            &style,
+            texts,
+        ))
+    }
+
+    fn load(streams: &Streams) -> Outcomes<Symbol> {
+        Symbol::load(streams)
+    }
+
+    fn changes(after: &Symbol, before: &Symbol) -> BTreeMap<String, Option<Vec<u8>>> {
+        after.changes(before)
+    }
+
     fn change(
-        &self,
         symbol: &mut Symbol,
-        page: usize,
-        part: i32,
         edit: &Edit,
+        records: Vec<usize>,
+        part: i32,
         clipboard: &Clipboard,
     ) -> Outcomes<(i32, Vec<usize>)> {
         let select = match edit {
             Edit::Set {
-                objects,
-                record,
-                key,
-                value,
+                record, key, value, ..
             } => {
-                let records = match record {
-                    Some(record) => vec![*record as usize],
-                    None => self.records(page, objects),
-                };
-                for &record in &records {
+                let changed = record.map_or_else(|| records.clone(), |r| vec![r as usize]);
+                for record in changed {
                     symbol
                         .items
                         .get_mut(record)
                         .ok_or(Fault::Missing)?
                         .set_field(key, value)?;
                 }
-                if record.is_some() {
-                    self.records(page, objects)
-                } else {
-                    records
-                }
+                records
             }
-            Edit::Transform { objects, motions } => {
-                let records = self.records(page, objects);
+            Edit::Transform { motions, .. } => {
                 for &record in &records {
                     motions
                         .iter()
@@ -397,8 +220,7 @@ impl SymbolLibrary {
                 }
                 records
             }
-            Edit::Delete { objects } => {
-                let records = self.records(page, objects);
+            Edit::Delete { .. } => {
                 let (own, others): (Vec<_>, Vec<_>) = records
                     .into_iter()
                     .partition(|&r| symbol.items[r].is_required());
@@ -465,235 +287,55 @@ impl SymbolLibrary {
         Ok((part, select))
     }
 
-    /// Draws what a change would add or alter, without changing anything.
-    pub fn preview(
-        &self,
-        package: &Package,
-        page: usize,
-        edit: &Edit,
-        clipboard: &Clipboard,
-    ) -> Result<Preview> {
-        let (storage, part) = self.place(page).ok_or(Fault::Missing)?;
-        let mut streams = streams_of(package, &storage);
-        let before = Symbol::load(&streams)?;
-        let mut symbol = before.clone();
-        let (part, records) = self.change(&mut symbol, page, part, edit, clipboard)?;
-        for (name, data) in symbol.changes(&before) {
-            match data {
-                Some(data) => streams.insert(name, data),
-                None => streams.remove(&name),
-            };
-        }
-        let component = decode(streams)?.ok_or(Fault::Unreadable)?;
-        let mut page =
-            schematic::symbol_page(component, part, &style(&header(package)?), self.shows_texts);
-        let objects = numbers_of(&page, &records);
-        let sections = page.properties_of(&objects);
-        let wanted = |object: u32| objects.contains(&object);
-        for layer in &mut page.scene.layers {
-            layer.shapes.retain(|s| wanted(s.object));
-        }
-        page.scene.pictures.retain(|p| wanted(p.object));
-        Ok(Preview {
-            scene: page.scene,
-            sections,
-        })
-    }
-
-    fn check_name(&self, name: &str, except: Option<&str>) -> Outcomes<()> {
-        if name.trim().is_empty() {
-            return Err(Fault::NoName);
-        }
-        let taken = |e: &&Entry| {
-            e.name.eq_ignore_ascii_case(name) && except.is_none_or(|storage| e.storage != storage)
-        };
-        match self.entries.iter().find(taken) {
-            Some(entry) => Err(Fault::NameTaken(entry.name.clone())),
-            None => Ok(()),
+    fn copy(symbol: &Symbol, records: &[usize]) -> Clipboard {
+        // A symbol has its own designator, comment and other parameters.
+        let copied = records.iter().map(|&r| symbol.items[r].clone());
+        let items = copied.filter(|i| !matches!(i.kind(), kind::DESIGNATOR | kind::PARAMETER));
+        Clipboard {
+            items: items.collect(),
+            ..Clipboard::default()
         }
     }
 
-    /// A storage name for a symbol that nothing else uses.
-    fn free_storage(&self, package: &Package, name: &str) -> String {
-        // Storage names ignore case.
-        let taken = |s: &str| {
-            let mut storages = package.contents().storages.keys();
-            storages.any(|k| k.trim_start_matches('/').eq_ignore_ascii_case(s))
-        };
-        let first = storage_name(name);
-        if !taken(&first) {
-            return first;
-        }
-        let numbered = (1..).map(|n: u32| {
-            let end = n.to_string();
-            first
-                .chars()
-                .take(LONGEST - end.len())
-                .chain(end.chars())
-                .collect::<String>()
-        });
-        numbered.into_iter().find(|s| !taken(s)).unwrap_or(first)
-    }
-
-    fn add(
-        &self,
-        transaction: &mut Transaction,
-        name: &str,
-        streams: BTreeMap<String, Vec<u8>>,
-    ) -> Outcomes<String> {
-        self.check_name(name, None)?;
-        let storage = self.free_storage(transaction.package, name);
-        let mut symbol = Symbol::load(&streams)?;
-        let before = symbol.clone();
-        symbol.items[0].change(|p| {
-            fields::set(p, "LibReference", name);
-            fields::set(p, "UniqueID", &unique_id());
-        });
-        let changed = symbol.changes(&before);
-        for (stream, data) in streams {
-            let data = changed.get(&stream).cloned().unwrap_or(Some(data));
-            transaction.put(&format!("/{storage}/{stream}"), data);
-        }
-        let entry = Entry {
-            name: name.to_owned(),
-            storage: storage.clone(),
-        };
-        self.write_index(transaction, |mut entries| {
-            entries.push(entry);
-            entries
-        })?;
-        Ok(storage)
-    }
-
-    fn remove(
-        &self,
-        transaction: &mut Transaction,
-        storage: &str,
-    ) -> Outcomes<(Place, Vec<usize>)> {
-        if self.entries.len() < 2 {
-            return Err(Fault::LastComponent);
-        }
-        for stream in streams_of(transaction.package, storage).into_keys() {
-            transaction.put(&format!("/{storage}/{stream}"), None);
-        }
-        let position = self
-            .entries
-            .iter()
-            .position(|e| e.storage == storage)
-            .unwrap_or(0);
-        self.write_index(transaction, |mut entries| {
-            entries.retain(|e| e.storage != storage);
-            entries
-        })?;
-        let next = self
-            .entries
-            .get(position + 1)
-            .or_else(|| self.entries.get(position.wrapping_sub(1)));
-        let next = next.map(|e| e.storage.clone()).unwrap_or_default();
-        Ok(((next, 1), Vec::new()))
-    }
-
-    fn rename(&self, transaction: &mut Transaction, storage: &str, name: &str) -> Outcomes<String> {
-        self.check_name(name, Some(storage))?;
-        let streams = streams_of(transaction.package, storage);
-        for stream in streams.keys() {
-            transaction.put(&format!("/{storage}/{stream}"), None);
-        }
-        let new = self.free_storage(transaction.package, name);
-        let before = Symbol::load(&streams)?;
-        let mut symbol = before.clone();
-        let old = before.component().get("LibReference").unwrap_or_default();
+    fn rename(symbol: &mut Symbol, name: &str, is_new: bool) {
+        let old = symbol.component().get("LibReference").unwrap_or_default();
         symbol.items[0].change(|p| {
             fields::set(p, "LibReference", name);
             // The item id is the same as the name unless someone chose it.
             if p.get("DesignItemId").is_some_and(|id| id == old) {
                 fields::set(p, "DesignItemId", name);
             }
-        });
-        let changed = symbol.changes(&before);
-        for (stream, data) in streams {
-            let data = changed.get(&stream).cloned().unwrap_or(Some(data));
-            transaction.put(&format!("/{new}/{stream}"), data);
-        }
-        self.write_index(transaction, |mut entries| {
-            for entry in entries.iter_mut().filter(|e| e.storage == storage) {
-                *entry = Entry {
-                    name: name.to_owned(),
-                    storage: new.clone(),
-                };
+            if is_new {
+                fields::set(p, "UniqueID", &unique_id());
             }
-            entries
-        })?;
-        Ok(new)
+        });
     }
 
-    /// Brings the header and the list of long names in line with the symbols.
-    fn write_index(
-        &self,
-        transaction: &mut Transaction,
-        change: impl FnOnce(Vec<Entry>) -> Vec<Entry>,
-    ) -> Outcomes<()> {
-        let entries = change(self.entries.clone());
-        let mut header = header(transaction.package)?;
-        let mut records = 0;
-        let mut listed = Vec::new();
-        for entry in &entries {
-            let data = transaction.stream(&format!("/{}/Data", entry.storage));
-            let symbol = data.and_then(|d| Records::parse(Layout::Blocks, d));
-            let symbol = symbol.ok_or(Fault::Unreadable)?;
-            records += symbol.items.len();
-            let first = symbol.items.first().and_then(altium_io::Record::params);
-            let first = first.ok_or(Fault::Unreadable)?;
-            listed.push((
-                entry.name.clone(),
-                first.get("ComponentDescription").unwrap_or_default(),
-                (fields::int(&first, "PartCount") - 1).max(1),
-            ));
-        }
-        let old: Vec<_> = header
-            .names()
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| {
-                let description = header
-                    .params
-                    .get(&format!("CompDescr{i}"))
-                    .unwrap_or_default();
-                let parts = fields::int(&header.params, &format!("PartCount{i}")) - 1;
-                (name, description, parts.max(1))
-            })
-            .collect();
-        if old != listed {
-            header.list(&listed);
-        }
-        fields::set(&mut header.params, "Weight", &(records + 1).to_string());
-        transaction.put(HEADER, Some(header.to_bytes()));
-
-        let old_keys = section_keys(transaction.stream(KEYS));
-        let needs_key =
-            |e: &&Entry| e.name.chars().count() >= LONGEST || storage_name(&e.name) != e.storage;
-        let keys: Vec<_> = entries
-            .iter()
-            .filter(needs_key)
-            .map(|e| (e.name.clone(), e.storage.clone()))
-            .collect();
-        let same = old_keys.len() == keys.len() && keys.iter().all(|k| old_keys.contains(k));
-        // Reading trims names that end in a space, so compare before rewriting.
-        if !same && entries != self.entries {
-            transaction.put(KEYS, section_keys_stream(&keys));
-        }
-        Ok(())
+    fn blank(name: &str) -> Streams {
+        blank_symbol(name)
     }
-}
 
-/// The objects of a page that some records are drawn as.
-fn numbers_of(page: &Page, records: &[usize]) -> Vec<u32> {
-    let wanted = |o: &crate::Object| o.record.is_some_and(|r| records.contains(&(r as usize)));
-    let objects = page.objects.iter().enumerate();
-    objects
-        .filter(|(_, o)| wanted(o))
-        .map(|(i, _)| i as u32)
-        .collect()
+    fn new_library() -> Result<Vec<u8>> {
+        let name = "Component_1";
+        let data = blank_symbol(name).remove("Data").unwrap_or_default();
+        // One more than the number of records.
+        let weight = Records::parse(Layout::Blocks, &data).map_or(1, |r| r.items.len() + 1);
+        let id = unique_id();
+        let settings = format!(
+            "|HEADER=Protel for Windows - Schematic Library Editor Binary File Version 5.0\
+             |Weight={weight}|MinorVersion=9|UniqueID={id}|FontIdCount=1|Size1=10\
+             |FontName1=Times New Roman|UseMBCS=T|IsBOC=T|SheetStyle=9|BorderOn=T\
+             |SheetNumberSpaceSize=12|AreaColor=16317695|SnapGridOn=T|SnapGridSize=10\
+             |VisibleGridOn=T|VisibleGridSize=10|CustomX=18000|CustomY=18000|UseCustomSheet=T\
+             |ReferenceZonesOn=T|Display_Unit=0|CompCount=1|LibRef0={name}|PartCount0=2\0"
+        );
+        let block = |text: &[u8]| [&(text.len() as u32).to_le_bytes(), text].concat();
+        let mut file = CompoundFile::create()?;
+        file.write_stream(HEADER, &block(settings.as_bytes()))?;
+        file.write_stream("/Storage", &block(b"|HEADER=Icon storage\0"))?;
+        file.write_stream(format!("/{name}/Data"), &data)?;
+        Ok(file.into_bytes()?)
+    }
 }
 
 /// Makes a pasted object part of the symbol it lands in.
@@ -740,7 +382,7 @@ fn remove_part(symbol: &mut Symbol, part: i32) -> Outcomes<()> {
 
 /// A symbol with nothing drawn: a component, its designator, its comment and an empty list of
 /// models, as Altium creates it.
-fn blank_symbol(name: &str) -> BTreeMap<String, Vec<u8>> {
+fn blank_symbol(name: &str) -> Streams {
     let mut component = Params::parse(b"|RECORD=1\0");
     component.set("LibReference", name);
     for (key, value) in [

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { active, documents, type OpenDocument } from "../app";
+import { useEffect, useState } from "react";
+import { active, documents, nameLibraryPanel, type OpenDocument } from "../app";
 import { isEnabled, run } from "../commands";
 import { openAt } from "../menu";
 import { component } from "../menus";
@@ -8,6 +8,8 @@ import { component } from "../menus";
 export function LibraryPanel() {
   const space = active.use();
   const library = documents.use().find((d) => d.path === space?.place.path);
+  const editor = space?.editor;
+  useEffect(() => nameLibraryPanel(active.value), [editor]);
   const isLibrary = library && library.info.kind !== "schematic" && library.info.kind !== "board";
   if (!isLibrary) return <p className="panel empty">Open a library to see its components</p>;
   return <Library key={library.path} library={library} />;

@@ -6,6 +6,7 @@ import {
   type ItemKind,
   type Motion,
   type Point,
+  type Rect,
   type Section,
   type Value,
 } from "./api";
@@ -28,7 +29,7 @@ import type { Space } from "./space";
 type Fields = Map<string, Value>;
 
 /** What the user last chose for each kind of object, which the next one starts with. */
-const remembered = new Map<ItemKind, Fields>();
+const remembered = new Map<string, Fields>();
 
 const NAMES: Record<ItemKind, string> = {
   pin: "Pin",
@@ -43,6 +44,12 @@ const NAMES: Record<ItemKind, string> = {
   bezier: "Bezier",
   text: "Text String",
   textFrame: "Text Frame",
+  pad: "Pad",
+  via: "Via",
+  track: "Track",
+  fill: "Fill",
+  region: "Region",
+  pcbText: "String",
 };
 
 /** Points that make a sensible object of any kind, for asking what properties it has. */
@@ -53,6 +60,9 @@ const PLACED = new Set([
   "Location",
   "Corner",
   "Orientation",
+  "Rotation",
+  "Start",
+  "End",
   "Radius",
   "SecondaryRadius",
   "StartAngle",
@@ -60,21 +70,31 @@ const PLACED = new Set([
   "Vertex",
 ]);
 
-function fieldsOf(kind: ItemKind): Fields {
-  let fields = remembered.get(kind);
-  if (!fields) remembered.set(kind, (fields = new Map()));
+function fieldsOf(space: Space, kind: ItemKind): Fields {
+  // Arcs in symbols and in footprints have different fields.
+  const key = `${space.editor} ${kind}`;
+  let fields = remembered.get(key);
+  if (!fields) remembered.set(key, (fields = new Map()));
   return fields;
 }
 
-function placing(kind: ItemKind, points: Point[], motions: Motion[] = []): Edit {
-  return { type: "place", item: { kind, points, motions, fields: [...fieldsOf(kind)] } };
+function placing(space: Space, kind: ItemKind, points: Point[], motions: Motion[] = []): Edit {
+  const fields = new Map(fieldsOf(space, kind));
+  // Pads and vias go through the board unless the user says otherwise.
+  if (space.editor === "pcb" && kind !== "pad" && kind !== "via") {
+    fields.set("Layer", { type: "choice", value: space.currentLayer });
+  }
+  return { type: "place", item: { kind, points, motions, fields: [...fields] } };
 }
+
+/** Kinds that hang from the pointer while they are placed. */
+const SINGLE = new Set<ItemKind>(["pin", "text", "pad", "via", "pcbText"]);
 
 /** Shows the properties of the object being placed, as Tab does. */
 async function showPending(space: Space, kind: ItemKind, changed: () => void) {
-  const points = kind === "pin" || kind === "text" ? SAMPLE.slice(0, 1) : SAMPLE;
+  const points = SINGLE.has(kind) ? SAMPLE.slice(0, 1) : SAMPLE;
   const going = space.choosing;
-  const sections = await api.previewProperties(space.place, placing(kind, points));
+  const sections = await api.previewProperties(space.place, placing(space, kind, points));
   if (!going || !space.choosing) return;
   const changeable = (section: Section) => ({
     ...section,
@@ -84,7 +104,8 @@ async function showPending(space: Space, kind: ItemKind, changed: () => void) {
     title: NAMES[kind],
     sections: sections.map(changeable).filter((s) => s.rows.length > 0),
     set: (key, value) => {
-      fieldsOf(kind).set(key, value);
+      if (key === "Layer" && value.type === "choice" && kind !== "pad") space.setLayer(value.value);
+      else fieldsOf(space, kind).set(key, value);
       changed();
       attempt(showPending(space, kind, changed));
     },
@@ -154,7 +175,7 @@ const textOf = (value: Value | undefined) => (value?.type === "text" ? value.val
 
 export async function placePin(space: Space) {
   const going = space.startTool();
-  const fields = fieldsOf("pin");
+  const fields = fieldsOf(space, "pin");
   const numbers = space.info.pins.map(Number).filter(Number.isFinite);
   const next = String(Math.max(0, ...numbers) + 1);
   fields.set("Designator", { type: "text", value: next });
@@ -167,7 +188,7 @@ export async function placePin(space: Space) {
   // The next pin is turned like the last.
   const turns: Turn[] = [];
   while (going()) {
-    const edit = (motions: Motion[]) => placing("pin", [[0, 0]], motions);
+    const edit = (motions: Motion[]) => placing(space, "pin", [[0, 0]], motions);
     const motions = await float(space, { prompt: "Place Pin", from, edit, kind: "pin", turns });
     if (!motions) break;
     const placed = edit(motions);
@@ -179,27 +200,84 @@ export async function placePin(space: Space) {
   if (going()) space.stopTool();
 }
 
-export async function placeText(space: Space) {
+/** Places objects that have just a position, until the user cancels. */
+async function placeSingle(space: Space, kind: ItemKind, next: () => void = () => {}) {
   const going = space.startTool();
   const turns: Turn[] = [];
   while (going()) {
-    const edit = (motions: Motion[]) => placing("text", [[0, 0]], motions);
+    const edit = (motions: Motion[]) => placing(space, kind, [[0, 0]], motions);
     const from = (): Point => [0, 0];
-    const prompt = "Place Text String";
-    const motions = await float(space, { prompt, from, edit, kind: "text", turns });
+    const prompt = `Place ${NAMES[kind]}`;
+    const motions = await float(space, { prompt, from, edit, kind, turns });
     if (!motions) break;
     const placed = edit(motions);
+    next();
     await change(space, () => placed, false);
   }
   if (going()) space.stopTool();
 }
 
-/** Asks for the points of an object one after another. */
-export async function placePath(space: Space, kind: "line" | "polygon" | "bezier") {
+export const placeText = (space: Space) => placeSingle(space, "text");
+export const placeVia = (space: Space) => placeSingle(space, "via");
+export const placeString = (space: Space) => placeSingle(space, "pcbText");
+
+export function placePad(space: Space) {
+  const fields = fieldsOf(space, "pad");
+  const numbers = space.info.pins.map(Number).filter(Number.isFinite);
+  fields.set("Designator", { type: "text", value: String(Math.max(0, ...numbers) + 1) });
+  return placeSingle(space, "pad", () => {
+    const value = increment(textOf(fields.get("Designator")));
+    fields.set("Designator", { type: "text", value });
+  });
+}
+
+/** Places a track with each click, starting where the last one ended. */
+export async function placeTracks(space: Space) {
   const going = space.startTool();
-  const [least, most] = { line: [2, Infinity], polygon: [3, Infinity], bezier: [4, 4] }[kind];
+  let mode: Corner = "45";
+  let late = false;
+  while (going()) {
+    let last: Point | null = null;
+    for (;;) {
+      const from: Point | null = last;
+      const path = (at: Point) => (from ? [from, ...corner(from, at, mode, late), at] : []);
+      const at = await space.choose(from ? "Place Track" : "Place Track: Start", {
+        snap: true,
+        preview: (at) => joined(path(at)),
+        keys: {
+          Space: () => (late = !late),
+          "Shift+Space": () => (mode = CORNERS[(CORNERS.indexOf(mode) + 1) % CORNERS.length]),
+          Tab: () => {
+            showPanel("properties");
+            attempt(showPending(space, "track", () => {}));
+          },
+        },
+      });
+      if (!at) break;
+      for (const points of joined(path(at))) {
+        if (distance(...points) === 0) continue;
+        const placed = placing(space, "track", points);
+        await change(space, () => placed, false);
+      }
+      last = at;
+    }
+    if (last === null) break;
+  }
+  if (going()) space.stopTool();
+}
+
+/** Asks for the points of an object one after another. */
+export async function placePath(space: Space, kind: "line" | "polygon" | "bezier" | "region") {
+  const going = space.startTool();
+  const [least, most] = {
+    line: [2, Infinity],
+    polygon: [3, Infinity],
+    region: [3, Infinity],
+    bezier: [4, 4],
+  }[kind];
   let mode: Corner = kind === "line" ? "90" : "any";
   let late = false;
+  const closed = kind === "polygon" || kind === "region";
   while (going()) {
     let points: Point[] = [];
     while (points.length < most) {
@@ -211,7 +289,7 @@ export async function placePath(space: Space, kind: "line" | "polygon" | "bezier
         snap: true,
         preview: (at) => {
           const all = [...points, ...between(at), at];
-          return joined(kind === "polygon" && all.length > 2 ? [...all, all[0]] : all);
+          return joined(closed && all.length > 2 ? [...all, all[0]] : all);
         },
         keys: {
           Space: () => (late = !late),
@@ -231,7 +309,7 @@ export async function placePath(space: Space, kind: "line" | "polygon" | "bezier
     }
     if (points.length === 0) break;
     if (points.length >= least) {
-      const placed = placing(kind, points);
+      const placed = placing(space, kind, points);
       await change(space, () => placed, false);
     }
   }
@@ -243,6 +321,7 @@ const STEPS: Partial<Record<ItemKind, { ask: string[]; draw: (points: Point[]) =
   rectangle: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
   roundRectangle: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
   textFrame: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
+  fill: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
   fullCircle: {
     ask: ["Center", "Radius"],
     draw: ([c, r]) => outline(c, distance(c, r), distance(c, r)),
@@ -289,7 +368,7 @@ export async function placeShape(space: Space, kind: ItemKind) {
     if (points.length === 0) break;
     // Nothing without a size.
     if (points.length < ask.length || distance(points[0], points[1]) === 0) continue;
-    const placed = placing(kind, points);
+    const placed = placing(space, kind, points);
     await change(space, () => placed, false);
   }
   if (going()) space.stopTool();
@@ -402,4 +481,29 @@ export async function duplicate(space: Space) {
 /** Edit, Rubber Stamp: copies the selection and places it until the user cancels. */
 export async function stamp(space: Space) {
   if (await copySelection(space)) await paste(space, true);
+}
+
+/** Edit, Set Reference: moves everything so that a point becomes the footprint's origin. */
+export async function setReference(space: Space, to: "pin1" | "center" | "location") {
+  const all: Rect = [-1e9, -1e9, 1e9, 1e9];
+  const layers = space.info.layers.map((l) => l.id);
+  let at: Point | null;
+  if (to === "location") {
+    space.startTool();
+    at = await space.choose("Choose Reference Point", { snap: true });
+  } else {
+    const everything = await api.selectArea(space.place, all, true, layers);
+    const pads = space.info.pads.filter((pad) => to === "center" || pad.name === "1");
+    const objects = pads.length > 0 ? pads.map((p) => p.object) : everything;
+    const { bounds } = await api.describe(space.place, objects);
+    at = bounds && [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
+  }
+  if (!at) return;
+  const by: Point = [-at[0], -at[1]];
+  await change(space, () => {
+    const objects = space.info.objects;
+    if (objects === 0) return null;
+    const every = Array.from({ length: objects }, (_, i) => i);
+    return { type: "transform", objects: every, motions: [{ type: "move", by }] };
+  }, false);
 }
