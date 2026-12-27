@@ -8,6 +8,7 @@ export function MessagesPanel() {
         <thead>
           <tr>
             <th>Class</th>
+            <th>Document</th>
             <th>Source</th>
             <th>Message</th>
             <th>
@@ -19,13 +20,16 @@ export function MessagesPanel() {
           {list.map((message, index) => (
             <tr
               key={index}
-              className={message.kind.toLowerCase()}
+              className={message.kind.toLowerCase().replace("fatal ", "")}
+              // Keeps a double click from selecting a word.
+              onMouseDown={(event) => event.detail > 1 && event.preventDefault()}
               onDoubleClick={() => {
-                const { place, object } = message;
-                if (place) attempt(goTo(place, object === undefined ? [] : [object]));
+                const { place, objects } = message;
+                if (place) attempt(goTo(place, objects));
               }}
             >
               <td>[{message.kind}]</td>
+              <td>{message.document}</td>
               <td>{message.source}</td>
               <td colSpan={2}>{message.text}</td>
             </tr>

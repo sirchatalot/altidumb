@@ -35,10 +35,11 @@ pub(crate) struct Contact {
 }
 
 /// Groups that can be merged.
-struct Groups(Vec<usize>);
+#[derive(Default)]
+pub(crate) struct Groups(pub Vec<usize>);
 
 impl Groups {
-    fn root(&mut self, mut i: usize) -> usize {
+    pub fn root(&mut self, mut i: usize) -> usize {
         while self.0[i] != i {
             self.0[i] = self.0[self.0[i]];
             i = self.0[i];
@@ -46,7 +47,7 @@ impl Groups {
         i
     }
 
-    fn join(&mut self, a: usize, b: usize) {
+    pub fn join(&mut self, a: usize, b: usize) {
         let (a, b) = (self.root(a), self.root(b));
         self.0[a.max(b)] = a.min(b);
     }
@@ -70,7 +71,7 @@ pub(crate) fn pin_end(pin: &Pin) -> CoordPoint {
 /// Coordinates with a fraction can be off by a rounding step, so allow 1/10 mil.
 const SLACK: i64 = 1_000;
 
-fn touches(at: At, from: At, to: At) -> bool {
+pub(crate) fn touches(at: At, from: At, to: At) -> bool {
     let (px, py) = (i64::from(at.0), i64::from(at.1));
     let (ax, ay) = (i64::from(from.0), i64::from(from.1));
     let (bx, by) = (i64::from(to.0), i64::from(to.1));
@@ -186,7 +187,7 @@ pub(crate) fn contacts(
     contacts
 }
 
-fn entry_point(
+pub(crate) fn entry_point(
     corner: CoordPoint,
     width: Coord,
     height: Coord,

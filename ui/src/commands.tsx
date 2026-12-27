@@ -1,16 +1,18 @@
 // Everything the menus and shortcuts can do, by name.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type Edit, type ItemKind, type Kind, type Point } from "./api";
+import { api, type Annotation, type Edit, type ItemKind, type Kind, type Point } from "./api";
 import {
   active,
   attempt,
   change,
   closeActive,
+  compiledPath,
   crossProbe,
   dialog,
   goTo,
   newDocument,
+  openDocument,
   openPath,
   PANELS,
   panelIsOpen,
@@ -18,12 +20,14 @@ import {
   saveAll,
   step,
   showPanel,
+  spaceFor,
   stepDocument,
   stepPart,
   togglePanel,
   type PanelId,
+  validate,
 } from "./app";
-import { askForText, FindDialog, JumpDialog, LocationDialog, MeasureDialog } from "./dialogs";
+import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
 import { PartDialog } from "./PartDialog";
 import type { Space } from "./space";
 import * as tools from "./tools";
@@ -216,6 +220,23 @@ const addParameter = (space: Space) =>
 const addFootprint = (space: Space) =>
   ask(space, "Add Footprint", [{ label: "Name" }], ([name]) => ({ type: "addFootprint", name }));
 
+/** Numbers the parts of the project, or takes their numbers away. */
+async function annotate(how: Annotation) {
+  const sheets = await api.annotate(compiledPath(), how);
+  const count = sheets.reduce((sum, sheet) => sum + sheet.designators.length, 0);
+  if (count === 0) return tell("Annotate", "There are no designators to update.");
+  const names = count === 1 ? "is 1 designator" : `are ${count} designators`;
+  if (!(await askYesNo("Annotate", `There ${names} requiring update. Proceed with changes?`))) return;
+  const front = active.value;
+  for (const { path, designators } of sheets) {
+    // Opened, so that nothing changes out of sight.
+    const { info } = await openDocument(path);
+    const space = await spaceFor({ path, page: 0 }, info);
+    await change(space, () => ({ type: "annotate", designators }), false);
+  }
+  if (front) await goTo(front.place);
+}
+
 const shape = (kind: ItemKind) => (space: Space) => tools.placeShape(space, kind);
 
 const panels = Object.fromEntries(
@@ -232,6 +253,10 @@ export const commands: Record<string, Command> = {
   "file.newSymbols": { always: true, run: () => newDocument("symbolLibrary") },
   "file.newFootprints": { always: true, run: () => newDocument("footprintLibrary") },
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
+  "project.validate": { always: true, run: validate },
+  "annotate.new": { always: true, run: () => annotate("new") },
+  "annotate.all": { always: true, run: () => annotate("all") },
+  "annotate.reset": { always: true, run: () => annotate("reset") },
   "file.close": { run: closeActive },
   "file.save": { edits: true, run: (space) => save(space.place.path) },
   "file.saveAs": { edits: true, run: (space) => save(space.place.path, true) },

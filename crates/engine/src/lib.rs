@@ -1,6 +1,9 @@
 //! Projects, documents and what can be done with them, without a user interface.
 
+mod annotate;
 mod board;
+mod check;
+mod compile;
 mod cross_probe;
 mod document;
 mod edit;
@@ -20,11 +23,15 @@ mod stroke_font;
 mod symbol;
 mod symbol_library;
 
+pub use annotate::{Annotation, annotate};
+pub use check::{Violation, check};
+pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};
 pub use cross_probe::counterpart;
 pub use document::{Document, Kind, LayerGroup, LayerInfo, Net, Object, Page, PageContent, Zone};
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
-pub use project::{Project, ProjectDocument};
+pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use properties::{Field, Row, Section, Value};
+pub use schematic::Sheet;
 pub use symbol::{ItemKind, Motion, NewItem};
 
 #[derive(Debug, thiserror::Error)]

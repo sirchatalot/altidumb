@@ -145,7 +145,7 @@ impl Nets {
             })
         };
         let clear: Vec<_> = routes.iter().filter(clear).collect();
-        let best = clear.iter().find(|r| tidy(*r)).or(clear.first())?;
+        let best = clear.iter().find(|r| tidy(r)).or(clear.first())?;
         Some((*best).clone())
     }
 }

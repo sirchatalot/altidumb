@@ -84,6 +84,11 @@ pub struct Zone {
 pub trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
 
+    /// The sheet, if it is one.
+    fn sheet(&self) -> Option<&Sheet> {
+        None
+    }
+
     /// Where wires can connect, in mils: points, and lines that take a wire anywhere.
     fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
         &[]

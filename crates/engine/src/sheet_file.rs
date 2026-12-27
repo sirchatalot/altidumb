@@ -75,6 +75,13 @@ fn change(
             }
             records
         }
+        Edit::Annotate { designators } => {
+            for (record, text) in designators {
+                let value = crate::Value::Text(text.clone());
+                sheet.set_field(*record as usize, "Text", &value)?;
+            }
+            Vec::new()
+        }
         Edit::Transform { motions, keep, .. } => {
             sheet.transform(&records, motions, *keep);
             records

@@ -1,6 +1,9 @@
 //! `.PrjPcb` files.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+use serde::Serialize;
 
 use crate::{Error, Kind, Result};
 
@@ -11,6 +14,157 @@ pub struct Project {
     pub documents: Vec<ProjectDocument>,
     /// Project parameters, as name and value.
     pub parameters: Vec<(String, String)>,
+    pub options: Options,
+}
+
+/// How far names connect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Ports connect everywhere, labels on their sheet.
+    Flat,
+    /// Ports connect to the entries of their sheet's symbol.
+    Hierarchical,
+    /// Ports and labels connect everywhere.
+    Global,
+    /// As in a hierarchy, and power ports connect on their sheet only.
+    Strict,
+}
+
+/// Which way designators count up on a sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Order {
+    UpThenAcross,
+    DownThenAcross,
+    AcrossThenUp,
+    #[default]
+    AcrossThenDown,
+}
+
+/// How to report a violation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum Level {
+    NoReport,
+    Warning,
+    Error,
+    #[serde(rename = "Fatal Error")]
+    Fatal,
+}
+
+/// Which kinds of object may be on one net: the pins by electrical type, ports and sheet entries
+/// by direction, and last what it means not to be connected.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Matrix(Vec<Vec<Level>>);
+
+impl Matrix {
+    pub const UNCONNECTED: usize = 16;
+
+    pub fn level(&self, a: usize, b: usize) -> Level {
+        let level = self.0.get(a).and_then(|row| row.get(b));
+        level.copied().unwrap_or(Level::NoReport)
+    }
+
+    fn row(text: &str) -> Vec<Level> {
+        let level = |c| match c {
+            'W' => Level::Warning,
+            'E' => Level::Error,
+            'F' => Level::Fatal,
+            _ => Level::NoReport,
+        };
+        text.trim().chars().map(level).collect()
+    }
+}
+
+/// As in a new Altium project.
+impl Default for Matrix {
+    fn default() -> Self {
+        let rows = [
+            "NNNNNNNNNNNWNNNWW",
+            "NNWNNNNWWWNWNWNWN",
+            "NWEENEEEENEWNEEWN",
+            "NNENNNWEENNWNENWN",
+            "NNNNNNNNNNNNNNNNN",
+            "NNENNNNEENNWNENWN",
+            "NNEWNNWEENNWNENWN",
+            "NWEENEENEEENNEENN",
+            "NWEENEEEENEWNEEWW",
+            "NWNNNNNENNEWNNEWN",
+            "NNENNNNEEENWNENWN",
+            "WWWWNWWNWWWNWWWNN",
+            "NNNNNNNNNNNWNNNWW",
+            "NWEENEEEENEWNEEWW",
+            "NNENNNNEEENWNENWW",
+            "WWWWNWWNWWWNWWWNW",
+            "WNNNNNNNWNNNWWWWN",
+        ];
+        Self(rows.map(Self::row).into())
+    }
+}
+
+/// The project options that decide what nets there are.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Options {
+    /// `None` to go by what the sheets have.
+    pub scope: Option<Scope>,
+    pub channel_format: String,
+    pub port_names: bool,
+    pub entry_names: bool,
+    pub power_first: bool,
+    pub number_local_nets: bool,
+    pub annotation_order: Order,
+    /// How to report each kind of violation, where the project says so.
+    pub levels: BTreeMap<usize, Level>,
+    /// How to report two kinds of object on one net.
+    pub matrix: Matrix,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            scope: None,
+            channel_format: "$Component_$RoomName".to_owned(),
+            port_names: false,
+            entry_names: true,
+            power_first: false,
+            number_local_nets: false,
+            annotation_order: Order::default(),
+            levels: BTreeMap::new(),
+            matrix: Matrix::default(),
+        }
+    }
+}
+
+impl Options {
+    fn set_level(&mut self, key: &str, value: &str) {
+        let level = match value.trim() {
+            "1" => Level::Warning,
+            "2" => Level::Error,
+            "3" => Level::Fatal,
+            _ => Level::NoReport,
+        };
+        let number = key.get(4..).and_then(|n| n.parse().ok());
+        self.levels.extend(number.map(|n| (n, level)));
+    }
+
+    fn set(&mut self, key: &str, value: &str) {
+        let on = value.trim() == "1";
+        match key.to_ascii_lowercase().as_str() {
+            "hierarchymode" => {
+                self.scope = match value.trim() {
+                    "1" => Some(Scope::Flat),
+                    "2" => Some(Scope::Hierarchical),
+                    "3" => Some(Scope::Global),
+                    "4" => Some(Scope::Strict),
+                    _ => None,
+                }
+            }
+            "channeldesignatorformatstring" => value.clone_into(&mut self.channel_format),
+            "allowportnetnames" => self.port_names = on,
+            "allowsheetentrynetnames" => self.entry_names = on,
+            "powerportnamestakepriority" => self.power_first = on,
+            "appendsheetnumbertolocalnets" => self.number_local_nets = on,
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +179,22 @@ pub struct ProjectDocument {
 }
 
 impl Project {
+    /// A project of one sheet, for those that are in none.
+    pub fn of_sheet(path: &Path) -> Self {
+        let name = path.file_name().unwrap_or_default();
+        Self {
+            path: path.to_owned(),
+            documents: vec![ProjectDocument {
+                name: name.to_string_lossy().into_owned(),
+                path: path.to_owned(),
+                exists: true,
+                kind: Kind::of(path),
+            }],
+            parameters: Vec::new(),
+            options: Options::default(),
+        }
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         Self::parse(path, &decode(&std::fs::read(path)?))
     }
@@ -33,6 +203,7 @@ impl Project {
         let folder = path.parent().unwrap_or(Path::new(""));
         let mut documents = Vec::new();
         let mut parameters = Vec::new();
+        let mut options = Options::default();
         let mut is_project = false;
         let mut section = String::new();
         let mut name = None;
@@ -42,7 +213,26 @@ impl Project {
                 is_project |= section == "design";
                 name = None;
             } else if let Some((key, value)) = line.split_once('=') {
-                if is_numbered(&section, "document") && key.eq_ignore_ascii_case("DocumentPath") {
+                if section == "design" {
+                    options.set(key, value);
+                } else if section == "electrical rules check" {
+                    options.set_level(key, value);
+                } else if section == "annotate" && key.eq_ignore_ascii_case("SortOrder") {
+                    options.annotation_order = match value.trim() {
+                        "0" => Order::UpThenAcross,
+                        "1" => Order::DownThenAcross,
+                        "2" => Order::AcrossThenUp,
+                        _ => Order::AcrossThenDown,
+                    };
+                } else if section == "erc connection matrix" {
+                    let row = key.get(1..).and_then(|n| n.parse::<usize>().ok());
+                    let rows = &mut options.matrix.0;
+                    if let Some(row) = row.and_then(|n| rows.get_mut(n.wrapping_sub(1))) {
+                        *row = Matrix::row(value);
+                    }
+                } else if is_numbered(&section, "document")
+                    && key.eq_ignore_ascii_case("DocumentPath")
+                {
                     let (path, exists) = locate(folder, value);
                     let kind = Kind::of(&path);
                     documents.push(ProjectDocument {
@@ -67,6 +257,7 @@ impl Project {
             path: path.to_owned(),
             documents,
             parameters,
+            options,
         })
     }
 }

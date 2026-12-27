@@ -222,8 +222,8 @@ Altium user can get around without instructions.
 
 Still missing from the viewer:
 
-- Nets are traced one sheet at a time. Following them through the hierarchy is part of
-  compiling the project, in milestone 3.
+- The Navigator and net highlighting show one sheet's nets at a time, though projects are now
+  compiled as a whole.
 - Net names on tracks, text in picture frames whose file is missing, and the date in the title
   block.
 - Board text uses our own stroke font. Its widths follow measurements, but the letter shapes
@@ -282,6 +282,31 @@ Known differences and gaps:
 
 **Done when** the netlist of each multi-sheet sample project matches the nets stored in
 its own `.PcbDoc`, and edited sheets pass the saved-file checks.
+
+#### Results
+
+- **Netlists:** the four sample projects have 520 nets on their boards, and every one has the same
+  pins when compiled from the sheets. That covers hierarchy, buses, harnesses, repeated sheets and
+  numbered local nets. 498 have the same name too. The others mostly come from labels that were
+  renamed after the board was last updated.
+- **Edited sheets:** every kind of change was tried on every sample sheet. Each result saves,
+  follows the rules of Altium's own files and undoes to the original bytes. More than 500 parts
+  placed from the sample libraries match the records Altium wrote for the same parts.
+- **Dragging:** parts were dragged on every sample sheet, and none of their 2,856 connections was
+  lost or shorted by a wire. A wire with no clear way is left loose instead.
+- **Rule check:** Validate PCB Project uses the levels and connection matrix stored in the project,
+  and Altium's wording. It takes under 5 ms on the samples.
+- **Annotation:** quietly, for all parts, or resetting them, in the project's own order.
+
+Not built yet:
+
+- Placing harnesses, off-sheet connectors, directives, parameter sets and blankets. Existing ones
+  are kept, and count when compiling.
+- Smart paste, Find Similar Objects, bill of materials and PDF.
+- Parts can be placed from `.SchLib` files, not from integrated libraries.
+- The rule check covers 17 of about 100 kinds of violation, plus the connection matrix. Bus syntax,
+  harness types, models and differential pairs aren't checked.
+- IEEE symbols are kept but not drawn.
 
 ### 4. PCB layout and sync
 

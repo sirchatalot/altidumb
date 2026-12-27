@@ -55,6 +55,11 @@ pub enum Edit {
         key: String,
         value: FieldValue,
     },
+    /// Gives parts on a sheet other designators.
+    Annotate {
+        /// Records of designators with their new texts.
+        designators: Vec<(u32, String)>,
+    },
     Transform {
         objects: Vec<u32>,
         motions: Vec<Motion>,
@@ -119,6 +124,7 @@ impl Edit {
     fn label(&self) -> &'static str {
         match self {
             Self::Set { .. } => "Change Properties",
+            Self::Annotate { .. } => "Annotate",
             Self::Transform { .. } => "Move",
             Self::Reshape { .. } => "Reshape",
             Self::Delete { .. } => "Delete",

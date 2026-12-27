@@ -67,6 +67,36 @@ export function askToSave(name: string): Promise<boolean | null> {
   });
 }
 
+/** Asks yes or no. */
+export function askYesNo(title: string, question: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const answer = (value: boolean) => {
+      close();
+      resolve(value);
+    };
+    dialog.value = (
+      <Dialog title={title} accept={() => answer(true)} onClose={() => answer(false)}>
+        <p>{question}</p>
+      </Dialog>
+    );
+  });
+}
+
+/** Says something that needs no answer. */
+export function tell(title: string, text: string): Promise<void> {
+  return new Promise((resolve) => {
+    const onClose = () => {
+      close();
+      resolve();
+    };
+    dialog.value = (
+      <Dialog title={title} onClose={onClose}>
+        <p>{text}</p>
+      </Dialog>
+    );
+  });
+}
+
 /** Asks for one or more texts. Gives null if the user cancels. */
 export function askForText(
   title: string,

@@ -1,0 +1,195 @@
+//! Checks projects for electrical and drafting mistakes.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use engine::{
+    Annotation, Clipboard, Document, Edit, Editor, ItemKind, Kind, Level, NewItem, Options,
+    Project, ProjectDocument, Value, Violation, annotate, check, compile,
+};
+
+fn sample(name: &str) -> Vec<Violation> {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let project = Project::open(&corpus.join(name)).expect("run scripts/fetch-corpus.sh");
+    let netlist = compile(&project, |path| Document::open(path).ok().map(Arc::new));
+    check(&project.options, &netlist)
+}
+
+/// Checks a project of sheets with these things on them.
+fn drawn(sheets: &[(&str, Vec<NewItem>)]) -> Vec<String> {
+    let mut documents = BTreeMap::new();
+    for (name, items) in sheets {
+        let mut editor = Editor::create(Path::new(name)).unwrap();
+        for item in items {
+            let edit = Edit::Place { item: item.clone() };
+            editor.apply(0, &edit, &Clipboard::default()).unwrap();
+        }
+        documents.insert(PathBuf::from(name), Arc::new(editor.document()));
+    }
+    let files = documents.keys().map(|path| ProjectDocument {
+        name: path.display().to_string(),
+        path: path.clone(),
+        exists: true,
+        kind: Some(Kind::Schematic),
+    });
+    let project = Project {
+        path: "Test.PrjPcb".into(),
+        documents: files.collect(),
+        parameters: Vec::new(),
+        options: Options::default(),
+    };
+    let netlist = compile(&project, |path| documents.get(path).cloned());
+    let found = check(&project.options, &netlist);
+    found.into_iter().map(|v| v.text).collect()
+}
+
+fn item(kind: ItemKind, points: &[[f64; 2]], fields: &[(&str, &str)]) -> NewItem {
+    let fields = fields.iter().map(|(key, value)| {
+        let value = Value::Text((*value).into());
+        ((*key).to_owned(), value)
+    });
+    NewItem {
+        kind,
+        points: points.to_vec(),
+        motions: Vec::new(),
+        fields: fields.collect(),
+    }
+}
+
+#[test]
+fn samples_have_the_mistakes_they_have() {
+    let found = sample("lorabug/LoRaBugBoard.PrjPcb");
+    let has = |level: Level, text: &str| {
+        assert!(
+            found.iter().any(|v| v.level == level && v.text == text),
+            "{text}: {found:#?}"
+        );
+    };
+    has(
+        Level::Error,
+        "Net FTDI_CTS contains floating input pins (Pin U8-8)",
+    );
+    has(Level::Error, "Net FTDI_RTS has only one pin (Pin U8-32)");
+    has(
+        Level::Warning,
+        "Net JTAG_TMS has no driving source (Pin P1-2,Pin U7-24)",
+    );
+    assert!(found.is_sorted_by_key(|v| std::cmp::Reverse(v.level)));
+
+    // Worked on for years, and all but clean.
+    let found = sample("odrive/v2/Inverter.PrjPcb");
+    assert!(
+        found.iter().all(|v| v.level == Level::Warning) && found.len() < 5,
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn loose_ends_are_found() {
+    let found = drawn(&[(
+        "A.SchDoc",
+        vec![
+            item(ItemKind::Wire, &[[1000.0, 1000.0], [1500.0, 1000.0]], &[]),
+            item(
+                ItemKind::NetLabel,
+                &[[2000.0, 2000.0]],
+                &[("Text", "LOOSE")],
+            ),
+            item(ItemKind::PowerPort, &[[3000.0, 2000.0]], &[("Text", "VCC")]),
+        ],
+    )]);
+    assert_eq!(
+        found,
+        [
+            "Floating Net Label LOOSE",
+            "Floating Power Object VCC",
+            "Unconnected line 1000mil,1000mil To 1500mil,1000mil",
+        ]
+    );
+}
+
+#[test]
+fn sheets_and_symbols_have_to_fit() {
+    let symbol = [[1000.0, 3000.0], [2000.0, 2000.0]];
+    let top = vec![item(ItemKind::SheetSymbol, &symbol, &[])];
+    let found = drawn(&[("Top.SchDoc", top)]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("Missing child-sheet in "), "{found:?}");
+}
+
+/// Annotates a project and gives the designators its parts have then.
+fn annotated(
+    project: &Project,
+    sheets: &mut BTreeMap<PathBuf, Editor>,
+    how: Annotation,
+) -> Vec<String> {
+    let compiled = |sheets: &BTreeMap<PathBuf, Editor>| {
+        compile(project, |path| Some(Arc::new(sheets.get(path)?.document())))
+    };
+    for (path, designators) in annotate(&project.options, &compiled(sheets), how) {
+        let edit = Edit::Annotate { designators };
+        let sheet = sheets.get_mut(&path).unwrap();
+        sheet.apply(0, &edit, &Clipboard::default()).unwrap();
+    }
+    compiled(sheets)
+        .parts
+        .into_iter()
+        .map(|p| p.designator)
+        .collect()
+}
+
+#[test]
+fn parts_are_numbered() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    for name in ["lorabug/LoRaBugBoard.PrjPcb", "odrive/v3/two_ax_PCB.PrjPcb"] {
+        let project = Project::open(&corpus.join(name)).unwrap();
+        let mut sheets = BTreeMap::new();
+        for sheet in project
+            .documents
+            .iter()
+            .filter(|d| d.kind == Some(Kind::Schematic))
+        {
+            let bytes = std::fs::read(&sheet.path).unwrap();
+            let editor = Editor::open(&sheet.path, bytes).unwrap().unwrap();
+            sheets.insert(sheet.path.clone(), editor);
+        }
+        let before = annotated(&project, &mut sheets, Annotation::New);
+        let is_new = |name: &&String| name.contains('?');
+        assert_eq!(before.iter().filter(is_new).count(), 0);
+
+        let reset = annotated(&project, &mut sheets, Annotation::Reset);
+        assert!(
+            reset.iter().filter(is_new).count() > 100,
+            "{name}: {reset:?}"
+        );
+
+        let mut after = annotated(&project, &mut sheets, Annotation::New);
+        assert_eq!(after.iter().filter(is_new).count(), 0);
+        assert!(after.contains(&"R1".to_owned()));
+        // As many of each as before, so parts of one component still share a number.
+        let sorted = |mut names: Vec<String>| {
+            names.sort();
+            names
+        };
+        let kinds = |names: &[String]| {
+            let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+            for name in names.iter().collect::<std::collections::BTreeSet<_>>() {
+                let prefix = name.trim_end_matches(|c: char| c.is_ascii_digit());
+                *kinds.entry(prefix.to_owned()).or_default() += 1;
+            }
+            kinds
+        };
+        assert_eq!(kinds(&before), kinds(&after), "{name}");
+        after = sorted(after);
+        // Nothing is left to do, and starting over gives the same.
+        assert_eq!(
+            sorted(annotated(&project, &mut sheets, Annotation::New)),
+            after
+        );
+        assert_eq!(
+            sorted(annotated(&project, &mut sheets, Annotation::All)),
+            after
+        );
+    }
+}

@@ -171,6 +171,7 @@ export interface NewItem {
 export type Edit =
   | { type: "set"; objects: number[]; record: number | null; key: string; value: Value }
   | { type: "transform"; objects: number[]; motions: Motion[]; keep?: boolean }
+  | { type: "annotate"; designators: [number, string][] }
   | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }
   | { type: "delete"; objects: number[] }
@@ -181,6 +182,17 @@ export type Edit =
   | { type: "removeRecord"; record: number }
   | { type: "addPart" | "removePart" | "removeComponent" | "pasteComponent" }
   | { type: "addComponent" | "rename" | "duplicateComponent"; name: string };
+
+/** Which parts get other designators: new ones, all of them, or all of them back to "R?". */
+export type Annotation = "new" | "all" | "reset";
+
+/** Something that a project's rules don't allow. */
+export interface Violation {
+  level: "Warning" | "Error" | "Fatal Error";
+  text: string;
+  path: string | null;
+  objects: number[];
+}
 
 /** A document after a change, and where to look. */
 export interface Changed {
@@ -221,6 +233,9 @@ export const api = {
   openProject: (path: string) => invoke<Project>("open_project", { path }),
   hierarchy: (paths: string[]) =>
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
+  validate: (path: string) => invoke<Violation[]>("validate", { path }),
+  annotate: (path: string, how: Annotation) =>
+    invoke<{ path: string; designators: [number, string][] }[]>("annotate", { path, how }),
   openDocument: (path: string) => invoke<DocumentInfo>("open_document", { path }),
   closeDocument: (path: string) => invoke<void>("close_document", { path }),
   edit: (place: Place, edit: Edit) => invoke<Changed>("edit", { place, edit }),

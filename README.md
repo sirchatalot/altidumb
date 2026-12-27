@@ -4,10 +4,11 @@ An open source schematic and PCB editor that works directly on Altium Designer p
 schematic, PCB and library files, with an interface Altium users already know. Built with
 Rust and Tauri, for macOS first.
 
-**Status:** a viewer and a library editor. It opens Altium projects, schematics, boards and
-libraries, with Altium's menus, hotkeys, layers, net highlighting and cross-probing. Schematic
-and PCB libraries (`.SchLib`, `.PcbLib`) can also be created, edited and saved. Schematics and
-boards can't be changed yet. See [docs/PLAN.md](docs/PLAN.md).
+**Status:** a viewer, a library editor and a schematic editor. It opens Altium projects,
+schematics, boards and libraries, with Altium's menus, hotkeys, layers, net highlighting and
+cross-probing. Libraries (`.SchLib`, `.PcbLib`) and schematics (`.SchDoc`) can be created, edited
+and saved, and projects can be checked and annotated. Boards can't be changed yet. See
+[docs/PLAN.md](docs/PLAN.md).
 
 Altidumb is an independent project, not affiliated with or endorsed by Altium.
 It is developed without using Altium's software, so whether Altium accepts every file

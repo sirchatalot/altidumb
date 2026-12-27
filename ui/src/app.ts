@@ -16,12 +16,14 @@ import { Signal } from "./signal";
 import { Space } from "./space";
 
 export interface Message {
-  kind: "Error" | "Warning" | "Info";
+  kind: "Fatal Error" | "Error" | "Warning" | "Info";
   text: string;
   source: string;
+  /** The file it is about, by name. */
+  document?: string;
   /** What double-clicking the message shows. */
   place?: Place;
-  object?: number;
+  objects?: number[];
 }
 
 export interface OpenDocument {
@@ -111,7 +113,7 @@ async function openProject(path: string) {
   }
 }
 
-async function openDocument(path: string): Promise<OpenDocument> {
+export async function openDocument(path: string): Promise<OpenDocument> {
   const existing = documents.value.find((d) => d.path === path);
   if (existing) {
     layout?.getPanel(path)?.api.setActive();
@@ -333,6 +335,35 @@ export function searchablePaths(): string[] {
   const inProject = project.value?.documents.filter((d) => d.exists && d.kind) ?? [];
   const designs = inProject.filter((d) => d.kind === "schematic" || d.kind === "board");
   return [...new Set([...designs.map((d) => d.path), ...documents.value.map((d) => d.path)])];
+}
+
+/** The project, or the sheet in front if it belongs to none. */
+export function compiledPath(): string {
+  const sheet = active.value?.kind === "schematic" ? active.value.place.path : null;
+  const open = project.value;
+  if (open && (!sheet || open.documents.some((d) => d.path === sheet))) return open.path;
+  if (sheet) return sheet;
+  throw "Open a project or a schematic sheet first";
+}
+
+/** Checks the project, and shows what its rules don't allow. */
+export async function validate() {
+  const path = compiledPath();
+  const found = await api.validate(path);
+  const source = "Compiler";
+  const about = found.map((v): Message => {
+    const place = v.path ? { path: v.path, page: 0 } : undefined;
+    const document = fileName(v.path ?? path);
+    return { kind: v.level, text: v.text, source, document, place, objects: v.objects };
+  });
+  const text = "Compile successful, no errors found.";
+  const isError = (message: Message) => /Error/.test(message.kind);
+  const done: Message = { kind: "Info", text, source, document: fileName(path) };
+  // The last check's messages are out of date.
+  const others = messages.value.filter((m) => m.source !== source);
+  messages.value = [...about, ...(about.some(isError) ? [] : [done]), ...others];
+  // As in Altium, warnings alone don't open the panel.
+  if (about.some(isError)) showPanel("messages");
 }
 
 /** Shows what a selected object is on the other side of the design. */

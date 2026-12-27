@@ -114,14 +114,14 @@ impl Numbers {
     }
 }
 
-pub(crate) struct Sheet {
-    document: Document,
-    items: Vec<SchItem>,
+pub struct Sheet {
+    pub(crate) document: Document,
+    pub(crate) items: Vec<SchItem>,
     connections: Vec<(Vec<[f64; 2]>, bool)>,
 }
 
 impl Sheet {
-    pub fn page(name: &str, mut document: Document) -> Page {
+    pub(crate) fn page(name: &str, mut document: Document) -> Page {
         attach_pictures(&mut document);
         let mut numbers = Numbers::default();
         let mut painter = Painter::numbered(|item| numbers.number(item));
@@ -257,7 +257,7 @@ pub(crate) fn designator(component: &Component) -> &str {
         .unwrap_or_default()
 }
 
-fn parameter<'a>(component: &'a Component, name: &str) -> Option<&'a str> {
+pub(crate) fn parameter<'a>(component: &'a Component, name: &str) -> Option<&'a str> {
     let found = component
         .parameters
         .iter()
@@ -419,13 +419,24 @@ fn text_of(annotation: &BTreeMap<String, String>) -> &str {
 }
 
 /// The name shown with a sheet symbol: its own, or that of the annotation it owns.
-fn sheet_symbol_name(document: &Document, index: usize) -> String {
+pub(crate) fn sheet_symbol_name(document: &Document, index: usize) -> String {
     let symbol = &document.sheet_symbols[index];
     let owned = owned_text(&document.sheet_name_annotations, symbol.common.source_index);
     owned
         .or(symbol.sheet_name.as_deref())
         .unwrap_or_default()
         .to_owned()
+}
+
+/// The file a sheet symbol stands for.
+pub(crate) fn sheet_file(document: &Document, index: usize) -> String {
+    let symbol = &document.sheet_symbols[index];
+    let owned = owned_text(
+        &document.sheet_filename_annotations,
+        symbol.common.source_index,
+    );
+    let name = owned.or(symbol.file_name.as_deref());
+    name.unwrap_or_default().to_owned()
 }
 
 /// The record of the annotation that a sheet symbol owns.
@@ -450,6 +461,10 @@ fn owned_text(annotations: &[BTreeMap<String, String>], owner: Option<i32>) -> O
 }
 
 impl PageContent for Sheet {
+    fn sheet(&self) -> Option<&Sheet> {
+        Some(self)
+    }
+
     fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
         &self.connections
     }
@@ -731,7 +746,7 @@ fn pin_section(pin: &Pin) -> Section {
         .flag("Hidden", pin.is_hidden)
 }
 
-fn electrical_type(pin: &Pin) -> &'static str {
+pub(crate) fn electrical_type(pin: &Pin) -> &'static str {
     use altium::PinElectricalType as Type;
     match pin.electrical_type {
         Type::Input => "Input",
@@ -752,7 +767,7 @@ const IO_TYPES: &[(i32, &str)] = &[
     (3, "Bidirectional"),
 ];
 
-fn io_type(value: i32) -> &'static str {
+pub(crate) fn io_type(value: i32) -> &'static str {
     let known = IO_TYPES.iter().find(|(n, _)| *n == value);
     known.map_or("Unspecified", |(_, name)| name)
 }

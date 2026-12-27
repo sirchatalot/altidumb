@@ -225,6 +225,8 @@ pub struct SheetInfo {
     pub margin: Coord,
     /// Visible grid pitch, when the grid is turned on.
     pub visible_grid: Option<Coord>,
+    /// Snap grid pitch, when snapping is turned on.
+    pub snap_grid: Option<Coord>,
     /// Font id used for text that has no font of its own (pins, zone labels).
     pub system_font: i32,
 }
@@ -289,6 +291,7 @@ impl SheetInfo {
             zones_x: zones_x.clamp(1, MAX_ZONES),
             zones_y: zones_y.clamp(1, MAX_ZONES),
             margin,
+            snap_grid: units("SnapGridSize").filter(|_| flag("SnapGridOn")),
             visible_grid: flag("VisibleGridOn")
                 .then(|| units("VisibleGridSize"))
                 .flatten()

@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::{
-    Document, Edit, Editor, Kind, LayerInfo, Outcome, Page, Preview, Project, Section, counterpart,
+    Annotation, Document, Edit, Editor, Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project,
+    Section, Violation, check, compile, counterpart,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -69,6 +70,44 @@ pub fn open_project(path: PathBuf) -> Result<ProjectReply> {
         documents: documents.collect(),
         parameters: project.parameters,
     })
+}
+
+/// Compiles a project from its sheets as they are now, saved or not. The project can also be a
+/// sheet that is in none.
+fn compiled(workspace: &Workspace, path: &Path) -> Result<(Project, Netlist)> {
+    let project = match Kind::of(path) {
+        Some(Kind::Schematic) => Project::of_sheet(path),
+        _ => Project::open(path).map_err(|e| format!("Can't open the project: {e}"))?,
+    };
+    let netlist = compile(&project, |sheet| workspace.open(sheet).ok());
+    Ok((project, netlist))
+}
+
+/// Lists what a project's rules don't allow.
+#[tauri::command(async)]
+pub fn validate(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Violation>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    Ok(check(&project.options, &netlist))
+}
+
+#[derive(Serialize)]
+pub struct Annotated {
+    path: PathBuf,
+    /// Records of designators with their new texts.
+    designators: Vec<(u32, String)>,
+}
+
+/// Works out new designators for a project, and leaves changing the sheets to the interface.
+#[tauri::command(async)]
+pub fn annotate(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    how: Annotation,
+) -> Result<Vec<Annotated>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let sheets = engine::annotate(&project.options, &netlist, how).into_iter();
+    let sheets = sheets.map(|(path, designators)| Annotated { path, designators });
+    Ok(sheets.collect())
 }
 
 #[derive(Serialize)]

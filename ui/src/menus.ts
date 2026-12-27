@@ -222,7 +222,7 @@ const view = (editor: "sch" | "pcb"): Item =>
 
 const project = menu(
   "Proje&ct",
-  item("Valida&te PCB Project"),
+  item("Valida&te PCB Project", "project.validate"),
   "-",
   item("&Add New to Project"),
   item("Add E&xisting to Project..."),
@@ -348,7 +348,13 @@ const toolsSheet = menu(
   item("&Cross Probe", "tools.crossProbe"),
   item("Cross Select &Mode"),
   "-",
-  menu("&Annotation", item("&Annotate Schematics..."), item("&Reset Schematic Designators...")),
+  menu(
+    "&Annotation",
+    item("&Annotate Schematics..."),
+    item("&Reset Schematic Designators...", "annotate.reset"),
+    item("Annotate Schematics &Quietly...", "annotate.new"),
+    item("&Force Annotate All Schematics...", "annotate.all"),
+  ),
   item("Parameter Mana&ger..."),
   item("Footprint Manager..."),
   "-",
