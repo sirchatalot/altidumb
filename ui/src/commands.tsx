@@ -418,7 +418,12 @@ export const commands: Record<string, Command> = {
   "place.pad": { edits: "copper", run: tools.placePad },
   "place.via": { edits: "copper", run: tools.placeVia },
   "place.string": { edits: "copper", run: tools.placeString },
-  "place.track": { edits: "copper", run: tools.placeTracks },
+  "place.lines": { edits: "copper", run: tools.placeTracks },
+  "place.track": {
+    edits: "copper",
+    run: (space) => (space.kind === "board" ? tools.routeTracks(space) : tools.placeTracks(space)),
+  },
+  "route.interactive": { edits: "board", run: tools.routeTracks },
   "place.fill": { edits: "copper", run: shape("fill") },
   "place.region": {
     edits: "copper",

@@ -342,7 +342,14 @@ saved-file checks.
   and antennas, by the board's own rules, priorities and scope expressions. It finds every violation
   of these kinds that Altium stored in the samples, more than 300 in all, and nothing else where
   Altium had checked. It takes at most 85 ms.
-- **Not yet:** a rule editor, the other kinds of rule (silkscreen, solder mask, lengths,
+- **Interactive routing:** `P, T` routes in 45 degree steps from pad to pad, with sizes from the
+  rules. It ignores obstacles, stops at them or walks around them (`Shift+R`), changes layer
+  through a via (`*`), and takes back the last piece with Backspace. On the sample boards, 589
+  routes were checked against every piece of copper by a separate calculation, and none came closer
+  than the rules allow. A route takes 5 ms on average and 61 ms at most.
+- **Not yet:** pushing tracks aside, hugging them, removing loops, dragging tracks, differential
+  pairs and length tuning. Clearance to the board's edge isn't kept, only to keepouts.
+- **Not yet:** polygon pours, a rule editor, the other kinds of rule (silkscreen, solder mask, lengths,
   differential pairs, component spacing), checking while editing, updating the schematic from the
   board, component classes and rooms from sheets,
   angles between quarter turns, layer stack, board shape, copying components, and swapping paired

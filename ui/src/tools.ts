@@ -2,16 +2,18 @@
 
 import {
   api,
+  type Conflicts,
   type Edit,
   type ItemKind,
   type Motion,
   type Place,
   type Point,
   type Rect,
+  type RouteRequest,
   type Section,
   type Value,
 } from "./api";
-import { attempt, change, showPanel } from "./app";
+import { attempt, change, showPanel, step } from "./app";
 import {
   angle,
   box,
@@ -370,6 +372,122 @@ export async function placeTracks(space: Space) {
   if (going()) space.stopTool();
 }
 
+const CONFLICTS: Record<Conflicts, string> = {
+  walkAround: "Walkaround Obstacles",
+  stop: "Stop At First Obstacle",
+  ignore: "Ignore Obstacles",
+};
+const MODES = Object.keys(CONFLICTS) as Conflicts[];
+
+/** Kept from one route to the next. */
+let conflicts: Conflicts = "walkAround";
+
+/** Routes connections: each click fixes the track up to there, and goes on from its end. */
+export async function routeTracks(space: Space) {
+  const going = space.startTool();
+  const signals = space.info.layers.filter((l) => l.group === "signal").map((l) => l.id);
+  while (going()) {
+    const begin = "Interactive Routing: choose where to start";
+    const start = await space.choose(begin, { snap: true, electrical: true });
+    if (!start) break;
+    const { net, layers } = await api.routeStart(space.place, start);
+    if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
+    // A pad on one side can only be left on that side.
+    if (layers.length > 0 && !layers.includes(space.currentLayer)) space.setLayer(layers[0]);
+    const show = async () => {
+      if (net) await space.highlightNet(net);
+    };
+    await show();
+    await routeFrom(space, going, start, net, signals.length > 1, show);
+    space.setHighlight(null);
+  }
+  if (going()) space.stopTool();
+}
+
+/** Routes one connection from its start until it meets its net, or the user ends it. */
+async function routeFrom(
+  space: Space,
+  going: () => boolean,
+  start: Point,
+  net: string | null,
+  hasLayers: boolean,
+  show: () => Promise<void>,
+) {
+  let from = start;
+  const earlier: { from: Point; layer: number }[] = [];
+  while (going()) {
+    const sizes = await api.routeSizes(space.place, net, space.currentLayer);
+    if (!sizes) return;
+    let slantedFirst = false;
+    let via = false;
+    let back = false;
+    let changed = false;
+    const request = (to: Point): RouteRequest => ({
+      from,
+      to,
+      layer: space.currentLayer,
+      net,
+      width: sizes.width,
+      conflicts,
+      slantedFirst,
+      via: via ? sizes.via : null,
+    });
+    const prompt = () => {
+      const ending = via ? ", ending with a via" : "";
+      const keys = "Shift+R changes the mode, * the layer";
+      return `Interactive Routing ${net ?? "No Net"}: ${CONFLICTS[conflicts]}${ending} (${keys})`;
+    };
+    const again = (act: () => void) => () => {
+      act();
+      changed = true;
+      space.prompt.value = prompt();
+    };
+    const edit = (to: Point): Edit => ({ type: "route", request: request(to) });
+    const to = await live(space, prompt(), from, edit, {
+      hide: [],
+      electrical: true,
+      keys: {
+        Space: again(() => (slantedFirst = !slantedFirst)),
+        "Shift+R": again(() => {
+          conflicts = MODES[(MODES.indexOf(conflicts) + 1) % MODES.length];
+        }),
+        "*": again(() => (via = hasLayers && !via)),
+        Backspace: () => {
+          back = true;
+          space.cancelPick();
+        },
+      },
+      changed: () => {
+        const now = changed;
+        changed = false;
+        return now;
+      },
+    });
+    if (back) {
+      const last = earlier.pop();
+      if (!last) return;
+      await step(true);
+      from = last.from;
+      space.setLayer(last.layer);
+      await show();
+      continue;
+    }
+    if (!to) return;
+    const wanted = request(to);
+    const target = await api.routeStart(space.place, to);
+    const route = await api.route(space.place, wanted);
+    const end = route.points.at(-1);
+    if (!end || route.points.length < 2) continue;
+    await change(space, () => ({ type: "route", request: wanted }), false);
+    await show();
+    earlier.push({ from, layer: space.currentLayer });
+    from = end;
+    if (route.via) space.stepLayer(1, true);
+    // Done where it meets something of its own net.
+    else if (route.reached && net && target.net === net) return;
+  }
+}
+
 /** Asks for the points of an object one after another. */
 export async function placePath(
   space: Space,
@@ -546,6 +664,8 @@ async function dragObjects(space: Space, objects: number[], at: Point) {
 
 interface Live {
   hide: readonly number[];
+  /** Whether pads and tracks attract the pointer. */
+  electrical?: boolean;
   keys?: Record<string, () => void>;
   /** Whether something other than the pointer changed since the last time. */
   changed?: () => boolean;
@@ -557,7 +677,7 @@ async function live(
   prompt: string,
   start: Point,
   edit: (to: Point) => Edit,
-  { hide, keys, changed = () => false }: Live,
+  { hide, keys, electrical, changed = () => false }: Live,
 ): Promise<Point | null> {
   let shapes: Ghost | null = null;
   let shown = start;
@@ -575,6 +695,7 @@ async function live(
   attempt(load(start));
   return space.choose(prompt, {
     snap: true,
+    electrical,
     hide,
     keys,
     ghost: (at) => {

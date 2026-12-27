@@ -3,10 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use engine::copper::Outline;
 use engine::{
     Annotation, BomLine, Change, Clipboard, Condition, Document, Edit, Editor, FootprintLibraries,
-    Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project, Section, Violation, check, compile,
-    counterpart, wanted,
+    Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project, Request, Route, Section, Sizes,
+    Violation, check, compile, counterpart, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -191,6 +192,54 @@ pub fn check_rules(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Vio
         violation.path = Some(path.clone());
     }
     Ok(found.unwrap_or_default())
+}
+
+/// Finds a way for a track.
+#[tauri::command(async)]
+pub fn route(workspace: State<Workspace>, place: Place, request: Request) -> Result<Route> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].route(&request))
+}
+
+/// What a new track would start from.
+#[derive(Serialize)]
+pub struct RouteStart {
+    net: Option<String>,
+    /// The copper layers of what is there, or none if nothing is.
+    layers: Vec<i32>,
+}
+
+#[tauri::command(async)]
+pub fn route_start(workspace: State<Workspace>, place: Place, at: [f64; 2]) -> Result<RouteStart> {
+    let document = place.open(&workspace)?;
+    let page = &*document.pages[place.page];
+    let pieces = page.copper();
+    let point = Outline::line(vec![at], 0.0);
+    let here = pieces
+        .iter()
+        .filter(|p| p.outline.distance(&point, 1.0) <= 0.0);
+    let here: Vec<_> = here.collect();
+    // Pads and tracks count before poured copper, which has no anchors.
+    let found = here.iter().find(|p| !p.anchors.is_empty()).or(here.first());
+    let layers = found.map_or(0, |p| p.layers);
+    let on = (0..32).filter(|bit| layers >> bit & 1 == 1);
+    Ok(RouteStart {
+        net: found.and_then(|p| Some(page.nets.get(p.net? as usize)?.name.clone())),
+        layers: on.map(|bit| bit + 1).collect(),
+    })
+}
+
+/// What the rules prefer for new tracks and vias.
+#[tauri::command(async)]
+pub fn route_sizes(
+    workspace: State<Workspace>,
+    place: Place,
+    net: Option<String>,
+    layer: i32,
+) -> Result<Option<Sizes>> {
+    let document = place.open(&workspace)?;
+    let net = net.unwrap_or_default();
+    Ok(document.pages[place.page].sizes_for(&net, layer))
 }
 
 #[derive(Serialize)]

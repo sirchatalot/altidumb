@@ -178,6 +178,7 @@ export type Edit =
       /** Whether it goes to the other side of the board. */
       side?: boolean;
     }
+  | { type: "route"; request: RouteRequest }
   | { type: "annotate"; designators: [number, string][] }
   | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }
@@ -220,6 +221,33 @@ export interface Difference {
   change: Change;
   /** Why it can't be made. */
   problem: string | null;
+}
+
+/** What to do about things in a track's way. */
+export type Conflicts = "ignore" | "stop" | "walkAround";
+
+export interface ViaSize {
+  diameter: number;
+  hole: number;
+}
+
+/** A track to find: see crates/engine/src/board/route.rs. */
+export interface RouteRequest {
+  from: Point;
+  to: Point;
+  layer: number;
+  net: string | null;
+  width: number;
+  conflicts: Conflicts;
+  slantedFirst: boolean;
+  via: ViaSize | null;
+}
+
+export interface Route {
+  points: Point[];
+  reached: boolean;
+  /** Whether there is room for the via at its end. */
+  via: boolean;
 }
 
 /** Parts that are the same. */
@@ -280,6 +308,11 @@ export const api = {
   hierarchy: (paths: string[]) =>
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
   validate: (path: string) => invoke<Violation[]>("validate", { path }),
+  route: (place: Place, request: RouteRequest) => invoke<Route>("route", { place, request }),
+  routeStart: (place: Place, at: Point) =>
+    invoke<{ net: string | null; layers: number[] }>("route_start", { place, at }),
+  routeSizes: (place: Place, net: string | null, layer: number) =>
+    invoke<{ width: number; via: ViaSize } | null>("route_sizes", { place, net, layer }),
   checkRules: (path: string) => invoke<Violation[]>("check_rules", { path }),
   annotate: (path: string, how: Annotation) =>
     invoke<{ path: string; designators: [number, string][] }[]>("annotate", { path, how }),
