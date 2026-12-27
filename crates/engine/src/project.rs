@@ -110,6 +110,8 @@ pub struct Options {
     pub entry_names: bool,
     pub power_first: bool,
     pub number_local_nets: bool,
+    /// Whether nets with only one pin go to the board.
+    pub single_pin_nets: bool,
     pub annotation_order: Order,
     /// How to report each kind of violation, where the project says so.
     pub levels: BTreeMap<usize, Level>,
@@ -126,6 +128,7 @@ impl Default for Options {
             entry_names: true,
             power_first: false,
             number_local_nets: false,
+            single_pin_nets: false,
             annotation_order: Order::default(),
             levels: BTreeMap::new(),
             matrix: Matrix::default(),
@@ -162,6 +165,7 @@ impl Options {
             "allowsheetentrynetnames" => self.entry_names = on,
             "powerportnamestakepriority" => self.power_first = on,
             "appendsheetnumbertolocalnets" => self.number_local_nets = on,
+            "netlistsinglepinnets" => self.single_pin_nets = on,
             _ => {}
         }
     }

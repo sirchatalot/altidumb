@@ -1,0 +1,466 @@
+//! The copper of a board as plain geometry: what touches what, and how far apart things are.
+//!
+//! Every shape is a line or an area, made thicker by a radius. A track is a line, a round pad a
+//! point, a rounded rectangle a smaller rectangle. Everything is in mils.
+
+use std::collections::HashMap;
+
+pub type At = [f64; 2];
+
+/// Less than this apart counts as touching, because files round to 0.0001 mil.
+const TOUCH: f64 = 0.001;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outline {
+    pub points: Vec<At>,
+    /// Whether the points go around an area. Otherwise they are a line.
+    pub filled: bool,
+    pub holes: Vec<Vec<At>>,
+    pub radius: f64,
+}
+
+/// One piece of copper.
+#[derive(Debug, Clone)]
+pub struct Copper {
+    /// Its object number on the page.
+    pub object: u32,
+    pub net: Option<u32>,
+    /// A bit for each copper layer, from the top.
+    pub layers: u32,
+    pub outline: Outline,
+    /// Where connection lines can start: the middle of a pad, the ends of a track.
+    pub anchors: Vec<At>,
+    /// Left, bottom, right and top.
+    pub bounds: [f64; 4],
+}
+
+impl Outline {
+    pub fn line(points: Vec<At>, width: f64) -> Self {
+        Self {
+            points,
+            filled: false,
+            holes: Vec::new(),
+            radius: width / 2.0,
+        }
+    }
+
+    pub fn area(points: Vec<At>, holes: Vec<Vec<At>>) -> Self {
+        Self {
+            points,
+            filled: true,
+            holes,
+            radius: 0.0,
+        }
+    }
+
+    /// A turned rectangle with rounded corners.
+    pub fn rounded(center: At, size: At, degrees: f64, corner: f64) -> Self {
+        let corner = corner.clamp(0.0, size[0].min(size[1]) / 2.0);
+        let half = [size[0] / 2.0 - corner, size[1] / 2.0 - corner];
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let place = |x: f64, y: f64| [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos];
+        let [x, y] = half;
+        // Without a width or height it is a line or a point.
+        let (points, filled) = if x < 1e-6 && y < 1e-6 {
+            (vec![center], false)
+        } else if x < 1e-6 || y < 1e-6 {
+            (vec![place(-x, -y), place(x, y)], false)
+        } else {
+            let corners = [[-x, -y], [x, -y], [x, y], [-x, y]];
+            (corners.map(|[x, y]| place(x, y)).to_vec(), true)
+        };
+        Self {
+            points,
+            filled,
+            holes: Vec::new(),
+            radius: corner,
+        }
+    }
+
+    pub fn bounds(&self) -> [f64; 4] {
+        let r = self.radius;
+        let start = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        let points = self.points.iter();
+        points.fold(start, |b, p| {
+            [
+                b[0].min(p[0] - r),
+                b[1].min(p[1] - r),
+                b[2].max(p[0] + r),
+                b[3].max(p[1] + r),
+            ]
+        })
+    }
+
+    /// The sides of the outline and of its holes.
+    fn sides(&self) -> impl Iterator<Item = (At, At)> + '_ {
+        ring_sides(&self.points, self.filled)
+            .chain(self.holes.iter().flat_map(|h| ring_sides(h, true)))
+    }
+
+    /// Whether a point is on the area, not counting the radius.
+    fn covers(&self, at: At) -> bool {
+        self.filled && inside(&self.points, at) && !self.holes.iter().any(|h| inside(h, at))
+    }
+
+    /// How far apart two shapes are, and 0 if they touch. More than `limit` may be too much.
+    pub fn distance(&self, other: &Self, limit: f64) -> f64 {
+        self.distance_within(other, limit, self.bounds(), other.bounds())
+    }
+
+    /// The same, for shapes whose bounds are known.
+    fn distance_within(
+        &self,
+        other: &Self,
+        limit: f64,
+        own_bounds: [f64; 4],
+        other_bounds: [f64; 4],
+    ) -> f64 {
+        let reach = self.radius + other.radius;
+        let first = |o: &Self| o.points.first().copied();
+        if first(other).is_some_and(|p| self.covers(p))
+            || first(self).is_some_and(|p| other.covers(p))
+        {
+            return 0.0;
+        }
+        // Only sides near the other shape can matter.
+        let near = |bounds: [f64; 4], (a, b): &(At, At)| {
+            let margin = limit + reach;
+            a[0].max(b[0]) + margin >= bounds[0]
+                && a[0].min(b[0]) - margin <= bounds[2]
+                && a[1].max(b[1]) + margin >= bounds[1]
+                && a[1].min(b[1]) - margin <= bounds[3]
+        };
+        let others: Vec<_> = other.sides().filter(|s| near(own_bounds, s)).collect();
+        let mut least = f64::MAX;
+        for own in self.sides().filter(|s| near(other_bounds, s)) {
+            for side in &others {
+                least = least.min(between(own, *side));
+                if least <= reach {
+                    return 0.0;
+                }
+            }
+        }
+        (least - reach).max(0.0)
+    }
+}
+
+/// The sides of a ring, or of a line that isn't closed. A single point is a side without length.
+fn ring_sides(points: &[At], closed: bool) -> impl Iterator<Item = (At, At)> + '_ {
+    let sides = match points.len() {
+        count @ (0 | 1) => count,
+        count if closed => count,
+        count => count - 1,
+    };
+    (0..sides).map(move |i| (points[i], points[(i + 1) % points.len()]))
+}
+
+/// Whether a point is inside a ring, by counting the sides to its right.
+fn inside(ring: &[At], [x, y]: At) -> bool {
+    let mut is_inside = false;
+    let mut from = match ring.last() {
+        Some(last) => *last,
+        None => return false,
+    };
+    for &to in ring {
+        if (from[1] > y) != (to[1] > y) {
+            let cross = from[0] + (y - from[1]) / (to[1] - from[1]) * (to[0] - from[0]);
+            if x < cross {
+                is_inside = !is_inside;
+            }
+        }
+        from = to;
+    }
+    is_inside
+}
+
+/// The nearest point of a side to a point.
+pub fn nearest((a, b): (At, At), p: At) -> At {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length = dx * dx + dy * dy;
+    if length == 0.0 {
+        return a;
+    }
+    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0);
+    [a[0] + t * dx, a[1] + t * dy]
+}
+
+pub fn gap(a: At, b: At) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// How far apart two sides are.
+pub fn between(a: (At, At), b: (At, At)) -> f64 {
+    let turn = |p: At, q: At, r: At| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let (d1, d2) = (turn(a.0, a.1, b.0), turn(a.0, a.1, b.1));
+    let (d3, d4) = (turn(b.0, b.1, a.0), turn(b.0, b.1, a.1));
+    if d1 * d2 < 0.0 && d3 * d4 < 0.0 {
+        return 0.0;
+    }
+    let ends = [
+        gap(b.0, nearest(a, b.0)),
+        gap(b.1, nearest(a, b.1)),
+        gap(a.0, nearest(b, a.0)),
+        gap(a.1, nearest(b, a.1)),
+    ];
+    ends.into_iter().fold(f64::MAX, f64::min)
+}
+
+impl Copper {
+    pub fn new(
+        object: u32,
+        net: Option<u32>,
+        layers: u32,
+        outline: Outline,
+        anchors: Vec<At>,
+    ) -> Self {
+        Self {
+            object,
+            net,
+            layers,
+            bounds: outline.bounds(),
+            outline,
+            anchors,
+        }
+    }
+
+    /// How far apart two pieces are on a layer they share. `None` if there is no such layer, or
+    /// they are further apart than `limit`.
+    pub fn distance(&self, other: &Self, limit: f64) -> Option<f64> {
+        if self.layers & other.layers == 0 || !near(self.bounds, other.bounds, limit) {
+            return None;
+        }
+        let (own, its) = (&self.outline, &other.outline);
+        let distance = own.distance_within(its, limit, self.bounds, other.bounds);
+        (distance <= limit).then_some(distance)
+    }
+
+    pub fn touches(&self, other: &Self) -> bool {
+        self.distance(other, TOUCH).is_some()
+    }
+}
+
+fn near(a: [f64; 4], b: [f64; 4], limit: f64) -> bool {
+    a[0] - limit <= b[2] && b[0] - limit <= a[2] && a[1] - limit <= b[3] && b[1] - limit <= a[3]
+}
+
+/// Finds the pieces near a place without looking at all of them.
+pub struct Index {
+    cell: f64,
+    cells: HashMap<(i32, i32), Vec<u32>>,
+    /// Pieces that are in very many cells, such as poured copper.
+    big: Vec<u32>,
+}
+
+impl Index {
+    pub fn new(pieces: &[Copper]) -> Self {
+        let mut index = Self {
+            cell: 100.0,
+            cells: HashMap::new(),
+            big: Vec::new(),
+        };
+        for (i, piece) in pieces.iter().enumerate() {
+            index.add(i as u32, piece.bounds);
+        }
+        index
+    }
+
+    fn cells(&self, b: [f64; 4]) -> [i32; 4] {
+        b.map(|v| (v / self.cell).floor() as i32)
+    }
+
+    fn add(&mut self, piece: u32, bounds: [f64; 4]) {
+        let [left, bottom, right, top] = self.cells(bounds);
+        let count = i64::from(right - left + 1) * i64::from(top - bottom + 1);
+        if count > 400 {
+            self.big.push(piece);
+            return;
+        }
+        for x in left..=right {
+            for y in bottom..=top {
+                self.cells.entry((x, y)).or_default().push(piece);
+            }
+        }
+    }
+
+    /// Everything that may be within `limit` of some bounds, each once and in order.
+    pub fn near(&self, bounds: [f64; 4], limit: f64, found: &mut Vec<u32>) {
+        let grown = [
+            bounds[0] - limit,
+            bounds[1] - limit,
+            bounds[2] + limit,
+            bounds[3] + limit,
+        ];
+        let [left, bottom, right, top] = self.cells(grown);
+        found.clear();
+        found.extend(&self.big);
+        let count = i64::from(right - left + 1) * i64::from(top - bottom + 1);
+        if count > self.cells.len() as i64 {
+            let within =
+                |(x, y): &(i32, i32)| (left..=right).contains(x) && (bottom..=top).contains(y);
+            let cells = self.cells.iter().filter(|(at, _)| within(at));
+            found.extend(cells.flat_map(|(_, pieces)| pieces));
+        } else {
+            for x in left..=right {
+                for y in bottom..=top {
+                    found.extend(self.cells.get(&(x, y)).into_iter().flatten());
+                }
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+    }
+}
+
+/// Which pieces of each net are connected: a number for each piece, the same for those that are.
+pub fn groups(pieces: &[Copper], index: &Index) -> Vec<usize> {
+    let mut groups = crate::nets::Groups((0..pieces.len()).collect());
+    let mut close = Vec::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        if piece.net.is_none() {
+            continue;
+        }
+        index.near(piece.bounds, TOUCH, &mut close);
+        for &j in close.iter().take_while(|j| (**j as usize) < i) {
+            let other = &pieces[j as usize];
+            if other.net == piece.net
+                && groups.root(i) != groups.root(j as usize)
+                && piece.touches(other)
+            {
+                groups.join(i, j as usize);
+            }
+        }
+    }
+    (0..pieces.len()).map(|i| groups.root(i)).collect()
+}
+
+/// A connection that isn't routed yet, as a line between two pieces of a net.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Missing {
+    pub net: u32,
+    pub from: At,
+    pub to: At,
+}
+
+/// The shortest set of lines that would connect every net.
+pub fn missing(pieces: &[Copper], groups: &[usize]) -> Vec<Missing> {
+    let mut nets: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        if let Some(net) = piece.net {
+            nets.entry(net).or_default().push(i);
+        }
+    }
+    let mut nets: Vec<_> = nets.into_iter().collect();
+    nets.sort_unstable_by_key(|(net, _)| *net);
+    let mut found = Vec::new();
+    for (net, own) in nets {
+        let first = groups[own[0]];
+        if own.iter().all(|&i| groups[i] == first) {
+            continue;
+        }
+        let anchors = own
+            .iter()
+            .flat_map(|&i| pieces[i].anchors.iter().map(move |a| (*a, groups[i])));
+        let anchors: Vec<(At, usize)> = anchors.collect();
+        if let Some(lines) = tree(&anchors) {
+            found.extend(
+                lines
+                    .into_iter()
+                    .map(|(from, to)| Missing { net, from, to }),
+            );
+        }
+    }
+    found
+}
+
+/// Grows a tree from one group of points, always taking in the nearest group that is left.
+fn tree(anchors: &[(At, usize)]) -> Option<Vec<(At, At)>> {
+    let mut lines = Vec::new();
+    // For each point outside the tree, the nearest one inside, and how far that is.
+    let mut best = vec![(f64::MAX, [0.0; 2]); anchors.len()];
+    let mut done = vec![false; anchors.len()];
+    let mut joining = anchors.first()?.1;
+    loop {
+        for i in 0..anchors.len() {
+            if anchors[i].1 != joining || done[i] {
+                continue;
+            }
+            done[i] = true;
+            let from = anchors[i].0;
+            for (j, (at, group)) in anchors.iter().enumerate() {
+                if !done[j] && *group != joining {
+                    let distance = gap(from, *at);
+                    if distance < best[j].0 {
+                        best[j] = (distance, from);
+                    }
+                }
+            }
+        }
+        let left = (0..anchors.len()).filter(|&i| !done[i]);
+        let Some(next) = left.min_by(|&a, &b| best[a].0.total_cmp(&best[b].0)) else {
+            return Some(lines);
+        };
+        lines.push((best[next].1, anchors[next].0));
+        joining = anchors[next].1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(net: u32, from: At, to: At) -> Copper {
+        Copper::new(
+            0,
+            Some(net),
+            1,
+            Outline::line(vec![from, to], 10.0),
+            vec![from, to],
+        )
+    }
+
+    #[test]
+    fn distances_go_from_edge_to_edge() {
+        let a = Outline::line(vec![[0.0, 0.0], [100.0, 0.0]], 10.0);
+        let b = Outline::line(vec![[0.0, 30.0], [100.0, 30.0]], 20.0);
+        assert!((a.distance(&b, 100.0) - 15.0).abs() < 1e-9);
+        let crossing = Outline::line(vec![[50.0, -50.0], [50.0, 50.0]], 1.0);
+        assert_eq!(a.distance(&crossing, 100.0), 0.0);
+        // A pad of 40 by 20, turned upright, and one with round ends.
+        let pad = Outline::rounded([0.0, 50.0], [40.0, 20.0], 90.0, 0.0);
+        assert!((a.distance(&pad, 100.0) - 25.0).abs() < 1e-9);
+        let round = Outline::rounded([0.0, 50.0], [40.0, 40.0], 0.0, 20.0);
+        assert!((a.distance(&round, 100.0) - 25.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn areas_have_holes() {
+        let square = |r: f64| vec![[-r, -r], [r, -r], [r, r], [-r, r]];
+        let ring = Outline::area(square(100.0), vec![square(50.0)]);
+        let dot = |x: f64| Outline::rounded([x, 0.0], [20.0, 20.0], 0.0, 10.0);
+        assert_eq!(ring.distance(&dot(75.0), 100.0), 0.0);
+        assert!((ring.distance(&dot(0.0), 100.0) - 40.0).abs() < 1e-9);
+        assert!((ring.distance(&dot(130.0), 100.0) - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn missing_lines_are_the_shortest() {
+        let pieces = [
+            track(0, [0.0, 0.0], [100.0, 0.0]),
+            track(0, [100.0, 0.0], [100.0, 100.0]),
+            track(0, [300.0, 100.0], [400.0, 100.0]),
+            track(0, [350.0, 400.0], [400.0, 400.0]),
+            track(1, [0.0, 50.0], [50.0, 50.0]),
+        ];
+        let groups = groups(&pieces, &Index::new(&pieces));
+        assert_eq!(groups[0], groups[1]);
+        let found = missing(&pieces, &groups);
+        let lines: Vec<_> = found.iter().map(|m| (m.from, m.to)).collect();
+        assert_eq!(
+            lines,
+            [
+                ([100.0, 100.0], [300.0, 100.0]),
+                ([400.0, 100.0], [400.0, 400.0])
+            ]
+        );
+    }
+}

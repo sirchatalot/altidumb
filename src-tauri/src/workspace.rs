@@ -101,6 +101,11 @@ impl Workspace {
         Ok(editor.map(|editor| work(&lock(&editor))))
     }
 
+    /// The files that have been read.
+    pub fn open_paths(&self) -> Vec<PathBuf> {
+        lock(&self.files).keys().cloned().collect()
+    }
+
     pub fn clipboard(&self) -> Clipboard {
         lock(&self.clipboard).clone()
     }

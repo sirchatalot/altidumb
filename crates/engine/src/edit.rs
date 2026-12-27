@@ -25,6 +25,8 @@ pub enum Fault {
     Field(String),
     #[error("this needs a different number of points")]
     Points,
+    #[error("no library has the footprint for {0}")]
+    NoFootprint(String),
     #[error("objects can't be added or removed here, because {0} isn't understood")]
     PinStream(String),
     #[error("there is already a component called {0}")]
@@ -55,6 +57,10 @@ pub enum Edit {
         record: Option<u32>,
         key: String,
         value: FieldValue,
+    },
+    /// Brings a board in line with its schematic. The footprints it needs are chosen beforehand.
+    Synchronize {
+        changes: Vec<crate::pcb::Change>,
     },
     /// Gives parts on a sheet other designators.
     Annotate {
@@ -129,6 +135,7 @@ impl Edit {
         match self {
             Self::Set { .. } => "Change Properties",
             Self::Annotate { .. } => "Annotate",
+            Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Reshape { .. } => "Reshape",
             Self::Delete { .. } => "Delete",
@@ -219,6 +226,8 @@ pub struct Clipboard {
     pub(crate) groups: Vec<crate::sheet::Group>,
     /// Objects of a board, and the names of their nets.
     pub(crate) things: Vec<(crate::pcb::Thing, Option<String>)>,
+    /// Footprints for the changes of a board that need one.
+    pub(crate) footprints: Vec<Option<crate::pcb::LibraryFootprint>>,
     /// The library part to place, which is chosen and not copied.
     pub(crate) part: Option<crate::sheet::LibraryPart>,
     /// A whole component: the kind of library it is from, its name and its streams.
@@ -226,6 +235,14 @@ pub struct Clipboard {
 }
 
 impl Clipboard {
+    /// The footprints for changes of a board, in the order of those that need one.
+    pub fn with_footprints(footprints: Vec<Option<crate::pcb::LibraryFootprint>>) -> Self {
+        Self {
+            footprints,
+            ..Self::default()
+        }
+    }
+
     /// The same, with the library part of another.
     pub fn with_part_of(mut self, other: &Self) -> Self {
         self.part.clone_from(&other.part);
@@ -279,6 +296,14 @@ impl Editor {
         let mut editor = Self::open(path, bytes)?.ok_or(Fault::ReadOnly)?;
         (editor.is_new, editor.saved) = (true, None);
         Ok(editor)
+    }
+
+    /// Lists how a board differs from what its schematic wants.
+    pub fn compare_with(&self, wanted: &[crate::pcb::Wanted]) -> Result<Vec<crate::pcb::Change>> {
+        if self.library.kind() != Kind::Board {
+            return Err(Fault::ReadOnly.into());
+        }
+        Ok(crate::pcb::Board::new(&self.package).compare(wanted)?)
     }
 
     pub fn is_new(&self) -> bool {

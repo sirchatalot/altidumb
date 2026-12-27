@@ -138,18 +138,34 @@ impl IntegratedLibrary {
     /// [`schematic_libraries`](Self::schematic_libraries). Those that can't be read are left out,
     /// as they are there.
     pub fn schematic_sources(bytes: Vec<u8>) -> Result<Vec<Vec<u8>>> {
+        let is_good = |source: &[u8]| sch::Library::from_bytes(source.to_vec()).is_ok();
+        Self::sources(bytes, SCHLIB_STORAGE, is_good)
+    }
+
+    /// The same for `.PcbLib` files.
+    pub fn footprint_sources(bytes: Vec<u8>) -> Result<Vec<Vec<u8>>> {
+        let is_good = |source: &[u8]| pcb::Library::from_bytes(source.to_vec()).is_ok();
+        Self::sources(bytes, PCBLIB_STORAGE, is_good)
+    }
+
+    fn sources(
+        bytes: Vec<u8>,
+        storage: &str,
+        is_good: impl Fn(&[u8]) -> bool,
+    ) -> Result<Vec<Vec<u8>>> {
         let mut cf = CompoundFile::open(bytes)?;
-        if !cf.is_storage(SCHLIB_STORAGE) {
+        if !cf.is_storage(storage) {
             return Ok(Vec::new());
         }
+        let extension = storage.to_ascii_lowercase();
         let mut sources = Vec::new();
-        for entry in cf.list_children(SCHLIB_STORAGE)? {
-            if !entry.is_stream || !entry.name.to_ascii_lowercase().ends_with("schlib") {
+        for entry in cf.list_children(storage)? {
+            if !entry.is_stream || !entry.name.to_ascii_lowercase().ends_with(&extension) {
                 continue;
             }
-            let packed = cf.read_stream(format!("{SCHLIB_STORAGE}/{}", entry.name))?;
+            let packed = cf.read_stream(format!("{storage}/{}", entry.name))?;
             if let Ok(source) = decompress_library_bytes(&packed)
-                && sch::Library::from_bytes(source.clone()).is_ok()
+                && is_good(&source)
             {
                 sources.push(source);
             }

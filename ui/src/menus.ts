@@ -316,7 +316,7 @@ const placeSymbol = menu(
 
 const designSheet = menu(
   "&Design",
-  item("&Update PCB Document"),
+  item("&Update PCB Document", "design.updateBoard"),
   item("&Make Schematic Library"),
   "-",
   menu("&Rename/Move Files"),
@@ -329,7 +329,7 @@ const designSheet = menu(
 const designBoard = menu(
   "&Design",
   item("&Update Schematics"),
-  item("&Import Changes..."),
+  item("&Import Changes...", "design.updateBoard"),
   "-",
   item("&Rules..."),
   item("Rule &Wizard..."),
@@ -528,7 +528,7 @@ export const popups = (editor: "sch" | "pcb"): Record<string, Entry[]> => ({
           item("&10 Mil", "grid.10"),
           item("0.1&00 mm", "grid.100um"),
         ],
-        N: [item("&Show Connections"), item("&Hide Connections")],
+        N: [item("&Show Connections", "connections.show"), item("&Hide Connections", "connections.hide")],
       }
     : {}),
 });

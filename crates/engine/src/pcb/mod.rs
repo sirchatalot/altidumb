@@ -8,6 +8,8 @@
 mod compare;
 mod outline;
 mod place;
+mod source;
+mod sync;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -19,9 +21,13 @@ use crate::layers;
 use crate::library::Outcomes;
 use crate::symbol::{Motion, unique_id};
 
+pub use source::{FootprintLibraries, LibraryFootprint};
+pub use sync::{Change, Target, Wanted, wanted};
+
 /// Kinds that aren't drawn objects, for telling records apart.
 pub(crate) const COMPONENT: u8 = 100;
 pub(crate) const POLYGON: u8 = 101;
+const NET_KIND: u8 = 102;
 
 /// Where an object says what it belongs to.
 const NET: usize = 3;
@@ -90,6 +96,7 @@ fn kind_named(name: &str) -> Option<u8> {
         "REGION" | "POLYREGION" => kind::REGION,
         "COMPONENTBODY" => kind::BODY,
         "COMPONENT" => COMPONENT,
+        "NET" => NET_KIND,
         _ => return None,
     })
 }
@@ -115,6 +122,14 @@ pub(crate) struct Thing {
 }
 
 impl Thing {
+    fn of_library(object: &footprint::Object) -> Self {
+        Self {
+            shape: object.shape.clone(),
+            twin: None,
+            text: object.text.clone(),
+        }
+    }
+
     pub fn apply(&mut self, motion: Motion) {
         self.shape.apply(motion);
         if !matches!(motion, Motion::Move { .. }) {
@@ -216,15 +231,26 @@ impl<'a> Board<'a> {
 
     // Objects.
 
-    pub fn thing(&mut self, Id(kind, at): Id) -> Outcomes<Thing> {
+    pub fn thing(&mut self, id: Id) -> Outcomes<Thing> {
+        let mut thing = self.thing_without_text(id)?;
+        if id.0 == kind::TEXT {
+            thing.text = self.text(&thing.shape);
+        }
+        Ok(thing)
+    }
+
+    fn thing_without_text(&mut self, Id(kind, at): Id) -> Outcomes<Thing> {
         let record = |list: &mut Records| list.items.get(at).cloned().ok_or(Fault::Missing);
         let shape = Shape(record(self.list(storage(kind))?)?);
         let twin = match twin(kind).filter(|t| self.has(t)) {
             Some(twin) => Some(Shape(record(self.list(twin)?)?)),
             None => None,
         };
-        let text = (kind == kind::TEXT).then(|| self.text(&shape)).flatten();
-        Ok(Thing { shape, twin, text })
+        Ok(Thing {
+            shape,
+            twin,
+            text: None,
+        })
     }
 
     fn put_thing(&mut self, Id(kind, at): Id, thing: Thing) -> Outcomes<()> {
@@ -244,7 +270,7 @@ impl<'a> Board<'a> {
     }
 
     fn change_thing(&mut self, id: Id, change: impl FnOnce(&mut Thing)) -> Outcomes<()> {
-        let mut thing = self.thing(id)?;
+        let mut thing = self.thing_without_text(id)?;
         change(&mut thing);
         self.put_thing(id, thing)
     }
@@ -279,7 +305,7 @@ impl<'a> Board<'a> {
                 found.insert(id);
                 continue;
             }
-            let shape = self.thing(id)?.shape;
+            let shape = self.thing_without_text(id)?.shape;
             let component = link(&shape, IN_COMPONENT).filter(|_| id.0 != kind::TEXT);
             if let Some(polygon) = link(&shape, IN_POLYGON) {
                 found.insert(Id(POLYGON, polygon));
@@ -665,6 +691,11 @@ impl<'a> Board<'a> {
         for &at in gone {
             names.insert(self.designator(at)?);
         }
+        self.leave_class("1", &names)
+    }
+
+    /// Takes names out of the classes of a kind: `0` for nets, `1` for components.
+    fn leave_class(&mut self, kind: &str, names: &BTreeSet<String>) -> Outcomes<()> {
         if !self.has("Classes6") {
             return Ok(());
         }
@@ -672,7 +703,7 @@ impl<'a> Board<'a> {
             let Some(mut fields) = record.params() else {
                 continue;
             };
-            if fields.get("KIND").as_deref() != Some("1") {
+            if fields.get("KIND").as_deref() != Some(kind) {
                 continue;
             }
             let members: Vec<_> = (0..).map_while(|n| fields.get(&format!("M{n}"))).collect();

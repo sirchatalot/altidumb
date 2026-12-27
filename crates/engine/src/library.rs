@@ -137,7 +137,30 @@ fn storage_name(name: &str) -> String {
     name.chars().map(allowed).take(LONGEST).collect()
 }
 
-fn streams_of(package: &Package, storage: &str) -> Streams {
+/// The components of a library, in its order, with the storages they are in.
+pub(crate) fn entries<F: Format>(package: &Package) -> Result<Vec<Entry>> {
+    let streams = &package.contents().streams;
+    let storages = &package.contents().storages;
+    let keys = streams
+        .get(KEYS)
+        .map(|s| F::read_keys(s))
+        .unwrap_or_default();
+    let find = |name: &str| {
+        let listed = keys.iter().find(|(n, _)| n == name).map(|(_, s)| s.clone());
+        // A name ending in a space loses it in the list, but not in the storage's name.
+        let exists = &|s: &String| storages.contains_key(&format!("/{s}"));
+        listed
+            .filter(exists)
+            .or_else(|| Some(storage_name(name)).filter(exists))
+    };
+    let entries = F::names(package)?.into_iter().filter_map(|name| {
+        let storage = find(&name)?;
+        Some(Entry { name, storage })
+    });
+    Ok(entries.collect())
+}
+
+pub(crate) fn streams_of(package: &Package, storage: &str) -> Streams {
     let inside = format!("/{storage}/");
     let streams = package.contents().streams.iter();
     streams
@@ -382,27 +405,7 @@ impl<F: Format> Editable for Library<F> {
     }
 
     fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
-        let streams = &package.contents().streams;
-        let storages = &package.contents().storages;
-        let keys = streams
-            .get(KEYS)
-            .map(|s| F::read_keys(s))
-            .unwrap_or_default();
-        let find = |name: &str| {
-            let listed = keys.iter().find(|(n, _)| n == name).map(|(_, s)| s.clone());
-            // A name ending in a space loses it in the list, but not in the storage's name.
-            let exists = &|s: &String| storages.contains_key(&format!("/{s}"));
-            listed
-                .filter(exists)
-                .or_else(|| Some(storage_name(name)).filter(exists))
-        };
-        self.entries = F::names(package)?
-            .into_iter()
-            .filter_map(|name| {
-                let storage = find(&name)?;
-                Some(Entry { name, storage })
-            })
-            .collect();
+        self.entries = entries::<F>(package)?;
         for path in touched {
             let mut parts = path.trim_start_matches('/').split('/');
             self.built.remove(parts.next().unwrap_or_default());

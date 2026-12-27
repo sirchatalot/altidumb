@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::{
-    Annotation, BomLine, Condition, Document, Edit, Editor, Kind, LayerInfo, Netlist, Outcome,
-    Page, Preview, Project, Section, Violation, check, compile, counterpart,
+    Annotation, BomLine, Change, Clipboard, Condition, Document, Edit, Editor, FootprintLibraries,
+    Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project, Section, Violation, check, compile,
+    counterpart, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -109,6 +110,69 @@ pub fn similar(
 ) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].similar(object, &conditions))
+}
+
+#[derive(Serialize)]
+pub struct Difference {
+    change: Change,
+    /// Why it can't be made.
+    problem: Option<String>,
+}
+
+/// The libraries that a project's footprints can come from: its own, those that are open, and
+/// those beside it.
+fn footprints(workspace: &Workspace, project: &Project) -> FootprintLibraries {
+    let own = project.documents.iter().filter(|d| d.exists);
+    let own = own.map(|d| d.path.clone());
+    let beside = project
+        .path
+        .parent()
+        .and_then(|f| std::fs::read_dir(f).ok());
+    let beside = beside.into_iter().flatten();
+    let beside = beside.filter_map(|entry| Some(entry.ok()?.path()));
+    FootprintLibraries::new(own.chain(workspace.open_paths()).chain(beside))
+}
+
+/// Lists what would have to change on a board to match the project's schematic.
+#[tauri::command(async)]
+pub fn compare_board(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    board: PathBuf,
+) -> Result<Vec<Difference>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let wanted = wanted(&project.options, &netlist);
+    let changes = workspace.ask(&board, |editor| editor.compare_with(&wanted));
+    let changes = changes.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
+    let mut libraries = footprints(&workspace, &project);
+    let differences = changes.into_iter().map(|change| {
+        let problem = change.footprint().and_then(|(name, library)| match name {
+            "" => Some("The schematic gives no footprint".to_owned()),
+            _ if libraries.find(name, library).is_some() => None,
+            _ => Some(format!("Footprint not found: {name}")),
+        });
+        Difference { change, problem }
+    });
+    Ok(differences.collect())
+}
+
+/// Makes some of those changes, as one step.
+#[tauri::command(async)]
+pub fn update_board(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    board: PathBuf,
+    changes: Vec<Change>,
+) -> Result<Changed> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    let mut libraries = footprints(&workspace, &project);
+    let needed = changes.iter().filter_map(Change::footprint);
+    let found = needed.map(|(name, library)| libraries.find(name, library));
+    let clipboard = Clipboard::with_footprints(found.collect());
+    let edit = Edit::Synchronize { changes };
+    let outcome = workspace.edit(&board, |editor| editor.apply(0, &edit, &clipboard));
+    let outcome = outcome.map_err(text)?.ok_or(READ_ONLY)?;
+    changed(workspace, board, outcome)
 }
 
 /// Lists what a project's rules don't allow.

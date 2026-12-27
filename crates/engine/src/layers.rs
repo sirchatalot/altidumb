@@ -26,6 +26,8 @@ pub const VIA_HOLES: i32 = 82;
 /// copper above them.
 pub const LABELS: i32 = 83;
 pub const BOTTOM_LABELS: i32 = 84;
+/// Lines for connections that aren't routed yet.
+pub const CONNECTIONS: i32 = 85;
 const HIGH_MECHANICAL: i32 = 1000;
 
 /// Turns a layer id of the newer format into ours.
@@ -92,6 +94,7 @@ fn default_name(layer: i32) -> String {
         VIA_HOLES => "Via Holes".into(),
         LABELS | BOTTOM_LABELS => "Pad Labels".into(),
         BOARD => "Board Area".into(),
+        CONNECTIONS => "Connection Lines".into(),
         _ => format!("Mechanical {}", layer - HIGH_MECHANICAL),
     }
 }
@@ -111,6 +114,8 @@ pub fn color(layer: i32) -> [u8; 3] {
     match layer {
         BOARD => [0; 3],
         LABELS | BOTTOM_LABELS => [255; 3],
+        // The color Altium gives new nets.
+        CONNECTIONS => [158, 161, 117],
         _ => {
             // High mechanical layers repeat the colors of the first ones.
             let like = if layer > HIGH_MECHANICAL {
@@ -168,6 +173,12 @@ pub struct BoardLayers {
 }
 
 impl BoardLayers {
+    /// The internal planes in use, counting from 1.
+    pub fn planes(&self) -> impl Iterator<Item = i32> {
+        let used = self.enabled.iter().filter(|l| (39..=54).contains(*l));
+        used.map(|l| l - 38)
+    }
+
     /// Whether a layer is in use.
     pub fn has(&self, layer: i32) -> bool {
         self.enabled.contains(&layer) || matches!(layer, 33..=38 | 56 | MULTI)
@@ -267,7 +278,7 @@ impl BoardLayers {
             BOTTOM_PASTE,
             TOP_SOLDER,
         ];
-        let more = [BOTTOM_SOLDER, 56, MULTI, PAD_HOLES, VIA_HOLES];
+        let more = [BOTTOM_SOLDER, 56, MULTI, PAD_HOLES, VIA_HOLES, CONNECTIONS];
         let mut ids: Vec<_> = [&drawn[..], &self.enabled[..], &always[..], &more[..]].concat();
         ids.sort_unstable();
         ids.dedup();

@@ -101,6 +101,7 @@ impl BoardFile {
                 }
                 board.add(things)?
             }
+            Edit::Synchronize { changes } => board.synchronize(changes, &clipboard.footprints)?,
             _ => return Err(Fault::ReadOnly),
         })
     }

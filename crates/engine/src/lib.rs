@@ -6,6 +6,7 @@ mod board_file;
 mod bom;
 mod check;
 mod compile;
+pub mod copper;
 mod cross_probe;
 mod document;
 mod edit;
@@ -35,6 +36,7 @@ pub use document::{
     Condition, Document, Kind, LayerGroup, LayerInfo, Net, Object, Page, PageContent, Zone,
 };
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
+pub use pcb::{Change, FootprintLibraries, Target, Wanted, wanted};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use properties::{Field, Row, Section, Value};
 pub use schematic::Sheet;

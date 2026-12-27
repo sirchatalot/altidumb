@@ -121,6 +121,13 @@ pub struct Sheet {
 }
 
 impl Sheet {
+    pub(crate) fn component(&self, object: u32) -> Option<&Component> {
+        match *self.items.get(object as usize)? {
+            SchItem::Component(i) => self.document.components.get(i),
+            _ => None,
+        }
+    }
+
     /// Its parts by object number.
     pub(crate) fn components(&self) -> impl Iterator<Item = (u32, &Component)> {
         let items = self.items.iter().enumerate();

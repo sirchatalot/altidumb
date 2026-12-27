@@ -331,12 +331,16 @@ saved-file checks.
   side, changed and deleted. Tested on every kind of sample board; each edit undoes exactly.
 - **Compared with Altium:** components moved by us onto another placement of the same footprint
   match Altium's records there for 99% of pads, 98% of tracks, and all vias and arcs.
-- **Next:** the Engineering Change Order. Boards keep a designator and a comment text for each
-  component: comment first in older files, designator first in those that have `KEEPOUT` fields.
-  Nets with a single pin aren't on the board. New components need their 3D models copied from
-  `/Library/Models` to `/Models`.
-- **Not yet:** angles between quarter turns, layer stack, board shape, copying components, and
-  swapping paired mechanical layers when flipping.
+- **Sync:** Design, Update PCB Document compares the schematic with the board and lists the
+  differences as an Engineering Change Order. After making them, all four sample boards match their
+  schematics, and undoing gives the original bytes. An empty board fills with up to 217 components
+  in 0.2 s. Footprints placed from the sample libraries match Altium's records for 94% to 100% of
+  pads, vias, tracks and arcs.
+- **Connection lines:** drawn for whatever isn't routed. The finished sample boards have none, and
+  one that was given up half way has 411.
+- **Not yet:** updating the schematic from the board, component classes and rooms from sheets,
+  angles between quarter turns, layer stack, board shape, copying components, and swapping paired
+  mechanical layers when flipping.
 
 #### Routing
 

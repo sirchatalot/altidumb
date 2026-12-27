@@ -13,6 +13,7 @@ use altium::{
 use scene::{Color, Font, NO_OBJECT, Painter, Point, Scene, Shape};
 
 use crate::compile::natural;
+use crate::copper::{self, Copper, Outline};
 use crate::document::{PageContent, Zone};
 use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
@@ -103,6 +104,14 @@ pub(crate) fn board_page(
     let datum = document.board_origin();
     let metric = document.display_unit() == Some(0);
     let nets: Vec<_> = document.nets.iter().map(|n| n.name.clone()).collect();
+    let planes = info.planes().filter_map(|plane| {
+        let key = format!("PLANE{plane}NETNAME");
+        let fields = document.board_parameters.as_ref()?;
+        let name = &fields.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key))?.1;
+        let net = nets.iter().position(|n| n.eq_ignore_ascii_case(name))?;
+        u32::try_from(net).ok()
+    });
+    let planes = planes.collect();
     let parts = Parts {
         components: document.components,
         tracks: document.tracks,
@@ -118,6 +127,7 @@ pub(crate) fn board_page(
     let mut builder = Builder::new(name, parts, expansions, &outline);
     builder.own = own.into();
     builder.own_nets = own_nets;
+    builder.planes = planes;
     let page = builder.page(info, &nets, datum, metric);
     (page, diagnostics)
 }
@@ -285,6 +295,8 @@ struct Builder {
     /// On a board, how many objects of each kind are its own.
     own: HashMap<u8, usize>,
     own_nets: usize,
+    /// The nets of internal planes.
+    planes: Vec<u32>,
 }
 
 impl Builder {
@@ -302,6 +314,7 @@ impl Builder {
             footprint: None,
             own: HashMap::new(),
             own_nets: 0,
+            planes: Vec::new(),
         }
     }
 
@@ -477,7 +490,25 @@ impl Builder {
                 self.draw_text(text, &content, object);
             }
         }
+        self.number_records();
+        self.draw_connections(&parts);
         self.finish(parts, info, nets, datum, metric)
+    }
+
+    /// Draws lines for the connections that aren't routed yet.
+    fn draw_connections(&mut self, parts: &Parts) {
+        if self.footprint.is_some() {
+            return;
+        }
+        let pieces = copper_of(parts, &self.items, &self.objects);
+        let mut groups = copper::groups(&pieces, &copper::Index::new(&pieces));
+        join_planes(&pieces, &mut groups, &self.planes);
+        let color = opaque(layers::color(layers::CONNECTIONS));
+        let painter = self.line(layers::CONNECTIONS, NO_OBJECT);
+        let point = |at: copper::At| at.map(|v| v as f32);
+        for line in copper::missing(&pieces, &groups) {
+            painter.draw_line(point(line.from), point(line.to), 0.5, color);
+        }
     }
 
     fn draw_board_area(&mut self) {
@@ -920,14 +951,13 @@ impl Builder {
     }
 
     fn finish(
-        mut self,
+        self,
         parts: Parts,
         info: BoardLayers,
         nets: &[String],
         datum: CoordPoint,
         metric: bool,
     ) -> Page {
-        self.number_records();
         let mut drawn: BTreeMap<i32, Vec<Shape>> = BTreeMap::new();
         for (layer, painter) in self.areas.into_iter().chain(self.lines) {
             drawn
@@ -997,6 +1027,149 @@ impl Builder {
                 info,
                 footprint: self.footprint.clone(),
             }),
+        }
+    }
+}
+
+/// The copper of a board, for finding out what is connected.
+fn copper_of(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
+    let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let on = |layer: i32| match layer {
+        layers::TOP..=layers::BOTTOM => 1u32 << (layer - layers::TOP),
+        _ => 0,
+    };
+    let mut pieces = Vec::new();
+    for (number, (item, object)) in items.iter().zip(objects).enumerate() {
+        // Boards inside a panel are finished, and their nets are their own.
+        if object.record.is_none() {
+            continue;
+        }
+        let mut add = |layers: u32, outline: Outline, anchors: Vec<copper::At>| {
+            if layers != 0 && !outline.points.is_empty() {
+                let number = number as u32;
+                pieces.push(Copper::new(number, object.net, layers, outline, anchors));
+            }
+        };
+        match *item {
+            Item::Track(i) => {
+                let track = &parts.tracks[i];
+                let ends = vec![at(track.start), at(track.end)];
+                if !track.is_keepout {
+                    let outline = Outline::line(ends.clone(), track.width.to_mils());
+                    add(
+                        on(layers::of_object(track.layer, track.layer_v7)),
+                        outline,
+                        ends,
+                    );
+                }
+            }
+            Item::Arc(i) => {
+                let arc = &parts.arcs[i];
+                let points = arc_points(
+                    mils(arc.center),
+                    arc.radius.to_mils(),
+                    arc.start_angle,
+                    arc.end_angle,
+                );
+                let points: Vec<_> = points.into_iter().map(|p| p.map(f64::from)).collect();
+                let ends = points.first().into_iter().chain(points.last());
+                let ends = ends.copied().collect();
+                if !arc.is_keepout {
+                    let outline = Outline::line(points, arc.width.to_mils());
+                    add(
+                        on(layers::of_object(arc.layer, arc.layer_v7)),
+                        outline,
+                        ends,
+                    );
+                }
+            }
+            Item::Via(i) => {
+                let via = &parts.vias[i];
+                let (from, to) = (via.start_layer.max(1), via.end_layer.min(layers::BOTTOM));
+                let layers = (from..=to).map(on).fold(0, |a, b| a | b);
+                let size = via.diameter.to_mils();
+                let center = at(via.location);
+                let outline = Outline::rounded(center, [size; 2], 0.0, size / 2.0);
+                add(layers, outline, vec![center]);
+            }
+            Item::Pad(i) => {
+                let pad = &parts.pads[i];
+                let sides = if pad.layer != layers::MULTI {
+                    vec![(on(pad.layer), pad.size_top, pad.shape_top, 0)]
+                } else if pad.mode == 0 {
+                    vec![(u32::MAX, pad.size_top, pad.shape_top, 0)]
+                } else {
+                    let (top, bottom) = (on(layers::TOP), on(layers::BOTTOM));
+                    vec![
+                        (top, pad.size_top, pad.shape_top, 0),
+                        (!(top | bottom), pad.size_middle, pad.shape_middle, 1),
+                        (bottom, pad.size_bottom, pad.shape_bottom, 31),
+                    ]
+                };
+                for (layers, size, shape, index) in sides {
+                    let size = [size.x.to_mils(), size.y.to_mils()];
+                    if size[0] <= 0.0 || size[1] <= 0.0 {
+                        continue;
+                    }
+                    let center = at(pad.location);
+                    let offset = [
+                        pad.offset_x_from_hole_center[index],
+                        pad.offset_y_from_hole_center[index],
+                    ];
+                    let [x, y] = offset.map(|v| Coord::from_raw(v).to_mils());
+                    let (sin, cos) = pad.rotation.to_radians().sin_cos();
+                    let middle = [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos];
+                    let short = size[0].min(size[1]);
+                    let corner = match shape {
+                        PadShape::Round => short / 2.0,
+                        PadShape::RoundedRectangle => {
+                            f64::from(pad.corner_radius_percentage.clamp(0, 100)) / 200.0 * short
+                        }
+                        _ => 0.0,
+                    };
+                    let outline = Outline::rounded(middle, size, pad.rotation, corner);
+                    add(layers, outline, vec![center]);
+                }
+            }
+            Item::Fill(i) => {
+                let fill = &parts.fills[i];
+                let ([ax, ay], [bx, by]) = (at(fill.corner1), at(fill.corner2));
+                let middle = [(ax + bx) / 2.0, (ay + by) / 2.0];
+                let size = [(bx - ax).abs(), (by - ay).abs()];
+                if !fill.is_keepout {
+                    let outline = Outline::rounded(middle, size, fill.rotation, 0.0);
+                    add(on(fill.layer), outline, vec![middle]);
+                }
+            }
+            Item::Region(i) => {
+                let region = &parts.regions[i];
+                let is_copper = region.kind == RegionKind::Copper && !region.is_board_cutout;
+                if is_copper && !region.is_keepout {
+                    let ring = |points: &[CoordPoint]| points.iter().map(|p| at(*p)).collect();
+                    let outline: Vec<_> = ring(&region.outline);
+                    let holes = region.holes.iter().map(|h| ring(h)).collect();
+                    // Without anchors, because copper that a pour leaves by itself needs no connection.
+                    add(on(region.layer), Outline::area(outline, holes), Vec::new());
+                }
+            }
+            Item::Component(_) | Item::Text(_) | Item::Body(_) => {}
+        }
+    }
+    pieces
+}
+
+/// Joins everything that goes through the board and is on the net of an internal plane.
+fn join_planes(pieces: &[Copper], groups: &mut [usize], planes: &[u32]) {
+    for plane in planes {
+        let through = |i: &usize| pieces[*i].net == Some(*plane) && pieces[*i].layers == u32::MAX;
+        let through: Vec<_> = (0..pieces.len())
+            .filter(through)
+            .map(|i| groups[i])
+            .collect();
+        if let Some(first) = through.first() {
+            for group in groups.iter_mut().filter(|g| through.contains(g)) {
+                *group = *first;
+            }
         }
     }
 }
@@ -1217,6 +1390,10 @@ struct Board {
 }
 
 impl PageContent for Board {
+    fn copper(&self, page: &Page) -> Vec<Copper> {
+        copper_of(&self.parts, &self.items, &page.objects)
+    }
+
     fn page_properties(&self) -> Vec<Section> {
         let Some(footprint) = &self.footprint else {
             return Vec::new();

@@ -5,6 +5,7 @@ import { save as askWhere } from "@tauri-apps/plugin-dialog";
 import type { ReactNode } from "react";
 import {
   api,
+  type Change,
   type Changed,
   type DocumentInfo,
   type Edit,
@@ -194,6 +195,13 @@ export function change(space: Space, edit: () => Edit | null, select = true): Pr
     if (!wanted) return;
     const changed = await api.edit(space.place, wanted);
     await showChange(select ? changed : { ...changed, objects: [] });
+  });
+}
+
+/** Makes changes to a board so that it matches the project's schematic. */
+export function updateBoard(board: string, changes: Change[]): Promise<void> {
+  return inTurn(async () => {
+    if (project.value) await showChange(await api.updateBoard(project.value.path, board, changes));
   });
 }
 

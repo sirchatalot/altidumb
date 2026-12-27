@@ -185,6 +185,70 @@ impl Shape {
         self.kind() == kind::TEXT && self.main().get(41).is_some_and(|b| *b != 0)
     }
 
+    pub(crate) fn is_comment(&self) -> bool {
+        self.kind() == kind::TEXT && self.main().get(40).is_some_and(|b| *b != 0)
+    }
+
+    /// Makes a text the designator or the comment of a component, upright on the top.
+    pub(crate) fn make_label(&mut self, designator: bool, at: [f64; 2]) -> Outcomes<()> {
+        self.set_layer(layers::TOP_OVERLAY)?;
+        self.put_point(13, at);
+        self.put(27, &0f64.to_le_bytes());
+        self.put(35, &[0]);
+        self.put(40, &[u8::from(!designator), u8::from(designator)]);
+        if self.main().len() >= 252 {
+            self.put_point(244, at);
+        }
+        Ok(())
+    }
+
+    /// The number of a pad.
+    pub(crate) fn number(&self) -> String {
+        let data = &self.0.blocks[0].data;
+        let length = data.first().map_or(0, |n| usize::from(*n));
+        encoding::decode(data.get(1..1 + length).unwrap_or_default())
+    }
+
+    /// The id of a body's 3D model.
+    pub(crate) fn model(&self) -> Option<String> {
+        (self.kind() == kind::BODY).then_some(())?;
+        self.params()?.0.get("MODELID")
+    }
+
+    /// The space it takes in mils: left, bottom, right and top. Texts have none.
+    pub(crate) fn bounds(&self) -> Option<[f64; 4]> {
+        let point = |at: usize| (f64::from(self.int(at)), f64::from(self.int(at + 4)));
+        let (points, grow) = match self.kind() {
+            kind::TRACK => (vec![point(13), point(21)], f64::from(self.int(29)) / 2.0),
+            kind::FILL => (vec![point(13), point(21)], 0.0),
+            kind::ARC => (vec![point(13)], f64::from(self.int(21) + self.int(41) / 2)),
+            kind::VIA => (vec![point(13)], f64::from(self.int(21)) / 2.0),
+            kind::PAD => {
+                let [x, y] = self.size();
+                (vec![point(13)], f64::from(x.max(y)) / 2.0)
+            }
+            kind::REGION | kind::BODY => {
+                let outline = self.outlines().into_iter().next()?;
+                let points = outline.step_by(16);
+                let points = points.map(|at| (self.double(at), self.double(at + 8)));
+                (points.collect(), 0.0)
+            }
+            _ => return None,
+        };
+        let boxes = points
+            .iter()
+            .map(|(x, y)| [x - grow, y - grow, x + grow, y + grow]);
+        let all = boxes.reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        });
+        all.map(|b| b.map(|v| v / 10_000.0))
+    }
+
     /// Records grew longer with newer versions of Altium. This makes one end the way another of
     /// its kind does.
     pub(crate) fn match_version(&mut self, like: &Record) {

@@ -10,12 +10,14 @@ import {
   compiledPath,
   crossProbe,
   dialog,
+  documents,
   goTo,
   newDocument,
   openDocument,
   openPath,
   PANELS,
   panelIsOpen,
+  project,
   save,
   saveAll,
   step,
@@ -29,6 +31,7 @@ import {
 } from "./app";
 import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
 import { BillDialog } from "./BillDialog";
+import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { PartDialog } from "./PartDialog";
 import { SimilarDialog } from "./SimilarDialog";
 import type { Space } from "./space";
@@ -253,10 +256,28 @@ async function findSimilar(space: Space) {
   dialog.value = <SimilarDialog space={space} model={objects[0]} sections={sections} />;
 }
 
+/** Compares a board of the project with its schematic, and offers to update it. */
+async function compareBoard() {
+  const open = project.value;
+  if (!open) throw "Open the project first, so that the board and its sheets are known";
+  const boards = open.documents.filter((d) => d.kind === "board" && d.exists).map((d) => d.path);
+  const front = active.value?.place.path;
+  const isOpen = (path: string) => documents.value.some((d) => d.path === path);
+  const board = boards.find((path) => path === front) ?? boards.find(isOpen) ?? boards[0];
+  if (!board) throw "The project has no PCB document";
+  const found = await api.compareBoard(open.path, board);
+  if (found.length === 0) return tell("Engineering Change Order", "No differences were detected.");
+  await goTo({ path: board, page: 0 });
+  dialog.value = <ChangeOrderDialog board={board} found={found} />;
+}
+
 async function showBill() {
   const path = compiledPath();
   dialog.value = <BillDialog path={path} lines={await api.billOfMaterials(path)} />;
 }
+
+/** The layer of connection lines: see crates/engine/src/layers.rs. */
+const CONNECTIONS = 85;
 
 const shape = (kind: ItemKind) => (space: Space) => tools.placeShape(space, kind);
 
@@ -277,6 +298,7 @@ export const commands: Record<string, Command> = {
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
   "edit.similar": { run: findSimilar },
   "reports.bill": { always: true, run: showBill },
+  "design.updateBoard": { always: true, run: compareBoard },
   "project.validate": { always: true, run: validate },
   "annotate.new": { always: true, run: () => annotate("new") },
   "annotate.all": { always: true, run: () => annotate("all") },
@@ -324,6 +346,8 @@ export const commands: Record<string, Command> = {
     run: (space) => space.flip(),
   },
 
+  "connections.show": { editor: "pcb", run: (space) => space.showLayers([CONNECTIONS], true) },
+  "connections.hide": { editor: "pcb", run: (space) => space.showLayers([CONNECTIONS], false) },
   "layer.next": { editor: "pcb", run: (space) => space.stepLayer(1, false) },
   "layer.previous": { editor: "pcb", run: (space) => space.stepLayer(-1, false) },
   "layer.nextSignal": { editor: "pcb", run: (space) => space.stepLayer(1, true) },

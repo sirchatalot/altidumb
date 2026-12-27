@@ -201,6 +201,27 @@ export interface Violation {
   objects: number[];
 }
 
+/** One difference between a schematic and its board: see crates/engine/src/pcb/sync.rs. */
+interface Target {
+  component: number;
+  designator: string;
+}
+export type Change =
+  | { type: "addComponent"; wanted: { designator: string } }
+  | { type: "removeComponent"; target: Target }
+  | { type: "designator" | "link"; target: Target; to: string }
+  | { type: "comment" | "footprint"; target: Target; from: string; to: string }
+  | { type: "addNet"; name: string }
+  | { type: "removeNet"; net: number; name: string }
+  | { type: "renameNet"; net: number; from: string; to: string }
+  | { type: "addPin" | "removePin"; pad: string; net: string; name: string };
+
+export interface Difference {
+  change: Change;
+  /** Why it can't be made. */
+  problem: string | null;
+}
+
 /** Parts that are the same. */
 export interface BomLine {
   comment: string;
@@ -265,6 +286,10 @@ export const api = {
   exportBill: (path: string, to: string) => invoke<void>("export_bill", { path, to }),
   similar: (place: Place, object: number, conditions: Condition[]) =>
     invoke<number[]>("similar", { place, object, conditions }),
+  compareBoard: (path: string, board: string) =>
+    invoke<Difference[]>("compare_board", { path, board }),
+  updateBoard: (path: string, board: string, changes: Change[]) =>
+    invoke<Changed>("update_board", { path, board, changes }),
   openDocument: (path: string) => invoke<DocumentInfo>("open_document", { path }),
   closeDocument: (path: string) => invoke<void>("close_document", { path }),
   edit: (place: Place, edit: Edit) => invoke<Changed>("edit", { place, edit }),

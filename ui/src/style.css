@@ -545,6 +545,10 @@ dialog.wide {
   text-align: left;
   vertical-align: top;
 }
+dialog .wrong,
+.table .wrong td {
+  color: #ff7b72;
+}
 .table .title td {
   color: var(--faint);
   background: var(--panel);
