@@ -164,3 +164,27 @@ fn copper_pours_have_nets() {
         assert!(with > 20 * without, "{board}");
     }
 }
+
+#[test]
+fn an_area_selects_whole_components_or_touched_ones() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let document = Document::open(&corpus.join("usb2can/circuit/USB2CAN.PcbDoc")).unwrap();
+    let page = &document.pages[0];
+    let chip = page.find("Component", "IC1").unwrap();
+    let [left, bottom, right, top] = page.zones.iter().find(|z| z.object == chip).unwrap().bounds;
+    let select = |area, touching| page.in_area(area, touching, |_| true);
+    let whole = [left - 1.0, bottom - 1.0, right + 1.0, top + 1.0];
+    let half = [left - 1.0, bottom - 1.0, (left + right) / 2.0, top + 1.0];
+    assert!(select(whole, false).contains(&chip));
+    assert!(
+        !select(half, false).contains(&chip),
+        "only half of it is inside"
+    );
+    assert!(select(half, true).contains(&chip));
+    // Pads don't show up next to their component.
+    assert!(
+        select(whole, true)
+            .iter()
+            .all(|&o| page.object(o).unwrap().kind != "Pad")
+    );
+}

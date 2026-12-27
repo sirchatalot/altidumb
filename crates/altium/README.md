@@ -15,5 +15,9 @@ Changes from upstream:
   its text layout functions are public.
 - `strip_utf8_prefix` no longer panics on damaged files.
 - Two-part components get their part letter.
+- Schematic drawing follows PDFs that Altium itself exported (published by the projects in
+  `corpus/`): sheet entry shapes, pin arrows, pin name margins, title block, zones on A2 and A3
+  sheets, differential pair markers, and no hops where wires cross.
+- Footprints with empty records of type 16 are read to the end.
 - Symbols whose storage name ends in a space are found.
 - Tests that fail on our sample files are ignored, each with its reason.

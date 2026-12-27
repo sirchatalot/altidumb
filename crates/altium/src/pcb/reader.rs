@@ -285,6 +285,10 @@ fn read_footprint(
         }
         while br.has_more()? {
             let id = br.read_u8()?;
+            if id == 16 {
+                // A record without contents, found in old footprints.
+                continue;
+            }
             match ObjectId::from_byte(id) {
                 Some(ObjectId::Arc) => {
                     if let Some(arc) = read_arc(&mut br)? {

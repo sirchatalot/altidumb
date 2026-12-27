@@ -55,6 +55,8 @@ fn primitive_blocks(kind: u8) -> Option<usize> {
         2 => Some(6),                       // pad
         5 => Some(2),                       // text
         1 | 3 | 4 | 6 | 11 | 12 => Some(1), // arc, via, track, fill, region, body
+        // Found in old footprints. What it means is unknown, but it has no contents.
+        16 => Some(0),
         _ => None,
     }
 }

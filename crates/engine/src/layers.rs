@@ -181,14 +181,16 @@ impl BoardLayers {
             key.strip_prefix("LAYER")?.strip_suffix(end)?.parse().ok()
         };
         // `<prefix><i>_NAME`, `..LAYERID` and `..MECHENABLED`, by position.
-        let mut entries: BTreeMap<(&str, u32), (Option<&str>, Option<i32>, bool)> = BTreeMap::new();
+        /// Name, layer and whether it is enabled.
+        type Entry<'a> = (Option<&'a str>, Option<i32>, bool);
+        let mut entries: BTreeMap<(&str, u32), Entry> = BTreeMap::new();
         for (key, value) in parameters {
             if let Some(layer) = old(key, "NAME") {
                 this.names.insert(layer, value.clone());
-            } else if let Some(layer) = old(key, "MECHENABLED") {
-                if (57..=72).contains(&layer) && value == "TRUE" {
-                    this.enabled.push(layer);
-                }
+            } else if let Some(layer @ 57..=72) = old(key, "MECHENABLED")
+                && value == "TRUE"
+            {
+                this.enabled.push(layer);
             }
             for prefix in ["LAYERV7_", "V9_CACHE_LAYER"] {
                 let Some(rest) = key.strip_prefix(prefix) else {

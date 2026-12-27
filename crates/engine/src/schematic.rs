@@ -56,7 +56,11 @@ impl Sheet {
         attach_pictures(&mut document);
         let mut numbers = Numbers::default();
         let mut painter = Painter::numbered(|item| numbers.number(item));
-        let style = SchStyle::for_document(&document);
+        let mut style = SchStyle::for_document(&document);
+        // Special strings that Altium fills in itself.
+        style
+            .parameters
+            .insert("DOCUMENTNAME".to_owned(), name.to_owned());
         render_document_with_style(&mut painter, &document, &MILS, &style, false);
         let scene = painter.finish();
 

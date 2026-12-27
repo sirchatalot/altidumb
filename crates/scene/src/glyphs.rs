@@ -98,7 +98,9 @@ pub(crate) fn fill(path: &Path, options: FillOptions) -> Vec<[Point; 3]> {
     let at = |i: u32| buffers.vertices[i as usize];
     buffers
         .indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|i| [at(i[0]), at(i[1]), at(i[2])])
         .collect()
 }

@@ -329,6 +329,9 @@ canvas:focus-visible {
   gap: 10px;
   padding: 2px 6px;
 }
+.list li > span:first-child {
+  white-space: nowrap;
+}
 .list li:hover {
   background: #434343;
 }

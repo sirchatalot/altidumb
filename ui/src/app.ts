@@ -121,6 +121,7 @@ async function openDocument(path: string): Promise<OpenDocument> {
     params: { path },
     position: { referenceGroup: documentGroup() },
   });
+  if (info.kind !== "schematic" && info.kind !== "board") showPanel("library");
   return document;
 }
 

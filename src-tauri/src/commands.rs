@@ -80,12 +80,22 @@ pub struct Sheet {
 #[tauri::command(async)]
 pub fn hierarchy(workspace: State<Workspace>, paths: Vec<PathBuf>) -> Vec<Sheet> {
     let children = |path: &Path| {
-        let Ok(document) = workspace.open(path) else { return Vec::new() };
+        let Ok(document) = workspace.open(path) else {
+            return Vec::new();
+        };
         let objects = document.pages.iter().flat_map(|p| &p.objects);
         let files = objects.filter(|o| o.kind == "Sheet Symbol File Name");
-        files.map(|o| o.name.rsplit('\\').next().unwrap_or(&o.name).to_owned()).collect()
+        files
+            .map(|o| o.name.rsplit('\\').next().unwrap_or(&o.name).to_owned())
+            .collect()
     };
-    paths.into_iter().map(|path| Sheet { children: children(&path), path }).collect()
+    paths
+        .into_iter()
+        .map(|path| Sheet {
+            children: children(&path),
+            path,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -218,15 +228,7 @@ pub fn select_area(
 ) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
     let page = &document.pages[place.page];
-    let found = page.scene.in_rect(area, touching, visible(page, &shown));
-    // Selecting part of a component selects the component.
-    let mut objects: Vec<_> = found
-        .into_iter()
-        .map(|o| page.object(o).and_then(|object| object.owner).unwrap_or(o))
-        .collect();
-    objects.sort_unstable();
-    objects.dedup();
-    Ok(objects)
+    Ok(page.in_area(area, touching, visible(page, &shown)))
 }
 
 #[derive(Serialize)]

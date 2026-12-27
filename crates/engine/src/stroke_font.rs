@@ -134,7 +134,7 @@ pub(crate) fn layout(text: &str, height: f32) -> Option<Strokes> {
             let (advance, strokes) = glyph(letter)?;
             for stroke in strokes.split(';').filter(|s| !s.is_empty()) {
                 let digits: Vec<_> = stroke.bytes().filter(u8::is_ascii_digit).collect();
-                let points = digits.chunks_exact(2).map(|p| {
+                let points = digits.as_chunks::<2>().0.iter().map(|p| {
                     let (px, py) = (f32::from(p[0] - b'0'), f32::from(p[1] - b'0') - 2.0);
                     [(x + px) * unit, y + py * unit]
                 });

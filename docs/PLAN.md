@@ -4,7 +4,7 @@ Altidumb is an open source schematic and PCB editor that works directly on Altiu
 Designer files and behaves like Altium Designer. Rust and Tauri, macOS first, Linux and
 Windows later.
 
-Status: milestone 0 done, 2026-12-27. Next is milestone 1, the viewer.
+Status: milestones 0 and 1 done, 2026-12-27. Next is milestone 2, the library editor.
 
 ## Ground rules
 
@@ -58,7 +58,8 @@ depending on it, and offer fixes back.
 ### This Mac
 
 - 8 GB of memory: keep the number of crates small and debug info light.
-- No Altium files were found on it, so `scripts/fetch-corpus.sh` downloads samples.
+- No Altium files were found on it, so `scripts/fetch-corpus.sh` downloads samples: the
+  AltiumSharp test files and four real projects, all MIT licensed.
 
 ## Architecture
 
@@ -74,7 +75,8 @@ ui/  (TypeScript, React, dockview)       src-tauri/ + crates/  (Rust)
                                          +----------------------------------+
 ```
 
-`scene` and `altium-io` exist now. `engine` starts with the viewer.
+For working on the interface, it can also run in a browser: `npm run dev:browser` serves the same
+commands over HTTP to this computer only.
 
 **One copy of the design, in Rust.** The interface sends commands and pointer events, and
 gets back drawing data and panel contents. This keeps editing logic testable without a
@@ -170,8 +172,8 @@ order, but one schematic loses two parameters. `altium-io` rebuilds every file e
 taking its records and fields apart, and in each file, editing one text field changes only
 that record.
 
-Limits of that result: the samples come from one source, and most are small libraries. Adding
-and removing records, and editing binary board objects, are not built yet.
+Four real projects have since been added to the samples, and all of their files rebuild exactly
+as well. Adding and removing records, and editing binary board objects, are not built yet.
 
 **Drawing: WebGL2 in the webview is fast enough.** Measured in the real app on an M2 with a
 2800 x 1610 canvas and 200,000 shapes, over three runs (`npm run bench`):
@@ -201,6 +203,29 @@ Order: shell, schematic, PCB, libraries, cross-probing.
 
 **Done when** every sample opens without errors, drawings match reference images, and an
 Altium user can get around without instructions.
+
+#### Results
+
+- **Files:** all 326 samples open, from five sources and several Altium versions.
+- **Drawing:** compared with PDFs that Altium itself exported, which three of the projects
+  publish. Sheets match closely after correcting details such as sheet entry shapes, pin arrows
+  and the title block. Boards have no such reference yet, and were checked by eye.
+- **Nets:** nets traced from the wires match the ones stored in the board: 58 of 58, 25 of 25,
+  and 37 of 41, where the other four really differ between the two files.
+- **Cross-probing:** all 218 parts and 642 pins of the ODrive project are found on its board.
+- **Speed** on an M2, with real boards of up to 200,000 shapes: 60 fps, 2 ms to draw, and 9 ms
+  from a click to its selection being drawn. Boards open in about 50 ms.
+
+Still missing from the viewer:
+
+- The Active Bar, because there is nothing to place yet. It comes with milestone 2.
+- Nets are traced one sheet at a time. Following them through the hierarchy is part of
+  compiling the project, in milestone 3.
+- Net names on tracks, text in picture frames whose file is missing, and the date in the title
+  block.
+- Board text uses our own stroke font. Its widths follow measurements, but the letter shapes
+  are not Altium's.
+- Component variants, and older ASCII files.
 
 ### 2. Library editor
 
@@ -309,5 +334,5 @@ We cannot confirm that Altium accepts our files, and the README must say so. Ins
 | Licence | MIT or Apache-2.0, at the user's choice. No GPL code or dependencies | Decided by the owner, 2026-12-27 |
 | File I/O | Decode with altiumrs, save with our own `altium-io` | Decided by milestone 0 |
 | Drawing | WebGL2 in the webview, tools in Rust | Decided by milestone 0 |
-| Interface | React with dockview | Proposed |
+| Interface | React with dockview | Built in milestone 1 |
 | Altium version to match | Current release for behaviour; keep each file's existing format version when saving | Proposed |

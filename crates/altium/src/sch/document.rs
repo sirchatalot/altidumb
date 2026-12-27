@@ -173,8 +173,8 @@ const STANDARD_SHEETS: [(i32, i32); 18] = [
 /// Reference-zone layout of the standard sheets: (columns, rows, border width in sheet units).
 const STANDARD_ZONES: [(u32, u32, i32); 18] = [
     (4, 4, 20),
-    (5, 4, 20),
-    (6, 5, 30),
+    (8, 4, 20),
+    (8, 4, 30),
     (8, 6, 30),
     (10, 7, 30),
     (4, 4, 20),

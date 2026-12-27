@@ -232,6 +232,47 @@ impl Page {
         found
     }
 
+    /// Objects in an area (left, bottom, right, top, relative to the scene's origin). With
+    /// `touching`, any part of an object is enough; without it, all of the object must be inside.
+    pub fn in_area(
+        &self,
+        area: [f32; 4],
+        touching: bool,
+        visible: impl Fn(usize) -> bool,
+    ) -> Vec<u32> {
+        let inside =
+            |b: [f32; 4]| b[0] >= area[0] && b[1] >= area[1] && b[2] <= area[2] && b[3] <= area[3];
+        let mut found = std::collections::BTreeSet::new();
+        // Parts of components stand for the component, except for texts.
+        let mut owners = std::collections::BTreeSet::new();
+        for object in self.scene.in_rect(area, touching, visible) {
+            match self.object(object) {
+                Some(Object {
+                    owner: Some(owner),
+                    kind,
+                    ..
+                }) if !is_text(kind) => {
+                    owners.insert(*owner);
+                }
+                _ => {
+                    found.insert(object);
+                }
+            }
+        }
+        found.extend(owners.into_iter().filter(|&owner| {
+            touching || {
+                let zone = self
+                    .zones
+                    .iter()
+                    .find(|z| z.object == owner)
+                    .map(|z| z.bounds);
+                zone.or_else(|| self.scene.bounds_of(|o| o == owner))
+                    .is_some_and(inside)
+            }
+        }));
+        found.into_iter().collect()
+    }
+
     /// The object and everything it is made of.
     pub fn members(&self, object: u32) -> Vec<u32> {
         let mut members = vec![object];

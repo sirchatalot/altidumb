@@ -143,7 +143,7 @@ impl Default for SchStyle {
             system_font: 1,
             parameters: BTreeMap::new(),
             harness_colors: BTreeMap::new(),
-            wire_hops: true,
+            wire_hops: false,
             pin_name_margin: 7.0,
             pin_number_margin: 7.5,
             grid_color: Color::rgb(0xA8, 0xA8, 0xA8),
@@ -1247,7 +1247,7 @@ fn render_sheet_entry<C: RenderContext>(ctx: &mut C, s: &Scene, ss: &SheetSymbol
     let w = s.len(ss.x_size);
     let h = s.len(ss.y_size);
     let d = s.len(e.distance_from_top).max(0.0);
-    let half = s.u(3.5);
+    let half = s.u(4.0);
     let len = s.u(15.0).min(if e.side >= 2 { h } else { w } * 0.45);
     let tip = half;
     // Local frame: u inward from the edge, v along the edge.
@@ -1261,13 +1261,10 @@ fn render_sheet_entry<C: RenderContext>(ctx: &mut C, s: &Scene, ss: &SheetSymbol
         .harness_type
         .as_deref()
         .is_some_and(|h| !h.trim().is_empty());
-    // IO type: 1 output, 2 input, 3 bidirectional. Inputs point into the sheet.
-    let (outer, inner) = match (harness, e.io_type) {
-        (true, _) | (_, 3) => (true, true),
-        (_, 1) => (true, false),
-        (_, 2) => (false, true),
-        _ => (false, false),
-    };
+    // Which ends are pointed comes from the style, whatever the I/O type: 1 left, 2 right,
+    // 3 both. On the right and bottom edges the outer end is the right one.
+    let (left, right) = (harness || e.style & 1 != 0, harness || e.style & 2 != 0);
+    let (outer, inner) = if matches!(e.side, 1 | 3) { (right, left) } else { (left, right) };
     let mut pts = Vec::new();
     if outer {
         pts.push(to_screen(0.0, 0.0));
@@ -1297,7 +1294,7 @@ fn render_sheet_entry<C: RenderContext>(ctx: &mut C, s: &Scene, ss: &SheetSymbol
     if e.name.is_empty() {
         return;
     }
-    let (tx, ty) = to_screen(len + s.u(3.0), 0.0);
+    let (tx, ty) = to_screen(len + s.u(5.0), 0.0);
     let color = bgr(e.text_color);
     let spec = match e.side {
         1 => TextSpec::new(e.font_id, color, TextAnchorH::Right, TextAnchorV::Middle),
@@ -1445,6 +1442,20 @@ fn render_parameter_set<C: RenderContext>(ctx: &mut C, s: &Scene, ps: &Parameter
     let (x, y) = s.pt(ps.location);
     let color = bgr(ps.color);
     let lw = MIN_STROKE.max(s.u(0.5));
+    let pair = |name: &str| ["DIFFPAIR", "DIFFERENTIALPAIR"].iter().any(|n| name.eq_ignore_ascii_case(n));
+    if ps.name.as_deref().is_some_and(pair) || ps.parameters.iter().any(|p| pair(&p.name)) {
+        // Two lines that swing apart, on a stem from the wire. Always upright.
+        let at = |(u, v): (f64, f64)| (x + s.u(u), y - s.u(v));
+        let lines: [&[(f64, f64)]; 2] = [
+            &[(0.0, 0.0), (4.8, 4.5), (10.0, 4.5), (11.8, 2.8), (14.8, 2.8), (16.9, 4.5), (21.4, 4.5)],
+            &[(4.3, 7.3), (10.0, 7.3), (11.8, 9.1), (14.8, 9.1), (16.9, 7.3), (21.4, 7.3)],
+        ];
+        for line in lines {
+            let points: Vec<_> = line.iter().copied().map(at).collect();
+            ctx.polyline(&points, lw, color);
+        }
+        return;
+    }
     let tiny = ps.style == 1;
     let (stem, radius) = if tiny { (3.0, 2.5) } else { (6.0, 6.5) };
     let quadrant = ps.orientation.rem_euclid(4);
@@ -1535,7 +1546,13 @@ fn render_pin_texts<C: RenderContext>(
                 TextAnchorH::Right
             };
             let spec = TextSpec::new(font, name_color, h, TextAnchorV::Middle).overlined();
-            draw_text(ctx, s, side * s.u(s.style.pin_name_margin), 0.0, name, spec);
+            // A margin set on the pin itself is measured from 2 units inside the body.
+            let margin = if pin.name_position_mode == 1 {
+                f64::from(pin.name_custom_position_margin) + 2.0
+            } else {
+                s.style.pin_name_margin
+            };
+            draw_text(ctx, s, side * s.u(margin), 0.0, name, spec);
         }
     }
     if pin.show_designator {
@@ -1576,7 +1593,10 @@ fn render_pin_electrical<C: RenderContext>(
     color: Color,
 ) {
     use PinElectricalType as E;
-    let (len, half, gap) = (s.u(5.0), s.u(2.0), s.u(1.0));
+    let (len, half) = (s.u(6.0), s.u(2.1));
+    // Between the two arrows of a bidirectional pin.
+    let gap = s.u(1.2);
+    let fill = Some(Color::WHITE);
     let perp = (-out.1, out.0);
     let at = |along: f64, across: f64| {
         (
@@ -1587,35 +1607,15 @@ fn render_pin_electrical<C: RenderContext>(
     let lw = MIN_STROKE;
     match electrical {
         E::Input => {
-            ctx.polygon(
-                &[at(gap, 0.0), at(gap + len, half), at(gap + len, -half)],
-                lw,
-                Some(color),
-                None,
-            );
+            ctx.polygon(&[at(0.0, 0.0), at(len, half), at(len, -half)], lw, Some(color), fill);
         }
         E::Output => {
-            ctx.polygon(
-                &[at(gap + len, 0.0), at(gap, half), at(gap, -half)],
-                lw,
-                Some(color),
-                None,
-            );
+            ctx.polygon(&[at(len, 0.0), at(0.0, half), at(0.0, -half)], lw, Some(color), fill);
         }
         E::InputOutput => {
-            ctx.polygon(
-                &[at(gap, 0.0), at(gap + len, half), at(gap + len, -half)],
-                lw,
-                Some(color),
-                None,
-            );
-            let o = gap + len;
-            ctx.polygon(
-                &[at(o + len, 0.0), at(o, half), at(o, -half)],
-                lw,
-                Some(color),
-                None,
-            );
+            let o = len + gap;
+            ctx.polygon(&[at(0.0, 0.0), at(len, half), at(len, -half)], lw, Some(color), fill);
+            ctx.polygon(&[at(o + len, 0.0), at(o, half), at(o, -half)], lw, Some(color), fill);
         }
         _ => {}
     }
@@ -2030,7 +2030,7 @@ fn render_title_block<C: RenderContext>(
     color: Color,
 ) {
     // Block layout in sheet units, origin at its bottom-left: 350 wide, 80 tall; a title
-    // row, a size / number / revision row, then date+file / sheet+drawn-by rows.
+    // row, a size / number / revision row, then two low rows: date / sheet and file / drawn by.
     const W: f64 = 350.0;
     const H: f64 = 80.0;
     let right = inner.max.x.to_raw() as f64 / UNIT;
@@ -2056,9 +2056,11 @@ fn render_title_block<C: RenderContext>(
         (0.0, 0.0, 0.0, H),
         (W, 0.0, W, H),
         (0.0, 50.0, W, 50.0),
-        (0.0, 30.0, W, 30.0),
-        (50.0, 30.0, 50.0, 50.0),
-        (250.0, 0.0, 250.0, 50.0),
+        (0.0, 20.0, W, 20.0),
+        (0.0, 10.0, W, 10.0),
+        (50.0, 20.0, 50.0, 50.0),
+        (250.0, 20.0, 250.0, 50.0),
+        (200.0, 0.0, 200.0, 20.0),
     ] {
         line(ctx, x1, y1, x2, y2);
     }
@@ -2072,17 +2074,20 @@ fn render_title_block<C: RenderContext>(
         let (a, b) = pt(x, y);
         draw_text(ctx, s, a, b, t, caption);
     };
-    text(3.0, 70.0, "Title");
-    text(3.0, 41.0, "Size");
-    text(53.0, 41.0, "Number");
-    text(253.0, 41.0, "Revision");
-    text(3.0, 17.0, "Date:");
-    text(3.0, 5.0, "File:");
-    text(253.0, 17.0, "Sheet");
-    text(310.0, 17.0, "of");
-    text(253.0, 5.0, "Drawn By:");
+    text(3.0, 69.0, "Title");
+    text(3.0, 39.0, "Size");
+    text(53.0, 39.0, "Number");
+    text(253.0, 39.0, "Revision");
+    text(3.0, 9.0, "Date:");
+    text(3.0, -1.0, "File:");
+    text(203.0, 9.0, "Sheet");
+    text(233.0, 9.0, "of");
+    text(203.0, -1.0, "Drawn By:");
     if let Some(size) = sheet.style_name {
-        text(8.0, 32.0, size);
+        text(8.0, 24.0, size);
+    }
+    if let Some(file) = s.style.parameters.get("DOCUMENTNAME") {
+        text(50.0, -1.0, file);
     }
 }
 

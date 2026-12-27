@@ -46,27 +46,31 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
 /// The app without its window, so that tests can use its commands too.
 pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    builder.manage(Workspace::default()).invoke_handler(tauri::generate_handler![
-        commands::open_project,
-        commands::hierarchy,
-        commands::open_document,
-        commands::close_document,
-        commands::page_info,
-        commands::page_scene,
-        commands::hit,
-        commands::select_area,
-        commands::describe,
-        commands::net_objects,
-        commands::find_text,
-        commands::cross_probe,
-        commands::startup,
-        commands::finish_benchmark,
-    ])
+    builder
+        .manage(Workspace::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::open_project,
+            commands::hierarchy,
+            commands::open_document,
+            commands::close_document,
+            commands::page_info,
+            commands::page_scene,
+            commands::hit,
+            commands::select_area,
+            commands::describe,
+            commands::net_objects,
+            commands::find_text,
+            commands::cross_probe,
+            commands::startup,
+            commands::finish_benchmark,
+        ])
 }
 
 pub fn run() {
     let builder = builder(tauri::Builder::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu);
-    builder.run(tauri::generate_context!()).expect("could not start Altidumb");
+    builder
+        .run(tauri::generate_context!())
+        .expect("could not start Altidumb");
 }

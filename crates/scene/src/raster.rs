@@ -17,7 +17,7 @@ pub fn render_png(
 ) -> Option<Vec<u8>> {
     let scale = width as f32 / (bounds[2] - bounds[0]);
     let height = ((bounds[3] - bounds[1]) * scale).ceil();
-    if !(scale.is_finite() && scale > 0.0 && height >= 1.0 && height < 20_000.0) {
+    if !(scale.is_finite() && scale > 0.0 && (1.0..20_000.0).contains(&height)) {
         return None;
     }
     let mut image = Pixmap::new(width, height as u32)?;

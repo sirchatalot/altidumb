@@ -211,3 +211,26 @@ fn find_editable(package: &Package) -> Option<(String, usize, String)> {
     }
     None
 }
+
+/// A footprint's header says how many records it has, so none may be missed or made up.
+#[test]
+fn footprints_have_as_many_records_as_they_say() {
+    for_each(&samples(&["pcblib"]), |_, bytes| {
+        let package = Package::open(bytes).map_err(|e| e.to_string())?;
+        for path in package.contents().streams.keys() {
+            let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
+            let [name, "Data"] = parts[..] else { continue };
+            if matches!(name, "Library" | "FileVersionInfo") {
+                continue;
+            }
+            let header = &package.contents().streams[&format!("/{name}/Header")];
+            let stated = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
+            // The first record is the footprint's name, which isn't counted.
+            let found = package.records(path).map(|r| r.items.len() - 1);
+            if found != Some(stated) {
+                return Err(format!("{path}: found {found:?} of {stated} records"));
+            }
+        }
+        Ok(())
+    });
+}

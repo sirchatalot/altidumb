@@ -42,7 +42,9 @@ fn main() {
             Err(error) => (500, "application/json", error.to_string().into_bytes()),
         };
         let header = Header::from_bytes("Content-Type", kind).unwrap();
-        let response = Response::from_data(data).with_status_code(status).with_header(header);
+        let response = Response::from_data(data)
+            .with_status_code(status)
+            .with_header(header);
         let _ = request.respond(response);
     }
 }

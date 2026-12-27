@@ -596,10 +596,11 @@ impl Builder {
 
     fn draw_pad(&mut self, pad: &Pad, object: u32, custom: bool) {
         let through = pad.layer == layers::MULTI;
-        let sides: &[(CoordPoint, PadShape, usize)] = &[
-            (pad.size_top, pad.shape_top, 0),
-            (pad.size_middle, pad.shape_middle, 1),
-            (pad.size_bottom, pad.shape_bottom, 31),
+        let side = |size, shape, index| Side { size, shape, index };
+        let sides = &[
+            side(pad.size_top, pad.shape_top, 0),
+            side(pad.size_middle, pad.shape_middle, 1),
+            side(pad.size_bottom, pad.shape_bottom, 31),
         ];
         // A pad on one layer has one shape. One through all layers may have three.
         let sides = match (through, pad.mode) {
@@ -609,9 +610,9 @@ impl Builder {
         };
         let color = opaque(layers::color(pad.layer));
         if !custom {
-            for &(size, shape, index) in sides {
+            for &side in sides {
                 let painter = self.line(pad.layer, object);
-                draw_pad_shape(painter, pad, size, shape, index, 0.0, color, object);
+                draw_pad_shape(painter, pad, side, 0.0, color, object);
             }
         }
         self.draw_pad_masks(pad, object, through, custom);
@@ -658,18 +659,14 @@ impl Builder {
             if wanted {
                 // A pad on one layer keeps its shape in the top fields, whichever side it is on.
                 let side = if through { side } else { 0 };
+                let side = Side {
+                    size: size[side],
+                    shape: shape[side],
+                    index: 0,
+                };
                 let color = opaque(layers::color(layer));
                 let painter = self.area(layer, object);
-                draw_pad_shape(
-                    painter,
-                    pad,
-                    size[side],
-                    shape[side],
-                    0,
-                    grow,
-                    color,
-                    object,
-                );
+                draw_pad_shape(painter, pad, side, grow, color, object);
             }
         }
     }
@@ -762,16 +759,16 @@ impl Builder {
             self.draw_barcode(text, object, layer, color, place);
             return;
         }
-        if text.text_kind == PcbTextKind::Stroke {
-            if let Some(strokes) = stroke_font::layout(content, height) {
-                let width = text.stroke_width.to_mils() as f32;
-                let painter = self.line(layer, object);
-                for line in strokes.lines {
-                    let points: Vec<_> = line.into_iter().map(place).collect();
-                    painter.draw_lines(&points, width, color);
-                }
-                return;
+        let strokes =
+            (text.text_kind == PcbTextKind::Stroke).then(|| stroke_font::layout(content, height));
+        if let Some(strokes) = strokes.flatten() {
+            let width = text.stroke_width.to_mils() as f32;
+            let painter = self.line(layer, object);
+            for line in strokes.lines {
+                let points: Vec<_> = line.into_iter().map(place).collect();
+                painter.draw_lines(&points, width, color);
             }
+            return;
         }
         // TrueType, and letters the stroke font lacks.
         let family = text
@@ -998,17 +995,25 @@ fn ink(triangles: &[[Point; 3]]) -> [f32; 4] {
     points.reduce(scene::join).unwrap_or_default()
 }
 
+/// A pad as it is on one side of the board.
+#[derive(Clone, Copy)]
+struct Side {
+    size: CoordPoint,
+    shape: PadShape,
+    /// Position in the pad's lists of offsets.
+    index: usize,
+}
+
 /// Draws a pad's outline, `grow` mils larger on every side.
 fn draw_pad_shape(
     painter: &mut Painter,
     pad: &Pad,
-    size: CoordPoint,
-    shape: PadShape,
-    index: usize,
+    side: Side,
     grow: f64,
     color: Color,
     object: u32,
 ) {
+    let Side { size, shape, index } = side;
     let width = (size.x.to_mils() + 2.0 * grow) as f32;
     let height = (size.y.to_mils() + 2.0 * grow) as f32;
     if width <= 0.0 || height <= 0.0 {
