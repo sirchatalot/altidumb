@@ -58,7 +58,7 @@ function Canvas({ space }: { space: Space }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     space.onOpen = () => showPanel("properties");
-    space.onGrab = (objects, at) => attempt(moveObjects(space, objects, at));
+    space.onGrab = (objects, at, keep) => attempt(moveObjects(space, objects, at, keep));
     space.onHandle = (object, handle) => attempt(reshape(space, object, handle));
     space.onMenu = (at) => openAt(contextMenu(space.editor), at);
     return space.attach(canvas.current!);

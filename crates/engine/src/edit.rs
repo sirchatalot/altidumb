@@ -213,6 +213,14 @@ pub struct Clipboard {
     pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
 }
 
+impl Clipboard {
+    /// The same, with the library part of another.
+    pub fn with_part_of(mut self, other: &Self) -> Self {
+        self.part.clone_from(&other.part);
+        self
+    }
+}
+
 fn read(kind: Kind, path: &Path, package: &Package) -> Result<Box<dyn Editable>> {
     Ok(match kind {
         Kind::SymbolLibrary => Box::new(Library::<Symbols>::read(package)?),
@@ -247,11 +255,12 @@ impl Editor {
         }))
     }
 
-    /// Starts a library with one empty component.
+    /// Starts an empty sheet, or a library with one empty component.
     pub fn create(path: &Path) -> Result<Self> {
         let bytes = match Kind::of(path) {
             Some(Kind::SymbolLibrary) => Symbols::new_library()?,
             Some(Kind::FootprintLibrary) => Footprints::new_library()?,
+            Some(Kind::Schematic) => crate::sheet::new_sheet()?,
             _ => return Err(Fault::ReadOnly.into()),
         };
         let mut editor = Self::open(path, bytes)?.ok_or(Fault::ReadOnly)?;
@@ -322,6 +331,11 @@ impl Editor {
     /// The points an object can be reshaped by, in mils.
     pub fn handles(&self, page: usize, object: u32) -> Vec<[f64; 2]> {
         self.library.handles(&self.package, page, object)
+    }
+
+    /// Other objects that change shape when some are dragged with their wires.
+    pub fn followers(&self, objects: &[u32]) -> Vec<u32> {
+        self.library.followers(&self.package, objects)
     }
 
     /// Shows what a change would do.

@@ -44,6 +44,8 @@ interface Pick {
   corner?: Point;
   /** Whether points are on the snap grid. */
   snap?: boolean;
+  /** Whether pins and wires nearby attract the pointer, as Altium's electrical grid does. */
+  electrical?: boolean;
   /** What pressing a key does meanwhile, by the key's name. */
   keys?: Record<string, () => void>;
   /** What moves along with the pointer, and where the pointer holds it. */
@@ -103,12 +105,14 @@ export class Space {
   private band: { from: Point; to: Point } | null = null;
   private overlayDrawn = false;
   private hovering = false;
+  /** What a wire would connect to, near the pointer. */
+  private hot: Point | null = null;
 
   /** What to do about a double click, a click with the right button, and a click on a net. */
   onOpen: () => void = () => {};
   onMenu: (at: { x: number; y: number }) => void = () => {};
   /** What to do when the user starts dragging objects. */
-  onGrab: (objects: number[], at: Point) => void = () => {};
+  onGrab: (objects: number[], at: Point, keepWires: boolean) => void = () => {};
   /** What to do when the user starts dragging one of the selected object's handles. */
   onHandle: (object: number, handle: number) => void = () => {};
 
@@ -283,7 +287,7 @@ export class Space {
         any = true;
       }
     }
-    const at = pick?.snap ? this.snapped(this.pointer.value) : this.pointer.value;
+    const at = this.aimed(this.pointer.value);
     const color = this.editor === "sch" ? [0, 0, 200, 255] : YELLOW;
     const corner = this.band?.from ?? this.pick?.corner;
     if (corner) {
@@ -299,6 +303,12 @@ export class Space {
       const cross = this.editor === "sch" ? [90, 90, 90, 255] : WHITE;
       lines.line([at[0] - far, at[1]], [at[0] + far, at[1]], pixel, cross);
       lines.line([at[0], at[1] - far], [at[0], at[1] + far], pixel, cross);
+      if (this.hot) {
+        const size = 6 * pixel;
+        const red = [220, 0, 0, 255];
+        lines.line([at[0] - size, at[1] - size], [at[0] + size, at[1] + size], 2 * pixel, red);
+        lines.line([at[0] - size, at[1] + size], [at[0] + size, at[1] - size], 2 * pixel, red);
+      }
       any = true;
     }
     const ghost = pick?.ghost?.(at);
@@ -397,6 +407,30 @@ export class Space {
     const at = SNAPS.indexOf(this.snapPitch.value);
     this.snapPitch.value = SNAPS[(at + 1) % SNAPS.length];
     this.redraw();
+  }
+
+  /** Where a click at a point would go for the tool in use. */
+  private aimed(at: Point): Point {
+    if (this.pick?.electrical && this.hot) return this.hot;
+    return this.pick?.snap ? this.snapped(at) : at;
+  }
+
+  /** Looks for something to connect to near the pointer. */
+  private async lookForConnection(at: Point) {
+    if (this.hovering) return;
+    this.hovering = true;
+    try {
+      // Altium's electrical grid reaches 40 mils.
+      const found = await api.connection(this.place, at, 40);
+      if (this.pick?.electrical) this.hot = found;
+    } finally {
+      this.hovering = false;
+    }
+    this.redraw();
+    // The pointer may have moved on in the meantime.
+    if (this.pick?.electrical && this.pointer.value !== at) {
+      void this.lookForConnection(this.pointer.value);
+    }
   }
 
   setSnap(mils: number) {
@@ -564,11 +598,13 @@ export class Space {
   private finishPick(at: Point | null) {
     const { pick } = this;
     if (!pick) return;
+    const aimed = at && this.aimed(at);
     this.pick = null;
+    this.hot = null;
     this.prompt.value = null;
     if (pick.hide) this.updateStates();
     this.redraw();
-    pick.resolve(at && pick.snap ? this.snapped(at) : at);
+    pick.resolve(aimed);
   }
 
   // The mouse, as in Altium: drag the right button to pan, Ctrl and the wheel to zoom, the wheel
@@ -607,6 +643,7 @@ export class Space {
       const at = this.toScene(event.offsetX, event.offsetY);
       this.pointer.value = at;
       if (!down) {
+        if (this.pick?.electrical) void this.lookForConnection(at);
         if (this.pick) this.redraw();
         else void this.lookUnder(at);
         return;
@@ -622,12 +659,17 @@ export class Space {
       } else if (!this.pick) {
         const from = this.toScene(down.x, down.y);
         const start = down;
+        // As in Altium, Ctrl drags wires along.
+        const keepWires = event.ctrlKey || event.metaKey;
         if (first && down.found) {
           void down.found.then((found) => {
             if (down !== start || this.pick) return;
             const object = found[0]?.object;
             if (object === undefined) this.band = { from, to: this.pointer.value };
-            else this.onGrab(this.selected.includes(object) ? this.selected : [object], from);
+            else {
+              const objects = this.selected.includes(object) ? this.selected : [object];
+              this.onGrab(objects, from, keepWires);
+            }
             this.redraw();
           });
         } else if (first) this.band = { from, to: at };

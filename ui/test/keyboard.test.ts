@@ -82,11 +82,15 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("sch", "VD"), "view.fit");
   assert.equal(follow("sch", "VF"), "view.fitObjects");
   assert.equal(follow("sch", "XA"), "select.none");
-  assert.equal(follow("sch", "PW"), "&Wire");
-  assert.equal(follow("sch", "PP"), "&Part...");
+  assert.equal(follow("sch", "PW"), "place.wire");
+  assert.equal(follow("sch", "PP"), "place.part");
   assert.equal(follow("sch", "EW"), "Break &Wire");
   assert.equal(follow("sch", "MM"), "edit.move");
   assert.equal(follow("sch", "ED"), "edit.delete");
+  assert.equal(follow("sch", "PN"), "place.netLabel");
+  assert.equal(follow("sch", "PO"), "place.powerPort");
+  assert.equal(follow("sch", "PVN"), "place.noErc");
+  assert.equal(follow("sch", "MD"), "edit.drag");
   assert.equal(follow("schlib", "PP"), "place.pin");
   assert.equal(follow("pcblib", "PP"), "place.pad");
   assert.equal(follow("pcblib", "PV"), "place.via");

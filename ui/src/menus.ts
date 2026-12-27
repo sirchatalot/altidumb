@@ -18,7 +18,7 @@ const file = menu(
   menu(
     "&New",
     item("&Project..."),
-    item("&Schematic"),
+    item("&Schematic", "file.newSheet"),
     item("P&CB"),
     menu(
       "&Library",
@@ -104,10 +104,10 @@ const align: Entry[] = [
 const move = (editor: "sch" | "pcb"): Entry[] =>
   editor === "sch"
     ? [
-        item("&Drag"),
+        item("&Drag", "edit.drag"),
         item("&Move", "edit.move"),
         item("Mo&ve Selection", "edit.moveSelection"),
-        item("D&rag Selection"),
+        item("D&rag Selection", "edit.dragSelection"),
         "-",
         item("Move Selection by X, &Y...", "edit.moveBy"),
         item("Rotate Selection", "edit.rotate"),
@@ -236,23 +236,37 @@ const project = menu(
 
 const placeSheet = menu(
   "&Place",
-  item("&Bus"),
-  item("B&us Entry"),
-  item("&Part..."),
-  item("&Junction"),
-  item("P&ower Port"),
-  item("&Wire"),
-  item("&Net Label"),
-  item("Po&rt"),
+  item("&Bus", "place.bus"),
+  item("B&us Entry", "place.busEntry"),
+  item("&Part...", "place.part"),
+  item("Manual &Junction", "place.junction"),
+  item("P&ower Port", "place.powerPort"),
+  item("&Wire", "place.wire"),
+  item("&Net Label", "place.netLabel"),
+  item("Po&rt", "place.port"),
   item("Off Sheet &Connector"),
-  item("&Sheet Symbol"),
-  item("&Add Sheet Entry"),
+  item("&Sheet Symbol", "place.sheetSymbol"),
+  item("&Add Sheet Entry", "place.sheetEntry"),
   menu("&Harness", item("Signal &Harness"), item("Harness &Connector"), item("Harness &Entry")),
-  menu("Directi&ves", item("Generic &No ERC"), item("&Parameter Set"), item("&Blanket")),
+  menu(
+    "Directi&ves",
+    item("Generic &No ERC", "place.noErc"),
+    item("&Parameter Set"),
+    item("&Blanket"),
+  ),
   "-",
-  item("&Text String"),
-  item("Text &Frame"),
-  menu("&Drawing Tools", item("&Arc"), item("&Line"), item("&Rectangle"), item("&Polygon")),
+  item("&Text String", "place.text"),
+  item("Text &Frame", "place.textFrame"),
+  menu(
+    "&Drawing Tools",
+    item("&Arc", "place.arc"),
+    item("Full &Circle", "place.fullCircle"),
+    item("&Line", "place.line"),
+    item("&Rectangle", "place.rectangle"),
+    item("&Polygon", "place.polygon"),
+    item("&Ellipse", "place.ellipse"),
+    item("&Bezier", "place.bezier"),
+  ),
 );
 
 const placeBoard = menu(

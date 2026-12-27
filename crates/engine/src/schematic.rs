@@ -117,6 +117,7 @@ impl Numbers {
 pub(crate) struct Sheet {
     document: Document,
     items: Vec<SchItem>,
+    connections: Vec<(Vec<[f64; 2]>, bool)>,
 }
 
 impl Sheet {
@@ -145,6 +146,12 @@ impl Sheet {
                 ..describe(&document, item, &numbers.of)
             })
             .collect();
+        let mils = |v: i32| f64::from(v) / 10_000.0;
+        let connections = contacts.iter().map(|c| {
+            let points = c.points.iter().map(|p| [mils(p.0), mils(p.1)]);
+            (points.collect(), c.line)
+        });
+        let connections = connections.collect();
         let nets = nets::connect(&contacts, &mut objects);
         name_wires(&mut objects, &nets);
         let zones = component_zones(&document, &numbers.of);
@@ -167,6 +174,7 @@ impl Sheet {
             content: Box::new(Self {
                 document,
                 items: numbers.items,
+                connections,
             }),
         }
     }
@@ -442,6 +450,10 @@ fn owned_text(annotations: &[BTreeMap<String, String>], owner: Option<i32>) -> O
 }
 
 impl PageContent for Sheet {
+    fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
+        &self.connections
+    }
+
     fn properties(&self, page: &Page, object: u32) -> Vec<Section> {
         let d = &self.document;
         let net = page.net_name(object);

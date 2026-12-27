@@ -35,8 +35,28 @@ const ICONS: Record<string, ReactNode> = {
   ),
   track: <path d="M2 13h5l6-6V2" strokeWidth="3" />,
   fill: <path className="f" d="M2 4h12v8H2z" />,
+  bus: <path d="M2 13V6h12" strokeWidth="3" />,
+  label: <path d="M2 13h12M4 10l3-7 3 7M5 8h4" />,
+  power: <path d="M8 14V5M3 5h10" />,
+  port: <path d="M2 5h9l3 3-3 3H2z" />,
+  sheet: <path d="M2 3h12v10H2zM2 6h3M2 9h3" />,
+  cross: <path d="M3 3l10 10M13 3 3 13" />,
   region: <path className="f" d="M2 6l5-4 7 3-2 9H4z" />,
 };
+
+const SHEET: Button[] = [
+  ["move", "edit.move", "Move"],
+  ["area", "view.area", "Zoom to Area"],
+  ["part", "place.part", "Place Part"],
+  ["line", "place.wire", "Place Wire"],
+  ["bus", "place.bus", "Place Bus"],
+  ["label", "place.netLabel", "Place Net Label"],
+  ["power", "place.powerPort", "Place Power Port"],
+  ["port", "place.port", "Place Port"],
+  ["sheet", "place.sheetSymbol", "Place Sheet Symbol"],
+  ["cross", "place.noErc", "Place Generic No ERC"],
+  ["text", "place.text", "Place Text String"],
+];
 
 type Button = [icon: string, command: string, label: string];
 
@@ -70,7 +90,8 @@ const FOOTPRINT: Button[] = [
 /** Altium's Active Bar: the most used commands, at the top of the design space. */
 export function ActiveBar({ space }: { space: Space }) {
   if (!space.editable) return null;
-  const buttons = space.editor === "sch" ? SYMBOL : FOOTPRINT;
+  const buttons =
+    space.kind === "schematic" ? SHEET : space.editor === "sch" ? SYMBOL : FOOTPRINT;
   return (
     <div className="active-bar" role="toolbar" aria-label="Active Bar">
       {buttons.map(([icon, command, label]) => {

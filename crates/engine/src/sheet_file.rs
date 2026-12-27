@@ -177,6 +177,11 @@ impl Editable for SheetFile {
         crate::handles::in_mils(handles.unwrap_or_default())
     }
 
+    fn followers(&self, package: &Package, objects: &[u32]) -> Vec<u32> {
+        let wires = Sheet::load(package).map(|s| s.tied_wires(&self.records(objects)));
+        numbers_of(&self.page, &wires.unwrap_or_default())
+    }
+
     fn apply(
         &self,
         transaction: &mut Transaction,
@@ -196,7 +201,10 @@ impl Editable for SheetFile {
         edit: &Edit,
         clipboard: &Clipboard,
     ) -> Result<Preview> {
-        let (sheet, select) = self.changed(package, edit, clipboard)?;
+        let (sheet, mut select) = self.changed(package, edit, clipboard)?;
+        if let Edit::Transform { keep: true, .. } = edit {
+            select.extend(Sheet::load(package)?.tied_wires(&select));
+        }
         let mut package = package.clone();
         package.put(sheet::STREAM, Some(sheet.to_bytes()));
         let page = page(&self.name, &package)?;

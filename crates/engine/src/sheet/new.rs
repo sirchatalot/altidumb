@@ -119,6 +119,27 @@ pub(crate) fn build(new: &NewItem) -> Outcomes<Group> {
     finish(new, vec![Item::text(&p)])
 }
 
+/// An empty A4 sheet, with the settings that current versions of Altium write.
+pub(crate) fn new_sheet() -> crate::Result<Vec<u8>> {
+    let block = |text: &str| [&(text.len() as u32).to_le_bytes(), text.as_bytes()].concat();
+    let header = |weight: &str| {
+        format!("|HEADER=Protel for Windows - Schematic Capture Binary File Version 5.0{weight}\0")
+    };
+    let id = crate::symbol::unique_id();
+    let settings = "|RECORD=31|FontIdCount=1|Size1=10|FontName1=Times New Roman|UseMBCS=T|IsBOC=T\
+                    |HotSpotGridOn=T|HotSpotGridSize=4|SheetStyle=0|SystemFont=1|BorderOn=T\
+                    |TitleBlockOn=T|SheetNumberSpaceSize=4|AreaColor=16317695|SnapGridOn=T\
+                    |SnapGridSize=10|VisibleGridOn=T|VisibleGridSize=10|CustomX=1500|CustomY=950\
+                    |CustomXZones=6|CustomYZones=4|CustomMarginWidth=20|DisplayUnit=0\0";
+    let mut file = altium::compound::CompoundFile::create()?;
+    let first = header(&format!("|Weight=1|MinorVersion=9|UniqueID={id}"));
+    let records = [block(&first), block(settings)].concat();
+    file.write_stream(super::STREAM, &records)?;
+    file.write_stream(super::HARNESSES, &block(&header("")))?;
+    file.write_stream("/Storage", &block("|HEADER=Icon storage\0"))?;
+    Ok(file.into_bytes()?)
+}
+
 /// A wire through some points, unless they are all the same.
 pub(super) fn wire(points: &[At]) -> Option<Group> {
     let mils = |v: i32| f64::from(v) / 10_000.0;

@@ -52,7 +52,7 @@ impl Workspace {
             .clone())
     }
 
-    /// Starts a new library, and returns the name it has until it is saved.
+    /// Starts a new document, and returns the name it has until it is saved.
     pub fn create(&self, name: &str, extension: &str) -> Result<PathBuf> {
         let mut files = lock(&self.files);
         let names = (1..).map(|n: u32| PathBuf::from(format!("{name}{n}.{extension}")));
@@ -108,7 +108,14 @@ impl Workspace {
     }
 
     pub fn set_clipboard(&self, clipboard: Clipboard) {
-        *lock(&self.clipboard) = clipboard;
+        let mut held = lock(&self.clipboard);
+        *held = clipboard.with_part_of(&held);
+    }
+
+    /// Sets the library part to place, and keeps what was copied.
+    pub fn set_part(&self, chosen: Clipboard) {
+        let mut held = lock(&self.clipboard);
+        *held = std::mem::take(&mut *held).with_part_of(&chosen);
     }
 
     /// Forgets a file, so that opening it again reads it again.

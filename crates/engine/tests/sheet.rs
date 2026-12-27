@@ -412,7 +412,7 @@ fn connections(page: &Page, part: &str) -> BTreeMap<String, BTreeSet<String>> {
     found
 }
 
-/// Dragging a part takes its wires along. It can run into others, but never loses a connection.
+/// Dragging a part takes its wires along, without losing connections or making new ones.
 #[test]
 fn dragged_parts_stay_connected() {
     for_each(|path| {
@@ -434,12 +434,39 @@ fn dragged_parts_stay_connected() {
                 for (pin, others) in &before {
                     let now = after.get(pin).cloned().unwrap_or_default();
                     let lost = others.difference(&now).count();
+                    let landed = landed(&page, object, by);
                     if lost > 0 {
                         return Err(format!("{pin} by {by:?} lost {lost} of {}", others.len()));
+                    }
+                    // Pins can connect by landing on something, but wires must not.
+                    if now.len() > others.len() && !landed {
+                        let gained = now.len() - others.len();
+                        return Err(format!("{pin} by {by:?} gained {gained}"));
                     }
                 }
             }
         }
         Ok(())
     });
+}
+
+/// Whether a pin of a part would be on something else after moving, or was on the way of it.
+fn landed(page: &Page, part: u32, by: [f64; 2]) -> bool {
+    let pins = page.objects.iter().enumerate();
+    let pins = pins.filter(|(_, o)| o.kind == "Pin" && o.owner == Some(part));
+    pins.into_iter().any(|(i, _)| {
+        let Some(b) = page.scene.bounds_of(|o| o == i as u32) else {
+            return false;
+        };
+        let moved = [
+            b[0] + by[0] as f32,
+            b[1] + by[1] as f32,
+            b[2] + by[0] as f32,
+            b[3] + by[1] as f32,
+        ];
+        !page
+            .in_area(moved, true, |_| true)
+            .iter()
+            .all(|&o| o == part || page.objects[o as usize].owner == Some(part))
+    })
 }

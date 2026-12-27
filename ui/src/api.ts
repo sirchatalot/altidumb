@@ -147,7 +147,18 @@ export type ItemKind =
   | "track"
   | "fill"
   | "region"
-  | "pcbText";
+  | "pcbText"
+  // On sheets, along with lines, shapes and texts.
+  | "wire"
+  | "bus"
+  | "busEntry"
+  | "junction"
+  | "netLabel"
+  | "powerPort"
+  | "port"
+  | "noErc"
+  | "sheetSymbol"
+  | "sheetEntry";
 
 export interface NewItem {
   kind: ItemKind;
@@ -159,12 +170,13 @@ export interface NewItem {
 /** A change to a page: see crates/engine/src/edit.rs. */
 export type Edit =
   | { type: "set"; objects: number[]; record: number | null; key: string; value: Value }
-  | { type: "transform"; objects: number[]; motions: Motion[] }
+  | { type: "transform"; objects: number[]; motions: Motion[]; keep?: boolean }
+  | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }
   | { type: "delete"; objects: number[] }
   | { type: "place"; item: NewItem }
   | { type: "paste"; motions: Motion[] }
-  | { type: "addParameter"; name: string; value: string }
+  | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
   | { type: "addPart" | "removePart" | "removeComponent" | "pasteComponent" }
@@ -218,7 +230,12 @@ export const api = {
     invoke<Section[]>("preview_properties", { place, edit }),
   showTexts: (place: Place, shown: boolean) => invoke<Changed>("show_texts", { place, shown }),
   copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
-  newLibrary: (footprints: boolean) => invoke<string>("new_library", { footprints }),
+  newDocument: (kind: Kind) => invoke<string>("new_document", { kind }),
+  connection: (place: Place, at: Point, reach: number) =>
+    invoke<Point | null>("connection", { place, at, reach }),
+  followers: (place: Place, objects: number[]) =>
+    invoke<number[]>("followers", { place, objects }),
+  choosePart: (place: Place) => invoke<void>("choose_part", { place }),
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
   pageScene: (place: Place) => invoke<ArrayBuffer>("page_scene", { place }),

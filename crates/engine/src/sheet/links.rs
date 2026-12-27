@@ -56,6 +56,145 @@ pub(super) struct Ties {
     free: BTreeSet<usize>,
     /// Places where something that moves touches something that doesn't, without a wire end.
     gaps: Vec<At>,
+    /// What was connected before, so that new routes don't connect anything else.
+    nets: Nets,
+}
+
+/// What is connected on a sheet, by position alone.
+#[derive(Clone)]
+struct Nets {
+    /// Wires by record, with their points and a number for their net.
+    wires: Vec<(usize, Vec<At>, usize)>,
+    /// Pins, ports and so on, their net, and whether they move.
+    spots: Vec<(At, usize, bool)>,
+}
+
+/// Whether a wire touches a point.
+fn on(wire: &[At], at: At) -> bool {
+    wire.iter().any(|p| near(*p, at)) || wire.windows(2).any(|l| inside(at, l[0], l[1]))
+}
+
+fn ends(wire: &[At]) -> [At; 2] {
+    [wire[0], wire[wire.len() - 1]]
+}
+
+impl Nets {
+    fn of(wires: &[(usize, Vec<At>)], spots: &[(At, bool)]) -> Self {
+        // Wires first, then spots. Each net goes by its lowest member.
+        let mut root: Vec<usize> = (0..wires.len() + spots.len()).collect();
+        fn find(root: &mut [usize], mut i: usize) -> usize {
+            while root[i] != i {
+                root[i] = root[root[i]];
+                i = root[i];
+            }
+            i
+        }
+        let mut join = |a: usize, b: usize| {
+            let (a, b) = (find(&mut root, a), find(&mut root, b));
+            root[a.max(b)] = a.min(b);
+        };
+        for (i, (_, wire)) in wires.iter().enumerate() {
+            for (j, (_, other)) in wires.iter().enumerate().filter(|(j, _)| *j != i) {
+                if ends(other).iter().any(|end| on(wire, *end)) {
+                    join(i, j);
+                }
+            }
+            for (j, (spot, _)) in spots.iter().enumerate() {
+                if on(wire, *spot) {
+                    join(i, wires.len() + j);
+                }
+            }
+        }
+        for (i, (a, _)) in spots.iter().enumerate() {
+            for (j, (b, _)) in spots.iter().enumerate().take(i) {
+                if near(*a, *b) {
+                    join(wires.len() + i, wires.len() + j);
+                }
+            }
+        }
+        let numbers: Vec<_> = (0..root.len()).map(|i| find(&mut root, i)).collect();
+        let (of_wires, of_spots) = numbers.split_at(wires.len());
+        let wires = wires.iter().zip(of_wires);
+        let spots = spots.iter().zip(of_spots);
+        Self {
+            wires: wires.map(|((r, w), n)| (*r, w.clone(), *n)).collect(),
+            spots: spots.map(|((at, moves), n)| (*at, *n, *moves)).collect(),
+        }
+    }
+
+    /// The first route that touches nothing of another net. Routes that only cross others are
+    /// preferred to those with a corner on them, which would be hard to read.
+    fn choose(&self, net: usize, routes: Vec<Vec<At>>) -> Option<Vec<At>> {
+        let others = || {
+            self.wires
+                .iter()
+                .filter(|(_, w, n)| *n != net && !w.is_empty())
+        };
+        // What is at either end is there whatever the route: where the user put a pin, and what
+        // the rest of the wire was connected to before.
+        let new =
+            |route: &[At], at: At| on(route, at) && !ends(route).iter().any(|end| near(*end, at));
+        let clear = |route: &&Vec<At>| {
+            let mut spots = self.spots.iter().filter(|(_, n, _)| *n != net);
+            !spots.any(|(at, ..)| new(route, *at))
+                && !others().any(|(_, wire, _)| ends(wire).iter().any(|end| new(route, *end)))
+        };
+        let tidy = |route: &&Vec<At>| {
+            !others().any(|(_, wire, _)| {
+                wire.iter().any(|p| on(route, *p)) || route.iter().any(|p| on(wire, *p))
+            })
+        };
+        let clear: Vec<_> = routes.iter().filter(clear).collect();
+        let best = clear.iter().find(|r| tidy(*r)).or(clear.first())?;
+        Some((*best).clone())
+    }
+}
+
+/// How the wires of a part get around each other when it is dragged.
+#[derive(Clone, Copy)]
+enum Way {
+    /// Around corners, with steps this far apart.
+    Steps(i32),
+    /// Straight there, which always fits between other wires that do the same.
+    Slanted,
+}
+
+/// In order of preference. Wires are usually on the 100 mil grid.
+const WAYS: [Way; 5] = [
+    Way::Steps(ENTRY_STEP),
+    Way::Steps(ENTRY_STEP / 2),
+    Way::Steps(ENTRY_STEP / 10),
+    Way::Steps(ENTRY_STEP / 20),
+    Way::Slanted,
+];
+
+/// Routes from one place to another.
+fn routes(from: At, to: At, way: Way) -> Vec<Vec<At>> {
+    let step = match way {
+        Way::Steps(step) if from.0 != to.0 && from.1 != to.1 => step,
+        _ => return vec![vec![from, to]],
+    };
+    let mut all = vec![
+        vec![from, (from.0, to.1), to],
+        vec![from, (to.0, from.1), to],
+    ];
+    // Starting next to where the wire comes from.
+    let steps = |a: i32, b: i32| {
+        let sign = (b - a).signum();
+        let count = (b - a).abs() / step;
+        (1..=count.min(100)).map(move |n| a + sign * n * step)
+    };
+    let across = steps(from.0, to.0).filter(|x| *x != to.0);
+    all.extend(across.map(|x| vec![from, (x, from.1), (x, to.1), to]));
+    let up = steps(from.1, to.1).filter(|y| *y != to.1);
+    all.extend(up.map(|y| vec![from, (from.0, y), (to.0, y), to]));
+    all
+}
+
+impl Ties {
+    pub fn records(&self) -> Vec<usize> {
+        self.wires.iter().map(|(record, ..)| *record).collect()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,8 +202,8 @@ enum End {
     Stays,
     /// Nothing else is on the line up to the next corner, so it can move as well.
     Moves,
-    /// Something else is, so the line stays and the wire gets longer.
-    Extends,
+    /// Something else is, first at this place. The line stays from there on.
+    Extends(At),
 }
 
 /// The records of a sheet taken apart once, for looking through all of them.
@@ -253,14 +392,19 @@ impl Sheet {
             if !tied(from) {
                 return End::Stays;
             }
-            let on = |at: At| near(at, from) || inside(at, from, next);
+            let on = |at: &At| near(*at, from) || inside(*at, from, next);
             // Ends of other wires count unless they follow as well.
             let others = wires.iter().filter(|(i, _)| *i != wire);
-            let mut ends = others.flat_map(|(_, w)| [w[0], w[w.len() - 1]]);
-            let shared = fixed.iter().any(|&at| on(at))
-                || ends.any(|at| on(at) && !tied(at))
-                || crossing(from, wire);
-            if shared { End::Extends } else { End::Moves }
+            let others = others.flat_map(|(_, w)| ends(w)).filter(|at| !tied(*at));
+            let crossed = crossing(from, wire).then_some(from);
+            let shared = fixed
+                .iter()
+                .copied()
+                .chain(others)
+                .chain(crossed)
+                .filter(on);
+            let away = |at: &At| (at.0 - from.0).abs() + (at.1 - from.1).abs();
+            shared.min_by_key(away).map_or(End::Moves, End::Extends)
         };
         let ends = wires.iter().map(|(i, w)| {
             let last = w.len() - 1;
@@ -284,6 +428,14 @@ impl Sheet {
             let mut all = wires.iter().flat_map(|(_, w)| [w[0], w[w.len() - 1]]);
             all.any(|end| near(end, at))
         };
+        let manual = (0..view.records.len()).filter(|&i| view.kinds[i] == kind::JUNCTION);
+        let dots = manual.map(|i| {
+            let of = |key: &str| fields::length(&view.records[i], key);
+            (of("Location.X"), of("Location.Y"))
+        });
+        let mut all: Vec<_> = spots.iter().map(|at| (*at, true)).collect();
+        all.extend(fixed.iter().copied().chain(dots).map(|at| (at, false)));
+        let nets = Nets::of(&wires, &all);
         let mut gaps = spots.clone();
         gaps.retain(|&at| {
             let touches = fixed.iter().any(|f| near(*f, at)) || crossing(at, usize::MAX);
@@ -295,74 +447,155 @@ impl Sheet {
             wires: ends,
             free,
             gaps,
+            nets,
         }
     }
 
     /// Brings wires along with what they were attached to.
-    pub(super) fn follow(&mut self, ties: &Ties, motions: &[Motion]) {
+    pub(super) fn follow(&mut self, ties: Ties, motions: &[Motion]) {
         let moved = |at: At| motions.iter().fold(at, |at, m| m.point(at));
         let only_moved = motions.iter().all(|m| matches!(m, Motion::Move { .. }));
-        for &(record, first, last) in &ties.wires {
-            let mut points = self.items[record].handles();
-            let whole = only_moved && ties.free.contains(&record);
-            if whole && (first, last) == (End::Moves, End::Moves) {
-                points.iter_mut().for_each(|p| *p = moved(*p));
-            } else {
-                points = drag_end(points, first, moved);
-                points.reverse();
-                points = drag_end(points, last, moved);
-                points.reverse();
+        let Ties {
+            wires,
+            free,
+            gaps,
+            mut nets,
+        } = ties;
+        for (at, _, moves) in &mut nets.spots {
+            if *moves {
+                *at = moved(*at);
             }
-            self.items[record].change(|p| set_path(p, &points));
         }
-        let bridges: Vec<_> = ties
-            .gaps
-            .iter()
-            .filter(|&&at| moved(at) != at)
-            .filter_map(|&at| super::new::wire(&bridge(moved(at), at)))
-            .collect();
+        let mut changing = Vec::new();
+        for (record, first, last) in wires {
+            let Some(place) = nets.wires.iter().position(|(r, ..)| *r == record) else {
+                continue;
+            };
+            // Until its new route is known, only what stays is in the way of others.
+            let points = nets.wires[place].1.clone();
+            let whole = only_moved && free.contains(&record);
+            let whole = whole && (first, last) == (End::Moves, End::Moves);
+            nets.wires[place].1 = if whole {
+                points.iter().map(|p| moved(*p)).collect()
+            } else {
+                let mut stays = points.clone();
+                for end in [last, first] {
+                    if end != End::Stays {
+                        stays.pop();
+                    }
+                    if let End::Extends(at) = end {
+                        stays.push(at);
+                    }
+                    stays.reverse();
+                }
+                stays
+            };
+            changing.push((place, points, first, last, whole));
+        }
+        // From the back of the movement to its front, so that each can use the room the one
+        // before it leaves.
+        changing.sort_by_key(|(_, points, first, ..)| {
+            let [a, b] = ends(points);
+            let from = if *first == End::Stays { b } else { a };
+            let to = moved(from);
+            let along = |from: i32, to: i32| i64::from(from) * i64::from(to - from);
+            along(from.0, to.0) + along(from.1, to.1)
+        });
+        let plan = |way: Way| {
+            let mut nets = nets.clone();
+            let mut stuck = 0;
+            for (place, points, first, last, whole) in &changing {
+                if *whole {
+                    continue;
+                }
+                let net = nets.wires[*place].2;
+                let mut points = points.clone();
+                for end in [first, last] {
+                    let go = |way: Way| drag_end(&points, *end, moved, &nets, net, way);
+                    // One that doesn't fit in with the others may still get through by itself.
+                    let route = go(way).or_else(|| {
+                        stuck += 1;
+                        WAYS.iter().rev().find_map(|way| go(*way))
+                    });
+                    if let Some(route) = route {
+                        points = route;
+                    } else {
+                        stuck += 100;
+                    }
+                    points.reverse();
+                }
+                nets.wires[*place].1 = points;
+            }
+            (stuck, nets)
+        };
+        let mut best = plan(WAYS[0]);
+        for way in &WAYS[1..] {
+            if best.0 == 0 {
+                break;
+            }
+            let other = plan(*way);
+            if other.0 < best.0 {
+                best = other;
+            }
+        }
+        nets = best.1;
+        for (place, ..) in &changing {
+            let (record, points, _) = &nets.wires[*place];
+            self.items[*record].change(|p| set_path(p, points));
+        }
+        let mut bridges = Vec::new();
+        for at in gaps {
+            let to = moved(at);
+            let spot = nets
+                .spots
+                .iter()
+                .find(|(p, _, moves)| *moves && near(*p, to));
+            let (Some((_, net, _)), false) = (spot, to == at) else {
+                continue;
+            };
+            let net = *net;
+            let mut ways = WAYS.iter();
+            let route = ways.find_map(|way| nets.choose(net, routes(to, at, *way)));
+            let Some(route) = route else { continue };
+            bridges.extend(super::new::wire(&route));
+            nets.wires.push((usize::MAX, route, net));
+        }
         self.add(bridges);
     }
 }
 
-/// The points from one place to another, going straight up or across.
-fn bridge(from: At, to: At) -> Vec<At> {
-    if from.0 == to.0 || from.1 == to.1 {
-        vec![from, to]
-    } else {
-        vec![from, (from.0, to.1), to]
-    }
-}
-
-/// Moves the first point of a wire and keeps its lines straight up or across.
-fn drag_end(mut points: Vec<At>, end: End, moved: impl Fn(At) -> At) -> Vec<At> {
+/// Moves the first point of a wire without touching anything else. `None` if there is no way,
+/// because a loose end is better than connecting two nets: it can be seen.
+fn drag_end(
+    points: &[At],
+    end: End,
+    moved: impl Fn(At) -> At,
+    nets: &Nets,
+    net: usize,
+    way: Way,
+) -> Option<Vec<At>> {
     let (from, next) = (points[0], points[1]);
     let to = moved(from);
-    match end {
-        End::Stays => return points,
-        End::Extends => {
-            let mut extended = bridge(to, from);
-            extended.extend(&points[1..]);
-            return simplify(extended);
-        }
-        End::Moves => {}
+    // What stays: everything after the first line, or that line too if something else is on it.
+    let (goal, rest) = match end {
+        End::Stays => return Some(points.to_vec()),
+        _ if to == from => return Some(points.to_vec()),
+        End::Extends(at) => (at, &points[1..]),
+        End::Moves => (next, &points[2..]),
+    };
+    let mut routes = routes(to, goal, way);
+    let slanted = end == End::Moves && from.0 != next.0 && from.1 != next.1;
+    if slanted {
+        // A line that was slanted before stays that way if it can.
+        routes.insert(0, vec![to, goal]);
+    } else if end == End::Moves && from.0 == next.0 && routes.len() > 2 {
+        // Keep the direction the wire had at its other end.
+        routes.swap(0, 1);
     }
-    let across = from.1 == next.1;
-    let up = from.0 == next.0;
-    let straight = to.1 == next.1 || to.0 == next.0;
-    if across == up || straight {
-        points[0] = to;
-    } else {
-        // Go straight on from where it was, then turn the corner.
-        let corner = if across {
-            (to.0, next.1)
-        } else {
-            (next.0, to.1)
-        };
-        points[0] = corner;
-        points.insert(0, to);
-    }
-    simplify(points)
+    let route = nets.choose(net, routes)?;
+    Some(simplify(
+        route.into_iter().chain(rest.iter().copied()).collect(),
+    ))
 }
 
 /// Leaves out points that repeat, or lie on the line between their neighbors.
@@ -404,24 +637,26 @@ pub(super) fn set_path(params: &mut Params, points: &[At]) {
 mod tests {
     use super::*;
 
+    fn units(points: &[At]) -> Vec<At> {
+        points
+            .iter()
+            .map(|p| (p.0 * 100_000, p.1 * 100_000))
+            .collect()
+    }
+
     #[test]
     fn dragged_wires_stay_straight() {
-        let by = |dx: i32, dy: i32| move |at: At| (at.0 + dx, at.1 + dy);
-        let units = |points: &[At]| -> Vec<At> {
-            points
-                .iter()
-                .map(|p| (p.0 * 100_000, p.1 * 100_000))
-                .collect()
+        let by = |dx: i32, dy: i32| move |at: At| (at.0 + dx * 100_000, at.1 + dy * 100_000);
+        let wire = units(&[(0, 0), (100, 0)]);
+        let nets = Nets::of(&[], &[]);
+        let drag = |wire: Vec<At>, x: i32, y: i32| {
+            drag_end(&wire, End::Moves, by(x, y), &nets, 0, WAYS[0]).unwrap()
         };
-        let wire = units(&[(0, 0), (10, 0)]);
         // Along the wire only its length changes.
-        let longer = drag_end(wire.clone(), End::Moves, by(-500_000, 0));
-        assert_eq!(longer, units(&[(-5, 0), (10, 0)]));
-        // Across it a corner appears.
-        let bent = drag_end(wire, End::Moves, by(0, 500_000));
-        assert_eq!(bent, units(&[(0, 5), (0, 0), (10, 0)]));
-        // And goes away again.
-        let back = drag_end(bent, End::Moves, by(0, -500_000));
-        assert_eq!(back, units(&[(0, 0), (10, 0)]));
+        assert_eq!(drag(wire.clone(), -50, 0), units(&[(-50, 0), (100, 0)]));
+        // Across it a corner appears, and goes away again.
+        let bent = drag(wire.clone(), 0, 50);
+        assert_eq!(bent, units(&[(0, 50), (0, 0), (100, 0)]));
+        assert_eq!(drag(bent, 0, -50), wire);
     }
 }

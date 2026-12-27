@@ -99,6 +99,10 @@ pub(crate) trait Editable: Send {
     fn copy_component(&self, package: &Package, page: usize) -> Outcomes<Clipboard>;
     /// The points an object can be reshaped by, in mils.
     fn handles(&self, package: &Package, page: usize, object: u32) -> Vec<[f64; 2]>;
+    /// Other objects that change shape when some are dragged with their wires.
+    fn followers(&self, _: &Package, _: &[u32]) -> Vec<u32> {
+        Vec::new()
+    }
     /// Makes a change. Returns where to look afterwards, and the records to select there.
     fn apply(
         &self,

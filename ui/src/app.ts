@@ -257,7 +257,7 @@ export async function save(path: string, elsewhere = false): Promise<boolean> {
   const extension = path.split(".").pop() ?? "";
   const to = await askWhere({
     defaultPath: path,
-    filters: [{ name: "Altium library", extensions: [extension] }],
+    filters: [{ name: "Altium document", extensions: [extension] }],
   });
   if (!to) return false;
   if (to !== path && documents.value.some((d) => d.path === to)) {
@@ -275,9 +275,9 @@ export async function save(path: string, elsewhere = false): Promise<boolean> {
   return true;
 }
 
-/** Starts a new library. */
-export async function newLibrary(footprints: boolean) {
-  await openDocument(await api.newLibrary(footprints));
+/** Starts a new sheet or library. */
+export async function newDocument(kind: Kind) {
+  await openDocument(await api.newDocument(kind));
 }
 
 export async function saveAll() {

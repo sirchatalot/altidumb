@@ -10,7 +10,7 @@ import {
   crossProbe,
   dialog,
   goTo,
-  newLibrary,
+  newDocument,
   openPath,
   PANELS,
   panelIsOpen,
@@ -24,6 +24,7 @@ import {
   type PanelId,
 } from "./app";
 import { askForText, FindDialog, JumpDialog, LocationDialog, MeasureDialog } from "./dialogs";
+import { PartDialog } from "./PartDialog";
 import type { Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
@@ -32,7 +33,7 @@ export interface Command {
   /** Works only in this kind of editor. */
   editor?: "sch" | "pcb";
   /** Works only in documents that can be changed, of this kind if one is given. */
-  edits?: true | "library" | Kind;
+  edits?: true | "library" | "drawing" | Kind;
   /** Works without an open document. */
   always?: boolean;
   /** Whether a check mark shows next to it. */
@@ -206,7 +207,10 @@ const addParameter = (space: Space) =>
     space,
     "Add Parameter",
     [{ label: "Name" }, { label: "Value", optional: true }],
-    ([name, value]) => ({ type: "addParameter", name, value }),
+    ([name, value]) => {
+      const object = space.kind === "schematic" ? space.selectedObjects[0] : undefined;
+      return { type: "addParameter", name, value, object };
+    },
   );
 
 const addFootprint = (space: Space) =>
@@ -224,8 +228,9 @@ const panels = Object.fromEntries(
 export const commands: Record<string, Command> = {
   ...panels,
   "file.open": { always: true, run: () => openFiles(DESIGNS, "Altium designs") },
-  "file.newSymbols": { always: true, run: () => newLibrary(false) },
-  "file.newFootprints": { always: true, run: () => newLibrary(true) },
+  "file.newSheet": { always: true, run: () => newDocument("schematic") },
+  "file.newSymbols": { always: true, run: () => newDocument("symbolLibrary") },
+  "file.newFootprints": { always: true, run: () => newDocument("footprintLibrary") },
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
   "file.close": { run: closeActive },
   "file.save": { edits: true, run: (space) => save(space.place.path) },
@@ -291,8 +296,10 @@ export const commands: Record<string, Command> = {
   "edit.delete": { edits: true, run: tools.deleteEach },
   "edit.duplicate": { edits: true, run: tools.duplicate },
   "edit.stamp": { edits: true, run: tools.stamp },
-  "edit.move": { edits: true, run: tools.moveOne },
-  "edit.moveSelection": { edits: true, run: tools.moveSelection },
+  "edit.move": { edits: true, run: (space) => tools.moveOne(space) },
+  "edit.moveSelection": { edits: true, run: (space) => tools.moveSelection(space) },
+  "edit.drag": { edits: "schematic", run: (space) => tools.moveOne(space, true) },
+  "edit.dragSelection": { edits: "schematic", run: (space) => tools.moveSelection(space, true) },
   "edit.moveBy": { edits: true, run: moveBy },
   "edit.rotate": { edits: true, run: (space) => rotate(space, 1) },
   "edit.rotateBack": { edits: true, run: (space) => rotate(space, 3) },
@@ -306,18 +313,34 @@ export const commands: Record<string, Command> = {
   "edit.farDown": { edits: true, run: (space) => tools.nudge(space, 0, -10) },
 
   "place.pin": { edits: "symbolLibrary", run: tools.placePin },
-  "place.text": { edits: "symbolLibrary", run: tools.placeText },
-  "place.line": { edits: "symbolLibrary", run: (space) => tools.placePath(space, "line") },
-  "place.polygon": { edits: "symbolLibrary", run: (space) => tools.placePath(space, "polygon") },
-  "place.bezier": { edits: "symbolLibrary", run: (space) => tools.placePath(space, "bezier") },
-  "place.rectangle": { edits: "symbolLibrary", run: shape("rectangle") },
-  "place.roundRectangle": { edits: "symbolLibrary", run: shape("roundRectangle") },
-  "place.textFrame": { edits: "symbolLibrary", run: shape("textFrame") },
-  "place.arc": { edits: "library", run: shape("arc") },
-  "place.fullCircle": { edits: "library", run: shape("fullCircle") },
-  "place.ellipse": { edits: "symbolLibrary", run: shape("ellipse") },
-  "place.pie": { edits: "symbolLibrary", run: shape("pie") },
+  "place.text": { edits: "drawing", run: tools.placeText },
+  "place.line": { edits: "drawing", run: (space) => tools.placePath(space, "line") },
+  "place.polygon": { edits: "drawing", run: (space) => tools.placePath(space, "polygon") },
+  "place.bezier": { edits: "drawing", run: (space) => tools.placePath(space, "bezier") },
+  "place.rectangle": { edits: "drawing", run: shape("rectangle") },
+  "place.roundRectangle": { edits: "drawing", run: shape("roundRectangle") },
+  "place.textFrame": { edits: "drawing", run: shape("textFrame") },
+  "place.arc": { edits: true, run: shape("arc") },
+  "place.fullCircle": { edits: true, run: shape("fullCircle") },
+  "place.ellipse": { edits: "drawing", run: shape("ellipse") },
+  "place.pie": { edits: "drawing", run: shape("pie") },
 
+  "place.wire": { edits: "schematic", run: (space) => tools.placePath(space, "wire") },
+  "place.bus": { edits: "schematic", run: (space) => tools.placePath(space, "bus") },
+  "place.busEntry": { edits: "schematic", run: tools.placeSimple("busEntry") },
+  "place.junction": { edits: "schematic", run: tools.placeSimple("junction") },
+  "place.netLabel": { edits: "schematic", run: tools.placeNetLabel },
+  "place.powerPort": { edits: "schematic", run: tools.placeSimple("powerPort") },
+  "place.noErc": { edits: "schematic", run: tools.placeSimple("noErc") },
+  "place.port": { edits: "schematic", run: shape("port") },
+  "place.sheetSymbol": { edits: "schematic", run: shape("sheetSymbol") },
+  "place.sheetEntry": { edits: "schematic", run: tools.placeSheetEntry },
+  "place.part": {
+    edits: "schematic",
+    run: (space) => {
+      dialog.value = <PartDialog space={space} />;
+    },
+  },
   "place.pad": { edits: "footprintLibrary", run: tools.placePad },
   "place.via": { edits: "footprintLibrary", run: tools.placeVia },
   "place.string": { edits: "footprintLibrary", run: tools.placeString },
@@ -362,7 +385,7 @@ export const commands: Record<string, Command> = {
   },
   "tools.nextPart": { edits: "symbolLibrary", run: () => stepPart(1) },
   "tools.previousPart": { edits: "symbolLibrary", run: () => stepPart(-1) },
-  "tools.addParameter": { edits: "symbolLibrary", run: addParameter },
+  "tools.addParameter": { edits: "drawing", run: addParameter },
   "tools.addFootprint": { edits: "symbolLibrary", run: addFootprint },
 
   "select.all": { run: (space) => space.selectAll() },
@@ -415,7 +438,14 @@ export function isEnabled(name: string | undefined): boolean {
   if (!command.edits) return true;
   const library = space.kind !== "schematic" && space.kind !== "board";
   const { edits } = command;
-  return space.editable && (edits === true || edits === space.kind || (edits === "library" && library));
+  const drawing = space.editor === "sch";
+  return (
+    space.editable &&
+    (edits === true ||
+      edits === space.kind ||
+      (edits === "library" && library) ||
+      (edits === "drawing" && drawing))
+  );
 }
 
 export function run(name: string) {

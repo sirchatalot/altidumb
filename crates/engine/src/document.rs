@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use altium_io::Package;
 use scene::Scene;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::board;
 use crate::footprint_library::Footprints;
@@ -15,7 +15,7 @@ use crate::symbol_library::Symbols;
 use crate::{Error, Result, Section, properties};
 
 /// The kinds of file with an editor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     Schematic,
@@ -83,6 +83,11 @@ pub struct Zone {
 /// Answers questions that need the file's own data.
 pub trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
+
+    /// Where wires can connect, in mils: points, and lines that take a wire anywhere.
+    fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
+        &[]
+    }
 
     /// What the Properties panel shows when nothing is selected.
     fn page_properties(&self) -> Vec<Section> {
@@ -215,6 +220,41 @@ impl Page {
             return Vec::new();
         }
         properties::combine(objects.iter().map(|&o| self.properties(o)).collect())
+    }
+
+    /// The place nearest to a point, within `reach`, that a wire can connect to. Ends of things
+    /// come before the middle of wires. In mils.
+    pub fn connection_near(&self, at: [f64; 2], reach: f64) -> Option<[f64; 2]> {
+        let away = |p: [f64; 2]| (p[0] - at[0]).hypot(p[1] - at[1]);
+        let near = |p: &[f64; 2]| away(*p) <= reach;
+        let ends = self
+            .content
+            .connections()
+            .iter()
+            .flat_map(|(points, _)| points);
+        let end = ends
+            .copied()
+            .filter(near)
+            .min_by(|a, b| away(*a).total_cmp(&away(*b)));
+        let lines = self.content.connections().iter().filter(|(_, line)| *line);
+        let middle = lines
+            .flat_map(|(points, _)| points.windows(2))
+            .filter_map(|line| {
+                // Only lines straight up or across, where the nearest place is on the same grid.
+                let [a, b] = [line[0], line[1]];
+                let along = usize::from(a[0] == b[0]);
+                let level = 1 - along;
+                let inside =
+                    at[along] > a[along].min(b[along]) && at[along] < a[along].max(b[along]);
+                let mut on = at;
+                on[level] = a[level];
+                (a[level] == b[level] && inside).then_some(on)
+            });
+        end.or_else(|| {
+            middle
+                .filter(near)
+                .min_by(|a, b| away(*a).total_cmp(&away(*b)))
+        })
     }
 
     pub fn properties(&self, object: u32) -> Vec<Section> {

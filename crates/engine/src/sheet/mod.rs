@@ -14,7 +14,7 @@ use std::ops::Range;
 use altium_io::{Layout, Package, Params, Record, Records};
 
 pub(crate) use new::build;
-pub(crate) use new::set_field;
+pub(crate) use new::{new_sheet, set_field};
 pub(crate) use part::{LibraryPart, from_library};
 
 use crate::edit::{Fault, FieldValue};
@@ -324,8 +324,13 @@ impl Sheet {
             }
         }
         if let Some(ties) = ties {
-            self.follow(&ties, motions);
+            self.follow(ties, motions);
         }
+    }
+
+    /// The wires that dragging some records changes.
+    pub fn tied_wires(&self, records: &[usize]) -> Vec<usize> {
+        self.ties(&self.roots(records)).records()
     }
 
     fn transform_component(&mut self, root: usize, motions: &[Motion]) {

@@ -263,13 +263,47 @@ pub fn copy(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Res
     Ok(())
 }
 
-/// Starts a library, and returns the name it has until it is saved.
+/// The place nearest to a point that a wire can connect to, relative to the scene's origin.
+#[tauri::command]
+pub fn connection(
+    workspace: State<Workspace>,
+    place: Place,
+    at: [f64; 2],
+    reach: f64,
+) -> Result<Option<[f64; 2]>> {
+    let document = place.open(&workspace)?;
+    let page = &*document.pages[place.page];
+    let [x, y] = page.scene.origin;
+    let found = page.connection_near([at[0] + x, at[1] + y], reach);
+    Ok(found.map(|p| [p[0] - x, p[1] - y]))
+}
+
+/// Other objects that change shape when some are dragged with their wires.
 #[tauri::command(async)]
-pub fn new_library(workspace: State<Workspace>, footprints: bool) -> Result<PathBuf> {
-    let (name, extension) = if footprints {
-        ("PcbLib", "PcbLib")
-    } else {
-        ("Schlib", "SchLib")
+pub fn followers(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Result<Vec<u32>> {
+    let find = |editor: &Editor| editor.followers(&objects);
+    let found = workspace.ask(&place.path, find).map_err(text)?;
+    Ok(found.unwrap_or_default())
+}
+
+/// Chooses a symbol from a library, for placing it on a sheet.
+#[tauri::command(async)]
+pub fn choose_part(workspace: State<Workspace>, place: Place) -> Result<()> {
+    let take = |editor: &Editor| editor.library_part(place.page);
+    let chosen = workspace.ask(&place.path, take).map_err(text)?;
+    let chosen = chosen.ok_or("Only parts of schematic libraries can be placed yet")?;
+    workspace.set_part(chosen.map_err(text)?);
+    Ok(())
+}
+
+/// Starts a document, and returns the name it has until it is saved.
+#[tauri::command(async)]
+pub fn new_document(workspace: State<Workspace>, kind: Kind) -> Result<PathBuf> {
+    let (name, extension) = match kind {
+        Kind::Schematic => ("Sheet", "SchDoc"),
+        Kind::SymbolLibrary => ("Schlib", "SchLib"),
+        Kind::FootprintLibrary => ("PcbLib", "PcbLib"),
+        _ => return Err(READ_ONLY.to_owned()),
     };
     workspace.create(name, extension).map_err(text)
 }

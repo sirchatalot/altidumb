@@ -5,6 +5,7 @@ import {
   type Edit,
   type ItemKind,
   type Motion,
+  type Place,
   type Point,
   type Rect,
   type Section,
@@ -50,7 +51,20 @@ const NAMES: Record<ItemKind, string> = {
   fill: "Fill",
   region: "Region",
   pcbText: "String",
+  wire: "Wire",
+  bus: "Bus",
+  busEntry: "Bus Entry",
+  junction: "Junction",
+  netLabel: "Net Label",
+  powerPort: "Power Port",
+  port: "Port",
+  noErc: "No ERC",
+  sheetSymbol: "Sheet Symbol",
+  sheetEntry: "Sheet Entry",
 };
+
+/** Kinds that connect to pins and wires, which attract them. */
+const ELECTRICAL = new Set<ItemKind>(["wire", "netLabel", "powerPort", "noErc", "junction", "port"]);
 
 /** Points that make a sensible object of any kind, for asking what properties it has. */
 const SAMPLE: Point[] = [[0, 0], [100, 0], [100, 100], [0, 100]];
@@ -88,7 +102,18 @@ function placing(space: Space, kind: ItemKind, points: Point[], motions: Motion[
 }
 
 /** Kinds that hang from the pointer while they are placed. */
-const SINGLE = new Set<ItemKind>(["pin", "text", "pad", "via", "pcbText"]);
+const SINGLE = new Set<ItemKind>([
+  "pin",
+  "text",
+  "pad",
+  "via",
+  "pcbText",
+  "busEntry",
+  "junction",
+  "netLabel",
+  "powerPort",
+  "noErc",
+]);
 
 /** Shows the properties of the object being placed, as Tab does. */
 async function showPending(space: Space, kind: ItemKind, changed: () => void) {
@@ -121,6 +146,8 @@ interface Floating {
   hide?: readonly number[];
   /** For new objects, their kind. */
   kind?: ItemKind;
+  /** Whether pins and wires attract the pointer. */
+  electrical?: boolean;
   /** How the objects are turned already. The user's turns are added to it. */
   turns?: Turn[];
 }
@@ -161,6 +188,7 @@ async function float(space: Space, options: Floating): Promise<Motion[] | null> 
   attempt(load());
   const at = await space.choose(prompt, {
     snap: true,
+    electrical: options.electrical,
     keys,
     hide,
     ghost: () => (shapes ? { shapes, from: options.from() } : null),
@@ -208,7 +236,8 @@ async function placeSingle(space: Space, kind: ItemKind, next: () => void = () =
     const edit = (motions: Motion[]) => placing(space, kind, [[0, 0]], motions);
     const from = (): Point => [0, 0];
     const prompt = `Place ${NAMES[kind]}`;
-    const motions = await float(space, { prompt, from, edit, kind, turns });
+    const electrical = ELECTRICAL.has(kind);
+    const motions = await float(space, { prompt, from, edit, kind, turns, electrical });
     if (!motions) break;
     const placed = edit(motions);
     next();
@@ -229,6 +258,46 @@ export function placePad(space: Space) {
     const value = increment(textOf(fields.get("Designator")));
     fields.set("Designator", { type: "text", value });
   });
+}
+
+export const placeSimple = (kind: ItemKind) => (space: Space) => placeSingle(space, kind);
+
+/** Net labels that end in a number count up, as in Altium. */
+export function placeNetLabel(space: Space) {
+  const fields = fieldsOf(space, "netLabel");
+  if (!fields.has("Text")) fields.set("Text", { type: "text", value: "NetLabel1" });
+  return placeSingle(space, "netLabel", () => {
+    fields.set("Text", { type: "text", value: increment(textOf(fields.get("Text"))) });
+  });
+}
+
+export async function placeSheetEntry(space: Space) {
+  const going = space.startTool();
+  while (going()) {
+    const at = await space.choose("Place Sheet Entry: click on a sheet symbol", { snap: true });
+    if (!at) break;
+    const placed = placing(space, "sheetEntry", [at]);
+    await change(space, () => placed, false).catch((error) => attempt(Promise.reject(error)));
+  }
+  if (going()) space.stopTool();
+}
+
+/** Places the parts of a component that was chosen from a library, one after another. */
+export async function placePart(space: Space, place: Place, parts: number) {
+  await api.choosePart(place);
+  const going = space.startTool();
+  const turns: Turn[] = [];
+  let part = 1;
+  while (going()) {
+    const now = part;
+    const edit = (motions: Motion[]): Edit => ({ type: "placePart", part: now, motions });
+    const prompt = parts > 1 ? `Place Part ${now} of ${parts}` : "Place Part";
+    const motions = await float(space, { prompt, from: () => [0, 0], edit, turns });
+    if (!motions) break;
+    await change(space, () => edit(motions), false);
+    part = (part % parts) + 1;
+  }
+  if (going()) space.stopTool();
 }
 
 /** Places a track with each click, starting where the last one ended. */
@@ -267,15 +336,20 @@ export async function placeTracks(space: Space) {
 }
 
 /** Asks for the points of an object one after another. */
-export async function placePath(space: Space, kind: "line" | "polygon" | "bezier" | "region") {
+export async function placePath(
+  space: Space,
+  kind: "line" | "polygon" | "bezier" | "region" | "wire" | "bus",
+) {
   const going = space.startTool();
   const [least, most] = {
     line: [2, Infinity],
+    wire: [2, Infinity],
+    bus: [2, Infinity],
     polygon: [3, Infinity],
     region: [3, Infinity],
     bezier: [4, 4],
   }[kind];
-  let mode: Corner = kind === "line" ? "90" : "any";
+  let mode: Corner = ["line", "wire", "bus"].includes(kind) ? "90" : "any";
   let late = false;
   const closed = kind === "polygon" || kind === "region";
   while (going()) {
@@ -287,6 +361,7 @@ export async function placePath(space: Space, kind: "line" | "polygon" | "bezier
       };
       const at = await space.choose(`Place ${NAMES[kind]}`, {
         snap: true,
+        electrical: kind === "wire",
         preview: (at) => {
           const all = [...points, ...between(at), at];
           return joined(closed && all.length > 2 ? [...all, all[0]] : all);
@@ -306,6 +381,8 @@ export async function placePath(space: Space, kind: "line" | "polygon" | "bezier
       // Clicking the last point again adds nothing.
       if (last && last[0] === at[0] && last[1] === at[1]) continue;
       points = [...points, ...between(at), at];
+      // A wire ends where it reaches something to connect to.
+      if (kind === "wire" && last && (await api.connection(space.place, at, 1))) break;
     }
     if (points.length === 0) break;
     if (points.length >= least) {
@@ -322,6 +399,8 @@ const STEPS: Partial<Record<ItemKind, { ask: string[]; draw: (points: Point[]) =
   roundRectangle: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
   textFrame: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
   fill: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
+  sheetSymbol: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
+  port: { ask: ["First End", "Second End"], draw: ([a, b]) => [[a, [b[0], a[1]]]] },
   fullCircle: {
     ask: ["Center", "Radius"],
     draw: ([c, r]) => outline(c, distance(c, r), distance(c, r)),
@@ -354,6 +433,7 @@ export async function placeShape(space: Space, kind: ItemKind) {
     for (const wanted of ask) {
       const at = await space.choose(`Place ${NAMES[kind]}: ${wanted}`, {
         snap: true,
+        electrical: ELECTRICAL.has(kind),
         preview: (at) => (points.length > 0 ? draw([...points, at]) : []),
         keys: {
           Tab: () => {
@@ -375,30 +455,73 @@ export async function placeShape(space: Space, kind: ItemKind) {
 }
 
 /** Moves objects with the pointer, which holds them at a point. */
-export async function moveObjects(space: Space, objects: readonly number[], at: Point) {
+export async function moveObjects(
+  space: Space,
+  objects: readonly number[],
+  at: Point,
+  keepWires = false,
+) {
   const wanted = [...objects];
+  const same = wanted.every((o) => space.selectedObjects.includes(o));
+  if (!same || space.selectedObjects.length !== wanted.length) attempt(space.select(wanted));
+  if (keepWires && space.kind === "schematic") return dragObjects(space, wanted, at);
   const from = space.snapped(at);
   const edit = (motions: Motion[]): Edit => ({ type: "transform", objects: wanted, motions });
-  const moving = float(space, {
+  const motions = await float(space, {
     prompt: "Move: Space rotates, X and Y flip",
     from: () => from,
     edit,
     hide: wanted,
   });
-  const same = wanted.every((o) => space.selectedObjects.includes(o));
-  if (!same || space.selectedObjects.length !== wanted.length) attempt(space.select(wanted));
-  const motions = await moving;
   if (motions && motions.length > 0) await change(space, () => edit(motions));
 }
 
-/** Moves one of an object's handles with the pointer. */
-export async function reshape(space: Space, object: number, handle: number) {
-  const edit = (to: Point): Edit => ({ type: "reshape", object, handle, to });
-  const start = space.snapped(space.pointer.value);
+/** Moves parts while their wires stay attached, which changes shape with every step. */
+async function dragObjects(space: Space, objects: number[], at: Point) {
+  const from = space.snapped(at);
+  const turns: Turn[] = [];
+  const edit = (to: Point): Edit => {
+    const motions = turns.map((turn) => turn(from));
+    motions.push({ type: "move", by: [to[0] - from[0], to[1] - from[1]] });
+    return { type: "transform", objects, motions, keep: true };
+  };
+  const wires = api.followers(space.place, objects);
+  const turn = (quarters: number) => () => {
+    turns.push((around) => ({ type: "turn", quarters, around }));
+    changed = true;
+  };
+  let changed = false;
+  const to = await live(space, "Drag: Space rotates", from, edit, {
+    hide: [...objects, ...(await wires)],
+    keys: { Space: turn(1), "Shift+Space": turn(3) },
+    changed: () => {
+      const now = changed;
+      changed = false;
+      return now;
+    },
+  });
+  const moved = to && (to[0] !== from[0] || to[1] !== from[1]);
+  if (to && (moved || turns.length > 0)) await change(space, () => edit(to));
+}
+
+interface Live {
+  hide: readonly number[];
+  keys?: Record<string, () => void>;
+  /** Whether something other than the pointer changed since the last time. */
+  changed?: () => boolean;
+}
+
+/** Shows what a change does as the pointer moves, until the user clicks or lets go. */
+async function live(
+  space: Space,
+  prompt: string,
+  start: Point,
+  edit: (to: Point) => Edit,
+  { hide, keys, changed = () => false }: Live,
+): Promise<Point | null> {
   let shapes: Ghost | null = null;
-  let shown: Point = start;
+  let shown = start;
   let loading = false;
-  // The shape changes with every step of the pointer, so it is drawn anew each time.
   const load = async (at: Point) => {
     loading = true;
     try {
@@ -409,35 +532,43 @@ export async function reshape(space: Space, object: number, handle: number) {
     shown = at;
     space.redraw();
   };
-  const same = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1];
   attempt(load(start));
-  const at = await space.choose("Reshape", {
+  return space.choose(prompt, {
     snap: true,
-    hide: [object],
+    hide,
+    keys,
     ghost: (at) => {
-      if (!loading && !same(at, shown)) attempt(load(at));
+      const moved = at[0] !== shown[0] || at[1] !== shown[1];
+      if (!loading && (moved || changed())) attempt(load(at));
       return shapes && { shapes, from: at };
     },
   });
-  if (at && !same(at, start)) await change(space, () => edit(at));
+}
+
+/** Moves one of an object's handles with the pointer. */
+export async function reshape(space: Space, object: number, handle: number) {
+  const edit = (to: Point): Edit => ({ type: "reshape", object, handle, to });
+  const start = space.snapped(space.pointer.value);
+  const at = await live(space, "Reshape", start, edit, { hide: [object] });
+  if (at && (at[0] !== start[0] || at[1] !== start[1])) await change(space, () => edit(at));
 }
 
 /** Edit, Move, Move: takes one object after another. */
-export async function moveOne(space: Space) {
+export async function moveOne(space: Space, keepWires = false) {
   const going = space.startTool();
   while (going()) {
-    const at = await space.choose("Choose Object to Move");
+    const at = await space.choose(`Choose Object to ${keepWires ? "Drag" : "Move"}`);
     if (!at) break;
     const object = await space.objectAt(at);
-    if (object !== null && going()) await moveObjects(space, [object], at);
+    if (object !== null && going()) await moveObjects(space, [object], at, keepWires);
   }
 }
 
-export async function moveSelection(space: Space) {
+export async function moveSelection(space: Space, keepWires = false) {
   if (space.selectedObjects.length === 0) return;
   space.startTool();
   const at = await space.choose("Choose Reference Point", { snap: true });
-  if (at) await moveObjects(space, space.selectedObjects, at);
+  if (at) await moveObjects(space, space.selectedObjects, at, keepWires);
 }
 
 export function deleteSelection(space: Space) {
