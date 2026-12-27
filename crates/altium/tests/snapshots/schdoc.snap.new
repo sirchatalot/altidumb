@@ -1,0 +1,23 @@
+---
+source: crates/altium/tests/json_snapshots.rs
+assertion_line: 191
+expression: sch_document_summary(&document)
+---
+{
+  "additional_streams": 1,
+  "blankets": 0,
+  "bus_entries": 0,
+  "buses": 0,
+  "components": 5,
+  "has_header_params": true,
+  "junctions": 7,
+  "net_labels": 0,
+  "no_ercs": 0,
+  "parameter_sets": 0,
+  "parameters": 47,
+  "ports": 8,
+  "power_objects": 5,
+  "raw_records": 0,
+  "sheet_symbols": 0,
+  "wires": 20
+}

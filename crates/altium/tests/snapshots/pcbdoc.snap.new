@@ -1,0 +1,25 @@
+---
+source: crates/altium/tests/json_snapshots.rs
+assertion_line: 155
+expression: pcb_document_summary(&document)
+---
+{
+  "arcs": 30,
+  "bodies": 36,
+  "classes": 20,
+  "components": 49,
+  "differential_pairs": 0,
+  "embedded_boards": 0,
+  "fills": 0,
+  "has_board_params": true,
+  "nets": 28,
+  "pads": 143,
+  "pads_assigned_to_components": 143,
+  "polygons": 8,
+  "regions": 16,
+  "rooms": 0,
+  "rules": 38,
+  "texts": 114,
+  "tracks": 873,
+  "vias": 471
+}

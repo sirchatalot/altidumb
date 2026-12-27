@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.88"
+repository = "https://github.com/korbin/altiumrs"
+
+[workspace.dependencies]
+altium = { path = "crates/altium" }
+altium-derive = { path = "crates/altium-derive" }
+
+# Used by the altium crates
+base64 = "0.22"
+byteorder = "1.5"
+cfb = "0.10"
+cosmic-text = "0.12"
+criterion = "0.5"
+encoding_rs = "0.8"
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
+fontdb = "0.21"
+indexmap = { version = "2", features = ["serde"] }
+insta = { version = "1", features = ["json"] }
+pretty_assertions = "1"
+proc-macro2 = "1"
+quote = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_repr = "0.1"
+syn = { version = "2", features = ["full", "extra-traits"] }
+thiserror = "2"
+tiny-skia = "0.11"
+tokio = { version = "1", default-features = false }
+
+# Light debug info keeps builds small and quick.
+[profile.dev]
+debug = "line-tables-only"
+
+# File parsing is slow without optimisation, which makes the sample tests slow.
+[profile.dev.package.altium]
+opt-level = 2
+[profile.dev.package.cfb]
+opt-level = 2
+
+[profile.release]
+lto = "thin"

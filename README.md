@@ -9,3 +9,9 @@ Rust and Tauri, for macOS first.
 Altidumb is an independent project, not affiliated with or endorsed by Altium.
 It is developed without using Altium's software, so whether Altium accepts every file
 Altidumb saves is not verified. Keep backups.
+
+## Licence
+
+Licensed under either the [Apache License, Version 2.0](LICENSE-APACHE) or the
+[MIT license](LICENSE-MIT), at your option. Contributions are accepted under the same
+terms.

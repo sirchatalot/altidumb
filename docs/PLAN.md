@@ -48,7 +48,7 @@ list what is still unknown (some pad fields and a number of PCB storages, for ex
 | [altiumrs](https://github.com/korbin/altiumrs) (Rust) | MIT or Apache-2.0 | **Starting point for file I/O.** Reads and writes all the formats above except `.PrjPcb` |
 | [AltiumSharp](https://github.com/issus/AltiumSharp) (C#) | MIT | Second opinion on the formats, and sample files |
 | [python-altium](https://github.com/vadmium/python-altium) | WTFPL | Schematic format notes |
-| KiCad (C++) | GPL-3.0-or-later | Reference for import. Not the basis for our router (see [Routing](#routing)) |
+| KiCad (C++) | GPL-3.0-or-later | **No code used, and its source is not a reference.** It may be run as a separate program to check that it can read our files |
 | [altium-cli](https://github.com/akiselev/altium-cli) (Rust) | Unclear: README says Apache-2.0, its published crate says GPL-3.0 | **Avoid.** Its README says it is built on reverse-engineered Delphi and C# code |
 | [Signex](https://github.com/alplabai/signex) (Rust) | FSL (source-available) | Closest similar project. It converts Altium files one way into its own format; we differ by editing them in place |
 
@@ -217,27 +217,18 @@ saved-file checks.
 
 #### Routing
 
-Proposal: write our own router instead of porting KiCad's.
+We write our own router and use no KiCad code. KiCad's router is mature, but it feels like
+KiCad, has no hug and push mode, and would force Altidumb under the GPL.
 
-| For KiCad's router | Against |
-|---|---|
-| Mature: started at CERN in 2013 and still fixed weekly | Behaves like KiCad. It has no hug and push mode, and its corner and cleanup behaviour differs from Altium's |
-| Covers pushing, walkaround, dragging, differential pairs, length and skew tuning | About 1.1 MB of C++ on top of KiCad's geometry code, all to be ported to Rust and kept up to date |
-| More than ten years of edge cases already solved | Independent evidence for dense HDI and high-speed boards is thin |
-| Used for real products, at CERN and by smaller companies | Commits us to the GPL permanently |
-
-The deciding reason is feel. Routing is where Altium users would notice a different tool
-most, and changing a port to behave like Altium means rewriting its core anyway.
-
-The cost is that pushing tracks well is the hardest feature in this plan. To limit that:
+Pushing tracks well is the hardest feature in this plan. To limit the risk:
 
 - The router sits behind one interface, so it can be replaced.
 - Walkaround routing is useful by itself and ships first.
 - Push mode is judged on a fixed set of recorded routing tasks, with no clearance
-  violations allowed. If it falls short, porting KiCad's shove code is the fallback,
-  which is possible only under the GPL.
-- [Topola](https://codeberg.org/topola/topola), an MIT-licensed router in Rust, is worth
-  studying. It is early, and routes at any angle, so it is not a replacement.
+  violations allowed, and stays off by default until it passes.
+- The design comes from published papers and Altium's public documentation of how each
+  mode behaves. [Topola](https://codeberg.org/topola/topola), an MIT-licensed router in
+  Rust, is worth studying; it is early and routes at any angle.
 
 ### Later
 
@@ -274,7 +265,7 @@ We cannot confirm that Altium accepts our files, and the README must say so. Ins
 | Risk | Response |
 |---|---|
 | A saved file looks fine here but Altium rejects or misreads it | Can't be ruled out without Altium. Reduced by the saved-file checks and backups |
-| Push-and-shove routing is a project in its own right | Ship walkaround first; KiCad's shove code is the fallback |
+| Push-and-shove routing is a project in its own right | Ship walkaround first; push stays off by default until it passes its tests |
 | Rule queries are a small language with many functions | Support the common ones; keep and flag the rest rather than ignore them |
 | Pours differ slightly from Altium's | Keep Altium's stored copper until something forces a repour |
 | Text widths differ because fonts differ | Draw our own stroke font to matching widths; use system TrueType fonts |
@@ -284,8 +275,8 @@ We cannot confirm that Altium accepts our files, and the README must say so. Ins
 | Decision | Choice | Status |
 |---|---|---|
 | Altium software | Never used | Decided by the owner, 2026-12-27 |
-| Router | Write our own; KiCad's is the fallback | Proposed |
-| Licence | GPL-3.0-or-later. Keeps the KiCad fallback open and stops closed-source forks. MIT or Apache would rule out KiCad code | Proposed; settle before publishing, accepting contributions or using KiCad code |
+| Router | Write our own, no KiCad code | Decided by the owner, 2026-12-27 |
+| Licence | MIT or Apache-2.0, at the user's choice. No GPL code or dependencies | Decided by the owner, 2026-12-27 |
 | File I/O | Fork altiumrs | Proposed; confirmed or changed by milestone 0 |
 | Drawing | WebGL2 in the webview | Proposed; confirmed or changed by milestone 0 |
 | Interface | React with dockview | Proposed |
