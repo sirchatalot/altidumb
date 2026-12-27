@@ -14,6 +14,10 @@ Status: milestones 0 and 1 done, 2026-12-27. Next is milestone 2, the library ed
    Anything we can't save safely opens read-only, with the reason shown.
 3. **Altium's interface, not a new one.** Same menus, panel names, hotkeys, mouse
    behaviour and command flow. When unsure, do what Altium does.
+
+   The goal behind this is that **someone can learn Altidumb from Altium's own
+   documentation.** So commands, dialogs, fields and prompts keep the names the
+   documentation uses, and steps written there should work here as written.
 4. **Our own artwork and code.** We copy layout and behaviour. We do not copy Altium's
    icons, fonts or logos, and do not use code derived from decompiling Altium.
 5. **Altium's software is never used.** Not to build, test or check Altidumb, and that
@@ -295,6 +299,9 @@ planned.
 ## Testing
 
 - **Fidelity:** the no-edit and one-edit tests above, on every sample, on every change.
+- **Documentation:** for each feature, follow the matching page of Altium's public
+  documentation step by step. Every step must work, or be listed as a known difference. We
+  link to those pages and don't copy them.
 - **Drawing:** scenes rendered to PNG and compared with approved images. References are
   AltiumSharp's renderings and the PDFs that open hardware projects publish.
 - **Tools:** recorded input sequences run without a window, checking the resulting design.
