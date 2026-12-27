@@ -1,0 +1,249 @@
+# Altidumb plan
+
+Altidumb is an open source schematic and PCB editor that works directly on Altium
+Designer files and behaves like Altium Designer. Rust and Tauri, macOS first, Linux and
+Windows later.
+
+Status: draft, 2026-12-27. No code written yet.
+
+## Ground rules
+
+1. **Altium files are the native format.** No import or export step and no format of our
+   own. Open a `.PcbDoc`, edit it, save it, and Altium opens the result.
+2. **Never damage a file.** Anything we don't understand is written back byte for byte.
+   Anything we can't save safely opens read-only, with the reason shown.
+3. **Altium's interface, not a new one.** Same menus, panel names, hotkeys, mouse
+   behaviour and command flow. When unsure, do what Altium does.
+4. **Our own artwork and code.** We copy layout and behaviour. We do not copy Altium's
+   icons, fonts or logos, and do not use code derived from decompiling Altium.
+
+## What we are starting from
+
+Checked on 2026-12-27.
+
+### File formats
+
+| File | Container | Contents |
+|---|---|---|
+| `.PrjPcb` | INI-style text | Document list, options, variants |
+| `.SchDoc`, `.SchLib` | OLE compound file | Mostly `\|KEY=value\|` text records |
+| `.PcbDoc`, `.PcbLib` | OLE compound file | One storage per object type; a mix of text and binary records |
+| `.IntLib` | OLE compound file | Compressed `.SchLib` and `.PcbLib` files |
+
+PCB coordinates are 32-bit integers in units of 1/10000 mil. Layers have three
+generations of numbering (V6, V7, V8), which can appear in the same file. Older ASCII
+variants also exist; we will detect them and support them later.
+
+There is no official specification. The best public description is
+[KiCad's import notes](https://dev-docs.kicad.org/en/import-formats/altium), which also
+list what is still unknown (some pad fields and a number of PCB storages, for example).
+
+### Existing code
+
+| Project | Licence | Use |
+|---|---|---|
+| [altiumrs](https://github.com/korbin/altiumrs) (Rust) | MIT or Apache-2.0 | **Starting point for file I/O.** Reads and writes all the formats above except `.PrjPcb` |
+| [AltiumSharp](https://github.com/issus/AltiumSharp) (C#) | MIT | Second opinion on the formats, and sample files |
+| [python-altium](https://github.com/vadmium/python-altium) | WTFPL | Schematic format notes |
+| KiCad (C++) | GPL-3.0-or-later | Reference for import, and for push-and-shove routing |
+| [altium-cli](https://github.com/akiselev/altium-cli) (Rust) | Unclear: README says Apache-2.0, its published crate says GPL-3.0 | **Avoid.** Its README says it is built on reverse-engineered Delphi and C# code |
+| [Signex](https://github.com/alplabai/signex) (Rust) | FSL (source-available) | Closest similar project. It converts Altium files one way into its own format; we differ by editing them in place |
+
+From reading its source, altiumrs keeps the original bytes of PCB records, patches only
+the fields that changed, and carries unrecognised streams through. That is the approach
+we need. Two cautions:
+
+- Its round-trip tests skip themselves when sample files are missing, and the repository
+  doesn't include any. We have to prove its fidelity ourselves.
+- It has one maintainer and little use. We will copy it into this repository as a fork,
+  not depend on it, and send fixes back.
+
+### This Mac
+
+- The Rust toolchain is half-installed (`missing manifest`) and must be reinstalled.
+- 8 GB of memory: keep the number of crates small and debug info light.
+- No Altium files were found on it, so test files have to come from elsewhere.
+
+## Architecture
+
+```
+ui/  (TypeScript, React, dockview)       src-tauri/ + crates/  (Rust)
++-------------------------------+        +----------------------------------+
+| Menus, panels, dialogs, tabs  |        | engine     documents, tools,     |
+| Keymap -> command IDs         | -----> |            undo, selection,      |
+| Canvas: WebGL2, camera,       |  IPC   |            netlist, rules, sync  |
+|   cursor, grid                | <----- | scene      geometry for the GPU, |
+|                               | binary |            and to PNG for tests  |
++-------------------------------+        | altium-io  file read and write   |
+                                         +----------------------------------+
+```
+
+**One copy of the design, in Rust.** The interface sends commands and pointer events, and
+gets back drawing data and panel contents. This keeps editing logic testable without a
+window.
+
+**Every edit is a transaction.** Tools, the Properties panel, find-and-replace and
+schematic/PCB sync all commit changes the same way, so undo, dirty state and the list of
+records to rewrite come from one place.
+
+**Interactive tools are state machines in Rust.** Input goes in; a preview, a status-bar
+prompt and a cursor come out. That matches Altium's model, where `Tab` pauses, `Space`
+rotates, and right-click or `Esc` ends the command.
+
+**Drawing uses WebGL2 in the Tauri webview.** Geometry goes over as binary buffers, with
+one set per layer. Pan, zoom and cursor stay in the webview and never wait on Rust.
+WebGL2 works in all three platforms' webviews. The alternative, a native GPU surface
+under a transparent webview, is faster on paper but fragile across platforms.
+*Main risk:* the delay between pointer movement and preview. Milestone 0 measures it.
+
+### Saving safely
+
+- Opening and saving without edits must reproduce every stream exactly.
+- Editing one object may change only that object's records and known dependents.
+- Data derived from an edited object (poured copper, for example) is recalculated or
+  marked out of date, never left silently wrong.
+- Saves go to a temporary file, are re-read and checked, then replace the original. The
+  previous version goes to a `History` folder, as in Altium.
+
+## Matching Altium's interface
+
+**Layout.** Menus at top left, Active Bar at the top of the canvas, document tabs,
+dockable panels (Projects on the left, Properties on the right), layer tabs under the
+PCB, status bar, and the Panels button at bottom right. PCB adds the heads-up display.
+
+**Keyboard.** Altium has three systems, and all three are needed:
+
+1. Shortcuts, such as `Ctrl+W`, `Shift+S`, `Q` and `L`.
+2. Menu accelerators typed in sequence, such as `P, W` (wire), `P, T` (route),
+   `D, R` (rules), `T, D, R` (design rule check) and `V, F` (fit).
+3. Keys that only apply during a command, such as `Space`, `Tab`, `Shift+R` and `Shift+W`.
+
+The keymap is a data file with an editor scope and command state on each entry, taken
+from Altium's
+[shortcut documentation](https://www.altium.com/documentation/altium-designer/shortcut-keys).
+Where those pages omit or contradict something (`Shift+H` is listed twice), we check
+against Altium itself.
+
+**macOS conflicts.** These would otherwise break Altium habits:
+
+| Problem | Plan |
+|---|---|
+| Altium uses `Ctrl`, Mac users expect `Cmd` | Accept both, except where macOS owns the `Cmd` key (`Cmd+Q`, `H`, `M`, `Tab`) |
+| macOS turns `Ctrl+Click` into a right-click | Intercept it; Altium uses it to finish a route and highlight nets |
+| `Ctrl+Arrow` can be taken by Mission Control | `Cmd+Arrow` also nudges the selection |
+| Laptops have no numeric keypad for layer switching | Main-row `+`, `-` and `*` also work |
+| No middle button or wheel on a trackpad | Pinch to zoom, two fingers to pan |
+
+## Milestones
+
+Each one ends with something usable and a check that decides whether it is done.
+
+### 0. Foundations
+
+- Repair the Rust toolchain; create the workspace and an empty Tauri window.
+- Bring in altiumrs. Collect test files: AltiumSharp's MIT-licensed samples, plus a script
+  that fetches pinned open hardware projects without committing them.
+- Build the fidelity test: open, save, compare every stream.
+- Prototype the canvas with a synthetic board of about 200,000 objects.
+
+**Done when** the fidelity results are known for every sample, pan and zoom hold 60 fps,
+and pointer-to-preview delay is under 16 ms.
+**Decision:** if altiumrs is too lossy, keep its parsers and write our own save layer. If
+the delay is too high, move the interactive tools into WebAssembly in the webview, using
+the same Rust code.
+
+### 1. Viewer
+
+- Projects panel from `.PrjPcb`, with sheet hierarchy; single files open on their own.
+- Draw `.SchDoc`, `.SchLib`, `.PcbDoc`, `.PcbLib` and the contents of `.IntLib`.
+- Full navigation: zoom, pan, fit, jump, units, grids, board flip, single-layer mode,
+  layer tabs, Layers and Colors.
+- Selection, read-only Properties, net highlighting, measuring, find, and cross-probing
+  between schematic and PCB.
+- The dockable shell and the full keyboard system. Commands that don't exist yet appear
+  greyed out in their correct place.
+
+Order: shell, schematic, PCB, libraries, cross-probing.
+
+**Done when** every sample opens without errors, drawings match reference images, and an
+Altium user can get around without instructions.
+
+### 2. Library editor
+
+This is the first milestone that writes files. Libraries come first because the documents
+are small and self-contained.
+
+- Transactions, undo, editable Properties, clipboard, move/rotate/mirror, snapping, save.
+- **Symbols:** pins, graphics, multi-part components, parameters, footprint links, the
+  SCH Library panel.
+- **Footprints:** pads (including slots, custom shapes and pad stacks), tracks, arcs,
+  regions, text, reference point, the PCB Library panel. STEP models are kept but not
+  drawn yet.
+- New libraries from scratch, and copying components between libraries.
+
+**Done when** new and edited libraries open in Altium without warnings and look the same.
+
+### 3. Schematic editor
+
+- Place parts from libraries; wires, buses, junctions, net labels, power ports, ports,
+  sheet symbols, directives and harnesses.
+- Dragging with connections kept, smart paste, find similar objects, annotation.
+- Project compile into a netlist, including hierarchy, multi-channel naming and net scope.
+- Electrical rule check in the Messages panel; BOM; PDF.
+
+**Done when** a real multi-sheet project's netlist matches the one Altium exports, and
+edited sheets open in Altium without warnings.
+
+### 4. PCB layout and sync
+
+Sync comes first here because a layout needs its components and nets before routing.
+
+1. **Editing and sync.** Object placement and movement, layer stack, board shape. The
+   Engineering Change Order dialog in both directions, matching components by unique ID.
+2. **Rules and checking.** Rule editor, rule query expressions, live and batch checks.
+3. **Interactive routing.** Walkaround and stop first, then push. Vias, track widths,
+   loop removal, dragging tracks. Differential pairs and length tuning last.
+4. **Polygon pours.** Pour, repour, thermal reliefs, planes.
+
+**Done when** a two-layer board goes from schematic to a routed, clean board in Altidumb,
+and Altium's own rule check agrees.
+
+### Later
+
+Gerber, drill and pick-and-place output is the first item: until then, manufacturing
+files have to come from Altium. Then Linux and Windows builds, 3D view with STEP models,
+variants, output jobs, and ASCII files. Simulation, Draftsman and Altium 365 are not
+planned.
+
+## Testing
+
+- **Fidelity:** the no-edit and one-edit tests above, on every sample, on every change.
+- **Drawing:** scenes rendered to PNG and compared with approved images. References come
+  from Altium where possible, otherwise AltiumSharp.
+- **Tools:** recorded input sequences run without a window, checking the resulting design.
+- **Broken files:** damaged input must give an error, never a crash.
+- **Real Altium:** the only real proof that a saved file is good. Needed at the end of
+  milestones 2, 3 and 4, and as early as possible in 2.
+
+## Biggest risks
+
+| Risk | Response |
+|---|---|
+| A saved file looks fine here but Altium rejects or misreads it | Byte-level preservation, test early with real Altium, always keep backups |
+| Push-and-shove routing is a project in its own right | Ship walkaround first; port KiCad's router if the licence allows |
+| Rule queries are a small language with many functions | Support the common ones; keep and flag the rest rather than ignore them |
+| Pours differ slightly from Altium's | Keep Altium's stored copper until something forces a repour |
+| Text widths differ because fonts differ | Draw our own stroke font to matching widths; use system TrueType fonts |
+
+## Decisions
+
+| Decision | Choice | Status |
+|---|---|---|
+| Licence | GPL-3.0-or-later. It lets us reuse KiCad's importer and router. MIT or Apache would rule that out | Proposed; settle before publishing or using KiCad code |
+| File I/O | Fork altiumrs | Proposed; confirmed or changed by milestone 0 |
+| Drawing | WebGL2 in the webview | Proposed; confirmed or changed by milestone 0 |
+| Interface | React with dockview | Proposed |
+| Altium version to match | Current release for behaviour; keep each file's existing format version when saving | Proposed |
+
+Needed from the owner: access to a copy of Altium for the "real Altium" checks, and if
+possible one or two real projects that can be used for testing.
