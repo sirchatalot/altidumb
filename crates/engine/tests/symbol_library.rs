@@ -103,6 +103,7 @@ fn changes(editor: &Editor) -> Vec<Edit> {
                     },
                 ],
                 keep: false,
+                side: false,
             },
             Edit::Set {
                 objects: vec![last],
@@ -386,6 +387,7 @@ fn previews_show_what_will_happen() {
             objects: pins[..2].to_vec(),
             motions,
             keep: false,
+            side: false,
         },
     ] {
         let preview = editor.preview(0, &edit, &none).unwrap();

@@ -3,6 +3,7 @@
 //! Fields are changed where they are, so that everything else about an object stays as it was,
 //! including what we don't know the meaning of. Lengths are in Altium's units, 10,000 to a mil.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use altium::encoding;
@@ -68,6 +69,15 @@ fn newer_id(layer: i32) -> u32 {
     altium::pcb::writer::v7_layer_id(layer)
 }
 
+/// What the fields of regions and bodies call a layer.
+fn layer_name(number: u8) -> String {
+    match i32::from(number) {
+        layers::TOP => "TOP".to_owned(),
+        layers::BOTTOM => "BOTTOM".to_owned(),
+        _ => altium::pcb::binary::layer_byte_to_name(number),
+    }
+}
+
 fn turned(degrees: f64) -> f64 {
     degrees.rem_euclid(360.0)
 }
@@ -78,17 +88,17 @@ impl Shape {
     }
 
     /// The block with the object's position.
-    fn main(&self) -> &Vec<u8> {
+    pub(crate) fn main(&self) -> &Vec<u8> {
         let block = if self.kind() == kind::PAD { MAIN } else { 0 };
         &self.0.blocks[block].data
     }
 
-    fn main_mut(&mut self) -> &mut Vec<u8> {
+    pub(crate) fn main_mut(&mut self) -> &mut Vec<u8> {
         let block = if self.kind() == kind::PAD { MAIN } else { 0 };
         &mut self.0.blocks[block].data
     }
 
-    fn put(&mut self, at: usize, bytes: &[u8]) {
+    pub(crate) fn put(&mut self, at: usize, bytes: &[u8]) {
         put(self.main_mut(), at, bytes);
     }
 
@@ -105,7 +115,11 @@ impl Shape {
 
     /// What lists of ids call the object, for those that get one.
     pub fn id_name(&self) -> Option<&'static str> {
-        Some(match self.kind() {
+        Self::id_name_of(self.kind())
+    }
+
+    pub fn id_name_of(kind: u8) -> Option<&'static str> {
+        Some(match kind {
             kind::ARC => "Arc",
             kind::PAD => "Pad",
             kind::VIA => "Via",
@@ -116,6 +130,157 @@ impl Shape {
             kind::BODY => "ComponentBody",
             _ => return None,
         })
+    }
+
+    // On a board.
+
+    fn main_of(record: &Record) -> Option<&Vec<u8>> {
+        let block = if *record.head.first()? == kind::PAD {
+            MAIN
+        } else {
+            0
+        };
+        Some(&record.blocks.get(block)?.data)
+    }
+
+    /// The net, polygon or component a record belongs to.
+    pub(crate) fn link_of(record: &Record, at: usize) -> Option<u16> {
+        let bytes = Self::main_of(record)?.get(at..at + 2)?;
+        let number = u16::from_le_bytes([bytes[0], bytes[1]]);
+        (number != u16::MAX).then_some(number)
+    }
+
+    pub(crate) fn set_link_of(record: &mut Record, at: usize, to: Option<usize>) {
+        let block = if record.head.first() == Some(&kind::PAD) {
+            MAIN
+        } else {
+            0
+        };
+        let number = to.and_then(|n| u16::try_from(n).ok()).unwrap_or(u16::MAX);
+        if let Some(block) = record.blocks.get_mut(block) {
+            put(&mut block.data, at, &number.to_le_bytes());
+        }
+    }
+
+    /// Regions that are the shape of a pad say which one, counting from 1. This finds its new
+    /// position, or lets go of a pad that isn't there any more.
+    pub(crate) fn follow_pad(record: &mut Record, to: impl Fn(usize) -> Option<usize>) {
+        let is_one = |bytes: &[u8]| bytes.windows(9).any(|w| w == b"PADINDEX=");
+        if !Self::main_of(record).is_some_and(|d| is_one(d)) {
+            return;
+        }
+        let mut shape = Self(record.clone());
+        shape.change_params(|p| {
+            let pad = p
+                .get("PADINDEX")
+                .and_then(|n| n.trim().parse::<usize>().ok());
+            if let Some(pad) = pad.and_then(|n| n.checked_sub(1)) {
+                p.set("PADINDEX", &to(pad).map_or(0, |n| n + 1).to_string());
+            }
+        });
+        *record = shape.0;
+    }
+
+    pub(crate) fn is_designator(&self) -> bool {
+        self.kind() == kind::TEXT && self.main().get(41).is_some_and(|b| *b != 0)
+    }
+
+    /// Records grew longer with newer versions of Altium. This makes one end the way another of
+    /// its kind does.
+    pub(crate) fn match_version(&mut self, like: &Record) {
+        let Some(like) = Self::main_of(like).cloned() else {
+            return;
+        };
+        if matches!(self.kind(), kind::REGION | kind::BODY) {
+            return; // These have fields, and no fixed length.
+        }
+        let own = self.main_mut();
+        own.truncate(like.len());
+        let from = own.len();
+        own.extend(&like[from..]);
+        if self.kind() == kind::TEXT && self.main().len() >= 252 {
+            let at = self.main()[13..21].to_vec();
+            self.put(244, &at);
+        }
+    }
+
+    /// Puts the end at the bottom left of a level or upright track first, as Altium does on boards
+    /// after turning one.
+    pub(crate) fn sort_ends(&mut self) {
+        if self.kind() != kind::TRACK {
+            return;
+        }
+        let (from, to) = (self.point(13), self.point(21));
+        if (from.0 == to.0 || from.1 == to.1) && from > to {
+            self.put_raw_point(13, to);
+            self.put_raw_point(21, from);
+        }
+    }
+
+    /// Where the points start, for regions and bodies.
+    pub(crate) fn after_fields(&self) -> Option<usize> {
+        Some(self.params()?.1)
+    }
+
+    pub(crate) fn move_model(&mut self, motion: Motion) {
+        self.change_params(|p| move_model(p, motion));
+    }
+
+    /// Swaps the layers of an object that went to the other side of the board. Its shape has to be
+    /// mirrored separately.
+    pub(crate) fn flip_side(&mut self, pairs: &HashMap<i32, i32>) {
+        let layer = self.layer();
+        if self.kind() == kind::VIA {
+            return; // Through both sides already.
+        }
+        if self.kind() == kind::PAD {
+            let flags = u16::from_le_bytes([self.main()[1], self.main()[2]]);
+            let top = if flags & TENTED_BOTTOM != 0 {
+                TENTED_TOP
+            } else {
+                0
+            };
+            let bottom = if flags & TENTED_TOP != 0 {
+                TENTED_BOTTOM
+            } else {
+                0
+            };
+            let flags = flags & !(TENTED_TOP | TENTED_BOTTOM) | top | bottom;
+            self.put(1, &flags.to_le_bytes());
+            if layer == layers::MULTI && !self.is_simple() {
+                self.swap_sides();
+            }
+        }
+        if self.kind() == kind::BODY {
+            self.change_params(|p| {
+                let is_top = p.get("BODYPROJECTION").as_deref() == Some("0");
+                p.set("BODYPROJECTION", if is_top { "1" } else { "0" });
+            });
+        }
+        if let Some(other) = pairs.get(&layer) {
+            // Holes stay as they are: they belong to pads on all layers, which have no other side.
+            let _ = self.set_layer(*other);
+        }
+    }
+
+    /// Swaps the size and shape of the top with those of the bottom.
+    fn swap_sides(&mut self) {
+        let (top, bottom) = (self.main()[21..29].to_vec(), self.main()[37..45].to_vec());
+        self.put(21, &bottom);
+        self.put(37, &top);
+        self.main_mut().swap(49, 51);
+        if self.stack().is_some() {
+            let stack = self.stack_mut();
+            for range in [stack::X_OFFSETS, stack::Y_OFFSETS] {
+                let last = range.end - 4;
+                let (a, b) = (int(stack, range.start), int(stack, last));
+                put(stack, range.start, &b.to_le_bytes());
+                put(stack, last, &a.to_le_bytes());
+            }
+            for range in [stack::SHAPES, stack::CORNERS] {
+                stack.swap(range.start, range.end - 1);
+            }
+        }
     }
 
     // Texts.
@@ -181,7 +346,7 @@ impl Shape {
                 }
             }
             kind::REGION | kind::BODY => {
-                let name = altium::pcb::binary::layer_byte_to_name(number);
+                let name = layer_name(number);
                 self.change_params(|p| p.set("V7_LAYER", &name));
             }
             _ => {}
@@ -413,7 +578,7 @@ impl Shape {
                     }
                 }
                 if self.kind() == kind::BODY {
-                    self.change_params(|p| move_model(p, motion, plain));
+                    self.change_params(|p| move_model(p, motion));
                 }
             }
             _ => {}
@@ -689,7 +854,7 @@ pub(crate) fn mil(mils: f64) -> String {
 }
 
 /// Moves a body's 3D model along with its outline.
-fn move_model(params: &mut Params, motion: Motion, plain: impl Fn(f64) -> f64) {
+fn move_model(params: &mut Params, motion: Motion) {
     let length = |key: &str| {
         let text = params.get(key)?;
         text.trim().trim_end_matches("mil").parse::<f64>().ok()
@@ -700,14 +865,40 @@ fn move_model(params: &mut Params, motion: Motion, plain: impl Fn(f64) -> f64) {
         params.set("MODEL.2D.X", &mil(x / units));
         params.set("MODEL.2D.Y", &mil(y / units));
     }
-    let rotation = params.get("MODEL.2D.ROTATION");
-    let rotation = rotation.and_then(|r| r.trim().parse().ok());
-    if let (Some(rotation), false) = (rotation, matches!(motion, Motion::Move { .. })) {
+    if matches!(motion, Motion::Move { .. }) {
+        return;
+    }
+    // The outline is stored turned, so that only the texture and a real model have an angle.
+    let angle = |key: &str| params.get(key)?.trim().parse::<f64>().ok();
+    let plain = |angle: f64| match motion {
+        Motion::FlipX { .. } => 180.0 - angle,
+        Motion::FlipY { .. } => -angle,
+        Motion::Turn { quarters, .. } => angle + f64::from(quarters % 4) * 90.0,
+        Motion::Move { .. } => angle,
+    };
+    let (texture, model) = (angle("TEXTUREROTATION"), angle("MODEL.3D.ROTZ"));
+    let is_model = params.get("MODEL.MODELTYPE").as_deref() == Some("1");
+    if let Some(texture) = texture {
+        let flips = matches!(motion, Motion::FlipX { .. } | Motion::FlipY { .. });
+        let half = if flips { 180.0 } else { 0.0 };
         params.set(
-            "MODEL.2D.ROTATION",
-            &format!("{:.3}", turned(plain(rotation))),
+            "TEXTUREROTATION",
+            &scientific(turned(plain(texture) + half)),
         );
     }
+    if let Some(model) = model.filter(|_| is_model) {
+        params.set("MODEL.3D.ROTZ", &format!("{:.3}", turned(plain(model))));
+    }
+}
+
+/// A number as fields have it: ` 2.70000000000000E+0002`.
+pub(crate) fn scientific(value: f64) -> String {
+    let text = format!("{value:.14E}");
+    let (digits, power) = text.split_once('E').unwrap_or((&text, "0"));
+    let power: i32 = power.parse().unwrap_or(0);
+    let sign = if power < 0 { '-' } else { '+' };
+    let space = if value < 0.0 { "" } else { " " };
+    format!("{space}{digits}E{sign}{:04}", power.abs())
 }
 
 fn int(data: &[u8], at: usize) -> i32 {

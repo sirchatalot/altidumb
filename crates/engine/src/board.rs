@@ -12,10 +12,11 @@ use altium::{
 };
 use scene::{Color, Font, NO_OBJECT, Painter, Point, Scene, Shape};
 
+use crate::compile::natural;
 use crate::document::{PageContent, Zone};
 use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
-use crate::{LayerInfo, Net, Object, Page, Section, stroke_font};
+use crate::{LayerInfo, Net, Object, Page, Section, pcb, stroke_font};
 
 /// The gray around the board, which also shows through its cutouts.
 const OUTSIDE: [u8; 3] = [51; 3];
@@ -71,6 +72,19 @@ pub(crate) fn board_page(
     folder: &Path,
 ) -> (Page, Vec<Diagnostic>) {
     let mut diagnostics = document.diagnostics.clone();
+    // Before anything from other files joins them.
+    let own_nets = document.nets.len();
+    let own = [
+        (kind::ARC, document.arcs.len()),
+        (kind::PAD, document.pads.len()),
+        (kind::VIA, document.vias.len()),
+        (kind::TRACK, document.tracks.len()),
+        (kind::TEXT, document.texts.len()),
+        (kind::FILL, document.fills.len()),
+        (kind::REGION, document.regions.len()),
+        (kind::BODY, document.component_bodies.len()),
+        (pcb::COMPONENT, document.components.len()),
+    ];
     if !document.embedded_boards.is_empty() {
         // Panels refer to other files, whose contents are drawn in place.
         let loader = altium::pcb::FileBoardLoader::new(folder);
@@ -101,7 +115,10 @@ pub(crate) fn board_page(
         bodies: document.component_bodies,
         polygons: document.polygons,
     };
-    let page = Builder::new(name, parts, expansions, &outline).page(info, &nets, datum, metric);
+    let mut builder = Builder::new(name, parts, expansions, &outline);
+    builder.own = own.into();
+    builder.own_nets = own_nets;
+    let page = builder.page(info, &nets, datum, metric);
     (page, diagnostics)
 }
 
@@ -265,6 +282,9 @@ struct Builder {
     owners: Vec<u32>,
     /// In a library, the footprint without its objects.
     footprint: Option<Component>,
+    /// On a board, how many objects of each kind are its own.
+    own: HashMap<u8, usize>,
+    own_nets: usize,
 }
 
 impl Builder {
@@ -280,6 +300,8 @@ impl Builder {
             outline: outline.to_vec(),
             owners: Vec::new(),
             footprint: None,
+            own: HashMap::new(),
+            own_nets: 0,
         }
     }
 
@@ -863,17 +885,17 @@ impl Builder {
         }
     }
 
-    /// Ties the objects of a footprint to their records.
+    /// Ties objects to their records.
     fn number_records(&mut self) {
-        let Some(footprint) = &self.footprint else {
-            return;
-        };
-        // Where the objects of each kind are. The first record is the footprint's name.
+        // In a library, where the objects of each kind are. The first record is the footprint's
+        // name.
         let mut records: HashMap<u8, Vec<u32>> = HashMap::new();
-        let order = footprint.primitive_order.iter();
-        for (kind, record) in order.zip(&footprint.primitive_records) {
-            let list = records.entry(*kind).or_default();
-            list.push(*record as u32 + 1);
+        if let Some(footprint) = &self.footprint {
+            let order = footprint.primitive_order.iter();
+            for (kind, record) in order.zip(&footprint.primitive_records) {
+                let list = records.entry(*kind).or_default();
+                list.push(*record as u32 + 1);
+            }
         }
         for (object, item) in self.objects.iter_mut().zip(&self.items) {
             let (kind, index) = match *item {
@@ -885,9 +907,15 @@ impl Builder {
                 Item::Fill(i) => (kind::FILL, i),
                 Item::Region(i) => (kind::REGION, i),
                 Item::Body(i) => (kind::BODY, i),
-                Item::Component(_) => continue,
+                Item::Component(i) => (pcb::COMPONENT, i),
             };
-            object.record = records.get(&kind).and_then(|r| r.get(index)).copied();
+            object.record = match self.footprint {
+                Some(_) => records.get(&kind).and_then(|r| r.get(index)).copied(),
+                None => {
+                    let is_own = self.own.get(&kind).is_some_and(|count| index < *count);
+                    is_own.then(|| pcb::Id(kind, index).number())
+                }
+            };
         }
     }
 
@@ -981,6 +1009,7 @@ impl Builder {
             objects: self.objects,
             nets: members,
             content: Box::new(Board {
+                own_nets: self.own_nets,
                 parts,
                 items: self.items,
                 info,
@@ -1172,7 +1201,33 @@ fn content(text: &Text, component: Option<&Component>, info: &BoardLayers) -> St
     filled.unwrap_or_else(|| raw.to_owned())
 }
 
+/// The net of an object, which can be any of the board's.
+#[derive(Clone, Copy)]
+struct Nets<'a> {
+    page: &'a Page,
+    object: u32,
+    /// How many of the nets are the board's own. The others are of boards inside it.
+    own: usize,
+}
+
+impl Nets<'_> {
+    fn row(self, section: Section) -> Section {
+        let object = self.page.object(self.object);
+        // Footprints in a library have no nets.
+        if self.own == 0 || object.is_none_or(|o| o.record.is_none()) {
+            return section.net(self.page.net_name(self.object));
+        }
+        let names = self.page.nets.iter().take(self.own).enumerate();
+        let mut names: Vec<_> = names.map(|(i, n)| (i as i32, n.name.as_str())).collect();
+        names.sort_by_cached_key(|(_, name)| natural(name));
+        names.insert(0, (-1, "No Net"));
+        let net = object.and_then(|o| o.net).map_or(-1, |n| n as i32);
+        section.choice("Net", "Net", net, &names)
+    }
+}
+
 struct Board {
+    own_nets: usize,
     parts: Parts,
     items: Vec<Item>,
     info: BoardLayers,
@@ -1198,7 +1253,8 @@ impl PageContent for Board {
 
     fn properties(&self, page: &Page, object: u32) -> Vec<Section> {
         let parts = &self.parts;
-        let net = page.net_name(object);
+        let own = self.own_nets;
+        let net = Nets { page, object, own };
         let owner = page
             .object(object)
             .and_then(|o| page.object(o.owner?))
@@ -1214,7 +1270,7 @@ impl PageContent for Board {
                 );
                 vec![
                     general
-                        .net(net)
+                        .with(|s| net.row(s))
                         .with(|s| self.layer(s, layers::of_object(track.layer, track.layer_v7)))
                         .point("Start", track.start)
                         .key("Start")
@@ -1233,7 +1289,7 @@ impl PageContent for Board {
                 let arc = &parts.arcs[i];
                 vec![
                     general
-                        .net(net)
+                        .with(|s| net.row(s))
                         .with(|s| self.layer(s, layers::of_object(arc.layer, arc.layer_v7)))
                         .point("Center", arc.center)
                         .key("Location")
@@ -1254,7 +1310,7 @@ impl PageContent for Board {
                 let via = &parts.vias[i];
                 vec![
                     general
-                        .net(net)
+                        .with(|s| net.row(s))
                         .text("From", self.info.name(via.start_layer))
                         .text("To", self.info.name(via.end_layer))
                         .point("Location", via.location)
@@ -1303,7 +1359,7 @@ impl PageContent for Board {
                 let fill = &parts.fills[i];
                 vec![
                     general
-                        .net(net)
+                        .with(|s| net.row(s))
                         .with(|s| self.layer(s, fill.layer))
                         .point("Corner 1", fill.corner1)
                         .key("Corner1")
@@ -1319,7 +1375,11 @@ impl PageContent for Board {
                 let polygon = Link::of(region).polygon.and_then(|p| parts.polygons.get(p));
                 vec![
                     general
-                        .net(net)
+                        .with(|s| match polygon {
+                            // Poured copper has the net of its polygon.
+                            Some(_) => s.net(page.net_name(object)),
+                            None => net.row(s),
+                        })
                         .text("Kind", region_kind(region))
                         .with(|s| self.layer(s, region.layer))
                         .some_text("Name", region.name.as_deref())
@@ -1357,8 +1417,16 @@ impl Board {
             .some_text("Design Item ID", c.source_comp_design_item_id.as_deref());
         let location = Section::new("Location")
             .point("(X/Y)", CoordPoint::new(c.x, c.y))
+            .key("Location")
             .angle("Rotation", c.rotation)
-            .text("Layer", self.info.name(c.layer));
+            .key("Rotation")
+            .text("Layer", self.info.name(c.layer))
+            .flag("Designator Visible", c.name_on)
+            .key("NameOn")
+            .flag("Comment Visible", c.comment_on)
+            .key("CommentOn")
+            .flag("Primitives Locked", c.primitive_lock)
+            .key("PrimitivesLocked");
         let footprint = Section::new("Footprint")
             .some_text("Name", c.pattern.as_deref())
             .some_text("Library", c.source_footprint_library.as_deref())
@@ -1378,27 +1446,24 @@ impl Board {
         vec![general, location, footprint, pads]
     }
 
-    fn pad_sections(&self, general: Section, net: Option<&str>, pad: &Pad) -> Vec<Section> {
+    fn pad_sections(&self, general: Section, net: Nets, pad: &Pad) -> Vec<Section> {
         let general = general
             .text("Designator", pad.designator.as_deref().unwrap_or_default())
             .key("Designator")
-            .net(net)
+            .with(|s| net.row(s))
             .with(|s| self.layer(s, pad.layer))
             .point("Location", pad.location)
             .key("Location")
             .angle("Rotation", pad.rotation)
             .key("Rotation");
         let shape = Section::new("Pad Stack")
-            .with(|s| match self.footprint {
-                Some(_) => s.choice("Shape", "Shape", pad.shape_top.into(), SHAPES),
-                None => s.text("Shape", shape_name(pad.shape_top)),
-            })
+            .choice("Shape", "Shape", pad.shape_top.into(), SHAPES)
             .length("Size X", pad.size_top.x)
             .key("SizeX")
             .length("Size Y", pad.size_top.y)
             .key("SizeY");
-        let shape = match (&self.footprint, pad.shape_top) {
-            (Some(_), PadShape::RoundedRectangle) => {
+        let shape = match pad.shape_top {
+            PadShape::RoundedRectangle => {
                 let corner = pad.corner_radius_percentage;
                 let mut choices: Vec<_> = (0..=20).map(|n| n * 5).collect();
                 choices.push(corner);
@@ -1411,12 +1476,9 @@ impl Board {
             _ => shape,
         };
         let mut sections = vec![general, shape];
-        if pad.hole_size.to_raw() > 0 || self.footprint.is_some() && pad.layer == layers::MULTI {
+        if pad.hole_size.to_raw() > 0 || pad.layer == layers::MULTI {
             let mut hole = Section::new("Hole")
-                .with(|s| match self.footprint {
-                    Some(_) => s.choice("Shape", "HoleShape", pad.hole_type.into(), HOLES),
-                    None => s.text("Shape", format!("{:?}", pad.hole_type)),
-                })
+                .choice("Shape", "HoleShape", pad.hole_type.into(), HOLES)
                 .length("Hole Size", pad.hole_size)
                 .key("HoleSize");
             if pad.hole_type == PadHoleType::Slot {
@@ -1426,7 +1488,7 @@ impl Board {
             }
             sections.push(hole.flag("Plated", pad.is_plated).key("Plated"));
         }
-        if self.footprint.is_some() {
+        {
             let masks = Section::new("Mask Expansion");
             let mask = |section: Section, name, key, mode, value| match mode {
                 MaskExpansionMode::Manual => section.length(name, value).key(key),
@@ -1446,12 +1508,13 @@ impl Board {
 
     /// The layer an object is on, which can be changed in a library.
     fn layer(&self, section: Section, layer: i32) -> Section {
-        if self.footprint.is_none() {
-            return section.text("Layer", self.info.name(layer));
-        }
         let mut choices = vec![(layers::MULTI, self.info.name(layers::MULTI))];
         let others = (layers::TOP..=layers::TOP).chain(layers::BOTTOM..=layers::BOTTOM_SOLDER);
         let others = others.chain([56]).chain(57..=72);
+        // A board has only some of them.
+        let used = |id: &i32| self.footprint.is_some() || *id == layer || self.info.has(*id);
+        let inner = (2..layers::BOTTOM).filter(|_| self.footprint.is_none());
+        let others = others.chain(inner).filter(used);
         choices.extend(others.map(|id| (id, self.info.name(id))));
         let choices: Vec<_> = choices.iter().map(|(id, name)| (*id, &**name)).collect();
         section.choice("Layer", "Layer", layer, &choices)
@@ -1461,7 +1524,11 @@ impl Board {
     fn shown_text(&self, text: &Text) -> String {
         match self.footprint {
             Some(_) => text.text.clone(),
-            None => content(text, None, &self.info),
+            // What it shows is what the user would change.
+            None => text
+                .converted_string
+                .clone()
+                .unwrap_or_else(|| text.text.clone()),
         }
     }
 }
@@ -1474,18 +1541,6 @@ const SHAPES: &[(i32, &str)] = &[
 ];
 
 const HOLES: &[(i32, &str)] = &[(0, "Round"), (1, "Square"), (2, "Slot")];
-
-fn shape_name(shape: PadShape) -> &'static str {
-    match shape {
-        PadShape::Round => "Round",
-        PadShape::Rectangular => "Rectangular",
-        PadShape::Octagonal => "Octagonal",
-        PadShape::RoundedRectangle => "Rounded Rectangle",
-        PadShape::ChamferedRectangle => "Chamfered Rectangle",
-        PadShape::CustomShape => "Custom Shape",
-        PadShape::NoShape | PadShape::Unknown(_) => "Unknown",
-    }
-}
 
 #[cfg(test)]
 mod tests {

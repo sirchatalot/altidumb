@@ -7,6 +7,7 @@ use std::sync::Arc;
 use altium_io::Package;
 use serde::{Deserialize, Serialize};
 
+use crate::board_file::BoardFile;
 use crate::footprint_library::Footprints;
 use crate::library::{Editable, Format, Library};
 pub use crate::properties::Value as FieldValue;
@@ -66,6 +67,9 @@ pub enum Edit {
         /// Whether wires on a sheet stay attached.
         #[serde(default)]
         keep: bool,
+        /// Whether it goes to the other side of the board. Mirroring is a motion of its own.
+        #[serde(default)]
+        side: bool,
     },
     /// Moves one of an object's handles to a point.
     Reshape {
@@ -213,6 +217,8 @@ pub struct Clipboard {
     pub(crate) items: Vec<crate::symbol::Item>,
     pub(crate) shapes: Vec<crate::footprint::Object>,
     pub(crate) groups: Vec<crate::sheet::Group>,
+    /// Objects of a board, and the names of their nets.
+    pub(crate) things: Vec<(crate::pcb::Thing, Option<String>)>,
     /// The library part to place, which is chosen and not copied.
     pub(crate) part: Option<crate::sheet::LibraryPart>,
     /// A whole component: the kind of library it is from, its name and its streams.
@@ -235,7 +241,8 @@ fn read(kind: Kind, path: &Path, package: &Package) -> Result<Box<dyn Editable>>
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             Box::new(SheetFile::read(&name, package)?)
         }
-        _ => return Err(Fault::ReadOnly.into()),
+        Kind::Board => Box::new(BoardFile::read(path, package)?),
+        Kind::IntegratedLibrary => return Err(Fault::ReadOnly.into()),
     })
 }
 
@@ -243,8 +250,7 @@ impl Editor {
     /// Opens a file for editing. `None` for kinds that can't be edited yet.
     pub fn open(path: &Path, bytes: Vec<u8>) -> Result<Option<Self>> {
         let kind = Kind::of(path);
-        let Some(kind @ (Kind::SymbolLibrary | Kind::FootprintLibrary | Kind::Schematic)) = kind
-        else {
+        let Some(kind) = kind.filter(|k| *k != Kind::IntegratedLibrary) else {
             return Ok(None);
         };
         let package = Package::open(bytes)?;
@@ -261,12 +267,13 @@ impl Editor {
         }))
     }
 
-    /// Starts an empty sheet, or a library with one empty component.
+    /// Starts an empty sheet or board, or a library with one empty component.
     pub fn create(path: &Path) -> Result<Self> {
         let bytes = match Kind::of(path) {
             Some(Kind::SymbolLibrary) => Symbols::new_library()?,
             Some(Kind::FootprintLibrary) => Footprints::new_library()?,
             Some(Kind::Schematic) => crate::sheet::new_sheet()?,
+            Some(Kind::Board) => crate::board_file::new_board(),
             _ => return Err(Fault::ReadOnly.into()),
         };
         let mut editor = Self::open(path, bytes)?.ok_or(Fault::ReadOnly)?;

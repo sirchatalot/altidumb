@@ -11,6 +11,8 @@ use crate::error::{Error, Result};
 /// using `/` as the separator (`"Library/Data"`, `"Arcs6/Data"`).
 pub struct CompoundFile {
     inner: cfb::CompoundFile<Cursor<Vec<u8>>>,
+    /// Streams that take the place of those in the file, by path.
+    streams: Option<std::collections::BTreeMap<String, Vec<u8>>>,
 }
 
 /// Information about a single entry inside a storage.
@@ -28,8 +30,9 @@ impl CompoundFile {
     /// Parse an existing compound file from a byte buffer.
     pub fn open(mut bytes: Vec<u8>) -> Result<Self> {
         free_stale_difat_entries(&mut bytes);
+        end_empty_streams(&mut bytes);
         let inner = cfb::CompoundFile::open(Cursor::new(bytes)).map_err(map_cfb_err)?;
-        Ok(Self { inner })
+        Ok(Self { inner, streams: None })
     }
 
     /// Create a fresh, empty compound file. Emits CFB v3 (512-byte sectors);
@@ -40,16 +43,35 @@ impl CompoundFile {
             Cursor::new(Vec::new()),
         )
         .map_err(map_cfb_err)?;
-        Ok(Self { inner })
+        Ok(Self { inner, streams: None })
+    }
+
+    /// Streams that aren't in a file, by paths such as `/Board6/Data`. For reading only.
+    pub fn from_streams(streams: std::collections::BTreeMap<String, Vec<u8>>) -> Result<Self> {
+        let mut file = Self::create()?;
+        file.streams = Some(streams);
+        Ok(file)
+    }
+
+    /// The path as [`from_streams`](Self::from_streams) has it.
+    fn key(path: &Path) -> String {
+        format!("/{}", path.to_string_lossy().trim_matches('/'))
     }
 
     /// Whether `path` resolves to either a storage or a stream.
     pub fn exists(&self, path: impl AsRef<Path>) -> bool {
+        if self.streams.is_some() {
+            return self.is_stream(&path) || self.is_storage(&path);
+        }
         self.inner.exists(path)
     }
 
     /// Whether `path` is a storage.
     pub fn is_storage(&self, path: impl AsRef<Path>) -> bool {
+        if let Some(streams) = &self.streams {
+            let inside = format!("{}/", Self::key(path.as_ref()));
+            return streams.keys().any(|k| k.starts_with(&inside));
+        }
         match self.inner.entry(path) {
             Ok(e) => e.is_storage(),
             Err(_) => false,
@@ -58,6 +80,9 @@ impl CompoundFile {
 
     /// Whether `path` is a stream.
     pub fn is_stream(&self, path: impl AsRef<Path>) -> bool {
+        if let Some(streams) = &self.streams {
+            return streams.contains_key(&Self::key(path.as_ref()));
+        }
         match self.inner.entry(path) {
             Ok(e) => e.is_stream(),
             Err(_) => false,
@@ -68,6 +93,12 @@ impl CompoundFile {
     pub fn read_stream(&mut self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         use std::io::Read;
         let path = path.as_ref();
+        if let Some(streams) = &self.streams {
+            let found = streams.get(&Self::key(path)).cloned();
+            return found.ok_or_else(|| {
+                Error::corrupt_in("stream not found", path.display().to_string())
+            });
+        }
         if !self.inner.exists(path) {
             return Err(Error::corrupt_in(
                 "stream not found",
@@ -93,6 +124,34 @@ impl CompoundFile {
     /// List the immediate children of a storage. The root storage's path is `""` or `"/"`.
     pub fn list_children(&self, path: impl AsRef<Path>) -> Result<Vec<EntryInfo>> {
         let path = path.as_ref();
+        if let Some(streams) = &self.streams {
+            let inside = match Self::key(path).as_str() {
+                "/" => "/".to_owned(),
+                key => format!("{key}/"),
+            };
+            let mut entries: Vec<EntryInfo> = Vec::new();
+            for (key, data) in streams {
+                let Some(rest) = key.strip_prefix(&inside) else {
+                    continue;
+                };
+                let (name, is_storage) = match rest.split_once('/') {
+                    Some((name, _)) => (name, true),
+                    None => (rest, false),
+                };
+                // Sorted, so that everything in a storage is together.
+                if entries.last().is_some_and(|e| e.name == name) {
+                    continue;
+                }
+                entries.push(EntryInfo {
+                    name: name.to_owned(),
+                    path: PathBuf::from(format!("{inside}{name}")),
+                    is_storage,
+                    is_stream: !is_storage,
+                    len: if is_storage { 0 } else { data.len() as u64 },
+                });
+            }
+            return Ok(entries);
+        }
         let entries: Vec<EntryInfo> = self
             .inner
             .read_storage(path)
@@ -154,6 +213,59 @@ impl CompoundFile {
 const CFB_SIGNATURE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const FREE_SECTOR: u32 = 0xFFFF_FFFF;
 const HEADER_DIFAT_ENTRIES: usize = 109;
+
+/// Give empty streams the usual start, the mark for the end of a chain.
+///
+/// Some writers leave the mark for a free sector there, which `cfb` follows
+/// when such a stream grows.
+fn end_empty_streams(bytes: &mut [u8]) {
+    const END_OF_CHAIN: u32 = 0xFFFF_FFFE;
+    const ENTRY: usize = 128;
+    let word = |bytes: &[u8], at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    };
+    if !bytes.starts_with(&CFB_SIGNATURE) {
+        return;
+    }
+    let shift = u32::from(bytes.get(30).copied().unwrap_or(9));
+    if !(7..=20).contains(&shift) {
+        return;
+    }
+    let size = 1usize << shift;
+    let offset = |sector: u32| (sector as usize + 1).checked_mul(size);
+    // Where the parts of the allocation table are: some in the header, the rest in a chain.
+    let mut tables: Vec<u32> = (0..HEADER_DIFAT_ENTRIES)
+        .filter_map(|i| word(bytes, 76 + 4 * i))
+        .collect();
+    let mut more = word(bytes, 68).unwrap_or(FREE_SECTOR);
+    for _ in 0..bytes.len() / size {
+        let Some(start) = offset(more).filter(|s| more < END_OF_CHAIN && s + size <= bytes.len())
+        else {
+            break;
+        };
+        tables.extend((0..size / 4 - 1).filter_map(|i| word(bytes, start + 4 * i)));
+        more = word(bytes, start + size - 4).unwrap_or(FREE_SECTOR);
+    }
+    let mut sector = word(bytes, 48).unwrap_or(FREE_SECTOR);
+    for _ in 0..bytes.len() / size {
+        let Some(start) = offset(sector).filter(|s| sector < END_OF_CHAIN && s + size <= bytes.len())
+        else {
+            return;
+        };
+        for entry in (start..start + size).step_by(ENTRY) {
+            let is_stream = bytes[entry + 66] == 2;
+            let is_empty = bytes[entry + 120..entry + 128] == [0; 8];
+            if is_stream && is_empty && word(bytes, entry + 116) == Some(FREE_SECTOR) {
+                bytes[entry + 116..entry + 120].copy_from_slice(&END_OF_CHAIN.to_le_bytes());
+            }
+        }
+        let table = tables.get(sector as usize / (size / 4)).copied();
+        let next = table
+            .and_then(offset)
+            .and_then(|t| word(bytes, t + 4 * (sector as usize % (size / 4))));
+        sector = next.unwrap_or(FREE_SECTOR);
+    }
+}
 
 /// Free the DIFAT entries past the header's FAT sector count.
 ///

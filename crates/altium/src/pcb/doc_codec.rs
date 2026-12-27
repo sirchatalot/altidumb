@@ -154,6 +154,10 @@ pub fn component_from_params(params: &ParameterMap) -> Component {
     if let Some(v) = params.get_i32("NAMEAUTOPOSITION") {
         c.name_auto_position = v;
     }
+    // Not consumed, so that it is written back as it was.
+    if let Some(v) = get_bool_explicit(params, "PRIMITIVELOCK") {
+        c.primitive_lock = v;
+    }
     if let Some(v) = get_bool_explicit(params, "LOCKSTRINGS") {
         c.lock_strings = v;
         consumed.push("LOCKSTRINGS");

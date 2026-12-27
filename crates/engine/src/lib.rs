@@ -2,6 +2,7 @@
 
 mod annotate;
 mod board;
+mod board_file;
 mod bom;
 mod check;
 mod compile;
@@ -14,6 +15,7 @@ mod handles;
 mod layers;
 mod library;
 mod nets;
+mod pcb;
 mod project;
 mod properties;
 mod save;

@@ -168,6 +168,11 @@ pub struct BoardLayers {
 }
 
 impl BoardLayers {
+    /// Whether a layer is in use.
+    pub fn has(&self, layer: i32) -> bool {
+        self.enabled.contains(&layer) || matches!(layer, 33..=38 | 56 | MULTI)
+    }
+
     pub fn read(board: &altium::pcb::Document) -> Self {
         let mut this = Self {
             enabled: vec![TOP, BOTTOM],

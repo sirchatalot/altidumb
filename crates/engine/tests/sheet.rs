@@ -95,6 +95,7 @@ fn transform(objects: Vec<u32>, motion: Motion, keep: bool) -> Edit {
         objects,
         motions: vec![motion],
         keep,
+        side: false,
     }
 }
 

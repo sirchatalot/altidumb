@@ -1,0 +1,257 @@
+//! `.PcbDoc` files.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use altium_io::Package;
+
+use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
+use crate::footprint::Shape;
+use crate::handles::in_mils;
+use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
+use crate::pcb::{Board, COMPONENT, Id, Thing, build};
+use crate::symbol::{ItemKind, Motion, NewItem, raw};
+use crate::{Kind, Page, Result, board};
+
+/// An empty board with two layers. See `templates/LICENSE.txt`.
+const TEMPLATE: &[u8] = include_bytes!("../templates/Blank.PcbDoc");
+
+pub(crate) fn new_board() -> Vec<u8> {
+    TEMPLATE.to_vec()
+}
+
+pub(crate) struct BoardFile {
+    name: String,
+    /// Where files that the board refers to are.
+    folder: PathBuf,
+    page: Arc<Page>,
+}
+
+impl BoardFile {
+    pub fn read(path: &Path, package: &Package) -> Result<Self> {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let folder = path.parent().unwrap_or(Path::new(".")).to_owned();
+        let page = Arc::new(page(&name, &folder, package.contents().streams.clone())?);
+        Ok(Self {
+            name: name.into_owned(),
+            folder,
+            page,
+        })
+    }
+
+    fn ids(&self, objects: &[u32]) -> Vec<Id> {
+        let records = objects.iter().filter_map(|&o| self.page.object(o)?.record);
+        let mut ids: Vec<_> = records.map(|r| Id::of(r as usize)).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// Makes a change and returns the records to select.
+    fn change(&self, board: &mut Board, edit: &Edit, clipboard: &Clipboard) -> Outcomes<Vec<Id>> {
+        let ids = self.ids(objects_of(edit));
+        Ok(match edit {
+            Edit::Set {
+                record, key, value, ..
+            } => {
+                let changed = match record {
+                    Some(record) => vec![Id::of(*record as usize)],
+                    None => ids.clone(),
+                };
+                for id in changed {
+                    board.set_field(id, key, value)?;
+                }
+                ids
+            }
+            Edit::Transform { motions, side, .. } => {
+                let ids = board.grouped(&ids)?;
+                board.transform(&ids, motions, *side)?;
+                ids
+            }
+            Edit::Reshape { handle, to, .. } => {
+                for &id in &ids {
+                    board.reshape(id, *handle, (raw(to[0]), raw(to[1])))?;
+                }
+                ids
+            }
+            Edit::Delete { .. } => {
+                let ids = board.grouped(&ids)?;
+                board.remove(&ids)?;
+                Vec::new()
+            }
+            Edit::Place { item } => {
+                let things = place(board, item)?;
+                board.add(things)?
+            }
+            Edit::Paste { motions } => {
+                if clipboard.things.is_empty() {
+                    return Err(Fault::NothingCopied);
+                }
+                let mut things = Vec::new();
+                for (thing, net) in &clipboard.things {
+                    let mut thing = thing.clone();
+                    motions.iter().for_each(|m: &Motion| thing.apply(*m));
+                    let net = match net {
+                        Some(name) => board.net_named(name)?,
+                        None => None,
+                    };
+                    thing.set_links(net, None, None);
+                    things.push(thing);
+                }
+                board.add(things)?
+            }
+            _ => return Err(Fault::ReadOnly),
+        })
+    }
+}
+
+/// Makes the objects of a new item, on the net that one of its fields names.
+fn place(board: &mut Board, item: &NewItem) -> Outcomes<Vec<Thing>> {
+    let (nets, fields) = item
+        .fields
+        .iter()
+        .cloned()
+        .partition(|(key, _)| key == "Net");
+    let nets: Vec<(String, crate::Value)> = nets;
+    let item = NewItem {
+        fields,
+        ..item.clone()
+    };
+    let mut thing = build(&item)?;
+    let net = match nets.first() {
+        Some((_, crate::Value::Choice(net))) => usize::try_from(*net).ok(),
+        Some((_, crate::Value::Text(name))) => board.net_named(name)?,
+        _ => None,
+    };
+    if item.kind != ItemKind::PcbText {
+        thing.set_links(net, None, None);
+    }
+    Ok(vec![thing])
+}
+
+fn page(name: &str, folder: &Path, streams: BTreeMap<String, Vec<u8>>) -> Result<Page> {
+    let document = altium::pcb::Document::from_streams(streams)?;
+    Ok(board::board_page(name, document, folder).0)
+}
+
+impl Editable for BoardFile {
+    fn kind(&self) -> Kind {
+        Kind::Board
+    }
+
+    fn shows_texts(&self) -> bool {
+        true
+    }
+
+    fn show_texts(&mut self, _: &Package, _: bool) -> Result<()> {
+        Ok(())
+    }
+
+    fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
+        if !touched.is_empty() {
+            let streams = package.contents().streams.clone();
+            self.page = Arc::new(page(&self.name, &self.folder, streams)?);
+        }
+        Ok(())
+    }
+
+    fn pages(&self) -> Vec<Arc<Page>> {
+        vec![Arc::clone(&self.page)]
+    }
+
+    fn place(&self, page: usize) -> Option<Place> {
+        (page == 0).then(|| (String::new(), 1))
+    }
+
+    fn outcome(&self, _: &Place, records: &[usize]) -> Outcome {
+        Outcome {
+            page: 0,
+            objects: numbers_of(&self.page, records),
+        }
+    }
+
+    /// Copies objects that belong to no component.
+    fn copy(&self, package: &Package, _: usize, objects: &[u32]) -> Outcomes<Clipboard> {
+        let mut board = Board::new(package);
+        let mut things = Vec::new();
+        for id in self.ids(objects).into_iter().filter(|i| i.0 < COMPONENT) {
+            let thing = board.thing(id)?;
+            if thing.component().is_none() {
+                let net = board.net_of(&thing)?;
+                things.push((thing, net));
+            }
+        }
+        if things.is_empty() {
+            return Err(Fault::NothingCopied);
+        }
+        Ok(Clipboard {
+            things,
+            ..Clipboard::default()
+        })
+    }
+
+    fn copy_component(&self, _: &Package, _: usize) -> Outcomes<Clipboard> {
+        Err(Fault::NothingCopied)
+    }
+
+    fn handles(&self, package: &Package, _: usize, object: u32) -> Vec<[f64; 2]> {
+        let mut board = Board::new(package);
+        let id = self.ids(&[object]).into_iter().find(|i| i.0 < COMPONENT);
+        let free = |thing: &Thing| thing.component().is_none() && thing.polygon().is_none();
+        let thing = id.and_then(|id| board.thing(id).ok()).filter(free);
+        let handles = thing.map(|t| Shape::handles(&t.shape));
+        in_mils(handles.unwrap_or_default())
+    }
+
+    fn apply(
+        &self,
+        transaction: &mut Transaction,
+        _: usize,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Outcomes<(Place, Vec<usize>)> {
+        let mut board = Board::new(transaction.package);
+        let select = self.change(&mut board, edit, clipboard)?;
+        for (path, bytes) in board.changes() {
+            transaction.put(&path, Some(bytes));
+        }
+        let select = select.iter().map(|i| i.number() as usize).collect();
+        Ok(((String::new(), 1), select))
+    }
+
+    fn preview(
+        &self,
+        package: &Package,
+        _: usize,
+        edit: &Edit,
+        clipboard: &Clipboard,
+    ) -> Result<Preview> {
+        let mut board = Board::new(package);
+        let select = self.change(&mut board, edit, clipboard)?;
+        // Only what changed is read again, which is quick on any board.
+        let page = page(&self.name, &self.folder, board.excerpt(&select)?)?;
+        let is_drawn =
+            |o: &crate::Object| o.record.is_some_and(|r| Id::of(r as usize).0 < COMPONENT);
+        let drawn = page.objects.iter().enumerate().filter(|(_, o)| is_drawn(o));
+        let drawn: Vec<_> = drawn.map(|(i, _)| i as u32).collect();
+        let sections = match select[..] {
+            [Id(kind, _)] if kind < COMPONENT => page.properties_of(&drawn),
+            _ => Vec::new(),
+        };
+        let mut scene = page.scene;
+        for layer in &mut scene.layers {
+            layer.shapes.retain(|s| s.object != scene::NO_OBJECT);
+        }
+        Ok(Preview { scene, sections })
+    }
+
+    /// The parts of a component, or the pour of a polygon, that go along when one is dragged.
+    fn followers(&self, package: &Package, objects: &[u32]) -> Vec<u32> {
+        let mut board = Board::new(package);
+        let ids = board.grouped(&self.ids(objects));
+        let all = ids.and_then(|ids| board.spread(&ids)).unwrap_or_default();
+        let records: Vec<_> = all.iter().map(|i| i.number() as usize).collect();
+        numbers_of(&self.page, &records)
+    }
+}

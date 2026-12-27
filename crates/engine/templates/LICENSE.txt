@@ -1,4 +1,4 @@
-Blank.PcbLib is from AltiumSharp (https://github.com/issus/AltiumSharp), under this license:
+Blank.PcbLib and Blank.PcbDoc (Blank2L.PcbDoc there) are from AltiumSharp (https://github.com/issus/AltiumSharp), under this license:
 
 MIT License
 

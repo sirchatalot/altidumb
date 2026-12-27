@@ -1071,9 +1071,6 @@ fn read_text<R: Read + Seek>(
     } else {
         ascii_text
     };
-    if text_value.is_empty() {
-        return Ok(None);
-    }
 
     let mut text = Text {
         text: text_value,
@@ -1755,7 +1752,15 @@ const PCB_DOC_KNOWN_STORAGES: &[&str] = &[
 impl Document {
     /// Parse a `.PcbDoc` file from an in-memory buffer.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
-        let mut cf = CompoundFile::open(bytes)?;
+        Self::from_compound(CompoundFile::open(bytes)?)
+    }
+
+    /// Parse the streams of a `.PcbDoc` file, by paths such as `/Board6/Data`.
+    pub fn from_streams(streams: BTreeMap<String, Vec<u8>>) -> Result<Self> {
+        Self::from_compound(CompoundFile::from_streams(streams)?)
+    }
+
+    fn from_compound(mut cf: CompoundFile) -> Result<Self> {
         let mut document = Self::default();
         let mut diagnostics = Vec::new();
 

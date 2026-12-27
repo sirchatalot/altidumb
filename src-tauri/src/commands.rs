@@ -372,6 +372,7 @@ pub fn choose_part(workspace: State<Workspace>, place: Place) -> Result<()> {
 pub fn new_document(workspace: State<Workspace>, kind: Kind) -> Result<PathBuf> {
     let (name, extension) = match kind {
         Kind::Schematic => ("Sheet", "SchDoc"),
+        Kind::Board => ("PCB", "PcbDoc"),
         Kind::SymbolLibrary => ("Schlib", "SchLib"),
         Kind::FootprintLibrary => ("PcbLib", "PcbLib"),
         _ => return Err(READ_ONLY.to_owned()),

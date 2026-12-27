@@ -4,7 +4,7 @@
 //! their position in `Data`: ids, mask settings, and the full text of strings.
 
 mod new;
-mod shape;
+pub(crate) mod shape;
 
 use std::collections::BTreeMap;
 
