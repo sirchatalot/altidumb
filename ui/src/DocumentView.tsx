@@ -5,6 +5,7 @@ import { active, attempt, documents, showPanel, spaceFor } from "./app";
 import { openAt } from "./menu";
 import { contextMenu } from "./menus";
 import type { Space } from "./space";
+import { moveObjects } from "./tools";
 import { length } from "./units";
 
 /** A document's tab: its design space, and for boards the layer tabs below it. */
@@ -26,7 +27,7 @@ export function DocumentView({ path, panel }: { path: string; panel: DockviewPan
   useEffect(() => {
     if (!document || document.info.pages.length === 0) return;
     let wanted = true;
-    const opening = spaceFor({ path, page }, document.info.kind).then((opened) => {
+    const opening = spaceFor({ path, page }, document.info).then((opened) => {
       if (wanted) setSpace(opened);
     });
     attempt(opening, document.name);
@@ -46,7 +47,7 @@ export function DocumentView({ path, panel }: { path: string; panel: DockviewPan
   if (!space) return <p className="empty">Opening</p>;
   return (
     <div className="document">
-      {visible && <Canvas key={`${path}:${space.place.page}`} space={space} />}
+      {visible && <Canvas key={space.id} space={space} />}
       {space.editor === "pcb" && <LayerTabs space={space} />}
     </div>
   );
@@ -56,6 +57,7 @@ function Canvas({ space }: { space: Space }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     space.onOpen = () => showPanel("properties");
+    space.onGrab = (objects, at) => attempt(moveObjects(space, objects, at));
     space.onMenu = (at) => openAt(contextMenu(space.editor), at);
     return space.attach(canvas.current!);
   }, [space]);

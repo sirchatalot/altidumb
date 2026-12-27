@@ -333,7 +333,7 @@ impl Builder {
                 name: net.map(|n| nets[n].clone()).unwrap_or_default(),
                 owner: self.owner(region.component_index),
                 net: net.map(|n| n as u32),
-                unique_id: None,
+                ..Object::default()
             };
             let object = self.add(Item::Region(i), object);
             self.draw_region(region, object);
@@ -344,7 +344,7 @@ impl Builder {
                 name: fill.net.clone().unwrap_or_default(),
                 owner: self.owner(fill.component_index),
                 net: find(&fill.net),
-                unique_id: None,
+                ..Object::default()
             };
             let object = self.add(Item::Fill(i), object);
             self.draw_fill(fill, object);
@@ -365,7 +365,7 @@ impl Builder {
                 name: track.net.clone().unwrap_or_default(),
                 owner: self.owner(track.component_index),
                 net: find(&track.net),
-                unique_id: None,
+                ..Object::default()
             };
             let object = self.add(Item::Track(i), object);
             let layer = layers::of_object(track.layer, track.layer_v7);
@@ -380,7 +380,7 @@ impl Builder {
                 name: arc.net.clone().unwrap_or_default(),
                 owner: self.owner(arc.component_index),
                 net: find(&arc.net),
-                unique_id: None,
+                ..Object::default()
             };
             let object = self.add(Item::Arc(i), object);
             let layer = layers::of_object(arc.layer, arc.layer_v7);
@@ -403,7 +403,7 @@ impl Builder {
                     .unwrap_or_else(|| named(via.net_index).to_owned()),
                 owner: self.owner(via.component_index),
                 net: find(&via.net),
-                unique_id: None,
+                ..Object::default()
             };
             let object = self.add(Item::Via(i), object);
             self.draw_via(via, object);
@@ -420,7 +420,7 @@ impl Builder {
                 name,
                 owner,
                 net: find(&pad.net),
-                unique_id: None,
+                ..Object::default()
             };
             let object = self.add(Item::Pad(i), object);
             let shape = parts.regions.iter().any(|r| r.pad_ref == Some(i));
@@ -927,6 +927,7 @@ impl Builder {
         let zones = component_zones(&scene, &self.objects, &parts.components, &described);
         Page {
             name: self.name,
+            component: String::new(),
             description: String::new(),
             area: with_margin(area.unwrap_or([-500.0, -500.0, 500.0, 500.0])),
             scene,

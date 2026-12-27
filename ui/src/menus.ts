@@ -20,9 +20,9 @@ const file = menu(
   item("Open Pro&ject...", "file.openProject"),
   item("&Close", "file.close"),
   "-",
-  item("&Save"),
-  item("Save &As..."),
-  item("Save A&ll"),
+  item("&Save", "file.save"),
+  item("Save &As...", "file.saveAs"),
+  item("Save A&ll", "file.saveAll"),
   "-",
   menu("Fabrication Ou&tputs", item("&Gerber Files"), item("&NC Drill Files")),
   menu("Assem&bly Outputs", item("&Generates pick and place files")),
@@ -94,12 +94,12 @@ const move = (editor: "sch" | "pcb"): Entry[] =>
   editor === "sch"
     ? [
         item("&Drag"),
-        item("&Move"),
-        item("Mo&ve Selection"),
+        item("&Move", "edit.move"),
+        item("Mo&ve Selection", "edit.moveSelection"),
         item("D&rag Selection"),
         "-",
-        item("Move Selection by X, &Y..."),
-        item("Rotate Selection"),
+        item("Move Selection by X, &Y...", "edit.moveBy"),
+        item("Rotate Selection", "edit.rotate"),
       ]
     : [
         item("&Move"),
@@ -118,14 +118,14 @@ const move = (editor: "sch" | "pcb"): Entry[] =>
 const edit = (editor: "sch" | "pcb"): Item =>
   menu(
     "&Edit",
-    item("&Undo"),
-    item("&Redo"),
+    item("&Undo", "edit.undo"),
+    item("&Redo", "edit.redo"),
     "-",
-    item("Cu&t"),
-    item("&Copy"),
-    item("&Paste"),
+    item("Cu&t", "edit.cut"),
+    item("&Copy", "edit.copy"),
+    item("&Paste", "edit.paste"),
     item("Smart Paste..."),
-    item("Clear"),
+    item("Clear", "edit.clear"),
     "-",
     ...(editor === "sch"
       ? [
@@ -137,10 +137,10 @@ const edit = (editor: "sch" | "pcb"): Item =>
       : []),
     menu("&Select", ...select(editor)),
     menu("D&eSelect", ...deselect),
-    item("&Delete"),
+    item("&Delete", "edit.delete"),
     ...(editor === "sch" ? [item("Break &Wire")] : [item("Slice Tracks")]),
-    item("Duplicate"),
-    item("Rubber Stamp"),
+    item("Duplicate", "edit.duplicate"),
+    item("Rubber Stamp", "edit.stamp"),
     "-",
     menu("&Move", ...move(editor)),
     menu("Ali&gn", ...align),
@@ -257,17 +257,20 @@ const placeBoard = menu(
 const placeSymbol = menu(
   "&Place",
   menu("IEEE &Symbols"),
-  item("&Pin"),
+  item("&Pin", "place.pin"),
   "-",
-  item("&Arc"),
-  item("&Line"),
-  item("&Rectangle"),
-  item("P&olygon"),
-  item("&Ellipse"),
-  item("&Bezier"),
+  item("&Arc", "place.arc"),
+  item("Full &Circle", "place.fullCircle"),
+  item("&Line", "place.line"),
+  item("&Rectangle", "place.rectangle"),
+  item("R&ound Rectangle", "place.roundRectangle"),
+  item("Pol&ygon", "place.polygon"),
+  item("&Ellipse", "place.ellipse"),
+  item("P&ie Chart", "place.pie"),
+  item("&Bezier", "place.bezier"),
   "-",
-  item("&Text String"),
-  item("Text &Frame"),
+  item("&Text String", "place.text"),
+  item("Text &Frame", "place.textFrame"),
   item("&Graphic..."),
 );
 
@@ -329,14 +332,37 @@ const toolsBoard = menu(
   item("&Preferences..."),
 );
 
-const toolsLibrary = menu(
+/** What can be done with a library's components, in the menu and in the library's panel. */
+export const component: Entry[] = [
+  item("&New Component", "tools.newComponent"),
+  item("&Remove Component", "tools.removeComponent"),
+  item("R&ename Component...", "tools.rename"),
+  item("Dupl&icate Component...", "tools.duplicateComponent"),
+  "-",
+  item("Cop&y Component", "tools.copyComponent"),
+  item("Pa&ste Component", "tools.pasteComponent"),
+];
+
+const toolsSymbol = menu(
   "&Tools",
-  item("&New Component"),
-  item("&Remove Component"),
-  item("Component &Properties..."),
+  ...component,
+  "-",
+  item("Ne&w Part", "tools.newPart"),
+  item("Remove Par&t", "tools.removePart"),
+  "-",
+  item("Add &Parameter...", "tools.addParameter"),
+  item("Add &Footprint...", "tools.addFootprint"),
   "-",
   item("Component Rule &Check..."),
-  item("&Update All"),
+  item("&Update Schematic Sheets"),
+);
+
+const toolsFootprint = menu(
+  "&Tools",
+  ...component,
+  "-",
+  item("Component &Wizard..."),
+  item("Update PCB With Current &Footprint"),
 );
 
 const route = menu(
@@ -416,7 +442,7 @@ export const bars: Record<MenuSet, Item[]> = {
     view("sch"),
     project,
     placeSymbol,
-    toolsLibrary,
+    toolsSymbol,
     reports("sch"),
     windowMenu,
     help,
@@ -427,7 +453,7 @@ export const bars: Record<MenuSet, Item[]> = {
     view("pcb"),
     project,
     placeBoard,
-    toolsLibrary,
+    toolsFootprint,
     reports("pcb"),
     windowMenu,
     help,
@@ -464,6 +490,11 @@ export const contextMenu = (editor: "sch" | "pcb"): Entry[] => [
   menu("&Jump", ...jump(editor)),
   ...(editor === "pcb" ? [item("&Flip Board", "view.flip")] : []),
   item("&Measure Distance", "reports.measure"),
+  "-",
+  item("Cu&t", "edit.cut"),
+  item("C&opy", "edit.copy"),
+  item("&Paste", "edit.paste"),
+  item("&Delete", "edit.clear"),
   "-",
   item("P&roperties...", "panel.properties"),
 ];

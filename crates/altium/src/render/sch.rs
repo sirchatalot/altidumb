@@ -1548,7 +1548,7 @@ fn render_pin_texts<C: RenderContext>(
             let spec = TextSpec::new(font, name_color, h, TextAnchorV::Middle).overlined();
             // A margin set on the pin itself is measured from 2 units inside the body.
             let margin = if pin.name_position_mode == 1 {
-                f64::from(pin.name_custom_position_margin) + 2.0
+                f64::from(pin.name_custom_position_margin) / UNIT + 2.0
             } else {
                 s.style.pin_name_margin
             };
@@ -2104,55 +2104,68 @@ fn render_component_in<C: RenderContext>(
     s: &Scene,
     component: &Component,
     index: usize,
+    separate: bool,
 ) {
+    // On a sheet a component is one thing. In a library its parts are edited one by one.
+    let item = |own: SchItem| if separate { own } else { SchItem::Component(index) };
     ctx.set_item(SchItem::Component(index));
     let comp = Some(component);
     let vis = |c: &PrimitiveCommon| component.shows(c);
     // Filled shapes first, then strokes, then pins and text.
-    for r in component.rectangles.iter().filter(|x| vis(&x.common)) {
+    for (i, r) in component.rectangles.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Rectangle(i)));
         render_rectangle(ctx, s, r);
     }
-    for r in component
-        .rounded_rectangles
-        .iter()
-        .filter(|x| vis(&x.common))
-    {
+    for (i, r) in component.rounded_rectangles.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::RoundedRectangle(i)));
         render_rounded_rect(ctx, s, r);
     }
-    for p in component.polygons.iter().filter(|x| vis(&x.common)) {
+    for (i, p) in component.polygons.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Polygon(i)));
         render_polygon(ctx, s, p);
     }
-    for e in component.ellipses.iter().filter(|x| vis(&x.common)) {
+    for (i, e) in component.ellipses.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Ellipse(i)));
         render_ellipse(ctx, s, e);
     }
-    for p in component.pies.iter().filter(|x| vis(&x.common)) {
+    for (i, p) in component.pies.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Pie(i)));
         render_pie(ctx, s, p);
     }
-    for tf in component.text_frames.iter().filter(|x| vis(&x.common)) {
+    for (i, tf) in component.text_frames.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::TextFrame(i)));
         render_text_frame(ctx, s, tf);
     }
-    for img in component.images.iter().filter(|x| vis(&x.common)) {
+    for (i, img) in component.images.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Image(i)));
         render_image(ctx, s, img);
     }
-    for ea in component.elliptical_arcs.iter().filter(|x| vis(&x.common)) {
+    for (i, ea) in component.elliptical_arcs.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::EllipticalArc(i)));
         render_elliptical_arc(ctx, s, ea);
     }
-    for l in component.lines.iter().filter(|x| vis(&x.common)) {
+    for (i, l) in component.lines.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Line(i)));
         render_line(ctx, s, l);
     }
-    for a in component.arcs.iter().filter(|x| vis(&x.common)) {
+    for (i, a) in component.arcs.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Arc(i)));
         render_arc(ctx, s, a);
     }
-    for p in component.polylines.iter().filter(|x| vis(&x.common)) {
+    for (i, p) in component.polylines.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Polyline(i)));
         render_polyline(ctx, s, p);
     }
-    for b in component.beziers.iter().filter(|x| vis(&x.common)) {
+    for (i, b) in component.beziers.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Bezier(i)));
         render_bezier(ctx, s, b);
     }
-    for w in component.wires.iter().filter(|x| vis(&x.common)) {
+    for (i, w) in component.wires.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Wire(i)));
         render_wire(ctx, s, w);
     }
-    for j in component.junctions.iter().filter(|x| vis(&x.common)) {
+    for (i, j) in component.junctions.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Junction(i)));
         render_junction(ctx, s, j);
     }
     for (i, pin) in component.pins.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
@@ -2160,7 +2173,8 @@ fn render_component_in<C: RenderContext>(
         render_pin(ctx, s, pin, component.show_hidden_pins);
     }
     ctx.set_item(SchItem::Component(index));
-    for l in component.labels.iter().filter(|x| vis(&x.common)) {
+    for (i, l) in component.labels.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::Label(i)));
         render_label(ctx, s, l, comp);
     }
     for (i, p) in component.parameters.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
@@ -2168,10 +2182,12 @@ fn render_component_in<C: RenderContext>(
         render_parameter(ctx, s, p, comp);
     }
     ctx.set_item(SchItem::Component(index));
-    for nl in component.net_labels.iter().filter(|x| vis(&x.common)) {
+    for (i, nl) in component.net_labels.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::NetLabel(i)));
         render_net_label(ctx, s, nl);
     }
-    for po in component.power_objects.iter().filter(|x| vis(&x.common)) {
+    for (i, po) in component.power_objects.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
+        ctx.set_item(item(SchItem::PowerObject(i)));
         render_power_object(ctx, s, po, comp);
     }
 }
@@ -2189,7 +2205,7 @@ pub fn render_component_with_style<C: RenderContext>(
     style: &SchStyle,
 ) {
     let s = Scene::new(t, style);
-    render_component_in(ctx, &s, component, 0);
+    render_component_in(ctx, &s, component, 0, true);
 }
 
 /// Render a whole sheet, including the paper, grid and border.
@@ -2287,7 +2303,7 @@ pub fn render_document_with_style<C: RenderContext>(
     }
     for (i, c) in document.components.iter().enumerate() {
         ctx.set_item(SchItem::Component(i));
-        render_component_in(ctx, &s, c, i);
+        render_component_in(ctx, &s, c, i, false);
     }
     for (i, l) in document.lines.iter().enumerate() {
         ctx.set_item(SchItem::Line(i));

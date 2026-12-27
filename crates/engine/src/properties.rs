@@ -1,10 +1,10 @@
 //! What the Properties panel shows for an object.
 
 use altium::{Coord, CoordPoint};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A value with enough meaning for the interface to format it, in the user's units for example.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Value {
     Text(String),
@@ -19,12 +19,30 @@ pub enum Value {
     Color([u8; 3]),
     /// A net the user can jump to.
     Net(String),
+    /// One of the choices of the row's field.
+    Choice(i32),
+    /// Several objects with different values.
+    Mixed,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Row {
     pub name: String,
     pub value: Value,
+    /// How to change the value, if that is possible.
+    pub field: Option<Field>,
+    /// The record that holds the whole row, if it can be removed.
+    pub remove: Option<u32>,
+}
+
+/// A value the user can change.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Field {
+    /// The record to change, if it isn't that of the selected object.
+    pub record: Option<u32>,
+    pub key: String,
+    /// What a [`Value::Choice`] can be.
+    pub choices: Vec<(i32, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -45,6 +63,52 @@ impl Section {
         self.rows.push(Row {
             name: name.into(),
             value,
+            field: None,
+            remove: None,
+        });
+        self
+    }
+
+    /// Makes the last row changeable, through the field `key` of the selected object's record.
+    pub fn key(self, key: &str) -> Self {
+        self.key_of(None, key)
+    }
+
+    /// Makes the last row changeable, through a field of a certain record.
+    pub fn key_of(mut self, record: Option<u32>, key: &str) -> Self {
+        if let Some(row) = self.rows.last_mut() {
+            row.field = Some(Field {
+                record,
+                key: key.to_owned(),
+                choices: Vec::new(),
+            });
+        }
+        self
+    }
+
+    /// Lets the user remove what the last row stands for.
+    pub fn removable(mut self, record: Option<u32>) -> Self {
+        if let Some(row) = self.rows.last_mut() {
+            row.remove = record;
+        }
+        self
+    }
+
+    /// Adds a changeable row with a fixed set of values.
+    pub fn choice(mut self, name: &str, key: &str, value: i32, choices: &[(i32, &str)]) -> Self {
+        let choices = choices
+            .iter()
+            .map(|&(n, text)| (n, text.to_owned()))
+            .collect();
+        self.rows.push(Row {
+            name: name.to_owned(),
+            value: Value::Choice(value),
+            field: Some(Field {
+                record: None,
+                key: key.to_owned(),
+                choices,
+            }),
+            remove: None,
         });
         self
     }
@@ -89,4 +153,29 @@ impl Section {
             None => self.text("Net", "No Net"),
         }
     }
+}
+
+/// Combines the properties of several objects of one kind. Values that differ become
+/// [`Value::Mixed`], and rows that not all of them have are left out.
+pub(crate) fn combine(all: Vec<Vec<Section>>) -> Vec<Section> {
+    let mut all = all.into_iter();
+    let Some(mut combined) = all.next() else {
+        return Vec::new();
+    };
+    for other in all {
+        for section in &mut combined {
+            let same = other.iter().find(|s| s.title == section.title);
+            section.rows.retain_mut(|row| {
+                let found = same.and_then(|s| s.rows.iter().find(|r| r.name == row.name));
+                if let Some(found) = found
+                    && found.value != row.value
+                {
+                    row.value = Value::Mixed;
+                }
+                found.is_some()
+            });
+        }
+    }
+    combined.retain(|s| !s.rows.is_empty());
+    combined
 }

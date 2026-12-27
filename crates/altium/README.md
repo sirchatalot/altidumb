@@ -10,7 +10,8 @@ for example). Save through `altium-io` instead.
 
 Changes from upstream:
 
-- `CompoundFile::class_id` added.
+- `CompoundFile::class_id` and `sch::Component::from_streams` added.
+- Custom pin text margins are in the same units whether read from a sheet or a library.
 - The renderer reports which object it is drawing (`SchItem`, `RenderContext::set_item`), and
   its text layout functions are public.
 - `strip_utf8_prefix` no longer panics on damaged files.

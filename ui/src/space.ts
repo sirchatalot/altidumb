@@ -12,9 +12,11 @@ import {
   type Place,
   type Point,
   type Rect,
+  type Section,
   type Summary,
+  type Value,
 } from "./api";
-import { Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
+import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { Signal } from "./signal";
 import type { Units } from "./units";
 
@@ -40,14 +42,36 @@ interface Pick {
   preview?: (at: Point) => [Point, Point][];
   /** Whether to draw a rectangle from this point to the pointer. */
   corner?: Point;
+  /** Whether points are on the snap grid. */
+  snap?: boolean;
+  /** What pressing a key does meanwhile, by the key's name. */
+  keys?: Record<string, () => void>;
+  /** What moves along with the pointer, and where the pointer holds it. */
+  ghost?: () => { shapes: Ghost; from: Point } | null;
+  /** Objects not to draw meanwhile, because the ghost stands for them. */
+  hide?: readonly number[];
 }
+
+/** An object that is being placed, for the Properties panel. */
+export interface Pending {
+  title: string;
+  sections: Section[];
+  set: (key: string, value: Value) => void;
+}
+
+/** The snap grids that `G` goes through in schematic editors, in mils. */
+const SNAPS = [100, 10, 50];
 
 export interface Highlight {
   name: string;
   objects: number[];
 }
 
+let spaces = 0;
+
 export class Space {
+  /** Different for each space, because a canvas can't be used again for another one. */
+  readonly id = ++spaces;
   readonly editor: "sch" | "pcb";
   /** Changes when anything the panels show has changed. */
   readonly version = new Signal(0);
@@ -56,6 +80,9 @@ export class Space {
   readonly units: Signal<Units>;
   readonly prompt = new Signal<string | null>(null);
   readonly hover = new Signal<Summary[]>([]);
+  readonly pending = new Signal<Pending | null>(null);
+  /** Mils between the points of the snap grid. */
+  readonly snapPitch: Signal<number>;
   /** Position of the pointer relative to the scene's origin. */
   readonly pointer = new Signal<Point>([0, 0]);
   /** Where the pointer was last clicked, for the distances in the heads-up display. */
@@ -80,23 +107,48 @@ export class Space {
   /** What to do about a double click, a click with the right button, and a click on a net. */
   onOpen: () => void = () => {};
   onMenu: (at: { x: number; y: number }) => void = () => {};
+  /** What to do when the user starts dragging objects. */
+  onGrab: (objects: number[], at: Point) => void = () => {};
 
-  static async open(place: Place, kind: Kind): Promise<Space> {
+  /** Changes when a tool stops, so that it knows not to ask for more. */
+  private tool = 0;
+
+  static async open(place: Place, kind: Kind, editable: boolean): Promise<Space> {
     const [info, scene] = await Promise.all([api.pageInfo(place), api.pageScene(place)]);
-    return new Space(place, kind, info, scene);
+    return new Space(place, kind, info, scene, editable);
+  }
+
+  /** Reads the page again after a change, and selects some objects on it. */
+  async reload(objects: readonly number[]) {
+    [this.info, this.scene] = await Promise.all([
+      api.pageInfo(this.place),
+      api.pageScene(this.place),
+    ]);
+    const description = objects.length > 0 ? await api.describe(this.place, [...objects]) : null;
+    this.renderer?.load(this.scene);
+    this.under = [];
+    this.selected = [...objects];
+    this.highlight.value = null;
+    this.selection.value = description;
+    this.updateStates();
+    this.redraw();
+    this.bump();
   }
 
   private constructor(
     readonly place: Place,
     readonly kind: Kind,
-    readonly info: PageInfo,
+    public info: PageInfo,
     private scene: ArrayBuffer,
+    /** Whether the document can be changed. */
+    readonly editable: boolean,
   ) {
     this.editor = info.layers.length > 0 ? "pcb" : "sch";
     this.layers = info.layers.map((layer) => ({ ...layer }));
     const top = this.layers.find((l) => l.id === 1);
     this.currentLayer = top?.id ?? 0;
     this.units = new Signal<Units>(info.metric ? "mm" : "mil");
+    this.snapPitch = new Signal(this.editor === "sch" ? SNAPS[0] : info.metric ? 0.1 / 0.0254 : 5);
   }
 
   private bump() {
@@ -125,7 +177,7 @@ export class Space {
     return () => {
       observer.disconnect();
       stopListening();
-      this.cancelPick();
+      this.stopTool();
       renderer.dispose();
       if (this.renderer === renderer) this.renderer = null;
     };
@@ -206,7 +258,8 @@ export class Space {
     const lines = new Lines();
     const pixel = devicePixelRatio / this.view.scale;
     let any = false;
-    if (this.editor === "sch" && this.selection.value) {
+    const { pick } = this;
+    if (this.editor === "sch" && this.selection.value && !pick?.hide) {
       for (const [left, bottom, right, top] of this.selection.value.boxes) {
         const box: Rect = [left - 3 * pixel, bottom - 3 * pixel, right + 3 * pixel, top + 3 * pixel];
         lines.box(box, pixel, GREEN);
@@ -216,7 +269,7 @@ export class Space {
         any = true;
       }
     }
-    const at = this.pointer.value;
+    const at = pick?.snap ? this.snapped(this.pointer.value) : this.pointer.value;
     const color = this.editor === "sch" ? [0, 0, 200, 255] : YELLOW;
     const corner = this.band?.from ?? this.pick?.corner;
     if (corner) {
@@ -234,7 +287,9 @@ export class Space {
       lines.line([at[0], at[1] - far], [at[0], at[1] + far], pixel, cross);
       any = true;
     }
-    if (any || this.overlayDrawn) renderer.setOverlay(lines.pack());
+    const ghost = pick?.ghost?.();
+    const under = ghost?.shapes.at(at[0] - ghost.from[0], at[1] - ghost.from[1]);
+    if (any || this.overlayDrawn) renderer.setOverlay(lines.pack(under));
     this.overlayDrawn = any;
   }
 
@@ -320,6 +375,21 @@ export class Space {
     this.units.value = this.units.value === "mm" ? "mil" : "mm";
     this.redraw();
     this.bump();
+  }
+
+  /** Goes to the next snap grid, as `G` does. */
+  nextSnap() {
+    if (this.editor !== "sch") return;
+    const at = SNAPS.indexOf(this.snapPitch.value);
+    this.snapPitch.value = SNAPS[(at + 1) % SNAPS.length];
+    this.redraw();
+  }
+
+  /** The nearest point on the snap grid, which starts at the document's origin. */
+  snapped(at: Point): Point {
+    const pitch = this.snapPitch.value;
+    const [x, y] = this.toUser(at);
+    return this.fromUser([Math.round(x / pitch) * pitch, Math.round(y / pitch) * pitch]);
   }
 
   /** A position as the user knows it: relative to the document's origin. */
@@ -425,7 +495,8 @@ export class Space {
 
   private updateStates() {
     const selected = this.selection.value?.members ?? [];
-    this.renderer?.setStates(selected, this.highlight.value?.objects ?? []);
+    const hidden = this.pick?.hide ?? [];
+    this.renderer?.setStates(selected, this.highlight.value?.objects ?? [], hidden);
   }
 
   // Asking for points.
@@ -437,7 +508,30 @@ export class Space {
     this.redraw();
     return new Promise((resolve) => {
       this.pick = { ...options, resolve };
+      if (options.hide) this.updateStates();
     });
+  }
+
+  /** Ends whatever is waiting for a point. Returns whether the new tool may still go on. */
+  startTool(): () => boolean {
+    this.stopTool();
+    const mine = this.tool;
+    return () => this.tool === mine;
+  }
+
+  stopTool() {
+    this.tool++;
+    this.cancelPick();
+    this.pending.value = null;
+  }
+
+  /** Lets the tool in use handle a key. Returns whether it did. */
+  toolKey(key: string): boolean {
+    const action = this.pick?.keys?.[key];
+    if (!action) return false;
+    action();
+    this.redraw();
+    return true;
   }
 
   get choosing(): boolean {
@@ -453,8 +547,9 @@ export class Space {
     if (!pick) return;
     this.pick = null;
     this.prompt.value = null;
+    if (pick.hide) this.updateStates();
     this.redraw();
-    pick.resolve(at);
+    pick.resolve(at && pick.snap ? this.snapped(at) : at);
   }
 
   // The mouse, as in Altium: drag the right button to pan, Ctrl and the wheel to zoom, the wheel
@@ -462,7 +557,14 @@ export class Space {
   // a trackpad arrives as Ctrl and the wheel.
 
   private listen(canvas: HTMLCanvasElement): () => void {
-    let down: { button: number; x: number; y: number; moved: boolean } | null = null;
+    let down: {
+      button: number;
+      x: number;
+      y: number;
+      moved: boolean;
+      /** What is under the pointer, for dragging it. */
+      found?: Promise<Summary[]>;
+    } | null = null;
     const stop = new AbortController();
     const on = <K extends keyof HTMLElementEventMap>(
       name: K,
@@ -473,6 +575,9 @@ export class Space {
       canvas.focus();
       canvas.setPointerCapture(event.pointerId);
       down = { button: event.button, x: event.offsetX, y: event.offsetY, moved: false };
+      if (this.editable && !this.pick && event.button === 0 && !event.shiftKey) {
+        down.found = this.hit(this.toScene(down.x, down.y));
+      }
     });
     on("pointermove", (event) => {
       const at = this.toScene(event.offsetX, event.offsetY);
@@ -491,8 +596,20 @@ export class Space {
       } else if (down.button === 1) {
         this.zoom(Math.exp(-event.movementY / 100), this.toScene(down.x, down.y));
       } else if (!this.pick) {
-        if (first) this.band = { from: this.toScene(down.x, down.y), to: at };
+        const from = this.toScene(down.x, down.y);
+        const start = down;
+        if (first && down.found) {
+          void down.found.then((found) => {
+            if (down !== start || this.pick) return;
+            const object = found[0]?.object;
+            if (object === undefined) this.band = { from, to: this.pointer.value };
+            else this.onGrab(this.selected.includes(object) ? this.selected : [object], from);
+            this.redraw();
+          });
+        } else if (first) this.band = { from, to: at };
         else if (this.band) this.band.to = at;
+        this.redraw();
+      } else {
         this.redraw();
       }
     });
@@ -545,6 +662,10 @@ export class Space {
     if (!this.band) return false;
     const left = this.band.to[0] < this.band.from[0];
     return left !== this.view.mirrored;
+  }
+
+  async objectAt(at: Point): Promise<number | null> {
+    return (await this.hit(at))[0]?.object ?? null;
   }
 
   private hit(at: Point): Promise<Summary[]> {

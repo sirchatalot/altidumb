@@ -2,12 +2,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
-use std::sync::Arc;
 
-use altium::CoordRect;
 use altium::render::sch::{SchStyle, render_component_with_style, render_document_with_style};
 use altium::render::{CoordTransform, SchItem};
 use altium::sch::{Component, Document, Implementation, Library, Parameter, Pin};
+use altium::{Coord, CoordPoint, CoordRect};
 use altium_io::{Layout, Records};
 use scene::{Painter, Scene};
 
@@ -83,6 +82,7 @@ impl Sheet {
             .map_or_else(|| fallback_area(&scene), |s| rect(s.rect()));
         Page {
             name: name.to_owned(),
+            component: String::new(),
             description: String::new(),
             scene,
             area,
@@ -541,90 +541,583 @@ fn parameter_section(parameter: &Parameter) -> Section {
         .color("Color", parameter.color)
 }
 
-pub(crate) struct Symbol {
-    component: Arc<Component>,
+/// Pages of a library whose symbols are already decoded.
+pub(crate) fn library_pages(library: Library) -> Vec<Page> {
+    let style = library.render_style();
+    library
+        .components
+        .into_iter()
+        .flat_map(|c| symbol_pages(c, &style, false))
+        .collect()
+}
+
+/// One page for each part of a symbol.
+pub(crate) fn symbol_pages(component: Component, style: &SchStyle, texts: bool) -> Vec<Page> {
+    (1..=component.part_count.max(1))
+        .map(|part| symbol_page(component.clone(), part, style, texts))
+        .collect()
+}
+
+/// Shows a part. Altium leaves out the designator and comment unless the user asks for these
+/// `texts`, because their places on a sheet are often automatic.
+pub(crate) fn symbol_page(
+    mut component: Component,
+    part: i32,
+    style: &SchStyle,
+    texts: bool,
+) -> Page {
+    component.current_part_id = part;
+    let mut drawn = component.clone();
+    let own = |p: &&mut Parameter| {
+        let names = ["Designator", "Comment"];
+        !texts && names.iter().any(|n| p.name.eq_ignore_ascii_case(n))
+    };
+    for parameter in drawn.parameters.iter_mut().filter(own) {
+        parameter.is_visible = false;
+    }
+    let mut numbers = Numbers::default();
+    let mut painter = Painter::numbered(|item| numbers.number(item));
+    render_component_with_style(&mut painter, &drawn, &MILS, style);
+    let scene = painter.finish();
+    let objects = numbers
+        .items
+        .iter()
+        .map(|&item| symbol_object(&component, item))
+        .collect();
+    let name = if component.part_count > 1 {
+        format!("{} (Part {})", component.name, component.current_part_id)
+    } else {
+        component.name.clone()
+    };
+    Page {
+        name,
+        component: component.name.clone(),
+        description: component.description.clone().unwrap_or_default(),
+        // Not too close to small symbols, and with the origin in view.
+        area: scene::join(fallback_area(&scene), [-300.0, -300.0, 300.0, 300.0]),
+        scene,
+        layers: Vec::new(),
+        zones: Vec::new(),
+        datum: [0.0; 2],
+        metric: false,
+        objects,
+        nets: Vec::new(),
+        content: Box::new(SymbolContent {
+            component,
+            items: numbers.items,
+        }),
+    }
+}
+
+/// Calls `$then` with the primitive a symbol's item stands for, whatever its type.
+macro_rules! with_primitive {
+    ($component:expr, $item:expr, |$it:ident| $then:expr, $otherwise:expr) => {
+        match $item {
+            SchItem::Pin(_, i) => {
+                let $it = &$component.pins[i];
+                $then
+            }
+            SchItem::ComponentParameter(_, i) => {
+                let $it = &$component.parameters[i];
+                $then
+            }
+            SchItem::Rectangle(i) => {
+                let $it = &$component.rectangles[i];
+                $then
+            }
+            SchItem::RoundedRectangle(i) => {
+                let $it = &$component.rounded_rectangles[i];
+                $then
+            }
+            SchItem::Polygon(i) => {
+                let $it = &$component.polygons[i];
+                $then
+            }
+            SchItem::Ellipse(i) => {
+                let $it = &$component.ellipses[i];
+                $then
+            }
+            SchItem::Pie(i) => {
+                let $it = &$component.pies[i];
+                $then
+            }
+            SchItem::TextFrame(i) => {
+                let $it = &$component.text_frames[i];
+                $then
+            }
+            SchItem::Image(i) => {
+                let $it = &$component.images[i];
+                $then
+            }
+            SchItem::Line(i) => {
+                let $it = &$component.lines[i];
+                $then
+            }
+            SchItem::Arc(i) => {
+                let $it = &$component.arcs[i];
+                $then
+            }
+            SchItem::EllipticalArc(i) => {
+                let $it = &$component.elliptical_arcs[i];
+                $then
+            }
+            SchItem::Polyline(i) => {
+                let $it = &$component.polylines[i];
+                $then
+            }
+            SchItem::Bezier(i) => {
+                let $it = &$component.beziers[i];
+                $then
+            }
+            SchItem::Label(i) => {
+                let $it = &$component.labels[i];
+                $then
+            }
+            _ => $otherwise,
+        }
+    };
+}
+
+fn position(common: &altium::sch::PrimitiveCommon) -> Option<u32> {
+    common.source_index.and_then(|i| u32::try_from(i).ok())
+}
+
+fn symbol_object(component: &Component, item: SchItem) -> Object {
+    let (kind, name) = match item {
+        SchItem::Pin(_, i) => ("Pin", component.pins[i].designator.as_deref()),
+        SchItem::ComponentParameter(_, i) => {
+            let parameter = &component.parameters[i];
+            let designator = parameter.name.eq_ignore_ascii_case("Designator");
+            (
+                if designator {
+                    "Designator"
+                } else {
+                    "Parameter"
+                },
+                Some(&*parameter.value),
+            )
+        }
+        SchItem::Label(i) => ("Text String", Some(&*component.labels[i].text)),
+        SchItem::Rectangle(_) => ("Rectangle", None),
+        SchItem::RoundedRectangle(_) => ("Round Rectangle", None),
+        SchItem::Polygon(_) => ("Polygon", None),
+        SchItem::Ellipse(_) => ("Ellipse", None),
+        SchItem::Pie(_) => ("Pie Chart", None),
+        SchItem::TextFrame(_) => ("Text Frame", None),
+        SchItem::Image(_) => ("Image", None),
+        SchItem::Line(_) | SchItem::Polyline(_) => ("Line", None),
+        SchItem::Arc(_) => ("Arc", None),
+        SchItem::EllipticalArc(_) => ("Elliptical Arc", None),
+        SchItem::Bezier(_) => ("Bezier", None),
+        _ => ("Symbol", Some(&*component.name)),
+    };
+    Object {
+        kind,
+        name: name.unwrap_or_default().to_owned(),
+        record: with_primitive!(component, item, |it| position(&it.common), None),
+        ..Object::default()
+    }
+}
+
+struct SymbolContent {
+    component: Component,
     items: Vec<SchItem>,
 }
 
-impl Symbol {
-    /// One page for each part of each symbol.
-    pub fn pages(library: Library) -> Vec<Page> {
-        let style = library.render_style();
-        let mut pages = Vec::new();
-        for component in library.components {
-            for part in 1..=component.part_count.max(1) {
-                pages.push(Self::page(
-                    Component {
-                        current_part_id: part,
-                        ..component.clone()
-                    },
-                    &style,
-                ));
-            }
-        }
-        pages
+const WIDTHS: &[(i32, &str)] = &[(0, "Smallest"), (1, "Small"), (2, "Medium"), (3, "Large")];
+const STYLES: &[(i32, &str)] = &[
+    (0, "Solid"),
+    (1, "Dashed"),
+    (2, "Dotted"),
+    (3, "Dash Dotted"),
+];
+const TURNS: &[(i32, &str)] = &[
+    (0, "0 Degrees"),
+    (1, "90 Degrees"),
+    (2, "180 Degrees"),
+    (3, "270 Degrees"),
+];
+const ANCHORS: &[(i32, &str)] = &[
+    (0, "Bottom Left"),
+    (1, "Bottom Center"),
+    (2, "Bottom Right"),
+    (3, "Center Left"),
+    (4, "Center"),
+    (5, "Center Right"),
+    (6, "Top Left"),
+    (7, "Top Center"),
+    (8, "Top Right"),
+];
+const ELECTRICAL: &[(i32, &str)] = &[
+    (0, "Input"),
+    (1, "I/O"),
+    (2, "Output"),
+    (3, "Open Collector"),
+    (4, "Passive"),
+    (5, "HiZ"),
+    (6, "Open Emitter"),
+    (7, "Power"),
+];
+const COMPONENT_KINDS: &[(i32, &str)] = &[
+    (0, "Standard"),
+    (1, "Mechanical"),
+    (2, "Graphical"),
+    (3, "Net Tie (In BOM)"),
+    (4, "Net Tie"),
+    (5, "Standard (No BOM)"),
+    (6, "Jumper"),
+];
+const INNER_EDGE: &[(i32, &str)] = &[(0, "No Symbol"), (3, "Clock")];
+const OUTER_EDGE: &[(i32, &str)] = &[
+    (0, "No Symbol"),
+    (1, "Dot"),
+    (4, "Active Low Input"),
+    (17, "Active Low Output"),
+];
+const INSIDE: &[(i32, &str)] = &[
+    (0, "No Symbol"),
+    (8, "Postponed Output"),
+    (9, "Open Collector"),
+    (10, "HiZ"),
+    (11, "High Current"),
+    (12, "Pulse"),
+    (13, "Schmitt"),
+    (22, "Open Collector Pull Up"),
+    (23, "Open Emitter"),
+    (24, "Open Emitter Pull Up"),
+    (30, "Shift Left"),
+    (32, "Open Output"),
+];
+const OUTSIDE: &[(i32, &str)] = &[
+    (0, "No Symbol"),
+    (2, "Right Left Signal Flow"),
+    (5, "Analog Signal In"),
+    (6, "Not Logic Connection"),
+    (25, "Digital Signal In"),
+    (33, "Left Right Signal Flow"),
+    (34, "Bidirectional Signal Flow"),
+];
+
+impl PageContent for SymbolContent {
+    fn properties(&self, _: &Page, object: u32) -> Vec<Section> {
+        self.sections(self.items[object as usize])
     }
 
-    fn page(component: Component, style: &SchStyle) -> Page {
-        let mut numbers = Numbers::default();
-        let mut painter = Painter::numbered(|item| numbers.number(item));
-        render_component_with_style(&mut painter, &component, &MILS, style);
-        let scene = painter.finish();
-        let objects = numbers.items.iter().map(|&item| match item {
-            SchItem::Pin(_, i) => {
-                let name = component.pins[i].designator.clone().unwrap_or_default();
-                Object {
-                    kind: "Pin",
-                    name,
-                    ..Object::default()
-                }
-            }
-            SchItem::ComponentParameter(_, i) => {
-                let name = component.parameters[i].value.clone();
-                Object {
-                    kind: "Parameter",
-                    name,
-                    ..Object::default()
-                }
-            }
-            _ => Object {
-                kind: "Symbol",
-                name: component.name.clone(),
-                ..Object::default()
-            },
-        });
-        let name = if component.part_count > 1 {
-            format!("{} (Part {})", component.name, component.current_part_id)
-        } else {
-            component.name.clone()
+    fn page_properties(&self) -> Vec<Section> {
+        let c = &self.component;
+        let parameter = |name: &str| {
+            c.parameters
+                .iter()
+                .find(|p| p.name.eq_ignore_ascii_case(name))
         };
-        Page {
-            name,
-            description: component.description.clone().unwrap_or_default(),
-            area: fallback_area(&scene),
-            scene,
-            layers: Vec::new(),
-            zones: Vec::new(),
-            datum: [0.0; 2],
-            metric: false,
-            objects: objects.collect(),
-            nets: Vec::new(),
-            content: Box::new(Self {
-                component: Arc::new(component),
-                items: numbers.items,
-            }),
+        let mut general = Section::new("General")
+            .text(
+                "Design Item ID",
+                c.design_item_id.as_deref().unwrap_or(&c.name),
+            )
+            .key_of(Some(0), "DesignItemId");
+        for (label, name) in [("Designator", "Designator"), ("Comment", "Comment")] {
+            if let Some(p) = parameter(name) {
+                general = general
+                    .text(label, &p.value)
+                    .key_of(position(&p.common), "Text");
+            }
         }
+        general = general
+            .text("Description", c.description.as_deref().unwrap_or_default())
+            .key_of(Some(0), "ComponentDescription")
+            .choice("Type", "ComponentKind", c.component_kind, COMPONENT_KINDS);
+        if let Some(field) = general.rows.last_mut().and_then(|r| r.field.as_mut()) {
+            field.record = Some(0);
+        }
+        if c.part_count > 1 {
+            general = general.text("Part", format!("{} of {}", c.current_part_id, c.part_count));
+        }
+        let own = |p: &&Parameter| {
+            !["Designator", "Comment"]
+                .iter()
+                .any(|n| p.name.eq_ignore_ascii_case(n))
+        };
+        let parameters = c.parameters.iter().filter(own);
+        let parameters = parameters.fold(Section::new("Parameters"), |section, p| {
+            let record = position(&p.common);
+            section
+                .text(&p.name, &p.value)
+                .key_of(record, "Text")
+                .removable(record)
+        });
+        let models = c.implementations.iter().filter(|m| {
+            m.model_type
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case("PCBLIB"))
+        });
+        let footprints = models.fold(Section::new("Footprints"), |section, model| {
+            let name = if model.is_current {
+                "Current"
+            } else {
+                "Alternate"
+            };
+            section
+                .text(name, model.model_name.as_deref().unwrap_or_default())
+                .removable(position(&model.common))
+        });
+        vec![general, parameters, footprints]
     }
 }
 
-impl PageContent for Symbol {
-    fn properties(&self, _: &Page, object: u32) -> Vec<Section> {
-        match self.items[object as usize] {
-            SchItem::Pin(_, i) => vec![pin_section(&self.component.pins[i])],
+impl SymbolContent {
+    fn sections(&self, item: SchItem) -> Vec<Section> {
+        let c = &self.component;
+        let general = Section::new("Properties");
+        let last = |section: Section, line: i32| section.choice("Line", "LineWidth", line, WIDTHS);
+        let section = match item {
+            SchItem::Pin(_, i) => return pin_fields(&c.pins[i]),
             SchItem::ComponentParameter(_, i) => {
-                vec![parameter_section(&self.component.parameters[i])]
+                let p = &c.parameters[i];
+                general
+                    .text("Name", &p.name)
+                    .text("Value", &p.value)
+                    .key("Text")
+                    .flag("Visible", p.is_visible)
+                    .key("!IsHidden")
+                    .point("Location", p.location)
+                    .key("Location")
+                    .choice("Rotation", "Orientation", p.orientation, TURNS)
+                    .color("Color", p.color)
+                    .key("Color")
             }
-            _ => component_sections(&self.component),
-        }
+            SchItem::Label(i) => {
+                let l = &c.labels[i];
+                general
+                    .text("Text", &l.text)
+                    .key("Text")
+                    .point("Location", l.location)
+                    .key("Location")
+                    .choice("Rotation", "Orientation", (l.rotation / 90.0) as i32, TURNS)
+                    .choice(
+                        "Justification",
+                        "Justification",
+                        l.justification as i32,
+                        ANCHORS,
+                    )
+                    .color("Color", l.color)
+                    .key("Color")
+            }
+            SchItem::TextFrame(i) => {
+                let t = &c.text_frames[i];
+                general
+                    .text("Text", t.text.replace("~1", "\n"))
+                    .key("Text")
+                    .point("Bottom Left", t.corner1)
+                    .key("Location")
+                    .point("Top Right", t.corner2)
+                    .key("Corner")
+                    .flag("Border", t.show_border)
+                    .key("ShowBorder")
+                    .flag("Word Wrap", t.word_wrap)
+                    .key("WordWrap")
+                    .color("Text Color", t.text_color)
+                    .key("TextColor")
+                    .color("Fill Color", t.fill_color)
+                    .key("AreaColor")
+            }
+            SchItem::Rectangle(i) => {
+                let r = &c.rectangles[i];
+                let width = altium::sch::binary::line_width_to_index(r.line_width);
+                last(corners(general, r.corner1, r.corner2), width)
+                    .choice("Line Style", "LineStyle", r.line_style, STYLES)
+                    .color("Border", r.color)
+                    .key("Color")
+                    .flag("Fill", r.is_filled)
+                    .key("IsSolid")
+                    .color("Fill Color", r.fill_color)
+                    .key("AreaColor")
+            }
+            SchItem::RoundedRectangle(i) => {
+                let r = &c.rounded_rectangles[i];
+                last(corners(general, r.corner1, r.corner2), r.line_width)
+                    .length("Corner X Radius", r.corner_radius_x)
+                    .key("CornerXRadius")
+                    .length("Corner Y Radius", r.corner_radius_y)
+                    .key("CornerYRadius")
+                    .color("Border", r.color)
+                    .key("Color")
+                    .flag("Fill", r.is_filled)
+                    .key("IsSolid")
+                    .color("Fill Color", r.fill_color)
+                    .key("AreaColor")
+            }
+            SchItem::Line(i) => {
+                let l = &c.lines[i];
+                let width = altium::sch::binary::line_width_to_index(l.width);
+                last(corners(general, l.start, l.end), width)
+                    .choice("Line Style", "LineStyle", l.line_style, STYLES)
+                    .color("Color", l.color)
+                    .key("Color")
+            }
+            SchItem::Polyline(i) => {
+                let l = &c.polylines[i];
+                last(vertices(general, &l.vertices), l.line_width)
+                    .choice("Line Style", "LineStyle", l.line_style, STYLES)
+                    .color("Color", l.color)
+                    .key("Color")
+            }
+            SchItem::Bezier(i) => {
+                let b = &c.beziers[i];
+                last(vertices(general, &b.control_points), b.line_width)
+                    .color("Color", b.color)
+                    .key("Color")
+            }
+            SchItem::Polygon(i) => {
+                let p = &c.polygons[i];
+                last(vertices(general, &p.vertices), p.line_width)
+                    .color("Border", p.color)
+                    .key("Color")
+                    .flag("Fill", p.is_filled)
+                    .key("IsSolid")
+                    .color("Fill Color", p.fill_color)
+                    .key("AreaColor")
+            }
+            SchItem::Arc(i) => {
+                let a = &c.arcs[i];
+                last(
+                    arc(general, a.center, a.radius, a.start_angle, a.end_angle),
+                    a.line_width,
+                )
+                .color("Color", a.color)
+                .key("Color")
+            }
+            SchItem::Pie(i) => {
+                let p = &c.pies[i];
+                last(
+                    arc(general, p.center, p.radius, p.start_angle, p.end_angle),
+                    p.line_width,
+                )
+                .color("Border", p.color)
+                .key("Color")
+                .flag("Fill", p.is_filled)
+                .key("IsSolid")
+                .color("Fill Color", p.fill_color)
+                .key("AreaColor")
+            }
+            SchItem::EllipticalArc(i) => {
+                let a = &c.elliptical_arcs[i];
+                let width = altium::sch::binary::line_width_to_index(a.line_width);
+                last(
+                    arc(
+                        general,
+                        a.center,
+                        a.primary_radius,
+                        a.start_angle,
+                        a.end_angle,
+                    ),
+                    width,
+                )
+                .length("Secondary Radius", a.secondary_radius)
+                .key("SecondaryRadius")
+                .color("Color", a.color)
+                .key("Color")
+            }
+            SchItem::Ellipse(i) => {
+                let e = &c.ellipses[i];
+                let section = general
+                    .point("Location", e.center)
+                    .key("Location")
+                    .length("X Radius", e.radius_x)
+                    .key("Radius")
+                    .length("Y Radius", e.radius_y)
+                    .key("SecondaryRadius");
+                last(section, e.line_width)
+                    .color("Border", e.color)
+                    .key("Color")
+                    .flag("Fill", e.is_filled)
+                    .key("IsSolid")
+                    .color("Fill Color", e.fill_color)
+                    .key("AreaColor")
+            }
+            SchItem::Image(i) => {
+                let image = &c.images[i];
+                corners(general, image.corner1, image.corner2)
+                    .some_text("File Name", image.filename.as_deref())
+                    .flag("Keep Aspect Ratio", image.keep_aspect)
+                    .key("KeepAspect")
+            }
+            _ => return component_sections(c),
+        };
+        vec![section]
     }
+}
+
+fn corners(section: Section, a: CoordPoint, b: CoordPoint) -> Section {
+    section
+        .point("Start", a)
+        .key("Location")
+        .point("End", b)
+        .key("Corner")
+}
+
+fn vertices(section: Section, points: &[CoordPoint]) -> Section {
+    points.iter().enumerate().fold(section, |section, (i, at)| {
+        section
+            .point(&format!("Vertex {}", i + 1), *at)
+            .key(&format!("Vertex{}", i + 1))
+    })
+}
+
+fn arc(section: Section, center: CoordPoint, radius: Coord, start: f64, end: f64) -> Section {
+    section
+        .point("Location", center)
+        .key("Location")
+        .length("Radius", radius)
+        .key("Radius")
+        .angle("Start Angle", start)
+        .key("StartAngle")
+        .angle("End Angle", end)
+        .key("EndAngle")
+}
+
+fn pin_fields(pin: &Pin) -> Vec<Section> {
+    let text = |value: &Option<String>| value.clone().unwrap_or_default();
+    let general = Section::new("Properties")
+        .text("Designator", text(&pin.designator))
+        .key("Designator")
+        .text("Name", text(&pin.name))
+        .key("Name")
+        .choice(
+            "Electrical Type",
+            "Electrical",
+            pin.electrical_type as i32,
+            ELECTRICAL,
+        )
+        .text("Description", text(&pin.description))
+        .key("Description")
+        .point("Location", pin.location)
+        .key("Location")
+        .choice("Rotation", "Orientation", pin.orientation as i32, TURNS)
+        .length("Pin Length", pin.length)
+        .key("PinLength")
+        .flag("Show Designator", pin.show_designator)
+        .key("ShowDesignator")
+        .flag("Show Name", pin.show_name)
+        .key("ShowName")
+        .flag("Visible", !pin.is_hidden)
+        .key("!IsHidden")
+        .color("Color", pin.color)
+        .key("Color");
+    let symbols = Section::new("Symbols")
+        .choice("Inside", "Inside", pin.symbol_inside, INSIDE)
+        .choice(
+            "Inside Edge",
+            "InnerEdge",
+            pin.symbol_inner_edge,
+            INNER_EDGE,
+        )
+        .choice(
+            "Outside Edge",
+            "OuterEdge",
+            pin.symbol_outer_edge,
+            OUTER_EDGE,
+        )
+        .choice("Outside", "Outside", pin.symbol_outside, OUTSIDE);
+    vec![general, symbols]
 }

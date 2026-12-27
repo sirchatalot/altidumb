@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { active, documents, type OpenDocument } from "../app";
+import { isEnabled, run } from "../commands";
+import { openAt } from "../menu";
+import { component } from "../menus";
 
 /** The components of an open library: SCH Library and PCB Library in Altium. */
 export function LibraryPanel() {
@@ -41,6 +44,11 @@ function Library({ library }: { library: OpenDocument }) {
                     key={item.index}
                     className={item.index === page ? "chosen" : ""}
                     onClick={() => (library.page.value = item.index)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      library.page.value = item.index;
+                      openAt(component, { x: event.clientX, y: event.clientY });
+                    }}
                   >
                     <span>{item.name}</span>
                     <small>{item.description}</small>
@@ -49,6 +57,13 @@ function Library({ library }: { library: OpenDocument }) {
               </ul>
             </section>
           ),
+      )}
+      {isEnabled("tools.newComponent") && (
+        <p className="buttons">
+          <button onClick={() => run("tools.newComponent")}>Add</button>
+          <button onClick={() => run("tools.removeComponent")}>Delete</button>
+          <button onClick={() => run("tools.rename")}>Edit</button>
+        </p>
       )}
     </div>
   );

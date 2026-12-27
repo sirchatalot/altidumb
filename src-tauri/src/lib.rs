@@ -3,9 +3,12 @@
 mod commands;
 mod workspace;
 
-use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Runtime};
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Manager, Runtime};
 use workspace::Workspace;
+
+/// The system's own Quit would skip asking about changes, so this one closes the window.
+const QUIT: &str = "quit";
 
 /// The macOS menu bar holds only what macOS expects there. The editors' own menus are in the
 /// window, as in Altium, where their letters can be typed.
@@ -27,7 +30,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
+            &MenuItem::with_id(app, QUIT, "Quit Altidumb", true, Some("Cmd+Q"))?,
         ],
     )?;
     // Without these, copying and pasting in text boxes doesn't work on macOS.
@@ -53,6 +56,13 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::hierarchy,
             commands::open_document,
             commands::close_document,
+            commands::edit,
+            commands::step,
+            commands::preview,
+            commands::preview_properties,
+            commands::copy,
+            commands::show_texts,
+            commands::save,
             commands::page_info,
             commands::page_scene,
             commands::hit,
@@ -69,7 +79,12 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
 pub fn run() {
     let builder = builder(tauri::Builder::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(menu);
+    let builder = builder.menu(menu).on_menu_event(|app, event| {
+        if let (true, Some(window)) = (event.id() == QUIT, app.get_webview_window("main")) {
+            // Fails only if the window is already closing.
+            let _ = window.close();
+        }
+    });
     builder
         .run(tauri::generate_context!())
         .expect("could not start Altidumb");

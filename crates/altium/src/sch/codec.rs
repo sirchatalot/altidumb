@@ -344,7 +344,7 @@ pub fn pin_from_params(params: &ParameterMap) -> Pin {
         default_value: d.default_value.clone(),
         is_hidden: d.is_hidden,
         designator_custom_color: d.designator_custom_color,
-        designator_custom_position_margin: d.designator_custom_position_margin,
+        designator_custom_position_margin: d.designator_custom_position_margin.saturating_mul(100_000),
         designator_custom_position_rotation_anchor: i32::from(pin_text_flag(
             d.designator_position_conglomerate,
             PIN_TEXT_FLAG_ROTATION_ANCHOR,
@@ -362,7 +362,7 @@ pub fn pin_from_params(params: &ParameterMap) -> Pin {
             PIN_TEXT_FLAG_POSITION,
         )),
         name_custom_color: d.name_custom_color,
-        name_custom_position_margin: d.name_custom_position_margin,
+        name_custom_position_margin: d.name_custom_position_margin.saturating_mul(100_000),
         name_custom_position_rotation_anchor: i32::from(pin_text_flag(
             d.name_position_conglomerate,
             PIN_TEXT_FLAG_ROTATION_ANCHOR,
@@ -426,7 +426,7 @@ pub fn pin_to_params(pin: &Pin, params: &mut ParameterMap) {
     d.default_value = pin.default_value.clone();
     d.is_hidden = pin.is_hidden;
     d.designator_custom_color = pin.designator_custom_color;
-    d.designator_custom_position_margin = pin.designator_custom_position_margin;
+    d.designator_custom_position_margin = pin.designator_custom_position_margin / 100_000;
     d.designator_position_conglomerate = pin_text_conglomerate(
         pin.designator_font_mode,
         pin.designator_custom_font_id,
@@ -435,7 +435,7 @@ pub fn pin_to_params(pin: &Pin, params: &mut ParameterMap) {
         pin.designator_custom_position_rotation_relative,
     );
     d.name_custom_color = pin.name_custom_color;
-    d.name_custom_position_margin = pin.name_custom_position_margin;
+    d.name_custom_position_margin = pin.name_custom_position_margin / 100_000;
     d.name_position_conglomerate = pin_text_conglomerate(
         pin.name_font_mode,
         pin.name_custom_font_id,

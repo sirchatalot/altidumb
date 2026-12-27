@@ -32,9 +32,21 @@ export interface Project {
 }
 
 export interface DocumentInfo {
+  path: string;
   kind: Kind;
   warnings: string[];
   pages: { name: string; description: string; board: boolean }[];
+  /** Null if the document can only be viewed. */
+  state: EditState | null;
+}
+
+export interface EditState {
+  modified: boolean;
+  /** What undo and redo would change. */
+  undo: string | null;
+  redo: string | null;
+  /** Whether symbols show their designator and comment. */
+  texts: boolean;
 }
 
 export interface LayerInfo {
@@ -54,6 +66,12 @@ export interface PageInfo {
   layers: LayerInfo[];
   components: { object: number; name: string }[];
   nets: { name: string; nodes: number }[];
+  /** Designators of the pins, in a symbol library. */
+  pins: string[];
+  /** The component's name, in a symbol library. */
+  component: string;
+  /** What the Properties panel shows when nothing is selected. */
+  sections: Section[];
 }
 
 export interface Summary {
@@ -71,11 +89,79 @@ export type Value =
   | { type: "angle"; value: number }
   | { type: "flag"; value: boolean }
   | { type: "color"; value: [number, number, number] }
-  | { type: "net"; value: string };
+  | { type: "net"; value: string }
+  /** One of the choices of the row's field. */
+  | { type: "choice"; value: number }
+  /** Several objects with different values. */
+  | { type: "mixed" };
+
+export interface Row {
+  name: string;
+  value: Value;
+  /** How to change the value, if that is possible. */
+  field: Field | null;
+  /** The record to remove along with the row, if that is possible. */
+  remove: number | null;
+}
+
+export interface Field {
+  /** The record to change, if it isn't that of the selected objects. */
+  record: number | null;
+  key: string;
+  choices: [number, string][];
+}
 
 export interface Section {
   title: string;
-  rows: { name: string; value: Value }[];
+  rows: Row[];
+}
+
+export type Motion =
+  | { type: "move"; by: Point }
+  /** Quarter turns counterclockwise. */
+  | { type: "turn"; quarters: number; around: Point }
+  | { type: "flipX"; around: Point }
+  | { type: "flipY"; around: Point };
+
+export type ItemKind =
+  | "pin"
+  | "line"
+  | "polygon"
+  | "rectangle"
+  | "roundRectangle"
+  | "arc"
+  | "fullCircle"
+  | "ellipse"
+  | "pie"
+  | "bezier"
+  | "text"
+  | "textFrame";
+
+export interface NewItem {
+  kind: ItemKind;
+  points: Point[];
+  motions?: Motion[];
+  fields?: [string, Value][];
+}
+
+/** A change to a page: see crates/engine/src/edit.rs. */
+export type Edit =
+  | { type: "set"; objects: number[]; record: number | null; key: string; value: Value }
+  | { type: "transform"; objects: number[]; motions: Motion[] }
+  | { type: "delete"; objects: number[] }
+  | { type: "place"; item: NewItem }
+  | { type: "paste"; motions: Motion[] }
+  | { type: "addParameter"; name: string; value: string }
+  | { type: "addFootprint"; name: string }
+  | { type: "removeRecord"; record: number }
+  | { type: "addPart" | "removePart" | "removeComponent" | "pasteComponent" }
+  | { type: "addComponent" | "rename" | "duplicateComponent"; name: string };
+
+/** A document after a change, and where to look. */
+export interface Changed {
+  document: DocumentInfo;
+  page: number;
+  objects: number[];
 }
 
 export interface Description {
@@ -110,6 +196,14 @@ export const api = {
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
   openDocument: (path: string) => invoke<DocumentInfo>("open_document", { path }),
   closeDocument: (path: string) => invoke<void>("close_document", { path }),
+  edit: (place: Place, edit: Edit) => invoke<Changed>("edit", { place, edit }),
+  step: (path: string, back: boolean) => invoke<Changed | null>("step", { path, back }),
+  preview: (place: Place, edit: Edit) => invoke<ArrayBuffer>("preview", { place, edit }),
+  previewProperties: (place: Place, edit: Edit) =>
+    invoke<Section[]>("preview_properties", { place, edit }),
+  showTexts: (place: Place, shown: boolean) => invoke<Changed>("show_texts", { place, shown }),
+  copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
+  save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
   pageScene: (place: Place) => invoke<ArrayBuffer>("page_scene", { place }),
   hit: (place: Place, at: Point, reach: number, shown: number[]) =>

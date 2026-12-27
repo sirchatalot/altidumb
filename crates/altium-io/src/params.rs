@@ -78,6 +78,30 @@ impl Params {
         }
     }
 
+    pub fn has(&self, key: &str) -> bool {
+        self.position(key.as_bytes()).is_some()
+    }
+
+    /// Like [`Params::set`], but puts a new field before the field `next`.
+    pub fn insert_before(&mut self, next: &str, key: &str, value: &str) {
+        // The UTF-8 copy of a field comes before it.
+        let place = self
+            .position(&marked(next))
+            .or_else(|| self.position(next.as_bytes()));
+        let known = self.pieces.len();
+        self.set(key, value);
+        if let Some(place) = place {
+            // `set` put any new pieces at the end, before a trailing separator.
+            let added = self.pieces.len() - known;
+            let end = self
+                .position(key.as_bytes())
+                .max(self.position(&marked(key)));
+            if let Some(end) = end.filter(|&end| added > 0 && end >= place) {
+                self.pieces[place..=end].rotate_right(added);
+            }
+        }
+    }
+
     /// Removes `key` and reports whether it was there.
     pub fn remove(&mut self, key: &str) -> bool {
         self.remove_raw(&marked(key));
@@ -108,6 +132,12 @@ impl Params {
             self.pieces.remove(i);
         }
         found.is_some()
+    }
+
+    /// Whether field names are written in capitals only, as older versions do.
+    pub fn uses_capitals(&self) -> bool {
+        let mut keys = self.keys();
+        keys.all(|key| !key.contains(|c: char| c.is_ascii_lowercase()))
     }
 
     /// Field names in file order, as written, without UTF-8 copies.

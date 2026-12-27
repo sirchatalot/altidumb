@@ -2,37 +2,100 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use engine::{Document, Result};
+use engine::{Clipboard, Document, Editor, Kind, Result};
+
+/// A file that has been read.
+#[derive(Clone)]
+struct Open {
+    document: Arc<Document>,
+    /// For the kinds of file that can be changed.
+    editor: Option<Arc<Mutex<Editor>>>,
+}
 
 /// The files that have been read, shared by all commands.
 #[derive(Default)]
 pub struct Workspace {
-    documents: Mutex<HashMap<PathBuf, Arc<Document>>>,
+    files: Mutex<HashMap<PathBuf, Open>>,
+    clipboard: Mutex<Clipboard>,
+}
+
+/// Editors take back a change that fails, so a panic can't leave one half changed.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Workspace {
-    fn documents(&self) -> MutexGuard<'_, HashMap<PathBuf, Arc<Document>>> {
-        // A panic elsewhere can't leave the map half changed.
-        self.documents
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    fn file(&self, path: &Path) -> Result<Open> {
+        if let Some(file) = lock(&self.files).get(path) {
+            return Ok(file.clone());
+        }
+        // Not locked while reading, so that other documents stay usable.
+        let editor = match Kind::of(path) {
+            Some(Kind::SymbolLibrary) => Editor::open(path, std::fs::read(path)?)?,
+            _ => None,
+        };
+        let file = match editor {
+            Some(editor) => Open {
+                document: Arc::new(editor.document()),
+                editor: Some(Arc::new(Mutex::new(editor))),
+            },
+            None => Open {
+                document: Arc::new(Document::open(path)?),
+                editor: None,
+            },
+        };
+        Ok(lock(&self.files)
+            .entry(path.to_owned())
+            .or_insert(file)
+            .clone())
     }
 
     /// Reads a file, or returns it if it was read before.
     pub fn open(&self, path: &Path) -> Result<Arc<Document>> {
-        if let Some(document) = self.documents().get(path) {
-            return Ok(Arc::clone(document));
-        }
-        // Not locked while reading, so that other documents stay usable.
-        let document = Arc::new(Document::open(path)?);
-        let mut documents = self.documents();
-        Ok(Arc::clone(
-            documents.entry(path.to_owned()).or_insert(document),
-        ))
+        Ok(self.file(path)?.document)
+    }
+
+    /// Uses a file's editor, and shows what it changed. `None` if the file can't be changed.
+    pub fn edit<T>(
+        &self,
+        path: &Path,
+        work: impl FnOnce(&mut Editor) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let Some(editor) = self.file(path)?.editor else {
+            return Ok(None);
+        };
+        let mut held = lock(&editor);
+        let result = work(&mut held)?;
+        let document = Arc::new(held.document());
+        // Saving under another name moves the file.
+        let mut files = lock(&self.files);
+        files.remove(path);
+        files.insert(
+            held.path().to_owned(),
+            Open {
+                document,
+                editor: Some(Arc::clone(&editor)),
+            },
+        );
+        Ok(Some(result))
+    }
+
+    /// Looks something up in a file's editor.
+    pub fn ask<T>(&self, path: &Path, work: impl FnOnce(&Editor) -> T) -> Result<Option<T>> {
+        let editor = self.file(path)?.editor;
+        Ok(editor.map(|editor| work(&lock(&editor))))
+    }
+
+    pub fn clipboard(&self) -> Clipboard {
+        lock(&self.clipboard).clone()
+    }
+
+    pub fn set_clipboard(&self, clipboard: Clipboard) {
+        *lock(&self.clipboard) = clipboard;
     }
 
     /// Forgets a file, so that opening it again reads it again.
     pub fn close(&self, path: &Path) {
-        self.documents().remove(path);
+        lock(&self.files).remove(path);
     }
 }

@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use engine::{Document, Kind, LayerInfo, Page, Project, Section, counterpart};
+use engine::{
+    Document, Edit, Editor, Kind, LayerInfo, Outcome, Page, Preview, Project, Section, counterpart,
+};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Runtime, State};
@@ -100,9 +102,12 @@ pub fn hierarchy(workspace: State<Workspace>, paths: Vec<PathBuf>) -> Vec<Sheet>
 
 #[derive(Serialize)]
 pub struct DocumentReply {
+    path: PathBuf,
     kind: Kind,
     warnings: Vec<String>,
     pages: Vec<PageTitle>,
+    /// `None` if the document can only be viewed.
+    state: Option<EditState>,
 }
 
 #[derive(Serialize)]
@@ -113,20 +118,160 @@ pub struct PageTitle {
     board: bool,
 }
 
+#[derive(Serialize)]
+pub struct EditState {
+    modified: bool,
+    /// What undo and redo would change.
+    undo: Option<&'static str>,
+    redo: Option<&'static str>,
+    /// Whether symbols show their designator and comment.
+    texts: bool,
+}
+
+impl EditState {
+    fn of(editor: &Editor) -> Self {
+        let (undo, redo) = editor.next_steps();
+        Self {
+            modified: editor.is_modified(),
+            undo,
+            redo,
+            texts: editor.shows_texts(),
+        }
+    }
+}
+
 #[tauri::command(async)]
 pub fn open_document(workspace: State<Workspace>, path: PathBuf) -> Result<DocumentReply> {
     let document = open(&workspace, &path)?;
+    let state = workspace.ask(&path, EditState::of).map_err(text)?;
     let pages = document.pages.iter().map(|p| PageTitle {
         name: p.name.clone(),
         description: p.description.clone(),
         board: !p.layers.is_empty(),
     });
-    let warnings = document.warnings.clone();
     Ok(DocumentReply {
         kind: document.kind,
-        warnings,
+        warnings: document.warnings.clone(),
         pages: pages.collect(),
+        path,
+        state,
     })
+}
+
+fn text(error: impl std::fmt::Display) -> String {
+    let error = error.to_string();
+    let mut letters = error.chars();
+    let first = letters.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + letters.as_str()
+}
+
+const READ_ONLY: &str = "This kind of file can't be edited yet";
+
+/// A document after a change, and where to look.
+#[derive(Serialize)]
+pub struct Changed {
+    document: DocumentReply,
+    page: usize,
+    /// What to select, if the change says.
+    objects: Vec<u32>,
+}
+
+fn changed(workspace: State<Workspace>, path: PathBuf, outcome: Outcome) -> Result<Changed> {
+    let document = open_document(workspace, path)?;
+    Ok(Changed {
+        document,
+        page: outcome.page,
+        objects: outcome.objects,
+    })
+}
+
+#[tauri::command(async)]
+pub fn edit(workspace: State<Workspace>, place: Place, edit: Edit) -> Result<Changed> {
+    let clipboard = workspace.clipboard();
+    let outcome = workspace
+        .edit(&place.path, |editor| {
+            editor.apply(place.page, &edit, &clipboard)
+        })
+        .map_err(text)?;
+    changed(workspace, place.path, outcome.ok_or(READ_ONLY)?)
+}
+
+/// Takes back a change, or makes it again. Gives nothing if there is none.
+#[tauri::command(async)]
+pub fn step(workspace: State<Workspace>, path: PathBuf, back: bool) -> Result<Option<Changed>> {
+    let outcome = workspace
+        .edit(
+            &path,
+            |editor| if back { editor.undo() } else { editor.redo() },
+        )
+        .map_err(text)?;
+    match outcome.ok_or(READ_ONLY)? {
+        Some(outcome) => changed(workspace, path, outcome).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn previewed(workspace: &Workspace, place: &Place, edit: &Edit) -> Result<Preview> {
+    let clipboard = workspace.clipboard();
+    let show = |editor: &Editor| editor.preview(place.page, edit, &clipboard);
+    let shown = workspace.ask(&place.path, show).map_err(text)?;
+    shown.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// Draws what a change would add or alter, packed like a page's drawing.
+#[tauri::command(async)]
+pub fn preview(workspace: State<Workspace>, place: Place, edit: Edit) -> Result<Response> {
+    Ok(Response::new(
+        previewed(&workspace, &place, &edit)?.scene.encode(),
+    ))
+}
+
+/// The properties of what a change would add.
+#[tauri::command(async)]
+pub fn preview_properties(
+    workspace: State<Workspace>,
+    place: Place,
+    edit: Edit,
+) -> Result<Vec<Section>> {
+    Ok(previewed(&workspace, &place, &edit)?.sections)
+}
+
+/// Shows or hides the designator and comment of a library's symbols.
+#[tauri::command(async)]
+pub fn show_texts(workspace: State<Workspace>, place: Place, shown: bool) -> Result<Changed> {
+    let done = workspace.edit(&place.path, |editor| editor.show_texts(shown));
+    done.map_err(text)?.ok_or(READ_ONLY)?;
+    let outcome = Outcome {
+        page: place.page,
+        objects: Vec::new(),
+    };
+    changed(workspace, place.path, outcome)
+}
+
+/// Copies objects, or the whole component if none are given.
+#[tauri::command(async)]
+pub fn copy(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Result<()> {
+    let copy = |editor: &Editor| match &objects[..] {
+        [] => editor.copy_component(place.page),
+        objects => editor.copy(place.page, objects),
+    };
+    let copied = workspace.ask(&place.path, copy).map_err(text)?;
+    workspace.set_clipboard(copied.ok_or(READ_ONLY)?.map_err(text)?);
+    Ok(())
+}
+
+/// Saves a document, under another name if one is given.
+#[tauri::command(async)]
+pub fn save(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    to: Option<PathBuf>,
+) -> Result<DocumentReply> {
+    let saved = workspace.edit(&path, |editor| editor.save(to.as_deref()));
+    saved
+        .map_err(|e| format!("Can't save: {e}"))?
+        .ok_or(READ_ONLY)?;
+    open_document(workspace, to.unwrap_or(path))
 }
 
 #[tauri::command]
@@ -143,6 +288,12 @@ pub struct PageReply {
     layers: Vec<LayerInfo>,
     components: Vec<Entry>,
     nets: Vec<NetEntry>,
+    /// Designators of the pins, in a symbol library.
+    pins: Vec<String>,
+    /// The component's name, in a symbol library.
+    component: String,
+    /// What the Properties panel shows when nothing is selected.
+    sections: Vec<Section>,
 }
 
 #[derive(Serialize)]
@@ -161,7 +312,7 @@ pub struct NetEntry {
 #[tauri::command(async)]
 pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply> {
     let document = place.open(&workspace)?;
-    let page = &document.pages[place.page];
+    let page = &*document.pages[place.page];
     let objects = page.objects.iter().enumerate();
     let components = objects.filter(|(_, o)| matches!(o.kind, "Part" | "Component"));
     let nodes = |net: &engine::Net| {
@@ -173,6 +324,15 @@ pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply>
         datum: page.datum,
         area: page.area,
         metric: page.metric,
+        pins: match document.kind {
+            Kind::SymbolLibrary => {
+                let pins = page.objects.iter().filter(|o| o.kind == "Pin");
+                pins.map(|o| o.name.clone()).collect()
+            }
+            _ => Vec::new(),
+        },
+        component: page.component.clone(),
+        sections: page.own_properties(),
         layers: page.layers.clone(),
         components: components
             .map(|(i, o)| Entry {
@@ -213,7 +373,7 @@ pub fn hit(
     shown: Vec<i32>,
 ) -> Result<Vec<Summary>> {
     let document = place.open(&workspace)?;
-    let page = &document.pages[place.page];
+    let page = &*document.pages[place.page];
     let found = page.hit(at, reach, visible(page, &shown));
     Ok(found.into_iter().filter_map(|o| summary(page, o)).collect())
 }
@@ -227,7 +387,7 @@ pub fn select_area(
     shown: Vec<i32>,
 ) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
-    let page = &document.pages[place.page];
+    let page = &*document.pages[place.page];
     Ok(page.in_area(area, touching, visible(page, &shown)))
 }
 
@@ -260,7 +420,7 @@ fn summary(page: &Page, object: u32) -> Option<Summary> {
 pub struct Description {
     /// The first few objects.
     objects: Vec<Summary>,
-    /// Shown when there is just one object.
+    /// Of the object, or what several of one kind have in common.
     sections: Vec<Section>,
     /// The objects with everything they are made of, which is what to highlight.
     members: Vec<u32>,
@@ -277,7 +437,7 @@ pub fn describe(
 ) -> Result<Description> {
     const MANY: usize = 200;
     let document = place.open(&workspace)?;
-    let page = &document.pages[place.page];
+    let page = &*document.pages[place.page];
     let mut members: Vec<_> = objects.clone();
     if objects.len() <= MANY {
         members = objects.iter().flat_map(|&o| page.members(o)).collect();
@@ -297,10 +457,7 @@ pub fn describe(
         page.scene.bounds_of(drawn)
     });
     Ok(Description {
-        sections: match objects[..] {
-            [object] => page.properties(object),
-            _ => Vec::new(),
-        },
+        sections: page.properties_of(&objects[..objects.len().min(MANY)]),
         bounds: page.scene.bounds_of(|o| members.binary_search(&o).is_ok()),
         boxes: boxes.collect(),
         objects: objects
@@ -315,7 +472,7 @@ pub fn describe(
 #[tauri::command(async)]
 pub fn net_objects(workspace: State<Workspace>, place: Place, net: String) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
-    let nets = &document.pages[place.page].nets;
+    let nets = &*document.pages[place.page].nets;
     let found = nets.iter().find(|n| n.name.eq_ignore_ascii_case(&net));
     Ok(found.map(|n| n.objects.clone()).unwrap_or_default())
 }
@@ -411,7 +568,7 @@ pub fn cross_probe(
     paths: Vec<PathBuf>,
 ) -> Result<Option<Probe>> {
     let document = place.open(&workspace)?;
-    let from = &document.pages[place.page];
+    let from = &*document.pages[place.page];
     let other = match document.kind {
         Kind::Schematic => Kind::Board,
         Kind::Board => Kind::Schematic,

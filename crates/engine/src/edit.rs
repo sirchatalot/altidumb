@@ -1,0 +1,344 @@
+//! Changes the user can make, and undoing them.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use altium_io::Package;
+use serde::{Deserialize, Serialize};
+
+pub use crate::properties::Value as FieldValue;
+use crate::symbol::{Motion, NewItem};
+use crate::symbol_library::SymbolLibrary;
+use crate::{Document, Error, Kind, Page, Result};
+
+/// Why a change can't be made.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum Fault {
+    #[error("this part has data Altidumb can't take apart, so it can only be viewed")]
+    Unreadable,
+    #[error("{0} can't be changed")]
+    Field(String),
+    #[error("this needs a different number of points")]
+    Points,
+    #[error("pins can't be added or removed here, because {0} isn't understood")]
+    PinStream(String),
+    #[error("there is already a component called {0}")]
+    NameTaken(String),
+    #[error("a component needs a name")]
+    NoName,
+    #[error("a library needs at least one component")]
+    LastComponent,
+    #[error("this kind of file can't be edited yet")]
+    ReadOnly,
+    #[error("a component needs its designator and comment, but they can be hidden")]
+    Required,
+    #[error("nothing has been copied")]
+    NothingCopied,
+    #[error("there is nothing like that here")]
+    Missing,
+}
+
+/// A change to one page of a library. Objects are named by their numbers on the page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Edit {
+    /// Sets a field. With `record`, it is that record's; otherwise each object's own.
+    Set {
+        objects: Vec<u32>,
+        record: Option<u32>,
+        key: String,
+        value: FieldValue,
+    },
+    Transform {
+        objects: Vec<u32>,
+        motions: Vec<Motion>,
+    },
+    Delete {
+        objects: Vec<u32>,
+    },
+    Place {
+        item: NewItem,
+    },
+    /// Adds what was last copied, after moving or turning it.
+    Paste {
+        motions: Vec<Motion>,
+    },
+    AddParameter {
+        name: String,
+        value: String,
+    },
+    AddFootprint {
+        name: String,
+    },
+    /// Removes a parameter or footprint link by its record.
+    RemoveRecord {
+        record: u32,
+    },
+    AddPart,
+    RemovePart,
+    AddComponent {
+        name: String,
+    },
+    RemoveComponent,
+    Rename {
+        name: String,
+    },
+    /// Adds the component that was last copied, with another name if its own is taken.
+    PasteComponent,
+    /// Copies this page's component.
+    DuplicateComponent {
+        name: String,
+    },
+}
+
+impl Edit {
+    /// What the Undo menu calls it.
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Set { .. } => "Change Properties",
+            Self::Transform { .. } => "Move",
+            Self::Delete { .. } => "Delete",
+            Self::Place { .. } => "Place",
+            Self::Paste { .. } => "Paste",
+            Self::AddParameter { .. } => "Add Parameter",
+            Self::AddFootprint { .. } => "Add Footprint",
+            Self::RemoveRecord { .. } => "Remove",
+            Self::AddPart => "Add Part",
+            Self::RemovePart => "Remove Part",
+            Self::AddComponent { .. } => "Add Component",
+            Self::RemoveComponent => "Remove Component",
+            Self::Rename { .. } => "Rename Component",
+            Self::DuplicateComponent { .. } => "Copy Component",
+            Self::PasteComponent => "Paste Component",
+        }
+    }
+}
+
+/// Where to look after a change.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Outcome {
+    pub page: usize,
+    /// Objects to select, numbered as they are now.
+    pub objects: Vec<u32>,
+}
+
+/// What a change would add or alter.
+pub struct Preview {
+    pub scene: scene::Scene,
+    /// Its properties, if it is one object or several of one kind.
+    pub sections: Vec<crate::Section>,
+}
+
+/// Streams before and after a change. `None` means there was no such stream.
+type Changes = BTreeMap<String, (Option<Vec<u8>>, Option<Vec<u8>>)>;
+
+struct Step {
+    label: &'static str,
+    changes: Changes,
+    /// The page that was changed, by the name of its component and its part.
+    before: (String, i32),
+    after: (String, i32),
+}
+
+/// Collects the changes of one step, so that a step that fails can be taken back.
+pub(crate) struct Transaction<'a> {
+    pub package: &'a mut Package,
+    changes: Changes,
+}
+
+impl Transaction<'_> {
+    pub fn put(&mut self, path: &str, data: Option<Vec<u8>>) {
+        let before = self.package.put(path, data.clone());
+        // A stream changed twice was before what it was before the first change.
+        let entry = self
+            .changes
+            .entry(path.to_owned())
+            .or_insert((before, None));
+        entry.1 = data;
+    }
+
+    pub fn stream(&self, path: &str) -> Option<&[u8]> {
+        self.package.contents().streams.get(path).map(Vec::as_slice)
+    }
+}
+
+/// An open library that can be changed.
+pub struct Editor {
+    path: PathBuf,
+    package: Package,
+    library: SymbolLibrary,
+    done: Vec<Step>,
+    undone: Vec<Step>,
+    /// How many steps were done when the file was last saved. `None` if that state can't be
+    /// reached any more.
+    saved: Option<usize>,
+}
+
+/// Parts of a symbol that were copied.
+#[derive(Debug, Clone, Default)]
+pub struct Clipboard {
+    pub(crate) items: Vec<crate::symbol::Item>,
+    /// The streams of a whole copied component, by name, and what it is called.
+    pub(crate) component: Option<(String, BTreeMap<String, Vec<u8>>)>,
+}
+
+impl Editor {
+    /// Opens a file for editing. `None` for kinds that can't be edited yet.
+    pub fn open(path: &Path, bytes: Vec<u8>) -> Result<Option<Self>> {
+        if Kind::of(path) != Some(Kind::SymbolLibrary) {
+            return Ok(None);
+        }
+        let package = Package::open(bytes)?;
+        let library = SymbolLibrary::read(&package)?;
+        let (done, undone) = (Vec::new(), Vec::new());
+        Ok(Some(Self {
+            path: path.to_owned(),
+            package,
+            library,
+            done,
+            undone,
+            saved: Some(0),
+        }))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn pages(&self) -> Vec<Arc<Page>> {
+        self.library.pages()
+    }
+
+    /// The file as the viewer shows it.
+    pub fn document(&self) -> Document {
+        Document::from_pages(&self.path, Kind::SymbolLibrary, self.pages())
+    }
+
+    /// Whether the designator and comment of symbols are drawn.
+    pub fn shows_texts(&self) -> bool {
+        self.library.shows_texts
+    }
+
+    pub fn show_texts(&mut self, shown: bool) -> Result<()> {
+        self.library.show_texts(&self.package, shown)
+    }
+
+    pub fn is_modified(&self) -> bool {
+        self.saved != Some(self.done.len())
+    }
+
+    /// Names of the steps that undo and redo would take.
+    pub fn next_steps(&self) -> (Option<&'static str>, Option<&'static str>) {
+        (
+            self.done.last().map(|s| s.label),
+            self.undone.last().map(|s| s.label),
+        )
+    }
+
+    pub fn copy(&self, page: usize, objects: &[u32]) -> std::result::Result<Clipboard, Fault> {
+        self.library.copy(&self.package, page, objects)
+    }
+
+    pub fn copy_component(&self, page: usize) -> std::result::Result<Clipboard, Fault> {
+        self.library.copy_component(&self.package, page)
+    }
+
+    /// Shows what a change would do.
+    pub fn preview(&self, page: usize, edit: &Edit, clipboard: &Clipboard) -> Result<Preview> {
+        self.library.preview(&self.package, page, edit, clipboard)
+    }
+
+    /// Makes a change, or changes nothing at all if it can't be made.
+    pub fn apply(&mut self, page: usize, edit: &Edit, clipboard: &Clipboard) -> Result<Outcome> {
+        let before = self.library.place(page).ok_or(Fault::Missing)?;
+        let mut transaction = Transaction {
+            package: &mut self.package,
+            changes: Changes::new(),
+        };
+        let result = self.library.apply(&mut transaction, page, edit, clipboard);
+        let mut changes = transaction.changes;
+        changes.retain(|_, (before, after)| before != after);
+        let result = result.map_err(Error::from).and_then(|(place, records)| {
+            let touched: Vec<_> = changes.keys().cloned().collect();
+            self.library.refresh(&self.package, &touched)?;
+            Ok((place, records))
+        });
+        match result {
+            Ok((after, records)) => {
+                let outcome = self.library.outcome(&after, &records);
+                if !changes.is_empty() {
+                    if self.saved.is_some_and(|s| s > self.done.len()) {
+                        self.saved = None;
+                    }
+                    self.undone.clear();
+                    self.done.push(Step {
+                        label: edit.label(),
+                        changes,
+                        before,
+                        after,
+                    });
+                }
+                Ok(outcome)
+            }
+            Err(error) => {
+                let touched: Vec<_> = changes.keys().cloned().collect();
+                for (path, (before, _)) in changes {
+                    self.package.put(&path, before);
+                }
+                self.library.refresh(&self.package, &touched)?;
+                Err(error)
+            }
+        }
+    }
+
+    /// Takes back the last change. `None` if there is none.
+    pub fn undo(&mut self) -> Result<Option<Outcome>> {
+        let Some(step) = self.done.pop() else {
+            return Ok(None);
+        };
+        for (path, (before, _)) in &step.changes {
+            self.package.put(path, before.clone());
+        }
+        let outcome = self.after_step(&step.changes, &step.before)?;
+        self.undone.push(step);
+        Ok(Some(outcome))
+    }
+
+    pub fn redo(&mut self) -> Result<Option<Outcome>> {
+        let Some(step) = self.undone.pop() else {
+            return Ok(None);
+        };
+        for (path, (_, after)) in &step.changes {
+            self.package.put(path, after.clone());
+        }
+        let outcome = self.after_step(&step.changes, &step.after)?;
+        self.done.push(step);
+        Ok(Some(outcome))
+    }
+
+    fn after_step(&mut self, changes: &Changes, place: &(String, i32)) -> Result<Outcome> {
+        let touched: Vec<_> = changes.keys().cloned().collect();
+        self.library.refresh(&self.package, &touched)?;
+        Ok(self.library.outcome(place, &[]))
+    }
+
+    /// The file as it would be saved, checked by reading it back.
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        Ok(self.package.save()?)
+    }
+
+    /// Saves the file, to a new place if one is given.
+    pub fn save(&mut self, to: Option<&Path>) -> Result<()> {
+        let bytes = self.to_bytes()?;
+        let path = to.unwrap_or(&self.path).to_owned();
+        // Reading the result the way the viewer does must work, or nothing is replaced.
+        let check = Package::open(bytes.clone())?;
+        SymbolLibrary::read(&check)?;
+        crate::save::replace(&path, &bytes)?;
+        self.package = check;
+        self.path = path;
+        self.saved = Some(self.done.len());
+        Ok(())
+    }
+}

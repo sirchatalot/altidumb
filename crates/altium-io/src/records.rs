@@ -78,6 +78,28 @@ pub struct Block {
 }
 
 impl Record {
+    /// A text record, as in schematics.
+    pub fn from_params(params: &Params) -> Self {
+        let block = Block {
+            flag: 0,
+            data: params.to_bytes(),
+        };
+        Self {
+            head: Vec::new(),
+            blocks: vec![block],
+            text: true,
+        }
+    }
+
+    /// A binary record of one block, as schematic libraries use for pins.
+    pub fn binary(data: Vec<u8>) -> Self {
+        Self {
+            head: Vec::new(),
+            blocks: vec![Block { flag: 1, data }],
+            text: false,
+        }
+    }
+
     /// The fields of a text record, or `None` for a binary one.
     pub fn params(&self) -> Option<Params> {
         self.text.then(|| Params::parse(&self.blocks[0].data))

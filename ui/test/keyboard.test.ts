@@ -62,11 +62,11 @@ test("menus and shortcuts only name commands that exist", () => {
 });
 
 test("the sequences Altium documents lead to the right command", () => {
-  const follow = (editor: "sch" | "pcb", letters: string) => {
+  const follow = (editor: "sch" | "pcb" | "schlib", letters: string) => {
     let items: Entry[] | undefined;
     let command: string | undefined;
     for (const [index, letter] of [...letters].entries()) {
-      const popup = index === 0 ? popups(editor)[letter] : undefined;
+      const popup = index === 0 ? popups(editor === "pcb" ? "pcb" : "sch")[letter] : undefined;
       if (popup) {
         items = popup;
         continue;
@@ -85,7 +85,11 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("sch", "PW"), "&Wire");
   assert.equal(follow("sch", "PP"), "&Part...");
   assert.equal(follow("sch", "EW"), "Break &Wire");
-  assert.equal(follow("sch", "MM"), "&Move");
+  assert.equal(follow("sch", "MM"), "edit.move");
+  assert.equal(follow("sch", "ED"), "edit.delete");
+  assert.equal(follow("schlib", "PP"), "place.pin");
+  assert.equal(follow("schlib", "PL"), "place.line");
+  assert.equal(follow("schlib", "PR"), "place.rectangle");
   assert.equal(follow("sch", "TP"), "&Preferences...");
   assert.equal(follow("pcb", "VF"), "view.fit");
   assert.equal(follow("pcb", "SY"), "select.layer");

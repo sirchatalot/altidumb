@@ -19,8 +19,6 @@ pub use records::{Block, Layout, Record, Records};
 pub enum Error {
     #[error(transparent)]
     Altium(#[from] altium::Error),
-    #[error("no stream named {0}")]
-    NoStream(String),
     #[error("the saved file did not read back correctly: {0:?}")]
     BadSave(Vec<Difference>),
 }

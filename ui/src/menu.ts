@@ -139,6 +139,10 @@ export function handleKey(event: KeyboardEvent) {
     return;
   }
   const space = active.value;
+  if (space?.toolKey(key)) {
+    event.preventDefault();
+    return;
+  }
   if (key === "Esc") {
     space?.cancelPick();
     return;

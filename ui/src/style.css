@@ -39,6 +39,7 @@ body {
 
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;
@@ -55,7 +56,8 @@ button:hover {
 button.main {
   background: var(--accent);
 }
-input:not([type="checkbox"]),
+input:not([type="checkbox"], [type="color"]),
+textarea,
 select {
   background: var(--field);
   border: 1px solid #555;
@@ -265,6 +267,49 @@ canvas:focus-visible {
   white-space: pre-line;
   user-select: text;
   -webkit-user-select: text;
+}
+.properties dd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.properties textarea,
+.properties select {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  resize: none;
+}
+.properties [aria-invalid="true"] {
+  border-color: #d66;
+}
+.properties input[type="checkbox"] {
+  margin: 2px 0;
+}
+.properties input[type="color"] {
+  width: 44px;
+  height: 20px;
+  padding: 1px;
+  background: var(--field);
+  border: 1px solid #555;
+}
+.option {
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px;
+}
+.remove {
+  padding: 0 5px;
+  background: none;
+  border: none;
+  color: var(--faint);
+}
+.buttons {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
 }
 .link {
   padding: 0;

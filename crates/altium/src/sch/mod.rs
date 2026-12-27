@@ -17,5 +17,5 @@ pub use library::Library;
 pub use primitives::{
     Arc, Bezier, Blanket, Bus, BusEntry, Ellipse, EllipticalArc, HarnessConnector, HarnessEntry,
     HarnessType, Image, Junction, Label, Line, NetLabel, SignalHarness, NoErc, Parameter, ParameterSet, Pie, Pin, Polygon, Polyline, Port, PowerObject,
-    Rectangle, RoundedRectangle, SheetEntry, SheetSymbol, Symbol, TextFrame, Wire,
+    PrimitiveCommon, Rectangle, RoundedRectangle, SheetEntry, SheetSymbol, Symbol, TextFrame, Wire,
 };

@@ -3,17 +3,23 @@
 mod board;
 mod cross_probe;
 mod document;
+mod edit;
 mod layers;
 mod nets;
 mod project;
 mod properties;
+mod save;
 mod schematic;
 mod stroke_font;
+mod symbol;
+mod symbol_library;
 
 pub use cross_probe::counterpart;
 pub use document::{Document, Kind, LayerGroup, LayerInfo, Net, Object, Page, PageContent, Zone};
+pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use project::{Project, ProjectDocument};
-pub use properties::{Row, Section, Value};
+pub use properties::{Field, Row, Section, Value};
+pub use symbol::{ItemKind, Motion, NewItem};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -21,6 +27,10 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Altium(#[from] altium::Error),
+    #[error("{0}")]
+    File(#[from] altium_io::Error),
+    #[error("{0}")]
+    Fault(#[from] Fault),
     #[error("Altidumb can't open this kind of file")]
     UnknownKind,
     #[error("this project file has no [Design] section")]

@@ -1,12 +1,16 @@
 import {
+  DockviewDefaultTab,
   DockviewReact,
   themeAbyss,
   type DockviewReadyEvent,
+  type IDockviewPanelHeaderProps,
   type IDockviewPanelProps,
 } from "dockview-react";
-import { useCallback } from "react";
-import { closed, dialog, setLayout, showPanel } from "./app";
+import { useCallback, type ComponentType } from "react";
+import { attempt, close, closed, dialog, setAskToSave, setLayout, showPanel } from "./app";
+import { askToSave } from "./dialogs";
 import { DocumentView } from "./DocumentView";
+import { Guard } from "./Guard";
 import { MenuBar, MenuLayer } from "./MenuBar";
 import { LayersPanel } from "./panels/LayersPanel";
 import { LibraryPanel } from "./panels/LibraryPanel";
@@ -16,18 +20,36 @@ import { ProjectsPanel } from "./panels/ProjectsPanel";
 import { PropertiesPanel } from "./panels/PropertiesPanel";
 import { StatusBar } from "./StatusBar";
 
+const guarded = (Panel: ComponentType) => () => (
+  <Guard>
+    <Panel />
+  </Guard>
+);
+
 const components = {
   document: (props: IDockviewPanelProps<{ path: string }>) => (
-    <DocumentView path={props.params.path} panel={props.api} />
+    <Guard>
+      <DocumentView path={props.params.path} panel={props.api} />
+    </Guard>
   ),
-  projects: ProjectsPanel,
-  navigator: NavigatorPanel,
-  pcb: NavigatorPanel,
-  library: LibraryPanel,
-  properties: PropertiesPanel,
-  layers: LayersPanel,
-  messages: MessagesPanel,
+  projects: guarded(ProjectsPanel),
+  navigator: guarded(NavigatorPanel),
+  pcb: guarded(NavigatorPanel),
+  library: guarded(LibraryPanel),
+  properties: guarded(PropertiesPanel),
+  layers: guarded(LayersPanel),
+  messages: guarded(MessagesPanel),
 };
+
+/** Documents ask about changes before they close. */
+function Tab(props: IDockviewPanelHeaderProps) {
+  const { id } = props.api;
+  const isDocument = props.params.path === id;
+  const action = isDocument ? () => attempt(close(id)) : undefined;
+  return <DockviewDefaultTab {...props} closeActionOverride={action} />;
+}
+
+setAskToSave(askToSave);
 
 const theme = { ...themeAbyss, name: "altidumb", className: "dockview-theme-altidumb" };
 
@@ -55,7 +77,13 @@ export function MainWindow({ onReady }: { onReady: () => void }) {
   return (
     <div className="app">
       <MenuBar />
-      <DockviewReact className="dock" theme={theme} components={components} onReady={ready} />
+      <DockviewReact
+        className="dock"
+        theme={theme}
+        components={components}
+        defaultTabComponent={Tab}
+        onReady={ready}
+      />
       <StatusBar />
       <MenuLayer />
       {open}

@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
-import type { Point, Section, Value } from "../api";
-import { active, attempt } from "../app";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Edit, Field, Point, Row, Section, Value } from "../api";
+import { active, attempt, change, documents, showTexts } from "../app";
+import { run } from "../commands";
 import type { Space } from "../space";
-import { length, position, type Units } from "../units";
+import { length, parseLength, position, type Units } from "../units";
 
 export function PropertiesPanel() {
   const space = active.use();
@@ -12,11 +13,24 @@ export function PropertiesPanel() {
 
 function Properties({ space }: { space: Space }) {
   const selection = space.selection.use();
+  const pending = space.pending.use();
   const units = space.units.use();
   space.version.use();
+  if (pending) {
+    const set = (field: Field, value: Value) => pending.set(field.key, value);
+    return (
+      <div className="panel properties">
+        <h3>{pending.title}</h3>
+        <Sections sections={pending.sections} space={space} units={units} set={set} />
+        <p className="hint">Click in the design space to place it</p>
+      </div>
+    );
+  }
   if (!selection) return <PageProperties space={space} units={units} />;
+  const set = setter(space);
   const count = space.selectedObjects.length;
-  if (count > 1) {
+  // What several objects of one kind have in common can be changed for all of them.
+  if (count > 1 && !(space.editable && selection.sections.length > 0)) {
     const kinds = new Map<string, number>();
     for (const { kind } of selection.objects) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
     return (
@@ -24,54 +38,120 @@ function Properties({ space }: { space: Space }) {
         <h3>{count} objects selected</h3>
         <Fold title="Selection">
           {[...kinds].map(([kind, number]) => (
-            <Row key={kind} name={kind}>
+            <RowView key={kind} name={kind}>
               {number}
-            </Row>
+            </RowView>
           ))}
         </Fold>
       </div>
     );
   }
+  const kind = selection.objects[0]?.kind;
   return (
     <div className="panel properties">
-      <h3>{selection.objects[0]?.kind}</h3>
-      {selection.sections.map((section) => (
-        <SectionView key={section.title} section={section} space={space} units={units} />
-      ))}
+      <h3>{count > 1 ? `${kind} (${count} objects)` : kind}</h3>
+      <Sections sections={selection.sections} space={space} units={units} set={set} />
     </div>
   );
 }
 
+type Setter = (field: Field, value: Value) => void;
+
+/** Changes the selected objects, or the record that a field names. */
+function setter(space: Space): Setter | undefined {
+  if (!space.editable) return undefined;
+  return (field, value) => {
+    const { record, key } = field;
+    const edit = (): Edit => {
+      return { type: "set", objects: [...space.selectedObjects], record, key, value };
+    };
+    attempt(change(space, edit));
+  };
+}
+
 /** What Altium shows when nothing is selected. */
 function PageProperties({ space, units }: { space: Space; units: Units }) {
-  const { area, components, nets } = space.info;
+  const { area, components, nets, sections } = space.info;
   const size: Point = [area[2] - area[0], area[3] - area[1]];
+  const snap = space.snapPitch.use();
+  const document = documents.use().find((d) => d.path === space.place.path);
+  if (space.kind === "symbolLibrary") {
+    return (
+      <div className="panel properties">
+        <h3>Component</h3>
+        {document?.info.state && (
+          <label className="option">
+            <input
+              type="checkbox"
+              checked={document.info.state.texts}
+              onChange={(event) => attempt(showTexts(space, event.target.checked))}
+            />
+            Always Show Comment/Designator
+          </label>
+        )}
+        <Sections sections={sections} space={space} units={units} set={setter(space)} />
+        {space.editable && (
+          <p className="buttons">
+            <button onClick={() => run("tools.addParameter")}>Add Parameter</button>
+            <button onClick={() => run("tools.addFootprint")}>Add Footprint</button>
+          </p>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="panel properties">
       <h3>{space.kind === "board" ? "Board" : "Document Options"}</h3>
       <Fold title="General">
-        <Row name="Units">{units === "mm" ? "mm" : "mils"}</Row>
-        <Row name="Visible Grid">{space.gridShown ? "Shown" : "Hidden"}</Row>
-        {space.kind === "schematic" && <Row name="Sheet Size">{position(size, units)}</Row>}
-        {components.length > 0 && <Row name="Components">{components.length}</Row>}
-        {nets.length > 0 && <Row name="Nets">{nets.length}</Row>}
+        <RowView name="Units">{units === "mm" ? "mm" : "mils"}</RowView>
+        <RowView name="Visible Grid">{space.gridShown ? "Shown" : "Hidden"}</RowView>
+        <RowView name="Snap Grid">{length(snap, units)}</RowView>
+        {space.kind === "schematic" && <RowView name="Sheet Size">{position(size, units)}</RowView>}
+        {components.length > 0 && <RowView name="Components">{components.length}</RowView>}
+        {nets.length > 0 && <RowView name="Nets">{nets.length}</RowView>}
       </Fold>
       <p className="hint">Nothing selected</p>
     </div>
   );
 }
 
-function SectionView({ section, space, units }: { section: Section; space: Space; units: Units }) {
-  return (
-    <Fold title={section.title}>
-      {section.rows.map((row, index) => (
-        <Row key={index} name={row.name}>
-          <ValueView value={row.value} space={space} units={units} />
-        </Row>
-      ))}
-    </Fold>
-  );
+interface SectionsProps {
+  sections: Section[];
+  space: Space;
+  units: Units;
+  set?: Setter;
 }
+
+function Sections({ sections, space, units, set }: SectionsProps) {
+  return sections.map((section) => (
+    <Fold key={section.title} title={section.title}>
+      {section.rows.map((row, index) => (
+        <RowView key={`${index} ${row.name}`} name={row.name}>
+          {row.field && set ? (
+            <ValueEditor row={row} space={space} units={units} set={(v) => set(row.field!, v)} />
+          ) : (
+            <ValueView value={row.value} space={space} units={units} />
+          )}
+          {row.remove !== null && space.editable && (
+            <button
+              className="remove"
+              title={`Remove ${row.name}`}
+              onClick={() => {
+                const record = row.remove!;
+                attempt(change(space, () => ({ type: "removeRecord", record })));
+              }}
+            >
+              &times;
+            </button>
+          )}
+        </RowView>
+      ))}
+      {section.rows.length === 0 && <p className="hint">None</p>}
+    </Fold>
+  ));
+}
+
+const degrees = (value: number) => Number((((value % 360) + 360) % 360).toFixed(3));
 
 function ValueView({ value, space, units }: { value: Value; space: Space; units: Units }) {
   switch (value.type) {
@@ -84,7 +164,7 @@ function ValueView({ value, space, units }: { value: Value; space: Space; units:
       return position([value.value[0] - x, value.value[1] - y], units);
     }
     case "angle":
-      return `${Number((((value.value % 360) + 360) % 360).toFixed(3))}\u00b0`;
+      return `${degrees(value.value)}\u00b0`;
     case "flag":
       return value.value ? "Yes" : "No";
     case "color": {
@@ -97,7 +177,160 @@ function ValueView({ value, space, units }: { value: Value; space: Space; units:
           {value.value}
         </button>
       );
+    case "choice":
+      return value.value;
+    case "mixed":
+      return "*";
   }
+}
+
+interface EditorProps {
+  row: Row;
+  space: Space;
+  units: Units;
+  set: (value: Value) => void;
+}
+
+function ValueEditor({ row, space, units, set }: EditorProps) {
+  const { value, field, name } = row;
+  if (field!.choices.length > 0) {
+    const known = value.type === "choice" && field!.choices.some(([n]) => n === value.value);
+    return (
+      <select
+        aria-label={name}
+        value={value.type === "choice" ? value.value : ""}
+        onChange={(event) => set({ type: "choice", value: Number(event.target.value) })}
+      >
+        {!known && (
+          <option value={value.type === "choice" ? value.value : ""} disabled>
+            {value.type === "choice" ? `Other (${value.value})` : "*"}
+          </option>
+        )}
+        {field!.choices.map(([number, text]) => (
+          <option key={number} value={number}>
+            {text}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  switch (value.type) {
+    case "flag":
+      return (
+        <input
+          type="checkbox"
+          aria-label={name}
+          checked={value.value}
+          onChange={(event) => set({ type: "flag", value: event.target.checked })}
+        />
+      );
+    case "color": {
+      const hex = `#${value.value.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+      return <ColorInput name={name} hex={hex} set={set} />;
+    }
+    case "text":
+      return (
+        <TextInput
+          name={name}
+          text={value.value}
+          accept={(text) => set({ type: "text", value: text })}
+        />
+      );
+    case "length":
+      return (
+        <TextInput
+          name={name}
+          text={length(value.value, units)}
+          accept={(text) => {
+            const mils = parseLength(text, units);
+            if (mils === null) return false;
+            set({ type: "length", value: mils });
+          }}
+        />
+      );
+    case "angle":
+      return (
+        <TextInput
+          name={name}
+          text={String(degrees(value.value))}
+          accept={(text) => {
+            const angle = Number(text.replace("\u00b0", ""));
+            if (text.trim() === "" || !Number.isFinite(angle)) return false;
+            set({ type: "angle", value: angle });
+          }}
+        />
+      );
+    case "point": {
+      const [x, y] = space.info.datum;
+      return (
+        <TextInput
+          name={name}
+          text={position([value.value[0] - x, value.value[1] - y], units)}
+          accept={(text) => {
+            const parts = text.split(",").map((part) => parseLength(part, units));
+            if (parts.length !== 2 || parts[0] === null || parts[1] === null) return false;
+            set({ type: "point", value: [parts[0] + x, parts[1] + y] });
+          }}
+        />
+      );
+    }
+    default:
+      return <ValueView value={value} space={space} units={units} />;
+  }
+}
+
+/** Takes effect with Enter or when the user goes elsewhere. Esc brings the old text back. */
+function TextInput(props: { name: string; text: string; accept: (text: string) => false | void }) {
+  const { name, text, accept } = props;
+  const [typed, setTyped] = useState<string | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const finish = () => {
+    if (typed !== null && typed !== text && accept(typed) === false) {
+      setWrong(true);
+      return;
+    }
+    setTyped(null);
+    setWrong(false);
+  };
+  return (
+    <textarea
+      rows={Math.min(6, (typed ?? text).split("\n").length)}
+      spellCheck={false}
+      aria-label={name}
+      aria-invalid={wrong}
+      value={typed ?? text}
+      onChange={(event) => setTyped(event.target.value)}
+      onBlur={finish}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          finish();
+        } else if (event.key === "Escape") {
+          setTyped(null);
+          setWrong(false);
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+/** Pickers report every color the user passes, so this waits for the last one. */
+function ColorInput(props: { name: string; hex: string; set: (value: Value) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const { name, hex, set } = props;
+  useEffect(() => {
+    const element = input.current!;
+    element.value = hex;
+    const chosen = () => {
+      const number = parseInt(element.value.slice(1), 16);
+      set({ type: "color", value: [number >> 16, (number >> 8) & 255, number & 255] });
+    };
+    // React's own `onChange` is the browser's `input` event.
+    element.addEventListener("change", chosen);
+    return () => element.removeEventListener("change", chosen);
+  });
+  return <input ref={input} type="color" aria-label={name} defaultValue={hex} />;
 }
 
 function Fold({ title, children }: { title: string; children: ReactNode }) {
@@ -113,7 +346,7 @@ function Fold({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ name, children }: { name: string; children: ReactNode }) {
+function RowView({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div>
       <dt>{name}</dt>

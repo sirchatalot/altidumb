@@ -1,10 +1,11 @@
 // Everything the menus and shortcuts can do, by name.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type Point } from "./api";
+import { api, type Edit, type ItemKind, type Kind, type Point } from "./api";
 import {
   active,
   attempt,
+  change,
   closeActive,
   crossProbe,
   dialog,
@@ -12,16 +13,23 @@ import {
   openPath,
   PANELS,
   panelIsOpen,
+  save,
+  saveAll,
+  step,
   stepDocument,
   togglePanel,
   type PanelId,
 } from "./app";
-import { FindDialog, JumpDialog, LocationDialog, MeasureDialog } from "./dialogs";
+import { askForText, FindDialog, JumpDialog, LocationDialog, MeasureDialog } from "./dialogs";
 import type { Space } from "./space";
+import * as tools from "./tools";
+import { parseLength } from "./units";
 
 export interface Command {
   /** Works only in this kind of editor. */
   editor?: "sch" | "pcb";
+  /** Works only in documents that can be changed, of this kind if one is given. */
+  edits?: true | Kind;
   /** Works without an open document. */
   always?: boolean;
   /** Whether a check mark shows next to it. */
@@ -141,6 +149,60 @@ async function selectLayer(space: Space) {
   await space.select(await api.selectArea(space.place, all, true, [space.currentLayer]));
 }
 
+const rotate = (space: Space, quarters: number) =>
+  tools.transformSelection(space, (around) => ({ type: "turn", quarters, around }));
+
+async function moveBy(space: Space) {
+  if (space.selectedObjects.length === 0) return;
+  const units = space.units.value;
+  const distances = await askForText("Move Selection by X, Y", [
+    { label: "X", text: "0" },
+    { label: "Y", text: "0" },
+  ]);
+  const [x, y] = distances?.map((text) => parseLength(text, units)) ?? [];
+  if (x == null || y == null) return;
+  await tools.transformSelection(space, () => ({ type: "move", by: [x, y] }));
+}
+
+/** Changes the component after asking for texts. */
+async function ask(
+  space: Space,
+  title: string,
+  fields: Parameters<typeof askForText>[1],
+  edit: (texts: string[]) => Edit,
+) {
+  const texts = await askForText(title, fields);
+  if (texts) await change(space, () => edit(texts));
+}
+
+const newComponent = (space: Space) =>
+  ask(space, "New Component", [{ label: "Design Item ID", text: "Component" }], ([name]) => {
+    return { type: "addComponent", name };
+  });
+
+const renameComponent = (space: Space) =>
+  ask(space, "Rename Component", [{ label: "Name", text: space.info.component }], ([name]) => {
+    return { type: "rename", name };
+  });
+
+const duplicateComponent = (space: Space) =>
+  ask(space, "Copy Component", [{ label: "Name", text: `${space.info.component}_1` }], ([name]) => {
+    return { type: "duplicateComponent", name };
+  });
+
+const addParameter = (space: Space) =>
+  ask(
+    space,
+    "Add Parameter",
+    [{ label: "Name" }, { label: "Value", optional: true }],
+    ([name, value]) => ({ type: "addParameter", name, value }),
+  );
+
+const addFootprint = (space: Space) =>
+  ask(space, "Add Footprint", [{ label: "Name" }], ([name]) => ({ type: "addFootprint", name }));
+
+const shape = (kind: ItemKind) => (space: Space) => tools.placeShape(space, kind);
+
 const panels = Object.fromEntries(
   (Object.keys(PANELS) as PanelId[]).map((id): [string, Command] => [
     `panel.${id}`,
@@ -153,6 +215,9 @@ export const commands: Record<string, Command> = {
   "file.open": { always: true, run: () => openFiles(DESIGNS, "Altium designs") },
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
   "file.close": { run: closeActive },
+  "file.save": { edits: true, run: (space) => save(space.place.path) },
+  "file.saveAs": { edits: true, run: (space) => save(space.place.path, true) },
+  "file.saveAll": { always: true, run: saveAll },
   "window.next": { run: () => stepDocument(1) },
   "window.previous": { run: () => stepDocument(-1) },
 
@@ -198,6 +263,67 @@ export const commands: Record<string, Command> = {
   "layer.previousSignal": { editor: "pcb", run: (space) => space.stepLayer(-1, true) },
   "layer.single": { editor: "pcb", run: (space) => space.nextSingleLayer() },
 
+  "view.nextSnap": { editor: "sch", run: (space) => space.nextSnap() },
+
+  "edit.undo": { edits: true, run: () => step(true) },
+  "edit.redo": { edits: true, run: () => step(false) },
+  "edit.cut": { edits: true, run: tools.cutSelection },
+  "edit.copy": { edits: true, run: tools.copySelection },
+  "edit.paste": { edits: true, run: (space) => tools.paste(space) },
+  "edit.clear": { edits: true, run: tools.deleteSelection },
+  "edit.delete": { edits: true, run: tools.deleteEach },
+  "edit.duplicate": { edits: true, run: tools.duplicate },
+  "edit.stamp": { edits: true, run: tools.stamp },
+  "edit.move": { edits: true, run: tools.moveOne },
+  "edit.moveSelection": { edits: true, run: tools.moveSelection },
+  "edit.moveBy": { edits: true, run: moveBy },
+  "edit.rotate": { edits: true, run: (space) => rotate(space, 1) },
+  "edit.rotateBack": { edits: true, run: (space) => rotate(space, 3) },
+  "edit.left": { edits: true, run: (space) => tools.nudge(space, -1, 0) },
+  "edit.right": { edits: true, run: (space) => tools.nudge(space, 1, 0) },
+  "edit.up": { edits: true, run: (space) => tools.nudge(space, 0, 1) },
+  "edit.down": { edits: true, run: (space) => tools.nudge(space, 0, -1) },
+  "edit.farLeft": { edits: true, run: (space) => tools.nudge(space, -10, 0) },
+  "edit.farRight": { edits: true, run: (space) => tools.nudge(space, 10, 0) },
+  "edit.farUp": { edits: true, run: (space) => tools.nudge(space, 0, 10) },
+  "edit.farDown": { edits: true, run: (space) => tools.nudge(space, 0, -10) },
+
+  "place.pin": { edits: "symbolLibrary", run: tools.placePin },
+  "place.text": { edits: "symbolLibrary", run: tools.placeText },
+  "place.line": { edits: "symbolLibrary", run: (space) => tools.placePath(space, "line") },
+  "place.polygon": { edits: "symbolLibrary", run: (space) => tools.placePath(space, "polygon") },
+  "place.bezier": { edits: "symbolLibrary", run: (space) => tools.placePath(space, "bezier") },
+  "place.rectangle": { edits: "symbolLibrary", run: shape("rectangle") },
+  "place.roundRectangle": { edits: "symbolLibrary", run: shape("roundRectangle") },
+  "place.textFrame": { edits: "symbolLibrary", run: shape("textFrame") },
+  "place.arc": { edits: "symbolLibrary", run: shape("arc") },
+  "place.fullCircle": { edits: "symbolLibrary", run: shape("fullCircle") },
+  "place.ellipse": { edits: "symbolLibrary", run: shape("ellipse") },
+  "place.pie": { edits: "symbolLibrary", run: shape("pie") },
+
+  "tools.newComponent": { edits: "symbolLibrary", run: newComponent },
+  "tools.removeComponent": {
+    edits: "symbolLibrary",
+    run: (space) => change(space, () => ({ type: "removeComponent" })),
+  },
+  "tools.rename": { edits: "symbolLibrary", run: renameComponent },
+  "tools.copyComponent": { edits: true, run: (space) => api.copy(space.place, []) },
+  "tools.pasteComponent": {
+    edits: "symbolLibrary",
+    run: (space) => change(space, () => ({ type: "pasteComponent" })),
+  },
+  "tools.duplicateComponent": { edits: "symbolLibrary", run: duplicateComponent },
+  "tools.newPart": {
+    edits: "symbolLibrary",
+    run: (space) => change(space, () => ({ type: "addPart" })),
+  },
+  "tools.removePart": {
+    edits: "symbolLibrary",
+    run: (space) => change(space, () => ({ type: "removePart" })),
+  },
+  "tools.addParameter": { edits: "symbolLibrary", run: addParameter },
+  "tools.addFootprint": { edits: "symbolLibrary", run: addFootprint },
+
   "select.all": { run: (space) => space.selectAll() },
   "select.none": { run: (space) => space.select([]) },
   "select.net": { run: selectNet },
@@ -237,14 +363,16 @@ export function isEnabled(name: string | undefined): boolean {
   if (!command) return false;
   const space = active.value;
   if (command.always) return true;
-  return space !== null && (!command.editor || command.editor === space.editor);
+  if (!space || (command.editor && command.editor !== space.editor)) return false;
+  if (!command.edits) return true;
+  return space.editable && (command.edits === true || command.edits === space.kind);
 }
 
 export function run(name: string) {
   if (!isEnabled(name)) return;
   const command = commands[name];
   // Starting a command ends the one that is waiting for a point, as in Altium.
-  if (!name.startsWith("view.") && !name.startsWith("layer.")) active.value?.cancelPick();
+  if (!/^(view|layer|panel)\./.test(name)) active.value?.stopTool();
   // Commands marked `always` don't use the design space.
   const result = command.run(active.value as Space);
   if (result) attempt(Promise.resolve(result));

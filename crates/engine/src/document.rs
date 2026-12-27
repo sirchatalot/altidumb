@@ -1,13 +1,16 @@
 //! Open files and the pages they show.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use altium_io::Package;
 use scene::Scene;
 use serde::Serialize;
 
 use crate::board;
-use crate::schematic::{Sheet, Symbol};
-use crate::{Error, Result, Section};
+use crate::schematic::{self, Sheet};
+use crate::symbol_library::SymbolLibrary;
+use crate::{Error, Result, Section, properties};
 
 /// The kinds of file with an editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -38,7 +41,7 @@ impl Kind {
 pub struct Document {
     pub path: PathBuf,
     pub kind: Kind,
-    pub pages: Vec<Page>,
+    pub pages: Vec<Arc<Page>>,
     /// Problems met while reading.
     pub warnings: Vec<String>,
 }
@@ -46,6 +49,8 @@ pub struct Document {
 /// Something shown in the design space.
 pub struct Page {
     pub name: String,
+    /// The component's name without its part, in a symbol library.
+    pub component: String,
     pub description: String,
     pub scene: Scene,
     /// What fitting the document shows, relative to the scene's origin.
@@ -76,6 +81,11 @@ pub struct Zone {
 /// Answers questions that need the file's own data.
 pub trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
+
+    /// What the Properties panel shows when nothing is selected.
+    fn page_properties(&self) -> Vec<Section> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -90,6 +100,8 @@ pub struct Object {
     pub net: Option<u32>,
     /// For components, what ties a symbol to its footprint.
     pub unique_id: Option<String>,
+    /// In a library, the position of the object's record.
+    pub record: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
@@ -139,9 +151,8 @@ impl Document {
                 (vec![Sheet::page(&title, document)], diagnostics)
             }
             Kind::SymbolLibrary => {
-                let library = altium::sch::Library::from_bytes(bytes)?;
-                let diagnostics = library.diagnostics.clone();
-                (Symbol::pages(library), diagnostics)
+                let library = SymbolLibrary::read(&Package::open(bytes)?)?;
+                return Ok(Self::from_pages(path, kind, library.pages()));
             }
             Kind::Board => {
                 let document = altium::pcb::Document::from_bytes(bytes)?;
@@ -158,13 +169,16 @@ impl Document {
             Kind::IntegratedLibrary => {
                 let library = altium::IntegratedLibrary::from_bytes(bytes)?;
                 let symbols = library.schematic_libraries.into_iter();
-                let mut pages: Vec<_> = symbols.flat_map(|l| Symbol::pages(l.library)).collect();
+                let mut pages: Vec<_> = symbols
+                    .flat_map(|l| schematic::library_pages(l.library))
+                    .collect();
                 for part in library.footprint_libraries {
                     pages.extend(board::footprint_pages(part.library));
                 }
                 (pages, library.diagnostics)
             }
         };
+        let pages = pages.into_iter().map(Arc::new).collect();
         let warnings = diagnostics.into_iter().map(|d| d.message).collect();
         Ok(Self {
             path: path.to_owned(),
@@ -175,7 +189,33 @@ impl Document {
     }
 }
 
+impl Document {
+    pub fn from_pages(path: &Path, kind: Kind, pages: Vec<Arc<Page>>) -> Self {
+        Self {
+            path: path.to_owned(),
+            kind,
+            pages,
+            warnings: Vec::new(),
+        }
+    }
+}
+
 impl Page {
+    /// What the Properties panel shows when nothing is selected.
+    pub fn own_properties(&self) -> Vec<Section> {
+        self.content.page_properties()
+    }
+
+    /// Properties of the selection: of one object, or what several of one kind have in common.
+    pub fn properties_of(&self, objects: &[u32]) -> Vec<Section> {
+        let mut kinds = objects.iter().filter_map(|&o| Some(self.object(o)?.kind));
+        let first = kinds.next();
+        if first.is_none() || kinds.any(|k| Some(k) != first) {
+            return Vec::new();
+        }
+        properties::combine(objects.iter().map(|&o| self.properties(o)).collect())
+    }
+
     pub fn properties(&self, object: u32) -> Vec<Section> {
         if self.objects.get(object as usize).is_none() {
             return Vec::new();

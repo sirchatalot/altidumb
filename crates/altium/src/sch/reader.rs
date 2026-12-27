@@ -213,75 +213,67 @@ fn storage_matches_component(
 }
 
 fn read_component(cf: &mut CompoundFile, section_key: &str) -> Result<Option<Component>> {
-    if !cf.is_storage(section_key) {
+    if !cf.is_storage(section_key) || !cf.is_stream(format!("{section_key}/Data")) {
         return Ok(None);
     }
-    let Some(data) = cf.try_read_stream(format!("{section_key}/Data"))? else {
-        return Ok(None);
-    };
-
-    let mut component = Component::default();
-
-    let mut pin_frac: Option<Vec<u8>> = None;
-    let mut pin_symbol_line_width: Option<Vec<u8>> = None;
-    let mut pin_text_data: Option<Vec<u8>> = None;
-    let mut pin_propagation_delay: Option<Vec<u8>> = None;
-    let mut additional_streams: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-
-    // Capture auxiliary streams.
-    let known: &[&str] = &["Data", "PinFrac", "PinSymbolLineWidth", "PinTextData", "PinPropagationDelay"];
-    let entries = cf.list_children(section_key)?;
-    for entry in entries {
-        if entry.name.eq_ignore_ascii_case("Data") {
-            continue;
-        }
-        if entry.name.eq_ignore_ascii_case("PinFrac") && entry.is_stream {
-            pin_frac = Some(cf.read_stream(format!("{section_key}/PinFrac"))?);
-            continue;
-        }
-        if entry.name.eq_ignore_ascii_case("PinSymbolLineWidth") && entry.is_stream {
-            pin_symbol_line_width =
-                Some(cf.read_stream(format!("{section_key}/PinSymbolLineWidth"))?);
-            continue;
-        }
-        if entry.name.eq_ignore_ascii_case("PinTextData") && entry.is_stream {
-            pin_text_data = Some(cf.read_stream(format!("{section_key}/PinTextData"))?);
-            continue;
-        }
-        if entry.name.eq_ignore_ascii_case("PinPropagationDelay") && entry.is_stream {
-            pin_propagation_delay = Some(cf.read_stream(format!("{section_key}/{}", entry.name))?);
-            continue;
-        }
-        if known.iter().any(|n| entry.name.eq_ignore_ascii_case(n)) {
-            continue;
-        }
+    let mut streams = BTreeMap::new();
+    for entry in cf.list_children(section_key)? {
         if entry.is_stream {
             let bytes = cf.read_stream(format!("{section_key}/{}", entry.name))?;
-            additional_streams.insert(entry.name, bytes);
+            streams.insert(entry.name, bytes);
         } else {
-            let inner = cf.list_children(format!("{section_key}/{}", entry.name))?;
-            for sub in inner {
+            for sub in cf.list_children(format!("{section_key}/{}", entry.name))? {
                 if sub.is_stream {
-                    let bytes =
-                        cf.read_stream(format!("{section_key}/{}/{}", entry.name, sub.name))?;
-                    additional_streams.insert(format!("{}/{}", entry.name, sub.name), bytes);
+                    let name = format!("{}/{}", entry.name, sub.name);
+                    streams.insert(name.clone(), cf.read_stream(format!("{section_key}/{name}"))?);
                 }
             }
         }
     }
-    component.additional_streams = additional_streams;
+    decode_component(streams, false)
+}
+
+impl Component {
+    /// Decode a library symbol from the streams of its storage, by name. Unlike reading a whole
+    /// library, this sets `source_index` on every primitive to its record's position, with the
+    /// component record at 0.
+    pub fn from_streams(streams: BTreeMap<String, Vec<u8>>) -> Result<Option<Self>> {
+        decode_component(streams, true)
+    }
+}
+
+fn decode_component(
+    mut streams: BTreeMap<String, Vec<u8>>,
+    indexed: bool,
+) -> Result<Option<Component>> {
+    let mut take = |name: &str| {
+        let key = streams.keys().find(|k| k.eq_ignore_ascii_case(name))?.clone();
+        streams.remove(&key)
+    };
+    let Some(data) = take("Data") else {
+        return Ok(None);
+    };
+    let pin_frac = take("PinFrac");
+    let pin_symbol_line_width = take("PinSymbolLineWidth");
+    let pin_text_data = take("PinTextData");
+    let pin_propagation_delay = take("PinPropagationDelay");
+    let mut component = Component::default();
+    component.additional_streams = streams;
+
 
     // Read every record from Data.
     let mut br = BinaryReader::new(Cursor::new(data))?;
     let mut is_first = true;
     let mut current_implementation_owner: Option<usize> = None;
+    let mut position = 0;
 
     while br.has_more()? {
         let (flag, body) = br.read_block_with_flags()?;
+        position += 1;
         if body.is_empty() {
             continue;
         }
-        let params = if flag == 0x01 {
+        let mut params = if flag == 0x01 {
             // Binary pin record.
             match decode_binary_pin(&body)? {
                 Some(p) => p,
@@ -293,6 +285,9 @@ fn read_component(cf: &mut CompoundFile, section_key: &str) -> Result<Option<Com
         } else {
             decode_param_body(&body)
         };
+        if indexed {
+            params.insert("__SOURCEINDEX", position.to_string());
+        }
 
         let record = params.get_i32("RECORD");
 

@@ -77,7 +77,7 @@ fn document_pins_are_text_records_with_inline_customisation() {
     p.name_custom_font_id = 2;
     p.name_custom_color = 255;
     p.name_position_mode = 1;
-    p.name_custom_position_margin = 5;
+    p.name_custom_position_margin = 500_000;
     p.name_custom_position_rotation_relative = true;
     p.designator_font_mode = 1;
     p.designator_custom_font_id = 3;
@@ -115,7 +115,7 @@ fn document_pins_are_text_records_with_inline_customisation() {
     assert_eq!(q.name_custom_font_id, 2);
     assert_eq!(q.name_custom_color, 255);
     assert_eq!(q.name_position_mode, 1);
-    assert_eq!(q.name_custom_position_margin, 5);
+    assert_eq!(q.name_custom_position_margin, 500_000);
     assert!(q.name_custom_position_rotation_relative);
     assert_eq!(q.name_custom_position_rotation_anchor, 0);
     assert_eq!(q.designator_font_mode, 1);

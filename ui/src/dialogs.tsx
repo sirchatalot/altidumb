@@ -13,10 +13,12 @@ interface DialogProps {
   /** What Enter and OK do. Without it there is only a button to close. */
   accept?: () => void;
   onClose?: () => void;
+  /** The main button's name, and any others before Cancel. */
+  buttons?: [string, ...ReactNode[]];
   children: ReactNode;
 }
 
-function Dialog({ title, accept, onClose = close, children }: DialogProps) {
+function Dialog({ title, accept, onClose = close, buttons = ["OK"], children }: DialogProps) {
   const element = useRef<HTMLDialogElement>(null);
   useEffect(() => element.current!.showModal(), []);
   const submit = (event: FormEvent) => {
@@ -31,8 +33,9 @@ function Dialog({ title, accept, onClose = close, children }: DialogProps) {
         {children}
         <footer>
           <button type="submit" className="main">
-            OK
+            {buttons[0]}
           </button>
+          {buttons.slice(1)}
           {accept && (
             <button type="button" onClick={onClose}>
               Cancel
@@ -41,6 +44,67 @@ function Dialog({ title, accept, onClose = close, children }: DialogProps) {
         </footer>
       </form>
     </dialog>
+  );
+}
+
+/** Asks whether to save changes. */
+export function askToSave(name: string): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    const answer = (value: boolean | null) => {
+      close();
+      resolve(value);
+    };
+    dialog.value = (
+      <Dialog
+        title="Save Changes"
+        accept={() => answer(true)}
+        onClose={() => answer(null)}
+        buttons={["Yes", <button key="no" type="button" onClick={() => answer(false)}>No</button>]}
+      >
+        <p>Save changes to {name}?</p>
+      </Dialog>
+    );
+  });
+}
+
+/** Asks for one or more texts. Gives null if the user cancels. */
+export function askForText(
+  title: string,
+  fields: { label: string; text?: string; optional?: boolean }[],
+): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    const answer = (value: string[] | null) => {
+      close();
+      resolve(value);
+    };
+    dialog.value = <TextDialog title={title} fields={fields} answer={answer} />;
+  });
+}
+
+function TextDialog(props: {
+  title: string;
+  fields: { label: string; text?: string; optional?: boolean }[];
+  answer: (texts: string[] | null) => void;
+}) {
+  const { title, fields, answer } = props;
+  const [texts, setTexts] = useState(() => fields.map((f) => f.text ?? ""));
+  const accept = () => {
+    if (texts.every((text, i) => fields[i].optional || text.trim() !== "")) answer(texts);
+  };
+  return (
+    <Dialog title={title} accept={accept} onClose={() => answer(null)}>
+      {fields.map(({ label }, index) => (
+        <label key={label}>
+          {label}
+          <input
+            autoFocus={index === 0}
+            value={texts[index]}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => setTexts(texts.with(index, event.target.value))}
+          />
+        </label>
+      ))}
+    </Dialog>
   );
 }
 

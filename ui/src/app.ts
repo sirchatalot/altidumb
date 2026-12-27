@@ -1,8 +1,17 @@
 // What is open, and what can be done with it as a whole.
 
 import type { DockviewApi } from "dockview-react";
+import { save as askWhere } from "@tauri-apps/plugin-dialog";
 import type { ReactNode } from "react";
-import { api, type DocumentInfo, type Kind, type Place, type Project } from "./api";
+import {
+  api,
+  type Changed,
+  type DocumentInfo,
+  type Edit,
+  type Kind,
+  type Place,
+  type Project,
+} from "./api";
 import { Signal } from "./signal";
 import { Space } from "./space";
 
@@ -67,11 +76,11 @@ export function attempt(work: Promise<unknown>, source = "Altidumb") {
 }
 
 /** The design space for a page, which is kept until its document is closed. */
-export function spaceFor(place: Place, kind: Kind): Promise<Space> {
+export function spaceFor(place: Place, info: DocumentInfo): Promise<Space> {
   const key = `${place.path}\n${place.page}`;
   let space = spaces.get(key);
   if (!space) {
-    space = Space.open(place, kind);
+    space = Space.open(place, info.kind, info.state !== null);
     spaces.set(key, space);
     space.catch(() => spaces.delete(key));
   }
@@ -117,11 +126,13 @@ async function openDocument(path: string): Promise<OpenDocument> {
   layout?.addPanel({
     id: path,
     component: "document",
-    title: document.name,
+    title: titleOf(document),
     params: { path },
     position: { referenceGroup: documentGroup() },
   });
   if (info.kind !== "schematic" && info.kind !== "board") showPanel("library");
+  // The tab can't tell, if a panel came to the front before the page was read.
+  if (info.pages.length > 0) active.value = await spaceFor({ path, page: 0 }, info);
   return document;
 }
 
@@ -132,17 +143,24 @@ function documentGroup() {
   return group ?? layout!.addGroup({ id: "documents", direction: "right" }).id;
 }
 
-/** Called when the user closes a document's tab. */
+/** Drops the design spaces of a document, so that they are read again. */
+function forget(path: string, except?: string) {
+  for (const key of [...spaces.keys()]) {
+    if (key.startsWith(`${path}\n`) && key !== except) spaces.delete(key);
+  }
+}
+
+/** Called when a document's tab has closed. */
 export function closed(path: string) {
   documents.value = documents.value.filter((d) => d.path !== path);
-  for (const key of [...spaces.keys()]) if (key.startsWith(`${path}\n`)) spaces.delete(key);
+  forget(path);
   if (active.value?.place.path === path) active.value = null;
   void api.closeDocument(path);
 }
 
 export function closeActive() {
   const path = active.value?.place.path;
-  if (path) layout?.getPanel(path)?.api.close();
+  return path ? close(path) : undefined;
 }
 
 export function stepDocument(step: 1 | -1) {
@@ -153,11 +171,133 @@ export function stepDocument(step: 1 | -1) {
   }
 }
 
+// Changing documents.
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Runs changes one after another, because each one can give objects new numbers. */
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const result = queue.then(work);
+  queue = result.catch(() => {});
+  return result;
+}
+
+/**
+ * Makes a change to a page. `edit` is asked for it once earlier changes are done. What changed is
+ * selected, unless `select` is false.
+ */
+export function change(space: Space, edit: () => Edit | null, select = true): Promise<void> {
+  return inTurn(async () => {
+    const wanted = edit();
+    if (!wanted) return;
+    const changed = await api.edit(space.place, wanted);
+    await showChange(select ? changed : { ...changed, objects: [] });
+  });
+}
+
+/** Shows or hides the designator and comment of a library's symbols. */
+export function showTexts(space: Space, shown: boolean): Promise<void> {
+  return inTurn(async () => showChange(await api.showTexts(space.place, shown)));
+}
+
+/** Takes back the last change of the active document, or makes it again. */
+export function step(back: boolean): Promise<void> {
+  return inTurn(async () => {
+    const path = active.value?.place.path;
+    const changed = path ? await api.step(path, back) : null;
+    if (changed) await showChange(changed);
+  });
+}
+
+/** A star marks changes that aren't saved. */
+const titleOf = ({ name, info }: OpenDocument) => (info.state?.modified ? `${name} *` : name);
+
+function update(info: DocumentInfo): OpenDocument | undefined {
+  documents.value = documents.value.map((d) => (d.path === info.path ? { ...d, info } : d));
+  const document = documents.value.find((d) => d.path === info.path);
+  if (document) {
+    layout?.getPanel(info.path)?.api.setTitle(titleOf(document));
+  }
+  return document;
+}
+
+async function showChange({ document: info, page, objects }: Changed) {
+  const before = documents.value.find((d) => d.path === info.path);
+  const names = (d?: DocumentInfo) => d?.pages.map((p) => p.name).join("\n");
+  // Pages have other numbers now if components came or went.
+  if (names(before?.info) !== names(info)) forget(info.path);
+  const document = update(info);
+  if (!document) return;
+  const space = await spaceFor({ path: info.path, page }, info);
+  // Other pages can look different too, but only this one is on screen.
+  forget(info.path, `${info.path}\n${page}`);
+  await space.reload(objects);
+  document.page.value = page;
+  if (active.value?.place.path === info.path) active.value = space;
+}
+
+/** Saves a document, asking where if it has to. Returns whether it was saved. */
+export async function save(path: string, elsewhere = false): Promise<boolean> {
+  const document = documents.value.find((d) => d.path === path);
+  if (!document?.info.state) return false;
+  if (!elsewhere) {
+    update(await inTurn(() => api.save(path, null)));
+    return true;
+  }
+  const extension = path.split(".").pop() ?? "";
+  const to = await askWhere({
+    defaultPath: path,
+    filters: [{ name: "Altium library", extensions: [extension] }],
+  });
+  if (!to) return false;
+  const info = await inTurn(() => api.save(path, to));
+  if (info.path === path) {
+    update(info);
+    return true;
+  }
+  // Tabs are known by their paths, so the document gets a new one.
+  const page = document.page.value;
+  layout?.getPanel(path)?.api.close();
+  (await openDocument(info.path)).page.value = page;
+  return true;
+}
+
+export async function saveAll() {
+  for (const { path, info } of documents.value) if (info.state?.modified) await save(path);
+}
+
+/** Closes a document's tab, after asking about changes. Returns false if the user cancels. */
+export async function close(path: string): Promise<boolean> {
+  const document = documents.value.find((d) => d.path === path);
+  if (document?.info.state?.modified) {
+    layout?.getPanel(path)?.api.setActive();
+    const answer = await askToSave(document.name);
+    if (answer === null) return false;
+    if (answer && !(await save(path))) return false;
+  }
+  layout?.getPanel(path)?.api.close();
+  return true;
+}
+
+/** Asks about every changed document, before the window closes. */
+export async function closeAll(): Promise<boolean> {
+  for (const { path, info } of documents.value) {
+    if (info.state?.modified && !(await close(path))) return false;
+  }
+  return true;
+}
+
+/** Asks whether to save. Set by the dialogs, which need this file themselves. */
+let askToSave: (name: string) => Promise<boolean | null> = async () => null;
+export function setAskToSave(ask: typeof askToSave) {
+  askToSave = ask;
+}
+
 /** Shows a page, and selects and zooms to some objects on it. */
 export async function goTo(place: Place, objects: number[] = [], highlight?: string) {
   const document = await openDocument(place.path);
   document.page.value = place.page;
-  const space = await spaceFor(place, document.info.kind);
+  const space = await spaceFor(place, document.info);
   active.value = space;
   if (objects.length === 0) return;
   if (highlight) {

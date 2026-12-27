@@ -8,6 +8,8 @@ const STATE_WIDTH = 2048;
 
 export const SELECTED = 1;
 export const HIGHLIGHTED = 2;
+/** Not drawn, because it is being moved. */
+export const HIDDEN = 16;
 
 const SHAPE_VERTEX = `#version 300 es
 layout(location = 0) in vec2 a; // center of a box, or first point of a triangle
@@ -64,6 +66,7 @@ uniform int tint;        // 0: own color, 1: gray, 2: one dark color
 uniform bool whiten;     // whether selected objects turn white
 out vec4 result;
 void main() {
+  if ((state & ${HIDDEN}u) != 0u) discard;
   float alpha = shade.a * opacity;
   if (box.x > 0.0) {
     vec2 q = abs(local) - box.xy + box.z;
@@ -257,10 +260,14 @@ export class Renderer {
     this.onLoad();
   }
 
-  /** Sets which objects are selected and highlighted. */
-  setStates(selected: readonly number[], highlighted: readonly number[]) {
+  /** Sets which objects are selected, highlighted and hidden. */
+  setStates(
+    selected: readonly number[],
+    highlighted: readonly number[],
+    hidden: readonly number[] = [],
+  ) {
     const last = (list: readonly number[]) => list.reduce((a, b) => Math.max(a, b), 0);
-    const size = Math.max(last(selected), last(highlighted)) + 1;
+    const size = Math.max(last(selected), last(highlighted), last(hidden)) + 1;
     const rows = Math.ceil(size / STATE_WIDTH);
     if (this.stateData.length < rows * STATE_WIDTH) {
       this.stateData = new Uint8Array(rows * STATE_WIDTH);
@@ -269,6 +276,7 @@ export class Renderer {
     }
     for (const object of selected) this.stateData[object] |= SELECTED;
     for (const object of highlighted) this.stateData[object] |= HIGHLIGHTED;
+    for (const object of hidden) this.stateData[object] |= HIDDEN;
     this.uploadStates();
   }
 
@@ -281,8 +289,8 @@ export class Renderer {
     gl.texImage2D(TEXTURE_2D, 0, R8UI, STATE_WIDTH, rows, 0, RED_INTEGER, UNSIGNED_BYTE, this.stateData);
   }
 
-  /** Sets lines drawn on top of everything. */
-  setOverlay(shapes: ArrayBuffer) {
+  /** Sets shapes drawn on top of everything. */
+  setOverlay(shapes: Uint8Array) {
     const { gl, overlay } = this;
     overlay.count = shapes.byteLength / SHAPE_BYTES;
     gl.bindBuffer(gl.ARRAY_BUFFER, overlay.buffer);
@@ -468,13 +476,55 @@ export class Lines {
     return this;
   }
 
-  pack(): ArrayBuffer {
-    const data = new DataView(new ArrayBuffer(this.shapes.length * SHAPE_BYTES));
+  /** Packs the lines, after `under`, which is drawn below them. */
+  pack(under?: Uint8Array): Uint8Array {
+    const start = under?.length ?? 0;
+    const bytes = new Uint8Array(start + this.shapes.length * SHAPE_BYTES);
+    if (under) bytes.set(under);
+    const data = new DataView(bytes.buffer, start);
     this.shapes.forEach(({ values, color }, i) => {
       values.forEach((v, j) => data.setFloat32(i * SHAPE_BYTES + j * 4, v, true));
       color.forEach((v, j) => data.setUint8(i * SHAPE_BYTES + 28 + j, v));
       data.setUint32(i * SHAPE_BYTES + 32, 0xffffffff, true);
     });
-    return data.buffer;
+    return bytes;
+  }
+}
+
+/** The shapes of a packed scene, for drawing them somewhere else. */
+export class Ghost {
+  private shapes: Uint8Array;
+
+  constructor(scene: ArrayBuffer) {
+    const data = new DataView(scene);
+    const parts: Uint8Array[] = [];
+    let at = 4;
+    for (let layers = data.getUint32(0, true); layers > 0; layers--) {
+      const length = data.getUint32(at + 4, true) * SHAPE_BYTES;
+      parts.push(new Uint8Array(scene, at + 8, length));
+      at += 8 + length;
+    }
+    this.shapes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    parts.reduce((to, part) => (this.shapes.set(part, to), to + part.length), 0);
+    // They aren't objects of the page.
+    const all = new DataView(this.shapes.buffer);
+    for (let i = 0; i < all.byteLength; i += SHAPE_BYTES) all.setUint32(i + 32, 0xffffffff, true);
+  }
+
+  /** The shapes, moved by a distance. */
+  at(dx: number, dy: number): Uint8Array {
+    const bytes = this.shapes.slice();
+    const data = new DataView(bytes.buffer);
+    const move = (at: number, by: number) =>
+      data.setFloat32(at, data.getFloat32(at, true) + by, true);
+    for (let i = 0; i < bytes.length; i += SHAPE_BYTES) {
+      // Boxes have one position. Triangles have three, and a negative seventh number.
+      const points = data.getFloat32(i + 24, true) < 0 ? 3 : 1;
+      for (let point = 0; point < points; point++) {
+        move(i + point * 8, dx);
+        move(i + point * 8 + 4, dy);
+      }
+    }
+    return bytes;
   }
 }

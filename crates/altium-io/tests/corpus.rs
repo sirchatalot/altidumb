@@ -152,9 +152,7 @@ fn one_edit_changes_one_field() {
         // A longer value, so that everything after it in the stream moves.
         params.set(&key, &format!("{old} edited \u{b5}\u{3a9}"));
         records.items[index].set_params(&params);
-        package
-            .set_stream(&stream, records.to_bytes())
-            .map_err(|e| e.to_string())?;
+        package.put(&stream, Some(records.to_bytes()));
         let saved = package.save().map_err(|e| e.to_string())?;
 
         let after = Contents::read(saved.clone()).map_err(|e| e.to_string())?;
