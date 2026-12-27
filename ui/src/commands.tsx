@@ -39,7 +39,7 @@ export interface Command {
   /** Works only in this kind of editor. */
   editor?: "sch" | "pcb";
   /** Works only in documents that can be changed, of this kind if one is given. */
-  edits?: true | "library" | "drawing" | Kind;
+  edits?: true | "library" | "drawing" | "copper" | Kind;
   /** Works without an open document. */
   always?: boolean;
   /** Whether a check mark shows next to it. */
@@ -271,6 +271,7 @@ export const commands: Record<string, Command> = {
   ...panels,
   "file.open": { always: true, run: () => openFiles(DESIGNS, "Altium designs") },
   "file.newSheet": { always: true, run: () => newDocument("schematic") },
+  "file.newBoard": { always: true, run: () => newDocument("board") },
   "file.newSymbols": { always: true, run: () => newDocument("symbolLibrary") },
   "file.newFootprints": { always: true, run: () => newDocument("footprintLibrary") },
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
@@ -389,13 +390,13 @@ export const commands: Record<string, Command> = {
       dialog.value = <PartDialog space={space} />;
     },
   },
-  "place.pad": { edits: "footprintLibrary", run: tools.placePad },
-  "place.via": { edits: "footprintLibrary", run: tools.placeVia },
-  "place.string": { edits: "footprintLibrary", run: tools.placeString },
-  "place.track": { edits: "footprintLibrary", run: tools.placeTracks },
-  "place.fill": { edits: "footprintLibrary", run: shape("fill") },
+  "place.pad": { edits: "copper", run: tools.placePad },
+  "place.via": { edits: "copper", run: tools.placeVia },
+  "place.string": { edits: "copper", run: tools.placeString },
+  "place.track": { edits: "copper", run: tools.placeTracks },
+  "place.fill": { edits: "copper", run: shape("fill") },
   "place.region": {
-    edits: "footprintLibrary",
+    edits: "copper",
     run: (space) => tools.placePath(space, "region"),
   },
   "edit.referencePin": {
@@ -492,7 +493,8 @@ export function isEnabled(name: string | undefined): boolean {
     (edits === true ||
       edits === space.kind ||
       (edits === "library" && library) ||
-      (edits === "drawing" && drawing))
+      (edits === "drawing" && drawing) ||
+      (edits === "copper" && space.editor === "pcb"))
   );
 }
 

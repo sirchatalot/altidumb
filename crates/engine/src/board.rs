@@ -938,40 +938,22 @@ impl Builder {
         drawn.retain(|_, shapes| !shapes.is_empty());
         let described = info.describe(drawn.keys().copied());
 
-        // Moving the middle to (0, 0) keeps the numbers small.
-        let everything = drawn
-            .values()
-            .flatten()
-            .map(Shape::bounds)
-            .reduce(scene::join);
-        let everything = everything.unwrap_or([-500.0, -500.0, 500.0, 500.0]);
-        let origin = [0, 1].map(|i| match self.footprint {
-            // Small already, and it shouldn't move while the footprint changes.
-            Some(_) => 0.0,
-            None => f64::from((everything[i] + everything[i + 2]) / 2.0).round(),
-        });
-        let shift = origin.map(|v| -v as f32);
         let layers = described.iter().map(|layer| {
-            let mut shapes = drawn.remove(&layer.id).unwrap_or_default();
-            shapes.iter_mut().for_each(|s| s.shift(shift));
+            let shapes = drawn.remove(&layer.id).unwrap_or_default();
             scene::Layer {
                 id: layer.id,
                 shapes,
             }
         });
         let scene = Scene {
-            origin,
+            // Positions stay the same while the board changes.
+            origin: [0.0; 2],
             layers: layers.collect(),
             pictures: Vec::new(),
         };
 
         let area = if self.outline.len() >= 3 {
-            let shape = |p: &Point| [p[0] + shift[0], p[1] + shift[1]];
-            let points = self
-                .outline
-                .iter()
-                .map(shape)
-                .map(|p| [p[0], p[1], p[0], p[1]]);
+            let points = self.outline.iter().map(|p| [p[0], p[1], p[0], p[1]]);
             points.reduce(scene::join)
         } else {
             scene.bounds()

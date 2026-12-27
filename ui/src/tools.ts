@@ -142,7 +142,11 @@ interface Floating {
   /** Where the pointer holds the objects. */
   from: () => Point;
   /** The change to make, given how the objects were turned and moved. */
-  edit: (motions: Motion[]) => Edit;
+  edit: (motions: Motion[], side: boolean) => Edit;
+  /** Whether L takes the objects to the other side of the board. */
+  sides?: boolean;
+  /** Whether the objects can't be mirrored, as components on a board. */
+  solid?: boolean;
   hide?: readonly number[];
   /** For new objects, their kind. */
   kind?: ItemKind;
@@ -156,15 +160,16 @@ interface Floating {
 type Turn = (around: Point) => Motion;
 
 /** Lets objects follow the pointer until the user clicks. Gives null if they cancel. */
-async function float(space: Space, options: Floating): Promise<Motion[] | null> {
+async function float(space: Space, options: Floating): Promise<Edit | null> {
   const { prompt, edit, kind, hide } = options;
   const turns = options.turns ?? [];
   const motions = () => turns.map((turn) => turn(options.from()));
   let shapes: Ghost | null = null;
   let latest = 0;
+  let side = false;
   const load = async () => {
     const mine = ++latest;
-    const scene = await api.preview(space.place, edit(motions()));
+    const scene = await api.preview(space.place, edit(motions(), side));
     if (mine !== latest) return;
     shapes = new Ghost(scene);
     space.redraw();
@@ -176,9 +181,17 @@ async function float(space: Space, options: Floating): Promise<Motion[] | null> 
   const keys: Record<string, () => void> = {
     Space: () => turn((around) => ({ type: "turn", quarters: 1, around })),
     "Shift+Space": () => turn((around) => ({ type: "turn", quarters: 3, around })),
-    X: () => turn((around) => ({ type: "flipX", around })),
-    Y: () => turn((around) => ({ type: "flipY", around })),
   };
+  if (!options.solid) {
+    keys.X = () => turn((around) => ({ type: "flipX", around }));
+    keys.Y = () => turn((around) => ({ type: "flipY", around }));
+  }
+  if (options.sides) {
+    keys.L = () => {
+      side = !side;
+      turn((around) => ({ type: "flipX", around }));
+    };
+  }
   if (kind) {
     keys.Tab = () => {
       showPanel("properties");
@@ -196,7 +209,9 @@ async function float(space: Space, options: Floating): Promise<Motion[] | null> 
   latest = -1;
   if (!at) return null;
   const by: Point = [at[0] - options.from()[0], at[1] - options.from()[1]];
-  return by[0] === 0 && by[1] === 0 ? motions() : [...motions(), { type: "move", by }];
+  const all = motions();
+  if (by[0] !== 0 || by[1] !== 0) all.push({ type: "move", by });
+  return edit(all, side);
 }
 
 const textOf = (value: Value | undefined) => (value?.type === "text" ? value.value : "");
@@ -217,9 +232,8 @@ export async function placePin(space: Space) {
   const turns: Turn[] = [];
   while (going()) {
     const edit = (motions: Motion[]) => placing(space, "pin", [[0, 0]], motions);
-    const motions = await float(space, { prompt: "Place Pin", from, edit, kind: "pin", turns });
-    if (!motions) break;
-    const placed = edit(motions);
+    const placed = await float(space, { prompt: "Place Pin", from, edit, kind: "pin", turns });
+    if (!placed) break;
     for (const key of ["Designator", "Name"]) {
       fields.set(key, { type: "text", value: increment(textOf(fields.get(key))) });
     }
@@ -237,13 +251,22 @@ async function placeSingle(space: Space, kind: ItemKind, next: () => void = () =
     const from = (): Point => [0, 0];
     const prompt = `Place ${NAMES[kind]}`;
     const electrical = ELECTRICAL.has(kind);
-    const motions = await float(space, { prompt, from, edit, kind, turns, electrical });
-    if (!motions) break;
-    const placed = edit(motions);
+    const placed = await float(space, { prompt, from, edit, kind, turns, electrical });
+    if (!placed) break;
+    if (space.kind === "board" && (kind === "via" || kind === "pad")) await joinNet(space, placed);
     next();
     await change(space, () => placed, false);
   }
   if (going()) space.stopTool();
+}
+
+/** Puts a via or pad on the net of what it was placed on, unless the user chose one. */
+async function joinNet(space: Space, placed: Edit) {
+  if (placed.type !== "place" || placed.item.fields?.some(([key]) => key === "Net")) return;
+  const move = placed.item.motions?.at(-1);
+  const net = await netAt(space, move?.type === "move" ? move.by : [0, 0]);
+  const fields = (placed.item.fields ??= []);
+  if (net) fields.push(["Net", { type: "text", value: net }]);
 }
 
 export const placeText = (space: Space) => placeSingle(space, "text");
@@ -292,12 +315,23 @@ export async function placePart(space: Space, place: Place, parts: number) {
     const now = part;
     const edit = (motions: Motion[]): Edit => ({ type: "placePart", part: now, motions });
     const prompt = parts > 1 ? `Place Part ${now} of ${parts}` : "Place Part";
-    const motions = await float(space, { prompt, from: () => [0, 0], edit, turns });
-    if (!motions) break;
-    await change(space, () => edit(motions), false);
+    const placed = await float(space, { prompt, from: () => [0, 0], edit, turns });
+    if (!placed) break;
+    await change(space, () => placed, false);
     part = (part % parts) + 1;
   }
   if (going()) space.stopTool();
+}
+
+const netAt = async (space: Space, at: Point) =>
+  (await space.hit(at)).find((o) => o.net)?.net ?? null;
+
+/** Puts the next objects of a kind on the net of what is at a point, as Altium does. */
+async function takeNet(space: Space, kind: ItemKind, at: Point) {
+  const net = await netAt(space, at);
+  const fields = fieldsOf(space, kind);
+  if (net) fields.set("Net", { type: "text", value: net });
+  else fields.delete("Net");
 }
 
 /** Places a track with each click, starting where the last one ended. */
@@ -323,6 +357,7 @@ export async function placeTracks(space: Space) {
         },
       });
       if (!at) break;
+      if (!from && space.kind === "board") await takeNet(space, "track", at);
       for (const points of joined(path(at))) {
         if (distance(...points) === 0) continue;
         const placed = placing(space, "track", points);
@@ -466,14 +501,19 @@ export async function moveObjects(
   if (!same || space.selectedObjects.length !== wanted.length) attempt(space.select(wanted));
   if (keepWires && space.kind === "schematic") return dragObjects(space, wanted, at);
   const from = space.snapped(at);
-  const edit = (motions: Motion[]): Edit => ({ type: "transform", objects: wanted, motions });
-  const motions = await float(space, {
-    prompt: "Move: Space rotates, X and Y flip",
+  const board = space.kind === "board";
+  // On a board, what belongs to a component moves with all of it.
+  const hide = board ? await api.followers(space.place, wanted) : wanted;
+  const { objects: chosen } = await api.describe(space.place, wanted);
+  const moved = await float(space, {
+    prompt: board ? "Move: Space rotates, L flips to the other side" : "Move: Space rotates, X and Y flip",
     from: () => from,
-    edit,
-    hide: wanted,
+    edit: (motions, side) => ({ type: "transform", objects: wanted, motions, side }),
+    hide,
+    sides: board,
+    solid: board && chosen.some((o) => o.kind === "Component" || o.owner !== null),
   });
-  if (motions && motions.length > 0) await change(space, () => edit(motions));
+  if (moved?.type === "transform" && moved.motions.length > 0) await change(space, () => moved);
 }
 
 /** Moves parts while their wires stay attached, which changes shape with every step. */
@@ -626,9 +666,9 @@ export async function paste(space: Space, again = false) {
   const going = space.startTool();
   while (going()) {
     const edit = (motions: Motion[]): Edit => ({ type: "paste", motions });
-    const motions = await float(space, { prompt: "Paste", from: () => held, edit });
-    if (!motions) break;
-    await change(space, () => edit(motions));
+    const pasted = await float(space, { prompt: "Paste", from: () => held, edit });
+    if (!pasted) break;
+    await change(space, () => pasted);
     if (!again) break;
   }
 }

@@ -743,7 +743,8 @@ export class Space {
     return (await this.hit(at))[0]?.object ?? null;
   }
 
-  private hit(at: Point): Promise<Summary[]> {
+  /** The objects at a point, with the one a click selects first. */
+  hit(at: Point): Promise<Summary[]> {
     const reach = (REACH * devicePixelRatio) / this.view.scale;
     return api.hit(this.place, at, reach, this.clickable());
   }

@@ -170,7 +170,14 @@ export interface NewItem {
 /** A change to a page: see crates/engine/src/edit.rs. */
 export type Edit =
   | { type: "set"; objects: number[]; record: number | null; key: string; value: Value }
-  | { type: "transform"; objects: number[]; motions: Motion[]; keep?: boolean }
+  | {
+      type: "transform";
+      objects: number[];
+      motions: Motion[];
+      keep?: boolean;
+      /** Whether it goes to the other side of the board. */
+      side?: boolean;
+    }
   | { type: "annotate"; designators: [number, string][] }
   | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }

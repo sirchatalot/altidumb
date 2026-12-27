@@ -19,7 +19,7 @@ const file = menu(
     "&New",
     item("&Project..."),
     item("&Schematic", "file.newSheet"),
-    item("P&CB"),
+    item("P&CB", "file.newBoard"),
     menu(
       "&Library",
       item("Schematic &Library", "file.newSymbols"),
