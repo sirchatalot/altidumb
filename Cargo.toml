@@ -1,17 +1,19 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-rust-version = "1.88"
+rust-version = "1.101"
 repository = "https://github.com/korbin/altiumrs"
 
 [workspace.dependencies]
 altium = { path = "crates/altium" }
 altium-derive = { path = "crates/altium-derive" }
+altium-io = { path = "crates/altium-io" }
+scene = { path = "crates/scene" }
 
 # Used by the altium crates
 base64 = "0.22"
@@ -44,6 +46,3 @@ debug = "line-tables-only"
 opt-level = 2
 [profile.dev.package.cfb]
 opt-level = 2
-
-[profile.release]
-lto = "thin"

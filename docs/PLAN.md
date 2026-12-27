@@ -4,7 +4,7 @@ Altidumb is an open source schematic and PCB editor that works directly on Altiu
 Designer files and behaves like Altium Designer. Rust and Tauri, macOS first, Linux and
 Windows later.
 
-Status: draft, 2026-12-27. No code written yet.
+Status: milestone 0 done, 2026-12-27. Next is milestone 1, the viewer.
 
 ## Ground rules
 
@@ -45,28 +45,20 @@ list what is still unknown (some pad fields and a number of PCB storages, for ex
 
 | Project | Licence | Use |
 |---|---|---|
-| [altiumrs](https://github.com/korbin/altiumrs) (Rust) | MIT or Apache-2.0 | **Starting point for file I/O.** Reads and writes all the formats above except `.PrjPcb` |
+| [altiumrs](https://github.com/korbin/altiumrs) (Rust) | MIT or Apache-2.0 | **Decodes files for us,** all the formats above except `.PrjPcb`. Not used for saving (see milestone 0) |
 | [AltiumSharp](https://github.com/issus/AltiumSharp) (C#) | MIT | Second opinion on the formats, and sample files |
 | [python-altium](https://github.com/vadmium/python-altium) | WTFPL | Schematic format notes |
 | KiCad (C++) | GPL-3.0-or-later | **No code used, and its source is not a reference.** It may be run as a separate program to check that it can read our files |
 | [altium-cli](https://github.com/akiselev/altium-cli) (Rust) | Unclear: README says Apache-2.0, its published crate says GPL-3.0 | **Avoid.** Its README says it is built on reverse-engineered Delphi and C# code |
 | [Signex](https://github.com/alplabai/signex) (Rust) | FSL (source-available) | Closest similar project. It converts Altium files one way into its own format; we differ by editing them in place |
 
-From reading its source, altiumrs keeps the original bytes of PCB records, patches only
-the fields that changed, and carries unrecognised streams through. That is the approach
-we need. Two cautions:
-
-- Its round-trip tests skip themselves when sample files are missing, and the repository
-  doesn't include any. We have to prove its fidelity ourselves.
-- It has one maintainer and little use. We will copy it into this repository as a fork,
-  not depend on it, and send fixes back.
+altiumrs has one maintainer and little use, so we keep a copy in this repository instead of
+depending on it, and offer fixes back.
 
 ### This Mac
 
-- The Rust toolchain is half-installed (`missing manifest`) and must be reinstalled.
-  Ask the owner before touching it.
 - 8 GB of memory: keep the number of crates small and debug info light.
-- No Altium files were found on it, so test files have to come from elsewhere.
+- No Altium files were found on it, so `scripts/fetch-corpus.sh` downloads samples.
 
 ## Architecture
 
@@ -81,6 +73,8 @@ ui/  (TypeScript, React, dockview)       src-tauri/ + crates/  (Rust)
 +-------------------------------+        | altium-io  file read and write   |
                                          +----------------------------------+
 ```
+
+`scene` and `altium-io` exist now. `engine` starts with the viewer.
 
 **One copy of the design, in Rust.** The interface sends commands and pointer events, and
 gets back drawing data and panel contents. This keeps editing logic testable without a
@@ -102,6 +96,9 @@ under a transparent webview, is faster on paper but fragile across platforms.
 
 ### Saving safely
 
+- The original file stays in memory, split into raw records. An edit changes named fields of
+  one record; everything else keeps its original bytes, including what we don't understand.
+- Only changed streams are written, into a copy of the original container.
 - Opening and saving without edits must reproduce every stream exactly.
 - Editing one object may change only that object's records and known dependents.
 - Data derived from an edited object (poured copper, for example) is recalculated or
@@ -144,7 +141,7 @@ Each one ends with something usable and a check that decides whether it is done.
 
 ### 0. Foundations
 
-- Repair the Rust toolchain (with the owner's go-ahead); create the workspace and an empty Tauri window.
+- Create the workspace and an empty Tauri window.
 - Bring in altiumrs. Collect test files: AltiumSharp's MIT-licensed samples, plus a script
   that fetches pinned open hardware projects without committing them.
 - Build the fidelity test: open, save, compare every stream.
@@ -155,6 +152,39 @@ and pointer-to-preview delay is under 16 ms.
 **Decision:** if altiumrs is too lossy, keep its parsers and write our own save layer. If
 the delay is too high, move the interactive tools into WebAssembly in the webview, using
 the same Rust code.
+
+#### Results
+
+**Files: altiumrs is too lossy to save with, so we wrote our own save layer.** It reads all
+248 samples. On a plain open and save, it leaves only 85 unchanged:
+
+| Type | Unchanged with altiumrs | Unchanged with `altium-io` |
+|---|---|---|
+| `.PcbDoc` | 3 of 9 | 9 of 9 |
+| `.PcbLib` | 82 of 93 | 93 of 93 |
+| `.SchDoc` | 0 of 9 | 9 of 9 |
+| `.SchLib` | 0 of 137 | 137 of 137 |
+
+Most of its changes are cosmetic, such as number formatting, field name capitals and record
+order, but one schematic loses two parameters. `altium-io` rebuilds every file exactly after
+taking its records and fields apart, and in each file, editing one text field changes only
+that record.
+
+Limits of that result: the samples come from one source, and most are small libraries. Adding
+and removing records, and editing binary board objects, are not built yet.
+
+**Drawing: WebGL2 in the webview is fast enough.** Measured in the real app on an M2 with a
+2800 x 1610 canvas and 200,000 shapes, over three runs (`npm run bench`):
+
+| Measure | Target | Result |
+|---|---|---|
+| Panning and zooming | 60 fps | 60 fps; the worst single frame took 29 ms |
+| Drawing the whole board | | 4 ms typical |
+| Pointer to preview drawn | under 16 ms | 9 to 10 ms typical, 16 ms or less for 99%, 19 ms worst |
+
+The preview is close to its limit, though the test is a hard one: it outlines about 730 nearby
+shapes each time. Most of the time goes to drawing, not to the trip to Rust (2 to 3 ms). If it
+gets tight, keep the drawn board as an image and redraw only the preview.
 
 ### 1. Viewer
 
@@ -277,7 +307,7 @@ We cannot confirm that Altium accepts our files, and the README must say so. Ins
 | Altium software | Never used | Decided by the owner, 2026-12-27 |
 | Router | Write our own, no KiCad code | Decided by the owner, 2026-12-27 |
 | Licence | MIT or Apache-2.0, at the user's choice. No GPL code or dependencies | Decided by the owner, 2026-12-27 |
-| File I/O | Fork altiumrs | Proposed; confirmed or changed by milestone 0 |
-| Drawing | WebGL2 in the webview | Proposed; confirmed or changed by milestone 0 |
+| File I/O | Decode with altiumrs, save with our own `altium-io` | Decided by milestone 0 |
+| Drawing | WebGL2 in the webview, tools in Rust | Decided by milestone 0 |
 | Interface | React with dockview | Proposed |
 | Altium version to match | Current release for behaviour; keep each file's existing format version when saving | Proposed |
