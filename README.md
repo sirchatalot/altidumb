@@ -7,8 +7,9 @@ Rust and Tauri, for macOS first.
 **Status:** a viewer, a library editor and a schematic editor. It opens Altium projects,
 schematics, boards and libraries, with Altium's menus, hotkeys, layers, net highlighting and
 cross-probing. Libraries (`.SchLib`, `.PcbLib`) and schematics (`.SchDoc`) can be created, edited
-and saved, and projects can be checked and annotated. Boards can't be changed yet. See
-[docs/PLAN.md](docs/PLAN.md).
+and saved, and projects can be checked and annotated. Boards (`.PcbDoc`) can be edited in part:
+objects can be placed, moved and changed, but there is no sync with the schematic, routing or
+polygon pouring yet. See [docs/PLAN.md](docs/PLAN.md).
 
 Altidumb is an independent project, not affiliated with or endorsed by Altium.
 It is developed without using Altium's software, so whether Altium accepts every file

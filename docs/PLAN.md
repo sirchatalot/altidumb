@@ -325,6 +325,19 @@ Sync comes first here because a layout needs its components and nets before rout
 violations, a separate brute-force clearance check agrees, and the file passes the
 saved-file checks.
 
+#### Results so far
+
+- **Editing boards:** objects and components can be placed, moved, turned, flipped to the other
+  side, changed and deleted. Tested on every kind of sample board; each edit undoes exactly.
+- **Compared with Altium:** components moved by us onto another placement of the same footprint
+  match Altium's records there for 99% of pads, 98% of tracks, and all vias and arcs.
+- **Next:** the Engineering Change Order. Boards keep a designator and a comment text for each
+  component: comment first in older files, designator first in those that have `KEEPOUT` fields.
+  Nets with a single pin aren't on the board. New components need their 3D models copied from
+  `/Library/Models` to `/Models`.
+- **Not yet:** angles between quarter turns, layer stack, board shape, copying components, and
+  swapping paired mechanical layers when flipping.
+
 #### Routing
 
 We write our own router and use no KiCad code. KiCad's router is mature, but it feels like
