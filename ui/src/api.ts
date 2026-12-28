@@ -163,7 +163,14 @@ export type ItemKind =
   | "port"
   | "noErc"
   | "sheetSymbol"
-  | "sheetEntry";
+  | "sheetEntry"
+  | "offSheetConnector"
+  | "parameterSet"
+  | "differentialPair"
+  | "blanket"
+  | "harnessConnector"
+  | "harnessEntry"
+  | "signalHarness";
 
 export interface NewItem {
   kind: ItemKind;

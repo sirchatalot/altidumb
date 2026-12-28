@@ -39,9 +39,12 @@ missing field usually means that the file is older than the field.
   other. `/Storage` has embedded pictures.
 - `RECORD` is the kind: 1 component, 2 pin, 15 sheet symbol, 16 sheet entry, 17 power port, 18 port,
   22 No ERC, 25 net label, 26 bus, 27 wire, 29 junction, 31 sheet settings, 34 designator,
-  41 parameter, 43 parameter set. More are in `sheet/mod.rs` and `symbol/mod.rs`.
+  41 parameter, 43 parameter set, 225 blanket. An off-sheet connector is a power port with
+  `IsCrossSheetConnector=T`, and its style is its direction. More are in `sheet/mod.rs` and `symbol/mod.rs`.
 - `OWNERINDEX` is the **position** of the owner's record. Children follow their owner directly.
   Everything has absolute coordinates, so moving a part moves all it owns.
+- In `/Additional`, 215 is a harness connector, 216 its entries, 217 its type and 218 a harness. Owners
+  are positions in that stream, marked with `OWNERINDEXADDITIONALLIST=T`, and the first is left out.
 - A length is split into whole units of 10 mil and `<KEY>_FRAC`, in 1/100000 of that.
 - Fields have a fixed order, listed in `symbol/fields.rs`.
 - Pins on sheets are text records. In libraries they are binary, with more about them in streams

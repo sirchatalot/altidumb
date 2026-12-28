@@ -53,7 +53,7 @@ function Properties({ space }: { space: Space }) {
     <div className="panel properties">
       <h3>{count > 1 ? `${kind} (${count} objects)` : kind}</h3>
       <Sections sections={selection.sections} space={space} units={units} set={set} />
-      {kind === "Part" && count === 1 && space.editable && (
+      {(kind === "Part" || kind === "Parameter Set") && count === 1 && space.editable && (
         <p className="buttons">
           <button onClick={() => run("tools.addParameter")}>Add Parameter</button>
         </p>

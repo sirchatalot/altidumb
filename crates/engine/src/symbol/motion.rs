@@ -3,6 +3,7 @@
 use altium_io::Params;
 use serde::{Deserialize, Serialize};
 
+use super::reshape::{BLANKET, put_bounds};
 use super::{Item, fields, pin, raw};
 
 /// Positions are in mils.
@@ -127,7 +128,7 @@ impl Motion {
 
     pub fn apply_to_text(self, kind: i32, params: &mut Params) {
         // Lines, areas and curves given by their corners.
-        if matches!(kind, 5 | 6 | 7 | 26 | 27) {
+        if matches!(kind, 5 | 6 | 7 | 26 | 27 | 218 | BLANKET) {
             for i in 1..=fields::int(params, "LocationCount") {
                 self.move_point(params, &format!("X{i}"), &format!("Y{i}"));
             }
@@ -135,16 +136,19 @@ impl Motion {
             for i in 51..=50 + fields::int(params, "ExtraLocationCount") {
                 self.move_point(params, &format!("EX{i}"), &format!("EY{i}"));
             }
+            if kind == BLANKET {
+                put_bounds(params);
+            }
             return;
         }
         self.move_point(params, "Location.X", "Location.Y");
-        if matches!(kind, 10 | 13 | 14 | 28 | 30 | 37 | 209 | 225) {
+        if matches!(kind, 10 | 13 | 14 | 28 | 30 | 37 | 209) {
             self.move_point(params, "Corner.X", "Corner.Y");
         }
         if matches!(self, Self::Move { .. }) {
             return;
         }
-        if matches!(kind, 10 | 14 | 28 | 30 | 209 | 225) {
+        if matches!(kind, 10 | 14 | 28 | 30 | 209) {
             // Boxes keep their first corner at the bottom left.
             for axis in ["X", "Y"] {
                 let (low, high) = (format!("Location.{axis}"), format!("Corner.{axis}"));

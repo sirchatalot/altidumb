@@ -6,7 +6,7 @@ use super::{Group, Sheet, kind, links, put_entry};
 use crate::edit::{Fault, FieldValue};
 use crate::handles::At;
 use crate::library::Outcomes;
-use crate::symbol::{Item, ItemKind, NewItem, fields, raw};
+use crate::symbol::{Item, ItemKind, NewItem, fields, put_bounds, raw};
 
 /// Builds an object. Its place in the order and its id come when it is added.
 pub(crate) fn build(new: &NewItem) -> Outcomes<Group> {
@@ -71,6 +71,75 @@ pub(crate) fn build(new: &NewItem) -> Outcomes<Group> {
             );
             put(&mut p, point(0)?);
             p
+        }
+        ItemKind::OffSheetConnector => {
+            // Without a style, it points to the left.
+            let mut p = record(
+                "|RECORD=17|IndexInSheet=1|OwnerPartId=-1|ShowNetName=T|Color=128|FontID=1\
+                 |Text=OffSheet|IsCrossSheetConnector=T",
+            );
+            put(&mut p, point(0)?);
+            p
+        }
+        ItemKind::ParameterSet => {
+            let mut p =
+                record("|RECORD=43|IndexInSheet=1|OwnerPartId=-1|Color=255|Name=Parameter Set");
+            put(&mut p, point(0)?);
+            p
+        }
+        ItemKind::DifferentialPair => {
+            let mut p = record("|RECORD=43|IndexInSheet=1|OwnerPartId=-1|Color=255|Name=DIFFPAIR");
+            put(&mut p, point(0)?);
+            let own = set_parameter(&p, "DifferentialPair", "True");
+            return finish(new, vec![Item::text(&p), own]);
+        }
+        ItemKind::Blanket => {
+            let points = (0..new.points.len()).map(point);
+            let points = points.collect::<Outcomes<Vec<_>>>()?;
+            if points.len() < 3 {
+                return Err(Fault::Points);
+            }
+            let mut p = record(
+                "|RECORD=225|IndexInSheet=1|OwnerPartId=-1|Color=255|AreaColor=16777215\
+                 |LineStyle=1|LineStyleExt=1",
+            );
+            links::set_path(&mut p, &points);
+            put_bounds(&mut p);
+            p
+        }
+        ItemKind::SignalHarness => {
+            let points = (0..new.points.len()).map(point);
+            let points = links::simplify(points.collect::<Outcomes<Vec<_>>>()?);
+            if points.len() < 2 || points[0] == points[1] {
+                return Err(Fault::Points);
+            }
+            let mut p =
+                record("|RECORD=218|IndexInSheet=1|OwnerPartId=-1|LineWidth=2|Color=15187117");
+            links::set_path(&mut p, &points);
+            p
+        }
+        ItemKind::HarnessConnector => {
+            let (a, b) = (point(0)?, point(1)?);
+            let (low, high) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)));
+            let step = raw(100.0);
+            let height = (high.1 - low.1).max(2 * step);
+            // Altium's have no id.
+            let mut p = Params::parse(
+                b"|RECORD=215|IndexInSheet=1|OwnerPartId=-1|LineWidth=1|Color=13213327\
+                  |AreaColor=16511725\0",
+            );
+            put(&mut p, (low.0, high.1));
+            fields::set_length(&mut p, "XSize", (high.0 - low.0).max(2 * step));
+            fields::set_length(&mut p, "YSize", height);
+            // The harness attaches in the middle, on the grid.
+            let middle = (height / 2 / step).max(1) * step;
+            fields::set_length(&mut p, "PrimaryConnectionPosition", middle);
+            let mut text = Params::parse(
+                b"|RECORD=217|OwnerIndex=0|OwnerIndexAdditionalList=T|IndexInSheet=-1\
+                  |OwnerPartId=-1|Color=8388608|FontID=1|Text=Harness\0",
+            );
+            put(&mut text, (low.0 + step, high.1));
+            return finish(new, vec![Item::text(&p), Item::text(&text)]);
         }
         ItemKind::Port => {
             let (a, b) = (point(0)?, point(1)?);
@@ -152,6 +221,20 @@ pub(super) fn wire(points: &[At]) -> Option<Group> {
     build(&new).ok()
 }
 
+/// A parameter of a parameter set, which isn't shown.
+pub(crate) fn set_parameter(set: &Params, name: &str, value: &str) -> Item {
+    let mut p = Params::parse(
+        b"|RECORD=41|OwnerIndex=0|OwnerPartId=-1|Color=8388608|FontID=1|IsHidden=T|UniqueID=AAAAAAAA\0",
+    );
+    for key in ["Location.X", "Location.Y"] {
+        fields::set_length(&mut p, key, fields::length(set, key));
+    }
+    fields::set(&mut p, "Text", value);
+    fields::set(&mut p, "Name", name);
+    fields::set(&mut p, "UniqueID", &crate::symbol::unique_id());
+    Item::text(&p)
+}
+
 /// Sheet symbols own the texts for their designator and file.
 fn with_names(symbol: &Params, corner: At) -> Group {
     let name = |record: i32, text: &str, y: i32| {
@@ -188,7 +271,10 @@ pub(crate) fn set_field(item: &mut Item, key: &str, value: &FieldValue) -> Outco
     // Names of ports and entries are fields of their own, and an empty one would vanish.
     if let (FieldValue::Text(text), "Name" | "Text") = (value, key)
         && text.is_empty()
-        && matches!(item.kind(), kind::NET_LABEL | kind::POWER | kind::PORT)
+        && matches!(
+            item.kind(),
+            kind::NET_LABEL | kind::POWER | kind::PORT | kind::HARNESS_ENTRY | kind::HARNESS_TYPE
+        )
     {
         return Err(Fault::NoName);
     }
@@ -196,12 +282,17 @@ pub(crate) fn set_field(item: &mut Item, key: &str, value: &FieldValue) -> Outco
 }
 
 impl Sheet {
-    /// Adds an entry to the sheet symbol at a point.
+    /// Adds an entry to the sheet symbol or harness connector at a point.
     pub fn add_entry(&mut self, new: &NewItem) -> Outcomes<usize> {
         let [x, y] = *new.points.first().ok_or(Fault::Points)?;
         let at = (raw(x), raw(y));
+        let is_harness = new.kind == ItemKind::HarnessEntry;
+        let (wanted, missing) = match is_harness {
+            true => (kind::HARNESS_CONNECTOR, Fault::NoConnector),
+            false => (kind::SHEET_SYMBOL, Fault::NoSymbol),
+        };
         let symbols = self.items.iter().enumerate().rev();
-        let mut symbols = symbols.filter(|(_, i)| i.kind() == kind::SHEET_SYMBOL);
+        let mut symbols = symbols.filter(|(_, i)| i.kind() == wanted);
         let slack = raw(50.0);
         let found = symbols.find(|(_, symbol)| {
             let corners = symbol.handles();
@@ -209,13 +300,18 @@ impl Sheet {
             (low.0 - slack..=high.0 + slack).contains(&at.0)
                 && (low.1 - slack..=high.1 + slack).contains(&at.1)
         });
-        let (owner, symbol) = found.ok_or(Fault::NoSymbol)?;
+        let (owner, symbol) = found.ok_or(missing)?;
         let symbol = symbol.params().ok_or(Fault::Unreadable)?;
-        let mut p = Params::parse(
+        let text: &[u8] = if is_harness {
+            b"|RECORD=216|OwnerIndex=0|OwnerIndexAdditionalList=T|IndexInSheet=1|OwnerPartId=-1\
+              |DistanceFromTop=1|Color=7354880|AreaColor=8454143|TextColor=7354880|TextFontID=1\
+              |TextStyle=Full|Name=Entry|UniqueID=AAAAAAAA\0"
+        } else {
             b"|RECORD=16|OwnerIndex=0|IndexInSheet=1|OwnerPartId=-1|DistanceFromTop=1|Color=128\
               |AreaColor=8454143|TextColor=128|TextFontID=1|TextStyle=Full|Name=Entry\
-              |UniqueID=AAAAAAAA|Style=3|ArrowKind=Block & Triangle\0",
-        );
+              |UniqueID=AAAAAAAA|Style=3|ArrowKind=Block & Triangle\0"
+        };
+        let mut p = Params::parse(text);
         fields::set(&mut p, "UniqueID", &crate::symbol::unique_id());
         put_entry(&symbol, &mut p, at);
         let mut item = Item::text(&p);

@@ -23,7 +23,7 @@ enum Form {
 
 fn form(kind: i32) -> Option<Form> {
     Some(match kind {
-        5 | 6 | 7 | 26 | 27 | 218 => Form::Path,
+        5 | 6 | 7 | 26 | 27 | 218 | 225 => Form::Path,
         10 | 14 | 28 | 30 | 209 => Form::Area,
         13 | 37 => Form::Line,
         9 | 12 => Form::Arc,
@@ -46,6 +46,29 @@ fn put(params: &mut Params, x: &str, y: &str, at: At) {
 fn point_names(index: i32) -> (String, String) {
     let extra = if index > 50 { "E" } else { "" };
     (format!("{extra}X{index}"), format!("{extra}Y{index}"))
+}
+
+/// An outline that also says how much space it takes.
+pub(super) const BLANKET: i32 = 225;
+
+/// Sets the corners of a blanket from its outline.
+pub(crate) fn put_bounds(params: &mut Params) {
+    let count = fields::int(params, "LocationCount");
+    let points = (1..=count).map(|i| {
+        let (x, y) = point_names(i);
+        get(params, &x, &y)
+    });
+    let bounds = points.fold(None, |bounds: Option<(At, At)>, at| {
+        let (low, high) = bounds.unwrap_or((at, at));
+        Some((
+            (low.0.min(at.0), low.1.min(at.1)),
+            (high.0.max(at.0), high.1.max(at.1)),
+        ))
+    });
+    if let Some((low, high)) = bounds {
+        put(params, PLACE.0, PLACE.1, low);
+        put(params, CORNER.0, CORNER.1, high);
+    }
 }
 
 const PLACE: (&str, &str) = ("Location.X", "Location.Y");
@@ -113,13 +136,17 @@ impl Item {
         if handle >= self.handles().len() {
             return Err(Fault::Missing);
         }
-        let form = form(self.kind()).ok_or(Fault::Missing)?;
+        let kind = self.kind();
+        let form = form(kind).ok_or(Fault::Missing)?;
         self.change(|params| {
             let place = get(params, PLACE.0, PLACE.1);
             match form {
                 Form::Path => {
                     let (x, y) = point_names(handle as i32 + 1);
                     put(params, &x, &y, to);
+                    if kind == BLANKET {
+                        put_bounds(params);
+                    }
                 }
                 Form::Area => {
                     let corner = get(params, CORNER.0, CORNER.1);

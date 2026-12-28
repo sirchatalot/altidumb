@@ -75,10 +75,27 @@ const NAMES: Record<ItemKind, string> = {
   noErc: "No ERC",
   sheetSymbol: "Sheet Symbol",
   sheetEntry: "Sheet Entry",
+  offSheetConnector: "Off Sheet Connector",
+  parameterSet: "Parameter Set",
+  differentialPair: "Differential Pair Directive",
+  blanket: "Blanket",
+  harnessConnector: "Harness Connector",
+  harnessEntry: "Harness Entry",
+  signalHarness: "Signal Harness",
 };
 
 /** Kinds that connect to pins and wires, which attract them. */
-const ELECTRICAL = new Set<ItemKind>(["wire", "netLabel", "powerPort", "noErc", "junction", "port"]);
+const ELECTRICAL = new Set<ItemKind>([
+  "wire",
+  "netLabel",
+  "powerPort",
+  "noErc",
+  "junction",
+  "port",
+  "offSheetConnector",
+  "parameterSet",
+  "differentialPair",
+]);
 
 /** Points that make a sensible object of any kind, for asking what properties it has. */
 const SAMPLE: Point[] = [[0, 0], [100, 0], [100, 100], [0, 100]];
@@ -142,6 +159,9 @@ const SINGLE = new Set<ItemKind>([
   "netLabel",
   "powerPort",
   "noErc",
+  "offSheetConnector",
+  "parameterSet",
+  "differentialPair",
 ]);
 
 /** Shows the properties of the object being placed, as Tab does. */
@@ -335,16 +355,36 @@ export function placeNetLabel(space: Space) {
   });
 }
 
-export async function placeSheetEntry(space: Space) {
+/** Places entries of what is clicked on: a sheet symbol, or a harness connector. */
+export const placeEntry = (kind: "sheetEntry" | "harnessEntry") => async (space: Space) => {
   const going = space.startTool();
+  const on = kind === "sheetEntry" ? "a sheet symbol" : "a harness connector";
+  const own = fieldsOf(space, kind);
+  if (!own.has("Name")) own.set("Name", { type: "text", value: "Entry1" });
   while (going()) {
-    const at = await space.choose("Place Sheet Entry: click on a sheet symbol", { snap: true });
+    const at = await space.choose(`Place ${NAMES[kind]}: click on ${on}`, {
+      snap: true,
+      keys: {
+        Tab: () => {
+          showPanel("properties");
+          attempt(showPending(space, kind, () => {}));
+        },
+      },
+    });
     if (!at) break;
-    const placed = placing(space, "sheetEntry", [at]);
-    await change(space, () => placed, false).catch((error) => attempt(Promise.reject(error)));
+    const placed = placing(space, kind, [at]);
+    let isPlaced = true;
+    await change(space, () => placed, false).catch((error) => {
+      isPlaced = false;
+      return attempt(Promise.reject(error));
+    });
+    // Names that end in a number count up.
+    const fields = fieldsOf(space, kind);
+    const name = textOf(fields.get("Name"));
+    if (isPlaced && name) fields.set("Name", { type: "text", value: increment(name) });
   }
   if (going()) space.stopTool();
-}
+};
 
 /** Places the parts of a component that was chosen from a library, one after another. */
 export async function placePart(space: Space, place: Place, parts: number) {
@@ -926,7 +966,17 @@ export async function redrawBoard(space: Space) {
 /** Asks for the points of an object one after another. */
 export async function placePath(
   space: Space,
-  kind: "line" | "polygon" | "bezier" | "region" | "polygonPour" | "polygonCutout" | "wire" | "bus",
+  kind:
+    | "line"
+    | "polygon"
+    | "bezier"
+    | "region"
+    | "polygonPour"
+    | "polygonCutout"
+    | "wire"
+    | "bus"
+    | "signalHarness"
+    | "blanket",
   keepout = false,
 ) {
   const going = space.startTool();
@@ -936,13 +986,16 @@ export async function placePath(
     line: [2, Infinity],
     wire: [2, Infinity],
     bus: [2, Infinity],
+    signalHarness: [2, Infinity],
+    blanket: [3, Infinity],
     polygon: [3, Infinity],
     region: [3, Infinity],
     polygonPour: [3, Infinity],
     polygonCutout: [3, Infinity],
     bezier: [4, 4],
   }[kind];
-  let mode: Corner = ["line", "wire", "bus"].includes(kind) ? "90" : "any";
+  const isSquare = ["line", "wire", "bus", "signalHarness", "blanket"].includes(kind);
+  let mode: Corner = isSquare ? "90" : "any";
   if (kind === "polygonPour" || kind === "polygonCutout") {
     mode = "45";
     const layers = signalLayers(space);
@@ -954,7 +1007,7 @@ export async function placePath(
     mode,
     late: false,
     most,
-    closed: ["polygon", "region", "polygonPour", "polygonCutout"].includes(kind),
+    closed: ["polygon", "region", "polygonPour", "polygonCutout", "blanket"].includes(kind),
     electrical: kind === "wire",
     tab: () => attempt(showPending(space, what, () => {})),
   };
@@ -976,6 +1029,7 @@ const STEPS: Partial<Record<ItemKind, { ask: string[]; draw: (points: Point[]) =
   textFrame: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
   fill: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
   sheetSymbol: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
+  harnessConnector: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
   port: { ask: ["First End", "Second End"], draw: ([a, b]) => [[a, [b[0], a[1]]]] },
   fullCircle: {
     ask: ["Center", "Radius"],

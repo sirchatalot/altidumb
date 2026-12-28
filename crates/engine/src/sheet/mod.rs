@@ -15,7 +15,7 @@ use std::ops::Range;
 use altium_io::{Layout, Package, Params, Record, Records};
 
 pub(crate) use new::build;
-pub(crate) use new::{new_sheet, set_field};
+pub(crate) use new::{new_sheet, set_field, set_parameter};
 pub(crate) use part::{LibraryPart, from_library};
 
 use crate::edit::{Fault, FieldValue};
@@ -24,8 +24,12 @@ use crate::library::Outcomes;
 use crate::symbol::{Item, Motion, fields, pin, unique_id};
 
 pub(crate) const STREAM: &str = "/FileHeader";
-/// Harnesses are kept apart. They name each other only.
-const HARNESSES: &str = "/Additional";
+/// Harnesses are kept apart. They name each other only, by their positions there.
+pub(crate) const HARNESSES: &str = "/Additional";
+/// Marks the position of a harness among those on a page, where both lists have numbers of their own.
+pub(crate) const HARNESS: u32 = 1 << 30;
+/// Says that an owner is in the list of harnesses.
+const IN_HARNESSES: &str = "OwnerIndexAdditionalList";
 
 /// Kinds of record on sheets, besides those that symbols have.
 pub(crate) mod kind {
@@ -46,6 +50,14 @@ pub(crate) mod kind {
     pub const DESIGNATOR: i32 = 34;
     pub const PARAMETER: i32 = 41;
     pub const PARAMETER_SET: i32 = 43;
+    pub const HARNESS_CONNECTOR: i32 = 215;
+    pub const HARNESS_ENTRY: i32 = 216;
+    pub const HARNESS_TYPE: i32 = 217;
+    pub const SIGNAL_HARNESS: i32 = 218;
+}
+
+fn is_harness(item: &Item) -> bool {
+    (kind::HARNESS_CONNECTOR..=kind::SIGNAL_HARNESS).contains(&item.kind())
 }
 
 /// Records that belong together. The first owns the others, directly or not, and owners are
@@ -55,10 +67,13 @@ pub(crate) type Group = Vec<Item>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Sheet {
     header: Record,
-    /// The sheet's settings come first.
+    /// The sheet's settings come first, and harnesses last. Owners are positions here.
     pub items: Vec<Item>,
-    /// The highest number harnesses have among the objects of the sheet.
-    harness_index: i32,
+    /// How many of them aren't harnesses.
+    own: usize,
+    /// The stream of the harnesses as it was, and its header.
+    harnesses: Vec<u8>,
+    harness_header: Record,
 }
 
 /// Whether the record is one of the dots that Altium adds itself where wires meet.
@@ -80,9 +95,27 @@ impl Sheet {
         let mut records = records.items.into_iter();
         let header = records.next().ok_or(Fault::Unreadable)?;
         let items: Vec<_> = records.map(Item::from_record).collect();
+        let own = items.len();
+        let bytes = package.contents().streams.get(HARNESSES);
+        let harnesses = bytes.and_then(|b| Records::parse(Layout::Blocks, b));
+        let mut harnesses = harnesses.map(|r| r.items).unwrap_or_default().into_iter();
+        let new_header = || Record::from_params(&Params::parse(HARNESS_HEADER.as_bytes()));
+        let harness_header = harnesses.next().unwrap_or_else(new_header);
+        let mut items = items;
+        for record in harnesses {
+            let mut item = Item::from_record(record);
+            let owner = item.params().filter(|p| fields::flag(p, IN_HARNESSES));
+            if let Some(owner) = owner.map(|p| fields::int(&p, "OwnerIndex")) {
+                let owner = usize::try_from(owner).map_err(|_| Fault::Unreadable)?;
+                set_owner(&mut item, own + owner);
+            }
+            items.push(item);
+        }
         // Editing relies on every record being text, and on where owners are.
         let sheet = Self {
-            harness_index: harness_index(package),
+            own,
+            harnesses: bytes.cloned().unwrap_or_default(),
+            harness_header,
             header,
             items,
         };
@@ -99,15 +132,81 @@ impl Sheet {
         let mut header = self.header.clone();
         if let Some(mut params) = header.params() {
             // The header itself doesn't count.
-            fields::set(&mut params, "Weight", &self.items.len().to_string());
+            fields::set(&mut params, "Weight", &self.own.to_string());
             header.set_params(&params);
         }
-        let items = self.items.iter().map(|i| i.record.clone());
+        let items = self.items[..self.own].iter().map(|i| i.record.clone());
         Records {
             layout: Layout::Blocks,
             items: std::iter::once(header).chain(items).collect(),
         }
         .to_bytes()
+    }
+
+    /// The stream of the harnesses, if they aren't as they were.
+    pub fn harnesses_to_bytes(&self) -> Option<Vec<u8>> {
+        let harnesses = self.items[self.own..].iter();
+        let items: Vec<Record> = harnesses
+            .map(|item| {
+                let mut item = item.clone();
+                if let Some(owner) = owner_of(&item) {
+                    // The first is left out, like all zeros.
+                    let owner = owner.saturating_sub(self.own) as i32;
+                    item.change(|p| fields::set_int(p, "OwnerIndex", owner));
+                }
+                item.record
+            })
+            .collect();
+        let bytes = |header: &Record| {
+            Records {
+                layout: Layout::Blocks,
+                items: std::iter::once(header).chain(&items).cloned().collect(),
+            }
+            .to_bytes()
+        };
+        if items.is_empty() && self.harnesses.is_empty()
+            || bytes(&self.harness_header) == self.harnesses
+        {
+            return None;
+        }
+        let mut header = self.harness_header.clone();
+        if let Some(mut params) = header.params() {
+            fields::set(&mut params, "Weight", &items.len().to_string());
+            header.set_params(&params);
+        }
+        Some(bytes(&header))
+    }
+
+    /// Where something is that has a number on the page, and the other way around.
+    pub fn place_of(&self, record: u32) -> usize {
+        match record & HARNESS {
+            0 => record as usize,
+            _ => self.own + (record & !HARNESS) as usize,
+        }
+    }
+
+    pub fn on_page(&self, record: usize) -> usize {
+        match record.checked_sub(self.own) {
+            Some(harness) => harness | HARNESS as usize,
+            None => record,
+        }
+    }
+
+    /// The sheet without its harnesses, for what is only about the rest. They come back when the
+    /// result is given to `with_harnesses`.
+    fn without_harnesses(&mut self) -> Vec<Item> {
+        self.items.split_off(self.own)
+    }
+
+    fn with_harnesses(&mut self, mut harnesses: Vec<Item>) {
+        let now = self.items.len();
+        for item in &mut harnesses {
+            if let Some(owner) = owner_of(item) {
+                set_owner(item, owner - self.own + now);
+            }
+        }
+        self.own = now;
+        self.items.append(&mut harnesses);
     }
 
     pub fn owner(&self, record: usize) -> Option<usize> {
@@ -165,7 +264,11 @@ impl Sheet {
     pub fn is_text(&self, record: usize) -> bool {
         matches!(
             self.items[record].kind(),
-            kind::DESIGNATOR | kind::PARAMETER | kind::SHEET_NAME | kind::SHEET_FILE
+            kind::DESIGNATOR
+                | kind::PARAMETER
+                | kind::SHEET_NAME
+                | kind::SHEET_FILE
+                | kind::HARNESS_TYPE
         )
     }
 
@@ -189,11 +292,15 @@ impl Sheet {
 
     /// Adds groups on top of the others and returns their first records.
     pub fn add(&mut self, groups: Vec<Group>) -> Vec<usize> {
-        let dots = self.items.iter().rev();
-        let dots = dots.take_while(|i| is_automatic_junction(i)).count();
-        let mut at = self.items.len() - dots;
         let mut added = Vec::new();
         for mut group in groups {
+            let harness = group.first().is_some_and(is_harness);
+            let dots = self.items[..self.own].iter().rev();
+            let dots = dots.take_while(|i| is_automatic_junction(i)).count();
+            let at = match harness {
+                true => self.items.len(),
+                false => self.own - dots,
+            };
             let next = self.next_index();
             for (i, item) in group.iter_mut().enumerate() {
                 if i == 0 {
@@ -213,9 +320,21 @@ impl Sheet {
                 });
             }
             let count = group.len();
+            if !harness {
+                for later in &mut self.items[at..] {
+                    if let Some(owner) = owner_of(later).filter(|&o| o >= at) {
+                        set_owner(later, owner + count);
+                    }
+                }
+                self.own += count;
+                // Harnesses that were added before are further on now.
+                added
+                    .iter_mut()
+                    .filter(|a| **a >= at)
+                    .for_each(|a| *a += count);
+            }
             self.items.splice(at..at, group);
             added.push(at);
-            at += count;
         }
         added
     }
@@ -223,7 +342,7 @@ impl Sheet {
     fn next_index(&self) -> i32 {
         let top = self.items.iter().filter(|i| owner_of(i).is_none());
         let indexes = top.filter_map(|i| Some(fields::int(&i.params()?, "IndexInSheet")));
-        indexes.max().unwrap_or(0).max(self.harness_index) + 1
+        indexes.max().unwrap_or(0) + 1
     }
 
     /// Adds a record at the end of what `owner` owns, before its models.
@@ -238,6 +357,7 @@ impl Sheet {
             }
         }
         set_owner(&mut item, owner);
+        self.own += usize::from(owner < self.own);
         self.items.insert(at, item);
         self.number_children(owner);
         at
@@ -255,6 +375,7 @@ impl Sheet {
         let owners: BTreeSet<_> = others.iter().filter_map(|&r| self.owner(r)).collect();
         let gone: BTreeSet<usize> = others.iter().flat_map(|&r| self.group(r)).collect();
         let place = |old: usize| old - gone.range(..old).count();
+        let own = place(self.own);
         for (i, item) in self.items.iter_mut().enumerate() {
             if let (Some(owner), false) = (owner_of(item), gone.contains(&i)) {
                 set_owner(item, place(owner));
@@ -265,6 +386,7 @@ impl Sheet {
             position += 1;
             !gone.contains(&(position - 1))
         });
+        self.own = own;
         for owner in owners {
             self.number_children(place(owner));
         }
@@ -321,8 +443,10 @@ impl Sheet {
         for &root in &roots {
             match self.items[root].kind() {
                 kind::COMPONENT => self.transform_component(root, motions),
-                kind::SHEET_SYMBOL => self.transform_sheet_symbol(root, motions),
-                kind::SHEET_ENTRY => self.move_entry(root, motions),
+                kind::SHEET_SYMBOL | kind::HARNESS_CONNECTOR => {
+                    self.transform_sheet_symbol(root, motions);
+                }
+                kind::SHEET_ENTRY | kind::HARNESS_ENTRY => self.move_entry(root, motions),
                 kind => {
                     let item = &mut self.items[root];
                     motions.iter().for_each(|m| m.apply(item));
@@ -468,12 +592,22 @@ impl Sheet {
                 by = (moved.0 - middle.0, moved.1 - middle.1);
                 fields::set_length(p, "Location.X", corner.0 + by.0);
                 fields::set_length(p, "Location.Y", corner.1 + by.1);
+                // The brace of a harness connector points to the other side.
+                if let (Motion::FlipX { .. }, kind::HARNESS_CONNECTOR, side @ 0..=1) =
+                    (motion, fields::int(p, "RECORD"), fields::int(p, BRACE))
+                {
+                    fields::set_int(p, BRACE, 1 - side);
+                }
             });
             for i in group.skip(1) {
                 let item = &mut self.items[i];
                 match item.kind() {
-                    kind::SHEET_NAME | kind::SHEET_FILE => item.change(|p| shift(p, by)),
-                    kind::SHEET_ENTRY if matches!(motion, Motion::FlipX { .. }) => {
+                    kind::SHEET_NAME | kind::SHEET_FILE | kind::HARNESS_TYPE => {
+                        item.change(|p| shift(p, by));
+                    }
+                    kind::SHEET_ENTRY | kind::HARNESS_ENTRY
+                        if matches!(motion, Motion::FlipX { .. }) =>
+                    {
                         item.change(|p| match fields::int(p, "Side") {
                             0 => fields::set_int(p, "Side", 1),
                             1 => fields::set_int(p, "Side", 0),
@@ -502,14 +636,25 @@ impl Sheet {
     }
 }
 
-/// Puts a sheet entry on the side of its symbol nearest to a point.
+/// The side of a harness connector that its harness is on: 0 left, 1 right, 2 top, 3 bottom.
+const BRACE: &str = "HarnessConnectorSide";
+
+const HARNESS_HEADER: &str =
+    "|HEADER=Protel for Windows - Schematic Capture Binary File Version 5.0\0";
+
+/// Puts a sheet entry on the side of its symbol nearest to a point. Entries of a harness connector are
+/// all opposite of its brace.
 pub(crate) fn put_entry(symbol: &Params, entry: &mut Params, to: At) {
     let of = |key: &str| fields::length(symbol, key);
     let step = links::ENTRY_STEP;
     let right = to.0 > of("Location.X") + of("XSize") / 2;
     let last = (of("YSize") / step - 1).max(1);
     let down = f64::from(of("Location.Y") - to.1) / f64::from(step);
-    fields::set_int(entry, "Side", i32::from(right));
+    let side = match (fields::int(symbol, "RECORD"), fields::int(symbol, BRACE)) {
+        (kind::HARNESS_CONNECTOR, brace) => 1 - brace.clamp(0, 1),
+        _ => i32::from(right),
+    };
+    fields::set_int(entry, "Side", side);
     fields::set_int(
         entry,
         "DistanceFromTop",
@@ -549,13 +694,4 @@ fn around(points: impl Iterator<Item = At>) -> Option<(At, At)> {
             (high.0.max(at.0), high.1.max(at.1)),
         ))
     })
-}
-
-fn harness_index(package: &Package) -> i32 {
-    let records = package.records(HARNESSES).map(|r| r.items);
-    let params = records.unwrap_or_default();
-    let params = params.iter().filter_map(Record::params);
-    let top = params.filter(|p| !p.has("OwnerIndexAdditionalList"));
-    let indexes = top.map(|p| fields::int(&p, "IndexInSheet"));
-    indexes.max().unwrap_or(0)
 }

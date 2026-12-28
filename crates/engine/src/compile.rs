@@ -388,6 +388,7 @@ pub fn compile(project: &Project, open: impl Fn(&Path) -> Option<Arc<Document>>)
         parts: Vec::new(),
         nodes: Nodes::default(),
         harnesses: HashMap::new(),
+        named_harnesses: HashMap::new(),
         bundles: Groups::default(),
     };
     let (sheets, parts, nets) = compiler.run();
@@ -424,6 +425,8 @@ struct Compiler<'a> {
     nodes: Nodes,
     /// Numbers for the harnesses of all instances, for joining them.
     harnesses: HashMap<(usize, usize), usize>,
+    /// The first harness on a port of a name, or with a label, for those that connect everywhere.
+    named_harnesses: HashMap<(bool, String), usize>,
     bundles: Groups,
 }
 
@@ -440,7 +443,15 @@ impl Compiler<'_> {
         self.collect()
     }
 
-    /// The sheet that a sheet symbol stands for.
+    /// The sheets that a sheet symbol stands for. Usually it is one, but there can be several, with
+    /// semicolons between them.
+    fn files(&self, names: &str) -> Vec<usize> {
+        names
+            .split(';')
+            .filter_map(|name| self.file(name))
+            .collect()
+    }
+
     fn file(&self, name: &str) -> Option<usize> {
         let last = |n: &str| {
             n.rsplit(['\\', '/'])
@@ -448,7 +459,7 @@ impl Compiler<'_> {
                 .unwrap_or_default()
                 .to_lowercase()
         };
-        let wanted = last(name.split(';').next()?.trim());
+        let wanted = last(name.trim());
         let mut names = self
             .facts
             .iter()
@@ -461,7 +472,7 @@ impl Compiler<'_> {
             .facts
             .iter()
             .flat_map(|(_, f)| (0..f.data.sheet_symbols.len()).map(move |i| sheet_file(f.data, i)))
-            .filter_map(|name| self.file(&name))
+            .flat_map(|name| self.files(&name))
             .collect();
         for sheet in (0..self.facts.len()).filter(|i| !inside.contains(i)) {
             self.add_sheet(sheet, (None, 0), Vec::new(), None, String::new());
@@ -489,10 +500,12 @@ impl Compiler<'_> {
             parent,
         });
         let data = self.facts[sheet].1.data;
-        for (i, symbol) in data.sheet_symbols.iter().enumerate() {
-            let Some(child) = self.file(&sheet_file(data, i)) else {
-                continue;
-            };
+        let symbols = data.sheet_symbols.iter().enumerate();
+        let symbols = symbols.flat_map(|(i, symbol)| {
+            let files = self.files(&sheet_file(data, i)).into_iter();
+            files.map(move |child| (i, symbol, child))
+        });
+        for (i, symbol, child) in symbols.collect::<Vec<_>>() {
             let id = symbol.common.unique_id.clone().unwrap_or_default();
             let name = crate::schematic::sheet_symbol_name(data, i);
             let channels = repeat(&name).and_then(|parts| {
@@ -536,6 +549,11 @@ impl Compiler<'_> {
         let scope = self.scope;
         let net = |n: u32| (instance, Key::Net(n));
         let global = scope == Scope::Global;
+        let own = &self.sheets[instance];
+        let is_beside = |s: &SheetInstance| {
+            own.parent.is_some() && (s.parent, &s.ids) == (own.parent, &own.ids)
+        };
+        let beside = self.sheets.iter().position(is_beside).unwrap_or(instance);
         for (i, label) in facts.data.net_labels.iter().enumerate() {
             if let Some(n) = facts.net_of(SchItem::NetLabel(i)) {
                 let at = if global { EVERYWHERE } else { instance };
@@ -547,6 +565,11 @@ impl Compiler<'_> {
                 // Labels on the same sheet connect to power ports of the same name.
                 let name = port.text.to_uppercase();
                 nodes.join((instance, Key::Label(name.clone())), net(n));
+                if port.is_cross_sheet_connector {
+                    // These connect the sheets that one symbol stands for.
+                    nodes.join((beside, Key::Label(format!("\u{1}{name}"))), net(n));
+                    continue;
+                }
                 if scope != Scope::Strict {
                     nodes.join((EVERYWHERE, Key::Label(format!("\0{name}"))), net(n));
                 }
@@ -603,6 +626,16 @@ impl Compiler<'_> {
             let ports = bundle.ports.iter().map(|&p| &facts.data.ports[p].name);
             for name in ports.chain(&bundle.labels) {
                 let first = *named.entry(name.to_uppercase()).or_insert(number);
+                self.bundles.join(first, number);
+            }
+            // Ports and labels reach as far with a harness as without one.
+            let ports = bundle.ports.iter().map(|&p| &facts.data.ports[p].name);
+            let ports = ports.filter(|_| matches!(scope, Scope::Flat | Scope::Global));
+            let labels = bundle.labels.iter().filter(|_| global);
+            let names = ports.map(|n| (true, n)).chain(labels.map(|n| (false, n)));
+            for (is_port, name) in names {
+                let key = (is_port, name.to_uppercase());
+                let first = *self.named_harnesses.entry(key).or_insert(number);
                 self.bundles.join(first, number);
             }
         }
@@ -829,7 +862,7 @@ impl Compiler<'_> {
         let rank = |c: &Candidate| match c.kind {
             Suggested::Power if self.options.power_first => 0,
             Suggested::Label => 1,
-            Suggested::Power => 2,
+            Suggested::Power | Suggested::Connector => 2,
             Suggested::Entry if self.options.entry_names => 3,
             Suggested::Port if self.options.port_names => 4,
             Suggested::Entry | Suggested::Port => 9,
@@ -895,6 +928,8 @@ struct Found {
 enum Suggested {
     Label,
     Power,
+    /// An off-sheet connector.
+    Connector,
     Entry,
     Port,
 }
@@ -912,6 +947,7 @@ impl Candidate {
         let kind = match kind {
             "Net Label" => Suggested::Label,
             "Power Port" => Suggested::Power,
+            "Off Sheet Connector" => Suggested::Connector,
             "Sheet Entry" => Suggested::Entry,
             "Port" => Suggested::Port,
             _ => return None,

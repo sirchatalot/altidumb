@@ -330,6 +330,13 @@ impl Sheet {
     /// Adds and removes automatic dots after a change, given where they belonged before it. Dots
     /// that don't follow the rule for some other reason are left alone.
     pub fn update_junctions(&mut self, before: &[At]) {
+        // New dots come after everything else that isn't a harness.
+        let harnesses = self.without_harnesses();
+        self.update_dots(before);
+        self.with_harnesses(harnesses);
+    }
+
+    fn update_dots(&mut self, before: &[At]) {
         let now = self.automatic_junctions();
         let has = |list: &[At], at: At| list.iter().any(|p| near(*p, at));
         let mut present = Vec::new();

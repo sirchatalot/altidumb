@@ -35,10 +35,29 @@ fn owner(params: &Params) -> Option<usize> {
 
 /// Checks the rules every sample sheet keeps: the count, and what comes after what.
 fn check_rules(streams: &Streams) -> Result<(), String> {
-    let records = records(streams);
-    if number(&records[0], "Weight") != records.len() as i64 - 1 {
+    let main = records(streams);
+    if number(&main[0], "Weight") != main.len() as i64 - 1 {
         return Err("wrong count".into());
     }
+    check_order(&main)?;
+    let Some(harnesses) = streams.get("/Additional") else {
+        return Ok(());
+    };
+    let harnesses = Records::parse(Layout::Blocks, harnesses).unwrap().items;
+    let mut harnesses: Vec<Params> = harnesses.iter().map(|r| r.params().unwrap()).collect();
+    if harnesses[0].has("Weight") && number(&harnesses[0], "Weight") != harnesses.len() as i64 - 1 {
+        return Err("wrong count of harnesses".into());
+    }
+    // The first owner isn't named.
+    for record in &mut harnesses {
+        if record.has("OwnerIndexAdditionalList") && !record.has("OwnerIndex") {
+            record.set("OwnerIndex", "0");
+        }
+    }
+    check_order(&harnesses).map_err(|e| format!("harnesses: {e}"))
+}
+
+fn check_order(records: &[Params]) -> Result<(), String> {
     let records = &records[1..];
     let mut open_groups: Vec<usize> = Vec::new();
     let mut children: HashMap<usize, i64> = HashMap::new();
@@ -166,6 +185,15 @@ const KINDS: &[(ItemKind, &[[f64; 2]])] = &[
     ),
     (ItemKind::Text, &[[0.0, 0.0]]),
     (ItemKind::TextFrame, &[[0.0, 0.0], [400.0, 300.0]]),
+    (ItemKind::OffSheetConnector, &[[0.0, 0.0]]),
+    (ItemKind::ParameterSet, &[[0.0, 0.0]]),
+    (ItemKind::DifferentialPair, &[[0.0, 0.0]]),
+    (
+        ItemKind::Blanket,
+        &[[0.0, 0.0], [500.0, 0.0], [500.0, 300.0]],
+    ),
+    (ItemKind::HarnessConnector, &[[0.0, 0.0], [600.0, 400.0]]),
+    (ItemKind::SignalHarness, &[[0.0, 0.0], [300.0, 0.0]]),
 ];
 
 #[test]
@@ -188,6 +216,11 @@ fn every_change_keeps_the_rules_and_can_be_undone() {
             "Sheet Symbol",
             "Sheet Entry",
             "Parameter",
+            "Parameter Set",
+            "Blanket",
+            "Harness Connector",
+            "Harness Entry",
+            "Signal Harness",
         ] {
             if let Some(&object) = objects(&page, kind).first() {
                 edits.push(transform(vec![object], turn, true));
@@ -229,7 +262,11 @@ fn every_change_keeps_the_rules_and_can_be_undone() {
             let now = streams(editor.to_bytes().map_err(|e| problem(e.to_string()))?);
             check_rules(&now).map_err(problem)?;
             // Entries can already be as far as they go.
-            if !matches!(&changed(&original, &now)[..], [] | [_]) {
+            let known = ["/Additional", "/FileHeader"];
+            if !changed(&original, &now)
+                .iter()
+                .all(|c| known.contains(&&**c))
+            {
                 return Err(problem(format!("changed {:?}", changed(&original, &now))));
             }
             editor.undo().unwrap();

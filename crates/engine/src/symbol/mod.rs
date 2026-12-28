@@ -12,6 +12,7 @@ use altium_io::{Layout, Params, Record, Records};
 
 pub use motion::Motion;
 pub use new::{ItemKind, NewItem, unique_id};
+pub(crate) use reshape::put_bounds;
 
 use crate::edit::{Fault, FieldValue};
 use crate::handles::At;

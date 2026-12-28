@@ -326,7 +326,14 @@ fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>)
         SchItem::BusEntry(_) => object("Bus Entry", ""),
         SchItem::Junction(_) => object("Junction", ""),
         SchItem::NetLabel(i) => object("Net Label", &document.net_labels[i].text),
-        SchItem::PowerObject(i) => object("Power Port", &document.power_objects[i].text),
+        SchItem::PowerObject(i) => {
+            let port = &document.power_objects[i];
+            let kind = match port.is_cross_sheet_connector {
+                true => "Off Sheet Connector",
+                false => "Power Port",
+            };
+            object(kind, &port.text)
+        }
         SchItem::Port(i) => object("Port", &document.ports[i].name),
         SchItem::SheetSymbol(i) => object("Sheet Symbol", &sheet_symbol_name(document, i)),
         SchItem::SheetEntry(i, j) => {
@@ -347,6 +354,20 @@ fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>)
         SchItem::HarnessConnector(i) => {
             let kind = document.harness_connectors[i].harness_type.as_ref();
             object("Harness Connector", kind.map_or("", |t| &t.text))
+        }
+        SchItem::HarnessEntry(i, j) => Object {
+            owner: numbers.get(&SchItem::HarnessConnector(i)).copied(),
+            ..object(
+                "Harness Entry",
+                &document.harness_connectors[i].entries[j].name,
+            )
+        },
+        SchItem::HarnessType(i) => {
+            let kind = document.harness_connectors[i].harness_type.as_ref();
+            Object {
+                owner: numbers.get(&SchItem::HarnessConnector(i)).copied(),
+                ..object("Harness Type", kind.map_or("", |t| &t.text))
+            }
         }
         SchItem::SignalHarness(_) => object("Signal Harness", ""),
         SchItem::Label(i) => object("Text String", &document.labels[i].text),
@@ -377,8 +398,7 @@ fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>)
     }
 }
 
-/// The position of the record an item is drawn from. Harnesses have none, because theirs are in
-/// another stream.
+/// The position of the record an item is drawn from. Harnesses are in another stream, and marked.
 fn record_of(document: &Document, item: SchItem) -> Option<u32> {
     let annotation = |a: &BTreeMap<String, String>| {
         let own = a.iter().find(|(k, _)| k.as_str() == "__SOURCEINDEX")?;
@@ -422,9 +442,24 @@ fn record_of(document: &Document, item: SchItem) -> Option<u32> {
         SchItem::Arc(i) => &d.arcs[i].common,
         SchItem::EllipticalArc(i) => &d.elliptical_arcs[i].common,
         SchItem::Bezier(i) => &d.beziers[i].common,
-        SchItem::HarnessConnector(_) | SchItem::SignalHarness(_) | SchItem::Sheet => return None,
+        SchItem::HarnessConnector(_)
+        | SchItem::HarnessEntry(..)
+        | SchItem::HarnessType(_)
+        | SchItem::SignalHarness(_) => return harness_record(document, item),
+        SchItem::Sheet => return None,
     };
     position(common)
+}
+
+fn harness_record(d: &Document, item: SchItem) -> Option<u32> {
+    let common = match item {
+        SchItem::HarnessConnector(i) => &d.harness_connectors[i].common,
+        SchItem::HarnessEntry(i, j) => &d.harness_connectors[i].entries[j].common,
+        SchItem::HarnessType(i) => &d.harness_connectors[i].harness_type.as_ref()?.common,
+        SchItem::SignalHarness(i) => &d.signal_harnesses[i].common,
+        _ => return None,
+    };
+    position(common).map(|p| p | crate::sheet::HARNESS)
 }
 
 fn text_of(annotation: &BTreeMap<String, String>) -> &str {
@@ -530,7 +565,15 @@ impl PageContent for Sheet {
                         .text("Name", &port.text)
                         .key("Text")
                         .net(net)
-                        .choice("Style", "Style", port.style as i32, POWER_STYLES)
+                        .choice(
+                            "Style",
+                            "Style",
+                            port.style as i32,
+                            match port.is_cross_sheet_connector {
+                                true => &[(0, "Left"), (1, "Right")],
+                                false => POWER_STYLES,
+                            },
+                        )
                         .flag("Show Net Name", port.show_net_name)
                         .key("ShowNetName")
                         .point("Location", port.location)
@@ -553,7 +596,11 @@ impl PageContent for Sheet {
                         .key("Name")
                         .net(net)
                         .choice("I/O Type", "IOType", port.io_type, IO_TYPES)
-                        .some_text("Harness Type", port.harness_type.as_deref())
+                        .text(
+                            "Harness Type",
+                            port.harness_type.as_deref().unwrap_or_default(),
+                        )
+                        .key("HarnessType")
                         .point("Location", port.location)
                         .key("Location")
                         .length("Width", port.width)
@@ -605,7 +652,86 @@ impl PageContent for Sheet {
                         .key("Name")
                         .net(net)
                         .choice("I/O Type", "IOType", entry.io_type, IO_TYPES)
-                        .some_text("Harness Type", entry.harness_type.as_deref()),
+                        .text(
+                            "Harness Type",
+                            entry.harness_type.as_deref().unwrap_or_default(),
+                        )
+                        .key("HarnessType"),
+                ]
+            }
+            SchItem::HarnessConnector(i) => {
+                let connector = &d.harness_connectors[i];
+                let kind = connector.harness_type.as_ref();
+                let own = kind.and_then(|_| harness_record(d, SchItem::HarnessType(i)));
+                let entries = connector.entries.iter().enumerate();
+                vec![
+                    general
+                        .text("Harness Type", kind.map_or("", |t| &t.text))
+                        .key_of(own, "Text")
+                        .point("Location", connector.location)
+                        .key("Location")
+                        .length("Width", connector.x_size)
+                        .key("XSize")
+                        .length("Height", connector.y_size)
+                        .key("YSize")
+                        .length("Primary Position", connector.primary_connection_position)
+                        .key("PrimaryConnectionPosition"),
+                    entries.fold(Section::new("Entries"), |section, (j, entry)| {
+                        let record = harness_record(d, SchItem::HarnessEntry(i, j));
+                        section
+                            .text((j + 1).to_string(), &entry.name)
+                            .key_of(record, "Name")
+                            .removable(record)
+                    }),
+                ]
+            }
+            SchItem::HarnessEntry(i, j) => {
+                let entry = &d.harness_connectors[i].entries[j];
+                vec![
+                    general
+                        .text("Harness Name", &entry.name)
+                        .key("Name")
+                        .net(net),
+                ]
+            }
+            SchItem::HarnessType(i) => {
+                let kind = d.harness_connectors[i].harness_type.as_ref();
+                vec![
+                    general
+                        .text("Harness Type", kind.map_or("", |t| &t.text))
+                        .key("Text"),
+                ]
+            }
+            SchItem::SignalHarness(i) => {
+                let harness = &d.signal_harnesses[i];
+                vec![general.color("Color", harness.color).key("Color")]
+            }
+            SchItem::Blanket(i) => {
+                let blanket = &d.blankets[i];
+                vec![general.color("Color", blanket.color).key("Color")]
+            }
+            SchItem::ParameterSet(i) => {
+                let set = &d.parameter_sets[i];
+                let own = set.common.source_index;
+                let parameters = d.parameters.iter();
+                let parameters =
+                    parameters.filter(|p| own.is_some() && Some(p.common.owner_index) == own);
+                vec![
+                    general
+                        .text("Label", set.name.as_deref().unwrap_or_default())
+                        .key("Name")
+                        .point("Location", set.location)
+                        .key("Location")
+                        .choice("Rotation", "Orientation", set.orientation, TURNS)
+                        .color("Color", set.color)
+                        .key("Color"),
+                    parameters.fold(Section::new("Parameters"), |section, p| {
+                        let record = position(&p.common);
+                        section
+                            .text(&p.name, &p.value)
+                            .key_of(record, "Text")
+                            .removable(record)
+                    }),
                 ]
             }
             SchItem::Label(i) => {

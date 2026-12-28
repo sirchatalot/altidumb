@@ -49,6 +49,16 @@ pub enum ItemKind {
     NoErc,
     SheetSymbol,
     SheetEntry,
+    OffSheetConnector,
+    /// A directive that says something about the net it is on.
+    ParameterSet,
+    /// The same for a pair of nets.
+    DifferentialPair,
+    /// An area whose nets a parameter set is about.
+    Blanket,
+    HarnessConnector,
+    HarnessEntry,
+    SignalHarness,
 }
 
 /// An object to add: its points, then any fields the user set beforehand, then how it was turned

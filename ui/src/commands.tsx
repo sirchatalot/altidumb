@@ -598,7 +598,17 @@ export const commands: Record<string, Command> = {
   "place.noErc": { edits: "schematic", run: tools.placeSimple("noErc") },
   "place.port": { edits: "schematic", run: shape("port") },
   "place.sheetSymbol": { edits: "schematic", run: shape("sheetSymbol") },
-  "place.sheetEntry": { edits: "schematic", run: tools.placeSheetEntry },
+  "place.sheetEntry": { edits: "schematic", run: tools.placeEntry("sheetEntry") },
+  "place.offSheetConnector": { edits: "schematic", run: tools.placeSimple("offSheetConnector") },
+  "place.parameterSet": { edits: "schematic", run: tools.placeSimple("parameterSet") },
+  "place.differentialPair": { edits: "schematic", run: tools.placeSimple("differentialPair") },
+  "place.blanket": { edits: "schematic", run: (space) => tools.placePath(space, "blanket") },
+  "place.harnessConnector": { edits: "schematic", run: shape("harnessConnector") },
+  "place.harnessEntry": { edits: "schematic", run: tools.placeEntry("harnessEntry") },
+  "place.signalHarness": {
+    edits: "schematic",
+    run: (space) => tools.placePath(space, "signalHarness"),
+  },
   "place.part": {
     edits: "schematic",
     run: (space) => {

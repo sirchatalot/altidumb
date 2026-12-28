@@ -26,14 +26,16 @@ impl SheetFile {
         })
     }
 
-    fn records(&self, objects: &[u32]) -> Vec<usize> {
+    fn records(&self, sheet: &Sheet, objects: &[u32]) -> Vec<usize> {
         let records = objects.iter().filter_map(|&o| self.page.object(o)?.record);
-        let mut records: Vec<_> = records.map(|r| r as usize).filter(|&r| r > 0).collect();
+        let records = records.map(|r| sheet.place_of(r));
+        let mut records: Vec<_> = records.filter(|&r| r > 0).collect();
         records.sort_unstable();
         records.dedup();
         records
     }
 
+    /// Makes a change. Gives the records to select as the page numbers them.
     fn changed(
         &self,
         package: &Package,
@@ -42,7 +44,7 @@ impl SheetFile {
     ) -> Outcomes<(Sheet, Vec<usize>)> {
         let mut sheet = Sheet::load(package)?;
         let dots = sheet.automatic_junctions();
-        let records = self.records(objects_of(edit));
+        let records = self.records(&sheet, objects_of(edit));
         let select = match edit {
             Edit::Arrange { how, .. } => {
                 self.arrange(&mut sheet, &records, how)?;
@@ -50,6 +52,8 @@ impl SheetFile {
             }
             _ => change(&mut sheet, edit, records, clipboard)?,
         };
+        // Before the dots, because harnesses come after them.
+        let select = select.into_iter().map(|r| sheet.on_page(r)).collect();
         sheet.update_junctions(&dots);
         Ok((sheet, select))
     }
@@ -63,7 +67,7 @@ impl SheetFile {
         let units = roots(records);
         let reference = match how.reference {
             Some(object) => {
-                let whole = roots(&self.records(&[object]));
+                let whole = roots(&self.records(sheet, &[object]));
                 let unit = units.iter().position(|r| whole.contains(r));
                 Some(unit.ok_or(Fault::Missing)?)
             }
@@ -78,14 +82,14 @@ impl SheetFile {
         }
         let drawn = align::drawn(&self.page, units.len(), |object| {
             let record = self.page.object(object)?.record?;
-            unit_of.get(&(record as usize)).copied()
+            unit_of.get(&sheet.place_of(record)).copied()
         });
         // What parts are made of, without the width of their lines, which would take them off the
         // grid.
         let mut zones = vec![None; units.len()];
         for zone in &self.page.zones {
             let record = self.page.object(zone.object).and_then(|o| o.record);
-            if let Some(&unit) = record.and_then(|r| unit_of.get(&(r as usize))) {
+            if let Some(&unit) = record.and_then(|r| unit_of.get(&sheet.place_of(r))) {
                 zones[unit] = Some(self.page.in_mils(zone.bounds));
             }
         }
@@ -131,7 +135,7 @@ fn change(
         Edit::Set {
             record, key, value, ..
         } => {
-            let changed = record.map_or_else(|| records.clone(), |r| vec![r as usize]);
+            let changed = record.map_or_else(|| records.clone(), |r| vec![sheet.place_of(r)]);
             for record in changed {
                 sheet.set_field(record, key, value)?;
             }
@@ -158,7 +162,11 @@ fn change(
             sheet.remove(&records)?;
             Vec::new()
         }
-        Edit::Place { item } if item.kind == ItemKind::SheetEntry => vec![sheet.add_entry(item)?],
+        Edit::Place { item }
+            if matches!(item.kind, ItemKind::SheetEntry | ItemKind::HarnessEntry) =>
+        {
+            vec![sheet.add_entry(item)?]
+        }
         Edit::Place { item } => sheet.add(vec![sheet::build(item)?]),
         Edit::PlacePart { part, motions } => {
             let from = clipboard.part.as_ref().ok_or(Fault::NothingCopied)?;
@@ -180,13 +188,19 @@ fn change(
         }
         Edit::AddParameter { name, value, .. } => {
             for &record in records.iter().rev() {
+                let item = &sheet.items[record];
+                if item.kind() == sheet::kind::PARAMETER_SET {
+                    let set = item.params().ok_or(Fault::Unreadable)?;
+                    sheet.add_child(record, sheet::set_parameter(&set, name, value));
+                    continue;
+                }
                 let owner = sheet.component(record).ok_or(Fault::Missing)?;
                 sheet.add_child(owner, crate::symbol::parameter(name, value));
             }
             records
         }
         Edit::RemoveRecord { record } => {
-            sheet.remove(&[*record as usize])?;
+            sheet.remove(&[sheet.place_of(*record)])?;
             Vec::new()
         }
         _ => return Err(Fault::ReadOnly),
@@ -231,7 +245,7 @@ impl Editable for SheetFile {
     fn copy(&self, package: &Package, _: usize, objects: &[u32]) -> Outcomes<Clipboard> {
         let sheet = Sheet::load(package)?;
         Ok(Clipboard {
-            groups: sheet.copy(&self.records(objects)),
+            groups: sheet.copy(&self.records(&sheet, objects)),
             ..Clipboard::default()
         })
     }
@@ -241,8 +255,10 @@ impl Editable for SheetFile {
     }
 
     fn handles(&self, package: &Package, _: usize, object: u32) -> Vec<[f64; 2]> {
-        let (Ok(sheet), Some(&record)) = (Sheet::load(package), self.records(&[object]).first())
-        else {
+        let Ok(sheet) = Sheet::load(package) else {
+            return Vec::new();
+        };
+        let Some(&record) = self.records(&sheet, &[object]).first() else {
             return Vec::new();
         };
         // The drawings of a part can't be reshaped on a sheet.
@@ -254,7 +270,7 @@ impl Editable for SheetFile {
     }
 
     fn followers(&self, package: &Package, objects: &[u32]) -> Vec<u32> {
-        let wires = Sheet::load(package).map(|s| s.tied_wires(&self.records(objects)));
+        let wires = Sheet::load(package).map(|s| s.tied_wires(&self.records(&s, objects)));
         numbers_of(&self.page, &wires.unwrap_or_default())
     }
 
@@ -267,6 +283,9 @@ impl Editable for SheetFile {
     ) -> Outcomes<(Place, Vec<usize>)> {
         let (sheet, select) = self.changed(transaction.package, edit, clipboard)?;
         transaction.put(sheet::STREAM, Some(sheet.to_bytes()));
+        if let Some(harnesses) = sheet.harnesses_to_bytes() {
+            transaction.put(sheet::HARNESSES, Some(harnesses));
+        }
         Ok(((String::new(), 1), select))
     }
 
@@ -279,10 +298,15 @@ impl Editable for SheetFile {
     ) -> Result<Preview> {
         let (sheet, mut select) = self.changed(package, edit, clipboard)?;
         if let Edit::Transform { keep: true, .. } = edit {
-            select.extend(Sheet::load(package)?.tied_wires(&select));
+            let before = Sheet::load(package)?;
+            let moving: Vec<_> = select.iter().map(|r| before.place_of(*r as u32)).collect();
+            select.extend(before.tied_wires(&moving));
         }
         let mut package = package.clone();
         package.put(sheet::STREAM, Some(sheet.to_bytes()));
+        if let Some(harnesses) = sheet.harnesses_to_bytes() {
+            package.put(sheet::HARNESSES, Some(harnesses));
+        }
         let page = page(&self.name, &package)?;
         Ok(only(page, &select))
     }

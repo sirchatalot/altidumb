@@ -68,6 +68,8 @@ pub enum Fault {
     NothingCopied,
     #[error("sheet entries go on a sheet symbol")]
     NoSymbol,
+    #[error("harness entries go on a harness connector")]
+    NoConnector,
     #[error("this track is held in place, or there is no room for it")]
     Held,
     #[error("a board's shape needs tracks and arcs that meet end to end, all the way around")]

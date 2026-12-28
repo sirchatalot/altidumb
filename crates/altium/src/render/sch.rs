@@ -1167,7 +1167,12 @@ fn render_port<C: RenderContext>(ctx: &mut C, s: &Scene, port: &Port) {
 
 /// Harness connector: a box whose primary side is drawn as a brace pointing at the bundle,
 /// with each entry's name inside along the opposite edge.
-fn render_harness_connector<C: RenderContext>(ctx: &mut C, s: &Scene, hc: &HarnessConnector) {
+fn render_harness_connector<C: RenderContext>(
+    ctx: &mut C,
+    s: &Scene,
+    hc: &HarnessConnector,
+    index: usize,
+) {
     let (x, y) = s.pt(hc.location);
     let w = s.len(hc.x_size);
     let h = s.len(hc.y_size);
@@ -1206,7 +1211,8 @@ fn render_harness_connector<C: RenderContext>(ctx: &mut C, s: &Scene, hc: &Harne
 
     let dot = s.u(0.6).max(1.0);
     let gap = s.u(2.0);
-    for e in &hc.entries {
+    for (j, e) in hc.entries.iter().enumerate() {
+        ctx.set_item(SchItem::HarnessEntry(index, j));
         let d = s.len(e.distance_from_top);
         // Entry side: 0 left, 1 right (distance down from the top), 2 top, 3 bottom
         // (distance in from the left). Names sit inside the body, rotated on top / bottom.
@@ -1231,6 +1237,7 @@ fn render_harness_connector<C: RenderContext>(ctx: &mut C, s: &Scene, hc: &Harne
     }
     if let Some(ht) = &hc.harness_type {
         if !ht.is_hidden && !ht.text.is_empty() {
+            ctx.set_item(SchItem::HarnessType(index));
             let spec = TextSpec::new(
                 ht.font_id,
                 bgr(ht.color),
@@ -2343,7 +2350,7 @@ pub fn render_document_with_style<C: RenderContext>(
     }
     for (i, hc) in document.harness_connectors.iter().enumerate() {
         ctx.set_item(SchItem::HarnessConnector(i));
-        render_harness_connector(ctx, &s, hc);
+        render_harness_connector(ctx, &s, hc, i);
     }
     let own_labels = document.sheet_name_annotations.is_empty()
         && document.sheet_filename_annotations.is_empty();

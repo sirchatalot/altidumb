@@ -49,7 +49,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Size | Where | Hints |
 |---|---|---|---|
-| Placing harnesses, off-sheet connectors, directives, parameter sets, blankets | M | `sheet/new.rs`, `tools.ts` | They are read, kept and compiled already |
+| **Harnesses and directives, the rest:** turning harness connectors, harness definition files (`.Harness`), dragging a connector with its harness, setting the harness type of ports by itself, taking differential pairs and classes from directives over to the board | M | `sheet/mod.rs`, `sheet/new.rs`, `compile.rs` | Harnesses are in a stream of their own, `/Additional`. `Sheet` has them after its other records |
 | **Smart paste, the rest:** sheet entries, harnesses, notes and pictures, choosing single objects, secondary increments, smart paste on boards | S | `sheet/smart.rs`, `SmartPasteDialog.tsx` | Signals become labels, ports, texts and back, in rows and columns. Altium's documentation doesn't say what its defaults are |
 | **PDF, the rest:** printing, page sizes and scales, a project's physical sheets, bookmarks for pins and ports, bill of materials in it | S to M | `print.rs`, `scene/src/pdf.rs`, `PdfDialog.tsx` | Smart PDF writes sheets and boards at full size, with bookmarks and text that can be searched |
 | More kinds of violation in Validate PCB Project | M | `check.rs` | 17 of about 100 are checked. Order and wording as in the project options |

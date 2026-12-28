@@ -65,6 +65,10 @@ pub enum SchItem {
     SignalHarness(usize),
     Wire(usize),
     HarnessConnector(usize),
+    /// An entry of a harness connector, by connector and entry index.
+    HarnessEntry(usize, usize),
+    /// The text for the type of a harness connector.
+    HarnessType(usize),
     SheetSymbol(usize),
     /// An entry of a sheet symbol, by symbol and entry index.
     SheetEntry(usize, usize),

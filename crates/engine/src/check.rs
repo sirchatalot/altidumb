@@ -354,8 +354,10 @@ impl Checker<'_> {
             let off = |v: i32| {
                 grid.is_some_and(|g| g > 0 && (v % g).abs().min(g - (v % g).abs()) > 1_000)
             };
-            if matches!(object.kind, "Pin" | "Port" | "Net Label" | "Power Port")
-                && contact.points.first().is_some_and(|p| off(p.0) || off(p.1))
+            if matches!(
+                object.kind,
+                "Pin" | "Port" | "Net Label" | "Power Port" | "Off Sheet Connector"
+            ) && contact.points.first().is_some_and(|p| off(p.0) || off(p.1))
             {
                 let text = format!("Off grid {} {} at {at}", object.kind, object.name);
                 add(Kind::OffGrid, text, objects.clone());
@@ -368,7 +370,7 @@ impl Checker<'_> {
                     let text = format!("Floating Net Label {}", object.name);
                     add(Kind::FloatingLabel, text, objects);
                 }
-                "Power Port" => {
+                "Power Port" | "Off Sheet Connector" => {
                     let text = format!("Floating Power Object {}", object.name);
                     add(Kind::FloatingPower, text, objects);
                 }
@@ -624,7 +626,10 @@ impl Checker<'_> {
             let page = self.sheets[s].facts.page;
             for &o in &page.nets[n as usize].objects {
                 let object = &page.objects[o as usize];
-                let named = matches!(object.kind, "Net Label" | "Power Port" | "Sheet Entry");
+                let named = matches!(
+                    object.kind,
+                    "Net Label" | "Power Port" | "Sheet Entry" | "Off Sheet Connector"
+                );
                 if named && !is_bundle(&object.name) && !object.name.is_empty() {
                     names
                         .entry(object.name.to_uppercase())
