@@ -3,6 +3,8 @@
 mod commands;
 #[cfg(target_os = "macos")]
 mod menu;
+#[cfg(target_os = "macos")]
+mod quit;
 mod workspace;
 
 use tauri::Runtime;
@@ -77,7 +79,10 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
 pub fn run() {
     let builder = builder(tauri::Builder::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
-    let builder = menu::add(builder);
+    let builder = menu::add(builder).setup(|app| {
+        quit::ask_first(app.handle());
+        Ok(())
+    });
     builder
         .run(tauri::generate_context!())
         .expect("could not start Altidumb");

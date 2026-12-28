@@ -36,8 +36,16 @@ window.addEventListener("contextmenu", (event) => event.preventDefault());
 // Quitting closes the window too, so this asks about changes either way.
 if (isTauri()) {
   const window = getCurrentWindow();
+  let asking = false;
   void window.onCloseRequested(async (event) => {
-    if (!(await closeAll())) event.preventDefault();
+    // Quitting twice must not take away the first question.
+    if (asking) return event.preventDefault();
+    asking = true;
+    let mayClose = false;
+    // If something can't be saved, the window stays and says why.
+    await attempt(closeAll().then((all) => (mayClose = all)));
+    asking = false;
+    if (!mayClose) event.preventDefault();
   });
 }
 

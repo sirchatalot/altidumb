@@ -37,6 +37,7 @@ name = "altidumb"
 version = "0.1.0"
 dependencies = [
  "engine",
+ "objc2",
  "serde",
  "serde_json",
  "tauri",

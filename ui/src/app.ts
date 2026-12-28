@@ -190,9 +190,19 @@ async function showDocument(path: string): Promise<OpenDocument> {
 
 /** Documents open in the middle, next to each other. */
 function documentGroup() {
-  const open = layout?.panels.find((p) => p.view.contentComponent === "document");
-  const group = open?.group.id ?? layout?.getGroup("documents")?.id;
-  return group ?? layout!.addGroup({ id: "documents", direction: "right" }).id;
+  const open = documentPanels()[0]?.group ?? layout?.groups.find((g) => g.panels.length === 0);
+  return (open ?? layout!.addGroup({ id: "documents", direction: "right" })).id;
+}
+
+const documentPanels = () =>
+  layout?.panels.filter((p) => p.view.contentComponent === "document") ?? [];
+
+/** Closes a document's tab. The middle stays empty after the last one, and the panels stay put. */
+function closeTab(path: string) {
+  const panel = layout?.getPanel(path);
+  if (!panel) return;
+  const isLast = documentPanels().length === 1;
+  layout!.removePanel(panel, isLast ? { removeEmptyGroup: false } : undefined);
 }
 
 /** Drops the design spaces of a document, so that they are read again. */
@@ -334,33 +344,33 @@ async function showChange({ document: info, page, objects }: Changed) {
   void attempt(watch(space));
 }
 
-/** Saves a document, asking where if it has to. Returns whether it was saved. */
-export async function save(path: string, elsewhere = false): Promise<boolean> {
+/** Saves a document, asking where if it has to. Returns its path, or null if it wasn't saved. */
+export async function save(path: string, elsewhere = false): Promise<string | null> {
   const document = documents.value.find((d) => d.path === path);
-  if (!document?.info.state) return false;
+  if (!document?.info.state) return null;
   if (!elsewhere && !document.info.state.is_new) {
     update(await inTurn(() => api.save(path, null)));
-    return true;
+    return path;
   }
   const extension = path.split(".").pop() ?? "";
   const to = await askWhere({
     defaultPath: path,
     filters: [{ name: "Altium document", extensions: [extension] }],
   });
-  if (!to) return false;
+  if (!to) return null;
   if (to !== path && documents.value.some((d) => d.path === to)) {
     throw new Error(`${fileName(to)} is already open. Close it first, or choose another name.`);
   }
   const info = await inTurn(() => api.save(path, to));
   if (info.path === path) {
     update(info);
-    return true;
+    return path;
   }
   // Tabs are known by their paths, so the document gets a new one.
   const page = document.page.value;
-  layout?.getPanel(path)?.api.close();
+  closeTab(path);
   (await openDocument(info.path)).page.value = page;
-  return true;
+  return info.path;
 }
 
 /** Starts a new sheet or library. */
@@ -374,19 +384,27 @@ export async function saveAll() {
 
 /** Closes a document's tab, after asking about changes. Returns false if the user cancels. */
 export async function close(path: string): Promise<boolean> {
+  // A change that is still being made counts.
+  await queue;
   const document = documents.value.find((d) => d.path === path);
   if (document?.info.state?.modified) {
     layout?.getPanel(path)?.api.setActive();
     const answer = await askToSave(document.name);
     if (answer === null) return false;
-    if (answer && !(await save(path))) return false;
+    if (answer) {
+      const saved = await save(path);
+      if (!saved) return false;
+      // Under another name it has another tab.
+      path = saved;
+    }
   }
-  layout?.getPanel(path)?.api.close();
+  closeTab(path);
   return true;
 }
 
 /** Asks about every changed document, before the window closes. */
 export async function closeAll(): Promise<boolean> {
+  await queue;
   for (const { path, info } of documents.value) {
     if (info.state?.modified && !(await close(path))) return false;
   }

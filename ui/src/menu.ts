@@ -165,8 +165,13 @@ const SELECTION = /^(edit\.(clear|cut|duplicate|rotate|rotateBack|(far)?(left|ri
 const LOOKING = /^(view|panel|grid|jump|connections)\./;
 
 export function handleKey(event: KeyboardEvent) {
-  if (isTyping(event)) return;
   const key = keyName(event);
+  if (isTyping(event)) {
+    const field = event.target as HTMLElement;
+    if (key !== "Ctrl+S" || field.closest("dialog")) return;
+    // What was typed in a panel is part of what the user wants to save.
+    field.blur();
+  }
   if (key === null) return;
   // A list would react to the letter as well.
   if (event.target instanceof HTMLSelectElement) event.target.blur();

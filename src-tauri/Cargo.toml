@@ -16,6 +16,10 @@ serde_json = { workspace = true }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# For the one thing that Tauri can't do: asking before macOS ends the app.
+objc2 = "0.6"
+
 [dev-dependencies]
 # For the bridge example, which lets the interface run in a browser during development.
 tauri = { version = "2", features = ["test"] }

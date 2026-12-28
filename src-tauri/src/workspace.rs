@@ -101,6 +101,14 @@ impl Workspace {
         Ok(editor.map(|editor| work(&lock(&editor))))
     }
 
+    /// Whether anything isn't saved. Waits for changes that are being made.
+    pub fn has_changes(&self) -> bool {
+        // Not locked while waiting, because a change needs both locks to finish.
+        let files: Vec<Open> = lock(&self.files).values().cloned().collect();
+        let mut editors = files.iter().filter_map(|file| file.editor.as_ref());
+        editors.any(|editor| lock(editor).is_modified())
+    }
+
     /// The files that have been read.
     pub fn open_paths(&self) -> Vec<PathBuf> {
         lock(&self.files).keys().cloned().collect()
@@ -124,5 +132,37 @@ impl Workspace {
     /// Forgets a file, so that opening it again reads it again.
     pub fn close(&self, path: &Path) {
         lock(&self.files).remove(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine::Edit;
+
+    #[test]
+    fn knows_whether_anything_is_unsaved() {
+        let workspace = Workspace::default();
+        assert!(!workspace.has_changes());
+        let new = workspace.create("Sheet", "SchDoc").unwrap();
+        // As in Altium, a new sheet is unsaved until it has a file.
+        assert!(workspace.has_changes());
+        let folder = std::env::temp_dir().join(format!("altidumb-changes-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("Saved.SchDoc");
+        workspace
+            .edit(&new, |editor| editor.save(Some(&path)))
+            .unwrap();
+        assert!(!workspace.has_changes());
+
+        let wire = r#"{"type":"place","item":{"kind":"wire","points":[[0,0],[1000,0]],"motions":[],"fields":[]}}"#;
+        let wire: Edit = serde_json::from_str(wire).unwrap();
+        let clipboard = Clipboard::default();
+        let place = |editor: &mut Editor| editor.apply(0, &wire, &clipboard);
+        workspace.edit(&path, place).unwrap();
+        assert!(workspace.has_changes());
+        workspace.edit(&path, |editor| editor.undo()).unwrap();
+        assert!(!workspace.has_changes());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
