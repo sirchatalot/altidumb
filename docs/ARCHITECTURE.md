@@ -83,12 +83,16 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 | `route.rs` | Finds a path for a track: straight, stopped, or around things by a grid search |
 | `push.rs` | Moves other tracks away, and drags tracks. `Layout` knows which tracks go together |
 | `attached.rs` | Tracks that follow what is dragged, and old tracks that a new route makes needless |
+| `pairs.rs` | Routes both nets of a differential pair, as one wide track that is split |
 | `pour.rs` | Fills polygons |
 | `fabrication.rs` | Decides what goes on each layer of the output, and writes drill files and part positions |
 | `gerber.rs` | Writes Gerber X2, and knows nothing about boards |
 
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
 netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
+
+**The layer stack.** `pcb/stack.rs` and `pcb/stack_xml.rs` read and write it in all of the ways that files
+have it at the same time. [FILE_FORMAT.md](FILE_FORMAT.md) describes them.
 
 **Lists that name records by position.** `pcb/lists.rs` keeps them in step. If you add a kind of record
 that can come and go, look there first.
@@ -110,6 +114,7 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 | `app.ts` | Open documents, the project, messages. `change()` makes an edit and shows the result |
 | `space.ts` | `Space`: one open page. Camera, layers, selection, highlighting, and asking the user for a point (`choose`). Keeps clicks and keys that come before a tool is ready |
 | `violations.ts` | Checks boards after every change, works out what is new, and draws markers |
+| `stack.ts`, `pairs.ts` | Adding, removing and moving layers of a stack; finding differential pairs by name |
 | `tools.ts` | What happens while something is placed, moved, routed or dragged |
 | `commands.tsx` | Everything menus and keys can do, by name, and in which documents |
 | `menus.ts` | The menus. `&` marks the letter that chooses an item |

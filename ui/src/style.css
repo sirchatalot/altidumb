@@ -614,7 +614,8 @@ dialog th {
 
 /* Layer Stack Manager */
 
-dialog .buttons {
+dialog .buttons,
+.list .buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;

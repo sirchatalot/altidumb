@@ -34,7 +34,8 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Violations, the rest:** waiving them, the panel PCB Rules and Violations, choosing how they are shown | M | `violations.ts` | Boards are checked after every change, which takes 80 ms at most for the samples |
 | **Following tracks, the rest:** they should go around obstacles, and arcs should follow too. Pushing vias | M | `board/attached.rs`, `board/push.rs` | Tracks follow a dragged via, and a component with `M, D`, but can end up on other copper. The rule check finds that |
 | **Loop removal, the rest:** shortening a stub that is left behind a pad, arcs in old routes | S | `board/attached.rs` | `tests/attached.rs` counts the stubs |
-| **Differential pairs** (`P, I`), then **length tuning** | L | `board/route.rs` | `DifferentialPairs6`, and the rules `DiffPairsRouting` and `MatchedLengths` |
+| **Differential pairs, the rest:** pushing other tracks, dragging both, classes of pairs, taking them over from the schematic, coupled lengths | M | `board/pairs.rs`, `pcb/pair.rs` | They are routed around obstacles. Where both nets are the other way around, there is no way yet |
+| **Length tuning** | L | new file in `board/` | The rules `MatchedLengths` and `Length` |
 | **Polygons:** reshape, manager, shelve, hatched fill, pour by themselves after a change | M | `pcb/polygon.rs`, `board/pour.rs` | Only solid fills are in the samples |
 | **Planes:** split planes, clearances and reliefs drawn | M | `board/pour.rs` | Planes are negative: what is drawn is removed |
 | **Schematic from board:** Design » Update Schematics | M | `pcb/sync.rs`, `sheet/` | The other half of the change order. Designators and comments first |

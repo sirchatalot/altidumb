@@ -8,6 +8,7 @@
 mod compare;
 mod lists;
 mod outline;
+mod pair;
 mod place;
 mod polygon;
 mod rule;
@@ -29,6 +30,7 @@ use crate::layers;
 use crate::library::Outcomes;
 use crate::symbol::{Motion, unique_id};
 
+pub use pair::Pair;
 pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
 pub use stack::{LayerKind, StackLayer, old_number};

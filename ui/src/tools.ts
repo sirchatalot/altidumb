@@ -7,6 +7,9 @@ import {
   type Edit,
   type ItemKind,
   type Motion,
+  type PairEnd,
+  type PairRequest,
+
   type Place,
   type Point,
   type Rect,
@@ -14,7 +17,7 @@ import {
   type Section,
   type Value,
 } from "./api";
-import { attempt, change, showPanel, step } from "./app";
+import { attempt, change, reason, showPanel, step } from "./app";
 import { askYesNo } from "./dialogs";
 import {
   angle,
@@ -515,6 +518,142 @@ async function routeFrom(
   }
 }
 
+/** Routes both nets of a differential pair, as `routeTracks` does with one. */
+export async function routePairs(space: Space) {
+  const going = space.startTool();
+  const signals = signalLayers(space);
+  let note = "";
+  while (going()) {
+    const begin = `Interactive Differential Pair Routing: choose either net of a pair${note}`;
+    note = "";
+    const start = await space.choose(begin, { snap: true, electrical: true });
+    if (!start) break;
+    const [{ net, layers }, pairs] = await Promise.all([
+      api.routeStart(space.place, start),
+      api.pairs(space.place),
+    ]);
+    const same = (name: string) => name.toLowerCase() === net?.toLowerCase();
+    const pair = pairs.find((p) => same(p.positive) || same(p.negative));
+    if (!net || !pair) {
+      note = net ? ` (${net} isn't in a pair)` : " (there is no net there)";
+      continue;
+    }
+    if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
+    if (layers.length > 0 && !layers.includes(space.currentLayer)) space.setLayer(layers[0]);
+    const show = async () => {
+      const nets = await Promise.all(
+        [pair.positive, pair.negative].map((name) => api.netObjects(space.place, name)),
+      );
+      space.setHighlight({ name: pair.name, objects: nets.flat() });
+    };
+    await show();
+    await routePairFrom(space, going, start, net, pair.name, show);
+    space.setHighlight(null);
+  }
+  if (going()) space.stopTool();
+}
+
+async function routePairFrom(
+  space: Space,
+  going: () => boolean,
+  start: Point,
+  net: string,
+  name: string,
+  show: () => Promise<void>,
+) {
+  type Piece = { goesOn: PairEnd | null; from: Point; layer: number; corners: [Point[], Point[]] };
+  const earlier: Piece[] = [];
+  let from = start;
+  let goesOn: PairEnd | null = null;
+  // Pushing others away with two tracks isn't possible yet.
+  const usual: Conflicts[] = ["walkAround", "stop", "ignore"];
+  let mode: Conflicts = "walkAround";
+  while (going()) {
+    const { currentLayer: layer } = space;
+    const signals = signalLayers(space);
+    const changesLayer = () => space.currentLayer !== layer && signals.includes(space.currentLayer);
+    let slantedFirst = false;
+    let changed = false;
+    let back = false;
+    let shownLayer = layer;
+    let problem = "";
+    const request = (to: Point): PairRequest => ({
+      net,
+      from,
+      to,
+      layer,
+      conflicts: mode,
+      slantedFirst,
+      via: changesLayer(),
+      goesOn,
+      replaces: [
+        earlier.flatMap((piece) => piece.corners[0]),
+        earlier.flatMap((piece) => piece.corners[1]),
+      ],
+    });
+    const prompt = () => {
+      const ending = changesLayer() ? ", ending with vias" : "";
+      const why = problem ? `: ${problem}` : "";
+      return `Interactive Differential Pair Routing ${name}: ${CONFLICTS[mode]}${ending}${why}`;
+    };
+    const again = (act: () => void) => () => {
+      act();
+      changed = true;
+      space.prompt.value = prompt();
+    };
+    const to = await live(space, prompt(), from, (at) => ({ type: "routePair", request: request(at) }), {
+      hide: [],
+      electrical: true,
+      failed: (why) => {
+        problem = why ?? "";
+        space.prompt.value = prompt();
+      },
+      keys: {
+        Space: again(() => (slantedFirst = !slantedFirst)),
+        "Shift+R": again(() => (mode = usual[(usual.indexOf(mode) + 1) % usual.length])),
+        "*": again(() => {
+          if (space.currentLayer !== layer) space.setLayer(layer);
+          else if (signals.length > 1) space.stepLayer(1, true);
+        }),
+        "Shift+Space": () => {},
+        Backspace: () => {
+          back = true;
+          space.cancelPick();
+        },
+      },
+      changed: () => {
+        const now = changed || space.currentLayer !== shownLayer;
+        changed = false;
+        if (space.currentLayer !== shownLayer) space.prompt.value = prompt();
+        shownLayer = space.currentLayer;
+        return now;
+      },
+    });
+    if (back) {
+      const last = earlier.pop();
+      if (!last) return;
+      await step(true);
+      ({ goesOn, from } = last);
+      space.setLayer(last.layer);
+      await show();
+      continue;
+    }
+    if (!to) return;
+    const wanted = request(to);
+    const route = await api.routePair(space.place, wanted);
+    // There is no way to there, which the status bar has said already.
+    if (route.problem || !route.end) continue;
+    await change(space, () => ({ type: "routePair", request: wanted }), false);
+    await show();
+    const [positive, negative] = route.lines;
+    earlier.push({ goesOn, from, layer, corners: [positive.slice(1), negative.slice(1)] });
+    goesOn = route.end;
+    from = to;
+    if (!route.via) space.setLayer(layer);
+    if (route.reached) return;
+  }
+}
+
 /** How the user draws a path. Space and Shift+Space change the corners, also of the next one. */
 interface Path {
   mode: Corner;
@@ -804,6 +943,8 @@ interface Live {
   keys?: Record<string, () => void>;
   /** Whether something other than the pointer changed since the last time. */
   changed?: () => boolean;
+  /** What to do if there is nothing to show, with the reason, and with null once there is. */
+  failed?: (reason: string | null) => void;
 }
 
 /** Shows what a change does as the pointer moves, until the user clicks or lets go. */
@@ -812,7 +953,7 @@ async function live(
   prompt: string,
   start: Point,
   edit: (to: Point) => Edit,
-  { hide, keys, electrical, changed = () => false }: Live,
+  { hide, keys, electrical, changed = () => false, failed }: Live,
 ): Promise<Point | null> {
   let shapes: Ghost | null = null;
   let shown = start;
@@ -825,6 +966,13 @@ async function live(
       if (ended) return;
       shapes = new Ghost(scene);
       space.hide([...hide, ...hidden]);
+      failed?.(null);
+    } catch (error) {
+      if (ended) return;
+      if (!failed) throw error;
+      shapes = null;
+      space.hide(hide);
+      failed(reason(error));
     } finally {
       loading = false;
     }

@@ -63,6 +63,8 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::matching,
             commands::locked,
             commands::route,
+            commands::pairs,
+            commands::route_pair,
             commands::route_start,
             commands::route_sizes,
             commands::annotate,

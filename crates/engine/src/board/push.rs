@@ -462,6 +462,7 @@ impl<'a> Pushing<'a> {
             distances: self.distances,
             who: self.who(line),
             net: self.net(line.pieces[0]),
+            partner: None,
             layer: self.layer,
             width: self.width(line),
             reach: self.reach,

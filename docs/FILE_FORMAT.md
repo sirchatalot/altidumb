@@ -149,6 +149,9 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
   `LAYERSET1LAYERS` lists inner layers by name. No other stream changes when layers are added.
 - The record of `Board6` has lines: every so often a value ends with a carriage return, before
   `|RECORD=Board`. Keep it when such a value changes.
+- `DifferentialPairs6` has a record with `NAME`, `POSITIVENETNAME` and `NEGATIVENETNAME` for each pair. The
+  widths of their tracks are checked by the rule `DiffPairsRouting`, with `TOPLAYER_MAXWIDTH` and so on,
+  instead of the rule `Width`.
 - `Design Rule Checker Options6`: `ONLINERULESETTOCHECK` and `RULESETTOCHECK` list the kinds of rule
   that are checked while editing and on demand, by the number in front of the rules' records.
 - `Nets6`: `LOOPREMOVAL=FALSE` keeps old tracks when a connection of the net is routed again. All

@@ -30,7 +30,10 @@ mod symbol_library;
 
 pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
-pub use board::{Conflicts, Dragged, Output, OutputFile, Pushed, Request, Route, Sizes, ViaSize};
+pub use board::{
+    Conflicts, Dragged, Output, OutputFile, PairEnd, PairRequest, PairRoute, Pushed, Request,
+    Route, Sizes, ViaSize,
+};
 pub use bom::{BomLine, bill_of_materials};
 pub use check::{Mark, Violation, check};
 pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};
@@ -41,8 +44,8 @@ pub use document::{
 };
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{
-    Change, Checks, DesignRule, FootprintLibraries, LayerKind, RuleField, RuleKind, StackLayer,
-    Target, Wanted, rule_kinds, wanted,
+    Change, Checks, DesignRule, FootprintLibraries, LayerKind, Pair, RuleField, RuleKind,
+    StackLayer, Target, Wanted, rule_kinds, wanted,
 };
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use properties::{Field, Row, Section, Value};

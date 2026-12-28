@@ -26,6 +26,7 @@ mod drc;
 mod fabrication;
 mod gerber;
 mod mask;
+mod pairs;
 pub(crate) mod pour;
 mod push;
 mod route;
@@ -33,6 +34,7 @@ mod rules;
 mod spacing;
 
 pub use fabrication::{Output, OutputFile};
+pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use push::Pushed;
 pub use route::{Conflicts, Dragged, Request, Route, Sizes, ViaSize};
 
@@ -1608,26 +1610,23 @@ impl PageContent for Board {
     }
 
     fn route(&self, page: &Page, request: &Request) -> Route {
-        let part = |object: u32| {
-            let is_alone = page.object(object).is_some_and(|o| o.owner.is_none());
-            match self.items.get(object as usize)? {
-                Item::Track(i) if is_alone => {
-                    let is_free = !self.parts.tracks[*i].is_locked;
-                    is_free.then_some(attached::Part::Track)
-                }
-                Item::Via(i) if is_alone => {
-                    let is_free = !self.parts.vias[*i].is_locked;
-                    is_free.then_some(attached::Part::Via)
-                }
-                _ => None,
-            }
-        };
+        let part = |object| self.part_of_route(page, object);
         route::route(
             &drc::Check::new(self, page),
             self.layout(page),
             request,
             part,
         )
+    }
+
+    fn route_pair(&self, page: &Page, request: &PairRequest) -> PairRoute {
+        let part = |object| self.part_of_route(page, object);
+        let check = drc::Check::new(self, page);
+        pairs::route(&check, self.layout(page), request, part)
+    }
+
+    fn pairs(&self) -> &[crate::Pair] {
+        &self.design.pairs
     }
 
     fn follow(&self, page: &Page, moved: &[u32], to: &dyn Fn([f64; 2]) -> [f64; 2]) -> Vec<Pushed> {
@@ -1952,6 +1951,22 @@ impl PageContent for Board {
 }
 
 impl Board {
+    /// What of a net may go when it is routed again.
+    fn part_of_route(&self, page: &Page, object: u32) -> Option<attached::Part> {
+        let is_alone = page.object(object).is_some_and(|o| o.owner.is_none());
+        match self.items.get(object as usize)? {
+            Item::Track(i) if is_alone => {
+                let is_free = !self.parts.tracks[*i].is_locked;
+                is_free.then_some(attached::Part::Track)
+            }
+            Item::Via(i) if is_alone => {
+                let is_free = !self.parts.vias[*i].is_locked;
+                is_free.then_some(attached::Part::Via)
+            }
+            _ => None,
+        }
+    }
+
     fn layout(&self, page: &Page) -> &push::Layout {
         self.layout.get_or_init(|| {
             let mut pieces = copper_of(&self.parts, &self.items, &page.objects);

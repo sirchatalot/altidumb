@@ -32,6 +32,8 @@ pub(super) enum Query {
 pub(super) struct Subject {
     pub kind: &'static str,
     pub net: String,
+    /// The differential pair its net belongs to.
+    pub pair: String,
     pub component: String,
     pub footprint: String,
     /// How many pads its component has.
@@ -59,6 +61,7 @@ pub(super) struct Classes(pub HashMap<(i32, String), HashSet<String>>);
 
 const NETS: i32 = 0;
 const COMPONENTS: i32 = 1;
+const PAIRS: i32 = 6;
 
 impl Classes {
     fn has(&self, kind: i32, class: &str, member: &str) -> bool {
@@ -68,7 +71,8 @@ impl Classes {
 }
 
 /// Queries without a name in brackets, by their lower case spelling.
-const FLAGS: [(&str, &str); 14] = [
+const FLAGS: [(&str, &str); 15] = [
+    ("indifferentialpair", "DifferentialPair"),
     ("isvia", "Via"),
     ("ispad", "Pad"),
     ("istrack", "Track"),
@@ -85,7 +89,9 @@ const FLAGS: [(&str, &str); 14] = [
     ("iscomponent", "Component"),
 ];
 
-const NAMED: [(&str, &str); 6] = [
+const NAMED: [(&str, &str); 8] = [
+    ("indifferentialpair", "DifferentialPair"),
+    ("indifferentialpairclass", "DifferentialPairClass"),
     ("innet", "Net"),
     ("innetclass", "NetClass"),
     ("incomponent", "Component"),
@@ -126,8 +132,14 @@ impl Query {
             Self::Is("Stitching") => subject.stitching,
             Self::Is("Component") => !subject.component.is_empty(),
             Self::Is("Net") => !subject.net.is_empty(),
+            Self::Is("DifferentialPair") => !subject.pair.is_empty(),
             Self::Is(kind) => subject.kind == *kind,
             Self::In("Net", name) => same(&subject.net, name),
+            Self::In("DifferentialPair", name) => same(&subject.pair, name),
+            Self::In("DifferentialPairClass", class) => {
+                let all = same(class, "All Differential Pairs") && !subject.pair.is_empty();
+                all || classes.has(PAIRS, class, &subject.pair)
+            }
             Self::In("Component", name) => same(&subject.component, name),
             Self::In("Footprint", name) => same(&subject.footprint, name),
             Self::In("Layer", name) => same(&subject.layer, name),
@@ -334,6 +346,7 @@ mod tests {
         let pad = Subject {
             kind: "Pad",
             net: "vcc".into(),
+            pair: "USB".into(),
             component: "U8".into(),
             pins: 4,
             ..Subject::default()
@@ -358,6 +371,13 @@ mod tests {
                 true,
             ),
             ("InPadClass('Large')", false, false),
+            ("InDifferentialPair('usb')", false, true),
+            (
+                "InDifferentialPairClass('All Differential Pairs')",
+                false,
+                true,
+            ),
+            ("InDifferentialPairClass('DIFF100')", false, false),
         ] {
             let query = Query::parse(text);
             assert_eq!(query.fits(&via, &classes), on_via, "{text}: {query:?}");

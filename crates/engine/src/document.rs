@@ -165,6 +165,15 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    fn route_pair(&self, _: &Page, _: &crate::PairRequest) -> crate::PairRoute {
+        crate::PairRoute::default()
+    }
+
+    /// The differential pairs of a board.
+    fn pairs(&self) -> &[crate::Pair] {
+        &[]
+    }
+
     /// Whether anything is on a layer, or a via ends there.
     fn uses_layer(&self, _: i32) -> bool {
         false
@@ -456,6 +465,16 @@ impl Page {
             RuleSet::Any => found,
             _ => crate::board::shorten(found),
         }
+    }
+
+    /// Finds ways for both nets of a differential pair.
+    pub fn route_pair(&self, request: &crate::PairRequest) -> crate::PairRoute {
+        self.content.route_pair(self, request)
+    }
+
+    /// The differential pairs of a board.
+    pub fn pairs(&self) -> &[crate::Pair] {
+        self.content.pairs()
     }
 
     /// Whether anything is on a layer of a board, or a via ends there.

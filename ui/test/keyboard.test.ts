@@ -122,6 +122,10 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcb", "DSD"), "board.shapeFromSelection");
   assert.equal(follow("pcb", "TD"), "tools.ruleCheck");
   assert.equal(follow("pcb", "TM"), "tools.resetMarkers");
+  assert.equal(follow("pcb", "TB"), "tools.browseViolations");
+  assert.equal(follow("pcb", "DK"), "design.layerStack");
+  assert.equal(follow("pcb", "PI"), "route.pairs");
+  assert.equal(follow("pcb", "UI"), "route.pairs");
   assert.equal(follow("pcb", "MM"), "edit.move");
   assert.equal(follow("pcb", "TP"), "&Preferences...");
 });

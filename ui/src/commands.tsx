@@ -465,6 +465,7 @@ export const commands: Record<string, Command> = {
     run: (space) => (space.kind === "board" ? tools.routeTracks(space) : tools.placeTracks(space)),
   },
   "route.interactive": { edits: "board", run: tools.routeTracks },
+  "route.pairs": { edits: "board", run: tools.routePairs },
   "place.fill": { edits: "copper", run: shape("fill") },
   "place.region": {
     edits: "copper",

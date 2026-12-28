@@ -6,9 +6,9 @@ use std::sync::Arc;
 use engine::copper::Outline;
 use engine::{
     Annotation, BomLine, Change, Checks, Clipboard, Condition, DesignRule, Document, Edit, Editor,
-    FootprintLibraries, Group, Kind, LayerInfo, Netlist, Outcome, OutputKind, Page, Preview,
-    Project, Request, Route, RuleKind, RuleSet, Section, Sizes, StackLayer, Violation, check,
-    compile, counterpart, rule_kinds, wanted,
+    FootprintLibraries, Group, Kind, LayerInfo, Netlist, Outcome, OutputKind, Page, Pair,
+    PairRequest, PairRoute, Preview, Project, Request, Route, RuleKind, RuleSet, Section, Sizes,
+    StackLayer, Violation, check, compile, counterpart, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -288,7 +288,26 @@ pub fn route(workspace: State<Workspace>, place: Place, request: Request) -> Res
     Ok(document.pages[place.page].route(&request))
 }
 
+/// The differential pairs of a board.
+#[tauri::command(async)]
+pub fn pairs(workspace: State<Workspace>, place: Place) -> Result<Vec<Pair>> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].pairs().to_vec())
+}
+
+/// Finds ways for both nets of a pair.
+#[tauri::command(async)]
+pub fn route_pair(
+    workspace: State<Workspace>,
+    place: Place,
+    request: PairRequest,
+) -> Result<PairRoute> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].route_pair(&request))
+}
+
 /// What a new track would start from.
+
 #[derive(Serialize)]
 pub struct RouteStart {
     net: Option<String>,

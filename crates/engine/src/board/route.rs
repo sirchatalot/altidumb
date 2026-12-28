@@ -125,6 +125,8 @@ pub(super) struct Obstacles<'a> {
     /// An object the track is like, or `OWN`.
     pub who: u32,
     pub net: Option<u32>,
+    /// The other net of a differential pair, which isn't in the way either.
+    pub partner: Option<u32>,
     pub layer: u32,
     pub width: f64,
     /// The largest clearance of any rule.
@@ -142,7 +144,9 @@ pub(super) struct Obstacles<'a> {
 impl Obstacles<'_> {
     /// Whether a straight piece comes too close to something.
     pub fn is_blocked(&self, from: At, to: At) -> bool {
-        let is_other = |net: Option<u32>| self.net.is_none() || net != self.net;
+        let is_other = |net: Option<u32>| {
+            self.net.is_none() || net != self.net && (net.is_none() || net != self.partner)
+        };
         let blocks = |pusher: &Pusher| {
             is_other(pusher.net) && {
                 let clearance = self.distances.between(self.who, pusher.who) - SLACK;
@@ -360,7 +364,7 @@ pub(super) fn straighten(points: Vec<At>) -> Vec<At> {
 }
 
 /// Replaces stretches of a path by simpler ones wherever nothing is in the way.
-fn tighten(obstacles: &Obstacles, points: Vec<At>) -> Vec<At> {
+pub(super) fn tighten(obstacles: &Obstacles, points: Vec<At>) -> Vec<At> {
     let mut points = straighten(points);
     for _ in 0..4 {
         let before = points.len();
@@ -424,7 +428,7 @@ fn stop(obstacles: &Obstacles, points: &[At]) -> (Vec<At>, bool) {
     (straighten(out), true)
 }
 
-fn layer_bit(layer: i32) -> u32 {
+pub(super) fn layer_bit(layer: i32) -> u32 {
     match layer {
         1..=32 => 1u32 << (layer - 1),
         _ => 0,
@@ -462,18 +466,15 @@ fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
     let nets = &check.page.nets;
     let named = |name: &String| nets.iter().position(|n| n.name.eq_ignore_ascii_case(name));
     let net = request.net.as_ref().and_then(named).map(|n| n as u32);
-    let subject = Subject {
-        kind: "Track",
-        net: request.net.clone().unwrap_or_default(),
-        layer: check.layer_name(request.layer),
-        ..Subject::default()
-    };
+    let own = request.net.as_deref().unwrap_or_default();
+    let subject = check.subject_of(own, request.layer);
     let distances = Distances::new(check, subject);
     let obstacles = |only_fixed: bool| Obstacles {
         layout,
         distances: &distances,
         who: OWN,
         net,
+        partner: None,
         layer: layer_bit(request.layer),
         width: request.width,
         reach: check.largest_clearance(),

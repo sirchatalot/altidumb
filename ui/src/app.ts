@@ -90,11 +90,16 @@ export async function makeOutput(space: Space, kind: OutputKind) {
   showPanel("messages");
 }
 
+/** What went wrong, as text. */
+export function reason(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.replace(/^"|"$/g, "");
+}
+
 /** Runs something the user asked for, and shows a message if it fails. */
 export async function attempt(work: Promise<unknown>, source = "Altidumb"): Promise<void> {
   await work.catch((error) => {
-    const text = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
-    report({ kind: "Error", text: text.replace(/^"|"$/g, ""), source });
+    report({ kind: "Error", text: reason(error), source });
     showPanel("messages");
   });
 }

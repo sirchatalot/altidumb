@@ -69,6 +69,8 @@ fn violations_are_those_that_altium_found() {
         ("HoleSize", "TMaxMinPadSlotWidthViolation"),
         ("MinimumAnnularRing", "TMinimumAnnularRingViolation"),
         ("NetAntennae", "TNetAntennaeViolation"),
+        // All of these are about nets of pairs.
+        ("DiffPairsRouting", "TMaxWidthTrackViolation"),
         ("MinimumSolderMaskSliver", "TMinSolderMaskSliverViolation"),
     ];
     let mut count = 0;

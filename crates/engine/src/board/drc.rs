@@ -23,6 +23,7 @@ pub(super) struct Design {
     stitching: HashSet<i32>,
     planes: Vec<u32>,
     pub checks: Option<crate::Checks>,
+    pub pairs: Vec<crate::Pair>,
 }
 
 /// Components that join nets on purpose.
@@ -34,7 +35,7 @@ pub(super) const SLACK: f64 = 0.002;
 const CURVE_SLACK: f64 = 0.05;
 
 /// The kinds of rule that are checked here.
-pub(crate) const CHECKED: [&str; 12] = [
+pub(crate) const CHECKED: [&str; 13] = [
     "Clearance",
     "ShortCircuit",
     "UnRoutedNet",
@@ -47,6 +48,7 @@ pub(crate) const CHECKED: [&str; 12] = [
     "SilkToSolderMaskClearance",
     "SilkToSilkClearance",
     "ComponentClearance",
+    "DiffPairsRouting",
 ];
 
 /// More of one kind than this helps nobody.
@@ -80,6 +82,11 @@ impl Design {
             .additional_streams
             .get("Design Rule Checker Options6/Data");
         let checks = checks.and_then(|c| crate::Checks::read_stream(c));
+        let pairs = document.differential_pairs.iter().map(|pair| crate::Pair {
+            name: pair.name.clone(),
+            positive: pair.positive_net_name.clone(),
+            negative: pair.negative_net_name.clone(),
+        });
         let unions = document.additional_streams.get("SmartUnions/Data");
         let unions = unions.and_then(|u| altium_io::Records::parse(altium_io::Layout::Blocks, u));
         let unions = unions.map(|u| u.items).unwrap_or_default();
@@ -95,6 +102,7 @@ impl Design {
             stitching: stitching.collect(),
             planes,
             checks,
+            pairs: pairs.collect(),
         }
     }
 }
@@ -156,6 +164,15 @@ pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> V
     found
 }
 
+/// What fields of rules call a copper layer.
+pub(super) fn layer_key(layer: i32) -> String {
+    match layer {
+        layers::TOP => "TOPLAYER".to_owned(),
+        layers::BOTTOM => "BOTTOMLAYER".to_owned(),
+        _ => format!("MIDLAYER{}", layer - 1),
+    }
+}
+
 impl Hole {
     /// From the middle of the hole to its edge.
     fn mark(&self, limit: Option<(f64, bool)>) -> Option<Mark> {
@@ -211,6 +228,34 @@ impl<'a> Check<'a> {
             .collect())
     }
 
+    pub fn pairs(&self) -> &'a [crate::Pair] {
+        &self.board.design.pairs
+    }
+
+    /// The name of the differential pair that a net belongs to, or nothing.
+    fn pair_of(&self, net: &str) -> String {
+        let pair = self.pairs().iter().find(|p| !net.is_empty() && p.has(net));
+        pair.map(|p| p.name.clone()).unwrap_or_default()
+    }
+
+    /// What rules know about a new track.
+    pub fn subject_of(&self, net: &str, layer: i32) -> Subject {
+        Subject {
+            kind: "Track",
+            net: net.to_owned(),
+            pair: self.pair_of(net),
+            layer: self.layer_name(layer),
+            ..Subject::default()
+        }
+    }
+
+    /// The first rule of a kind that applies to something.
+    pub fn rule_of(&self, kind: &str, subject: &Subject) -> Option<&'a Rule> {
+        let design = &self.board.design;
+        let mut rules = design.rules.iter().filter(|r| r.kind == kind);
+        rules.find(|r| r.scopes[0].fits(subject, &design.classes))
+    }
+
     pub fn layer_name(&self, layer: i32) -> String {
         self.board.info.name(layer)
     }
@@ -246,15 +291,12 @@ impl<'a> Check<'a> {
         let subject = |kind, layer| Subject {
             kind,
             net: net.to_owned(),
+            pair: self.pair_of(net),
             layer: self.layer_name(layer),
             ..Subject::default()
         };
         let width = find("Width", &subject("Track", layer));
-        let own = match layer {
-            layers::TOP => "TOPLAYER".to_owned(),
-            layers::BOTTOM => "BOTTOMLAYER".to_owned(),
-            _ => format!("MIDLAYER{}", layer - 1),
-        };
+        let own = layer_key(layer);
         let width = width.and_then(|r| {
             let own = r.length(&format!("{own}_PREFWIDTH"));
             own.or_else(|| r.length("PREFEREDWIDTH"))
@@ -332,9 +374,11 @@ impl<'a> Check<'a> {
             }
             _ => (String::new(), false, false),
         };
+        let net = self.page.net_name(number).unwrap_or_default();
         Subject {
             kind: object.kind,
-            net: self.page.net_name(number).unwrap_or_default().to_owned(),
+            net: net.to_owned(),
+            pair: self.pair_of(net),
             component: owner.map(|o| o.name.clone()).unwrap_or_default(),
             footprint: component
                 .and_then(|c| c.pattern.clone())
@@ -562,14 +606,20 @@ impl<'a> Check<'a> {
     }
 
     fn width(&mut self, object: u32, width: f64, layer: i32, at: At) {
-        let Some(rule) = self.rule_for("Width", object) else {
+        // Nets of a pair have widths of their own, in the rule for pairs.
+        let is_pair = !self.subject(object).pair.is_empty();
+        let own = format!("{}_MAXWIDTH", layer_key(layer));
+        let pair_rule = self.rule_for("DiffPairsRouting", object);
+        let pair_rule = pair_rule.filter(|r| is_pair && r.length(&own).is_some());
+        let kind = if pair_rule.is_some() {
+            "DiffPairsRouting"
+        } else {
+            "Width"
+        };
+        let Some(rule) = pair_rule.or_else(|| self.rule_for("Width", object)) else {
             return;
         };
-        let own = match layer {
-            layers::TOP => "TOPLAYER".to_owned(),
-            layers::BOTTOM => "BOTTOMLAYER".to_owned(),
-            _ => format!("MIDLAYER{}", layer - 1),
-        };
+        let own = layer_key(layer);
         let limit = |all: &str, one: &str| {
             rule.length(&format!("{own}_{one}"))
                 .or_else(|| rule.length(all))
@@ -578,7 +628,12 @@ impl<'a> Check<'a> {
         let most = limit("MAXLIMIT", "MAXWIDTH").unwrap_or(f64::MAX);
         if width < least - SLACK || width > most + SLACK {
             let text = format!(
-                "Width Constraint: (Min={}) (Max={}) {} Actual Width = {}",
+                "{} Constraint: (Min={}) (Max={}) {} Actual Width = {}",
+                if kind == "Width" {
+                    "Width"
+                } else {
+                    "Differential Pairs Routing"
+                },
                 mil(least),
                 mil(most),
                 self.name(object),
@@ -592,7 +647,7 @@ impl<'a> Check<'a> {
                 layer,
                 limit,
             };
-            self.add("Width", text, vec![object], Some(mark));
+            self.add(kind, text, vec![object], Some(mark));
         }
     }
 

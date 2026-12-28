@@ -313,6 +313,8 @@ impl Format for Symbols {
             | Edit::Drag { .. }
             | Edit::Checks { .. }
             | Edit::LayerStack { .. }
+            | Edit::Pairs { .. }
+            | Edit::RoutePair { .. }
             | Edit::Rules { .. }
             | Edit::BoardShape { .. }
             | Edit::Repour { .. } => {

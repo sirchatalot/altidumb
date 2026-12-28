@@ -204,6 +204,8 @@ export type Edit =
   | { type: "rules"; rules: DesignRule[] }
   | { type: "checks"; checks: RuleSets }
   | { type: "layerStack"; layers: StackLayer[] }
+  | { type: "pairs"; pairs: Pair[] }
+  | { type: "routePair"; request: PairRequest }
   /** Gives a board the shape of tracks and arcs, or one with corners at some points. */
   | { type: "boardShape"; objects: number[]; points: Point[] }
   | { type: "annotate"; designators: [number, string][] }
@@ -342,6 +344,46 @@ export interface RouteRequest {
   replaces: Point[];
 }
 
+/** A differential pair: two nets that belong together. */
+export interface Pair {
+  name: string;
+  positive: string;
+  negative: string;
+}
+
+/** The ends of both tracks, the positive one first, and which way they went. */
+export interface PairEnd {
+  ends: [Point, Point];
+  heading: Point;
+}
+
+/** Both tracks of a pair to find: see crates/engine/src/board/pairs.rs. */
+export interface PairRequest {
+  /** Either net. */
+  net: string;
+  from: Point;
+  to: Point;
+  layer: number;
+  conflicts: Conflicts;
+  slantedFirst: boolean;
+  via: boolean;
+  /** Where the last pieces ended. */
+  goesOn: PairEnd | null;
+  /** The corners both have already, except for their starts. */
+  replaces: [Point[], Point[]];
+}
+
+export interface PairRoute {
+  nets: [string, string];
+  lines: [Point[], Point[]];
+  width: number;
+  gap: number;
+  reached: boolean;
+  via: ViaSize | null;
+  end: PairEnd | null;
+  problem: string | null;
+}
+
 export interface Route {
   points: Point[];
   reached: boolean;
@@ -417,6 +459,9 @@ export const api = {
   locked: (place: Place, objects: number[]) => invoke<number[]>("locked", { place, objects }),
   matching: (place: Place, scope: string) => invoke<number>("matching", { place, scope }),
   route: (place: Place, request: RouteRequest) => invoke<Route>("route", { place, request }),
+  pairs: (place: Place) => invoke<Pair[]>("pairs", { place }),
+  routePair: (place: Place, request: PairRequest) =>
+    invoke<PairRoute>("route_pair", { place, request }),
   routeStart: (place: Place, at: Point) =>
     invoke<{ net: string | null; layers: number[] }>("route_start", { place, at }),
   routeSizes: (place: Place, net: string | null, layer: number) =>

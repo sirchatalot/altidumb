@@ -50,6 +50,29 @@ impl BoardFile {
         ids
     }
 
+    /// The parts of old routes that may really go.
+    fn needless(&self, board: &mut Board, net: Option<&str>, loops: &[u32]) -> Outcomes<Vec<u32>> {
+        // Nets can be left out of this, in the settings of the net.
+        let net = match net {
+            Some(name) => board.net_named(name)?,
+            None => None,
+        };
+        let keeps = match net {
+            Some(net) => board.keeps_loops(net)?,
+            None => true,
+        };
+        let mut gone = Vec::new();
+        for &object in loops.iter().filter(|_| !keeps) {
+            // Hatched copper is made of tracks too. Only their records say so.
+            let ids = self.ids(&[object]);
+            let id = *ids.first().ok_or(Fault::Missing)?;
+            if board.thing(id)?.polygon().is_none() {
+                gone.push(object);
+            }
+        }
+        Ok(gone)
+    }
+
     /// The objects of some records.
     fn objects(&self, ids: &[Id]) -> Vec<u32> {
         let records: Vec<_> = ids.iter().map(|i| i.number() as usize).collect();
@@ -200,23 +223,7 @@ impl BoardFile {
                 things.extend(routed(board, &route, request)?);
                 let pushed = route.pushed.iter().flat_map(|l| &l.objects);
                 let mut gone: Vec<u32> = pushed.copied().collect();
-                // Nets can be left out of this, in the settings of the net.
-                let net = match &request.net {
-                    Some(name) => board.net_named(name)?,
-                    None => None,
-                };
-                let keeps = match net {
-                    Some(net) => board.keeps_loops(net)?,
-                    None => true,
-                };
-                for &object in route.loops.iter().filter(|_| !keeps) {
-                    // Hatched copper is made of tracks too. Only their records say so.
-                    let ids = self.ids(&[object]);
-                    let id = *ids.first().ok_or(Fault::Missing)?;
-                    if board.thing(id)?.polygon().is_none() {
-                        gone.push(object);
-                    }
-                }
+                gone.extend(self.needless(board, request.net.as_deref(), &route.loops)?);
                 board.remove(&self.ids(&gone))?;
                 if let Some(hidden) = trial {
                     *hidden = gone;
@@ -237,6 +244,42 @@ impl BoardFile {
                     ids => board.set_shape_from(ids)?,
                 }
                 ids
+            }
+            Edit::Pairs { pairs } => {
+                board.set_pairs(pairs)?;
+                Vec::new()
+            }
+            Edit::RoutePair { request } => {
+                let route = self.page.route_pair(request);
+                if let Some(problem) = route.problem {
+                    return Err(Fault::PairRoute(problem));
+                }
+                let mut things = Vec::new();
+                for (net, line) in route.nets.iter().zip(&route.lines) {
+                    let one = crate::Route {
+                        points: line.clone(),
+                        via: route.via.is_some(),
+                        ..crate::Route::default()
+                    };
+                    let request = crate::Request {
+                        from: request.from,
+                        to: request.to,
+                        layer: request.layer,
+                        net: Some(net.clone()),
+                        width: route.width,
+                        conflicts: request.conflicts,
+                        slanted_first: request.slanted_first,
+                        via: route.via,
+                        replaces: None,
+                    };
+                    things.extend(routed(board, &one, &request)?);
+                }
+                let gone = self.needless(board, Some(&route.nets[0]), &route.loops)?;
+                board.remove(&self.ids(&gone))?;
+                if let Some(hidden) = trial {
+                    *hidden = gone;
+                }
+                board.add(things)?
             }
             Edit::LayerStack { layers } => {
                 let kept = |id| layers.iter().any(|l| l.id == id);

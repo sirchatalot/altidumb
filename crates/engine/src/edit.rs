@@ -40,6 +40,10 @@ pub enum Fault {
     Stack(&'static str),
     #[error("there is something on the layer {0}, or a via ends there. Delete or move that first")]
     LayerInUse(String),
+    #[error("this differential pair isn't possible: {0}")]
+    Pair(&'static str),
+    #[error("the pair can't be routed: {0}")]
+    PairRoute(&'static str),
     #[error("select a polygon first")]
     NoPolygon,
     #[error("the board has no Clearance rule, so poured copper would touch other nets")]
@@ -94,6 +98,14 @@ pub enum Edit {
     /// Sets which kinds of rule are checked.
     Checks {
         checks: crate::Checks,
+    },
+    /// Makes the differential pairs of a board what they are here.
+    Pairs {
+        pairs: Vec<crate::Pair>,
+    },
+    /// Routes both nets of a differential pair.
+    RoutePair {
+        request: crate::PairRequest,
     },
     /// Makes the layer stack of a board what it is here.
     LayerStack {
@@ -193,6 +205,8 @@ impl Edit {
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
             Self::Drag { .. } => "Drag Track",
+            Self::Pairs { .. } => "Differential Pairs",
+            Self::RoutePair { .. } => "Interactive Differential Pair Routing",
             Self::LayerStack { .. } => "Layer Stack",
             Self::Checks { .. } => "Rules To Check",
             Self::Rules { .. } => "Change Rules",
