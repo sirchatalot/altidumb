@@ -368,6 +368,13 @@ impl Page {
         self.content.copper(self)
     }
 
+    /// Bounds in the scene as positions in the file.
+    pub(crate) fn in_mils(&self, bounds: [f32; 4]) -> [f64; 4] {
+        let [x, y] = self.scene.origin;
+        let [left, bottom, right, top] = bounds.map(f64::from);
+        [left + x, bottom + y, right + x, top + y]
+    }
+
     pub fn object(&self, object: u32) -> Option<&Object> {
         self.objects.get(object as usize)
     }

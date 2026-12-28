@@ -45,7 +45,7 @@ test("no two items of a menu share a letter", () => {
 
 test("menus and shortcuts only name commands that exist", () => {
   const source = readFileSync(new URL("../src/commands.tsx", import.meta.url), "utf8");
-  const known = new Set([...source.matchAll(/^ {2}"([\w.]+)": \{/gm)].map((m) => m[1]));
+  const known = new Set([...source.matchAll(/^ {2}"([\w.]+)": (?:\{|\w+\()/gm)].map((m) => m[1]));
   assert.ok(known.size > 30);
   const exists = (command: string) => command.startsWith("panel.") || known.has(command);
   for (const [name, items] of menus) {
@@ -90,6 +90,8 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("sch", "PN"), "place.netLabel");
   assert.equal(follow("sch", "PO"), "place.powerPort");
   assert.equal(follow("sch", "PVN"), "place.noErc");
+  assert.equal(follow("sch", "AL"), "align.left");
+  assert.equal(follow("sch", "EGG"), "align.grid");
   assert.equal(follow("sch", "MD"), "edit.drag");
   assert.equal(follow("schlib", "PP"), "place.pin");
   assert.equal(follow("pcblib", "PP"), "place.pad");
@@ -108,6 +110,8 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcb", "PS"), "place.string");
   assert.equal(follow("pcb", "PG"), "place.polygonPour");
   assert.equal(follow("pcb", "PU"), "place.polygonCutout");
+  assert.equal(follow("pcb", "AA"), "align.dialog");
+  assert.equal(follow("pcb", "AD"), "align.distributeHorizontally");
   assert.equal(follow("pcb", "TGA"), "polygons.repourAll");
   assert.equal(follow("pcb", "DR"), "&Rules...");
   assert.equal(follow("pcb", "TD"), "tools.ruleCheck");

@@ -85,6 +85,10 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
 netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
 
+**All editors.** `align.rs` works out how far each object goes when some are lined up. Each kind of
+file says what moves as a whole (`Unit`), and makes the moves as one `Edit::Arrange`. An `Edit` is
+one undo step, so whatever moves several objects by different distances needs an edit like that.
+
 ### Units
 
 Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mil

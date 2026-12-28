@@ -20,6 +20,12 @@ pub const BOTTOM_PASTE: i32 = 36;
 pub const TOP_SOLDER: i32 = 37;
 pub const BOTTOM_SOLDER: i32 = 38;
 pub const MULTI: i32 = 74;
+
+/// Whether what is on a layer is an opening in the solder mask or paste.
+pub fn is_mask(layer: i32) -> bool {
+    (TOP_PASTE..=BOTTOM_SOLDER).contains(&layer)
+}
+
 pub const PAD_HOLES: i32 = 81;
 pub const VIA_HOLES: i32 = 82;
 /// Pad numbers and net names, which show only when zoomed in. Those on the bottom go below the

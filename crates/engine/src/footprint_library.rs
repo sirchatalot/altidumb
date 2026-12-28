@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use altium::encoding;
 use altium_io::{Package, Params};
 
+use crate::align::Unit;
 use crate::edit::{Clipboard, Edit, Fault, FieldValue, Transaction};
 use crate::footprint::{Footprint, build, guid_text};
 use crate::handles::At;
@@ -224,6 +225,11 @@ impl Format for Footprints {
             _ => return Err(Fault::ReadOnly),
         };
         Ok((part, select))
+    }
+
+    fn unit(footprint: &Footprint, record: usize) -> Unit {
+        let object = record.checked_sub(1).and_then(|r| footprint.objects.get(r));
+        object.map(|o| o.shape.unit()).unwrap_or_default()
     }
 
     fn copy(footprint: &Footprint, records: &[usize]) -> Clipboard {

@@ -2,6 +2,7 @@
 
 import {
   api,
+  type Arrangement,
   type Conflicts,
   type Edit,
   type ItemKind,
@@ -833,6 +834,30 @@ export function transformSelection(space: Space, motion: (middle: Point) => Moti
 export function nudge(space: Space, x: number, y: number) {
   const pitch = space.snapPitch.value;
   return transformSelection(space, () => ({ type: "move", by: [x * pitch, y * pitch] }));
+}
+
+/** Lines up the selection. On a board, the user says which object the others are centered on. */
+export async function arrange(space: Space, how: Arrangement) {
+  const wanted = [...space.selectedObjects];
+  if (wanted.length === 0) return;
+  const chosen = { ...how };
+  const centers = how.horizontal === "center" || how.vertical === "center";
+  if (centers && space.editor === "pcb") {
+    const going = space.startTool();
+    while (chosen.reference === undefined) {
+      const at = await space.choose("Choose Reference Object");
+      if (!at || !going()) return;
+      const found = (await space.hit(at)).find((o) => wanted.includes(o.object));
+      chosen.reference = found?.object;
+    }
+    if (!going()) return;
+  }
+  // The selection may have changed while the user was choosing.
+  await change(space, () =>
+    space.selectedObjects.length > 0
+      ? { type: "arrange", objects: [...space.selectedObjects], how: chosen }
+      : null,
+  );
 }
 
 /** Where the last copied objects were held. */

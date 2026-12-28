@@ -1,9 +1,11 @@
 //! `.SchDoc` files.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use altium_io::Package;
 
+use crate::align::{self, Arrangement, Unit};
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of, only};
 use crate::sheet::{self, Sheet};
@@ -40,9 +42,69 @@ impl SheetFile {
     ) -> Outcomes<(Sheet, Vec<usize>)> {
         let mut sheet = Sheet::load(package)?;
         let dots = sheet.automatic_junctions();
-        let select = change(&mut sheet, edit, self.records(objects_of(edit)), clipboard)?;
+        let records = self.records(objects_of(edit));
+        let select = match edit {
+            Edit::Arrange { how, .. } => {
+                self.arrange(&mut sheet, &records, how)?;
+                records
+            }
+            _ => change(&mut sheet, edit, records, clipboard)?,
+        };
         sheet.update_junctions(&dots);
         Ok((sheet, select))
+    }
+
+    /// Lines up parts and other objects. As in Altium, wires don't follow.
+    fn arrange(&self, sheet: &mut Sheet, records: &[usize], how: &Arrangement) -> Outcomes<()> {
+        let roots = |records: &[usize]| -> Vec<usize> {
+            let roots = sheet.roots(records).into_iter();
+            roots.filter(|&r| !sheet.follows_wires(r)).collect()
+        };
+        let units = roots(records);
+        let reference = match how.reference {
+            Some(object) => {
+                let whole = roots(&self.records(&[object]));
+                let unit = units.iter().position(|r| whole.contains(r));
+                Some(unit.ok_or(Fault::Missing)?)
+            }
+            None => None,
+        };
+        let mut unit_of = HashMap::new();
+        for (unit, &root) in units.iter().enumerate() {
+            let parts = sheet
+                .group(root)
+                .filter(|&r| r == root || !sheet.is_text(r));
+            unit_of.extend(parts.map(|part| (part, unit)));
+        }
+        let drawn = align::drawn(&self.page, units.len(), |object| {
+            let record = self.page.object(object)?.record?;
+            unit_of.get(&(record as usize)).copied()
+        });
+        // What parts are made of, without the width of their lines, which would take them off the
+        // grid.
+        let mut zones = vec![None; units.len()];
+        for zone in &self.page.zones {
+            let record = self.page.object(zone.object).and_then(|o| o.record);
+            if let Some(&unit) = record.and_then(|r| unit_of.get(&(r as usize))) {
+                zones[unit] = Some(self.page.in_mils(zone.bounds));
+            }
+        }
+        let things = units.iter().zip(zones.into_iter().zip(drawn));
+        let things = things.map(|(&root, (zone, drawn))| {
+            let unit = sheet.items[root].unit();
+            Unit {
+                bounds: unit.bounds.or(zone).or(drawn),
+                ..unit
+            }
+        });
+        let things: Vec<_> = things.collect();
+        let moves = align::arrange(&self.page, &things, how, reference);
+        for (&root, by) in units.iter().zip(moves) {
+            if by != [0.0; 2] {
+                sheet.transform(&[root], &[Motion::Move { by }], false);
+            }
+        }
+        Ok(())
     }
 }
 

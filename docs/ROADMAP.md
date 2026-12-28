@@ -12,14 +12,13 @@ Add yourself when you start, and take yourself out when it is merged.
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
 | Rule editor | Claude, main session | `main` | 2026-12-27 | `board/rules.rs`, `pcb/`, new dialog |
-| Align and distribute; select commands | Claude, trying out the guides | `worktree-agent-a2612e85689b5b351` | 2026-12-27 | `edit.rs`, `commands.tsx`, `menus.ts` |
+| Select commands | Claude, trying out the guides | `worktree-agent-a2612e85689b5b351` | 2026-12-27 | `document.rs`, `commands.tsx`, `menus.ts` |
 
 ## Good first tasks
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
 | Select commands: Inside Area, Outside Area, Free Objects, All Locked | S | `commands.tsx`, `space.ts` | The greyed-out items in the `S` menu work as documented |
-| Align and distribute (`A` menu) | S | `commands.tsx`, uses `Edit::Transform` | They work on sheets and boards, as one undo step |
 | Keepout tracks, fills and regions from the menu | S | `tools.ts`, `menus.ts` | Placed with the keepout flag, and the router avoids them |
 | Jump to Pad, String and Error Marker | S | `commands.tsx` | As in the `J` menu |
 | Build on Linux or Windows | M | `src-tauri`, CI | It builds, runs and is checked by CI. Shortcuts follow the platform |

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use altium_io::Package;
 use serde::{Deserialize, Serialize};
 
+use crate::align::Arrangement;
 use crate::board_file::BoardFile;
 use crate::footprint_library::Footprints;
 use crate::library::{Editable, Format, Library};
@@ -91,6 +92,12 @@ pub enum Edit {
         #[serde(default)]
         side: bool,
     },
+    /// Lines objects up or spreads them evenly. What belongs together moves together, and locked
+    /// objects stay.
+    Arrange {
+        objects: Vec<u32>,
+        how: Arrangement,
+    },
     /// Moves one of an object's handles to a point.
     Reshape {
         object: u32,
@@ -154,6 +161,7 @@ impl Edit {
             Self::Drag { .. } => "Drag Track",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
+            Self::Arrange { .. } => "Align",
             Self::Reshape { .. } => "Reshape",
             Self::Delete { .. } => "Delete",
             Self::Place { .. } => "Place",

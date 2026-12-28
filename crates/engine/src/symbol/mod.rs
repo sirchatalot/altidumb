@@ -186,6 +186,18 @@ pub struct TextPin {
 }
 
 impl TextPin {
+    /// The same for a pin of a library.
+    fn of(pin: &Pin, extras: &Extras) -> Self {
+        let [x, y, length] = pin::fractions(extras);
+        let whole = |units: i16, rest: i32| i32::from(units) * pin::UNIT + rest;
+        Self {
+            at: (whole(pin.x, x), whole(pin.y, y)),
+            length: whole(pin.length, length),
+            orientation: pin.orientation().into(),
+            hidden: pin.flags & 4 != 0,
+        }
+    }
+
     pub fn read(params: &Params) -> Self {
         let flags = fields::int(params, "PinConglomerate");
         Self {

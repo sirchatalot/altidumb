@@ -2,7 +2,8 @@
 
 use altium_io::Params;
 
-use super::{Item, fields};
+use super::{Item, TextPin, fields};
+use crate::align::{self, Unit};
 use crate::edit::Fault;
 use crate::handles::{self, At};
 
@@ -51,6 +52,31 @@ const PLACE: (&str, &str) = ("Location.X", "Location.Y");
 const CORNER: (&str, &str) = ("Corner.X", "Corner.Y");
 
 impl Item {
+    /// The object as something to line up. Its bounds are left out if only drawing it tells them.
+    pub(crate) fn unit(&self) -> Unit {
+        if let Some(pin) = self.pin() {
+            // Without its name and number, which reach far into the symbol.
+            let pin = TextPin::of(&pin, &self.extras);
+            return Unit {
+                bounds: align::around(&handles::in_mils(vec![pin.at, pin.end()])),
+                ..Unit::at(pin.end(), false)
+            };
+        }
+        let corners = match form(self.kind()) {
+            Some(Form::Path | Form::Area | Form::Line | Form::Sized) => self.handles(),
+            _ => Vec::new(),
+        };
+        let place = self.location();
+        let anchor = match form(self.kind()) {
+            Some(Form::Path) => corners.first().copied().unwrap_or(place),
+            _ => place,
+        };
+        Unit {
+            bounds: align::around(&handles::in_mils(corners)),
+            ..Unit::at(anchor, false)
+        }
+    }
+
     pub fn handles(&self) -> Vec<At> {
         let (Some(params), Some(form)) = (self.params(), form(self.kind())) else {
             return Vec::new();

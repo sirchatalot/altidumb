@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use altium_io::{Layout, Package, Params, Record, Records};
 
+use crate::align::{self, Unit};
+use crate::board::pour::Settings;
 use crate::edit::{Fault, FieldValue};
 use crate::footprint::{self, Shape, kind, mil};
 use crate::layers;
@@ -528,6 +530,33 @@ impl<'a> Board<'a> {
     pub fn origin(&mut self, component: usize) -> Outcomes<(f64, f64)> {
         let fields = self.fields(COMPONENTS, component)?;
         Ok((mils_of(&fields, "X"), mils_of(&fields, "Y")))
+    }
+
+    /// Something from [`Self::grouped`] as a thing to line up. Only polygons know their bounds.
+    pub fn unit(&mut self, id: Id) -> Outcomes<Unit> {
+        let storage = match id.0 {
+            COMPONENT => COMPONENTS,
+            POLYGON => POLYGONS,
+            _ => return Ok(self.thing_without_text(id)?.shape.unit()),
+        };
+        let fields = self.fields(storage, id.1)?;
+        let locked = fields.get("LOCKED");
+        let locked = locked.is_some_and(|v| v.eq_ignore_ascii_case("TRUE"));
+        if id.0 == COMPONENT {
+            let (x, y) = self.origin(id.1)?;
+            return Ok(Unit {
+                bounds: None,
+                anchor: Some([x, y]),
+                locked,
+            });
+        }
+        // Its copper may cover only a part of it.
+        let outline = Settings::read(None, 0, &fields).outline;
+        Ok(Unit {
+            bounds: align::around(&outline),
+            anchor: outline.first().copied(),
+            locked,
+        })
     }
 
     /// Moves things, and turns them over to the other side of the board if asked to.

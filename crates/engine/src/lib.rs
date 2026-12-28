@@ -1,5 +1,6 @@
 //! Projects, documents and what can be done with them, without a user interface.
 
+mod align;
 mod annotate;
 mod board;
 mod board_file;
@@ -27,6 +28,7 @@ mod stroke_font;
 mod symbol;
 mod symbol_library;
 
+pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
 pub use board::{Conflicts, Dragged, Pushed, Request, Route, Sizes, ViaSize};
 pub use bom::{BomLine, bill_of_materials};

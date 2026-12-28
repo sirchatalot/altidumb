@@ -1,11 +1,12 @@
 //! `.PcbDoc` files.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use altium_io::Package;
 
+use crate::align::{self, Arrangement, Unit};
 use crate::board::pour::Settings;
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::footprint::{Shape, kind};
@@ -89,6 +90,13 @@ impl BoardFile {
                 board.transform(&ids, motions, *side)?;
                 ids
             }
+            Edit::Arrange { how, .. } => {
+                let ids = board.grouped(&ids)?;
+                for (id, by) in self.arrange(board, &ids, how)? {
+                    board.transform(&[id], &[Motion::Move { by }], false)?;
+                }
+                ids
+            }
             Edit::Reshape { handle, to, .. } => {
                 for &id in &ids {
                     board.reshape(id, *handle, (raw(to[0]), raw(to[1])))?;
@@ -169,6 +177,46 @@ impl BoardFile {
 }
 
 impl BoardFile {
+    /// Which components and other objects go where to line up.
+    fn arrange(
+        &self,
+        board: &mut Board,
+        ids: &[Id],
+        how: &Arrangement,
+    ) -> Outcomes<Vec<(Id, [f64; 2])>> {
+        let reference = match how.reference {
+            Some(object) => {
+                let whole = board.grouped(&self.ids(&[object]))?;
+                let unit = ids.iter().position(|id| whole.contains(id));
+                Some(unit.ok_or(Fault::Missing)?)
+            }
+            None => None,
+        };
+        let mut unit_of = HashMap::new();
+        for (unit, &id) in ids.iter().enumerate() {
+            unit_of.insert(id, unit);
+            // The texts of a component hang loosely around it.
+            let mut parts = board.spread(&[id])?;
+            parts.retain(|p| p.0 != kind::TEXT);
+            unit_of.extend(parts.into_iter().map(|part| (part, unit)));
+        }
+        let drawn = align::drawn(&self.page, ids.len(), |object| {
+            let record = self.page.object(object)?.record?;
+            unit_of.get(&Id::of(record as usize)).copied()
+        });
+        let mut units = Vec::new();
+        for (&id, drawn) in ids.iter().zip(drawn) {
+            let unit = board.unit(id)?;
+            units.push(Unit {
+                bounds: unit.bounds.or(drawn),
+                ..unit
+            });
+        }
+        let moves = align::arrange(&self.page, &units, how, reference);
+        let moves = ids.iter().copied().zip(moves);
+        Ok(moves.filter(|(_, by)| *by != [0.0; 2]).collect())
+    }
+
     /// Takes away tracks that move, and makes those that replace them.
     fn moved(
         &self,
