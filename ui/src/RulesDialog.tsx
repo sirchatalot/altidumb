@@ -331,10 +331,8 @@ function Constraint(props: { about: RuleField; value: Value; units: Units; set: 
         ref={input}
         value={text}
         onChange={(event) => type(event.target.value)}
-        onBlur={() => {
-          setText(shown);
-          input.current?.setCustomValidity("");
-        }}
+        // What makes no sense stays, so that the user sees why the dialog doesn't close.
+        onBlur={() => input.current?.validity.valid && setText(shown)}
       />
     </label>
   );

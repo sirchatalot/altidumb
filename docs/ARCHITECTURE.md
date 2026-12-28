@@ -80,6 +80,7 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 | `drc.rs` | The batch rule check. `Check` also answers "which rule applies between these two?" |
 | `route.rs` | Finds a path for a track: straight, stopped, or around things by a grid search |
 | `push.rs` | Moves other tracks away, and drags tracks. `Layout` knows which tracks go together |
+| `attached.rs` | Tracks that follow what is dragged, and old tracks that a new route makes needless |
 | `pour.rs` | Fills polygons |
 | `fabrication.rs` | Decides what goes on each layer of the output, and writes drill files and part positions |
 | `gerber.rs` | Writes Gerber X2, and knows nothing about boards |
@@ -105,7 +106,7 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 |---|---|
 | `api.ts` | One typed function for each Rust command. Mirrors `commands.rs` and the engine's `Edit` |
 | `app.ts` | Open documents, the project, messages. `change()` makes an edit and shows the result |
-| `space.ts` | `Space`: one open page. Camera, layers, selection, highlighting, and asking the user for a point (`choose`) |
+| `space.ts` | `Space`: one open page. Camera, layers, selection, highlighting, and asking the user for a point (`choose`). Keeps clicks and keys that come before a tool is ready |
 | `tools.ts` | What happens while something is placed, moved, routed or dragged |
 | `commands.tsx` | Everything menus and keys can do, by name, and in which documents |
 | `menus.ts` | The menus. `&` marks the letter that chooses an item |

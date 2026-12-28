@@ -256,6 +256,13 @@ pub fn matching(workspace: State<Workspace>, place: Place, scope: String) -> Res
     Ok(document.pages[place.page].matching(&scope)?.len())
 }
 
+/// Which of some objects are locked.
+#[tauri::command(async)]
+pub fn locked(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Result<Vec<u32>> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].locked(&objects))
+}
+
 /// Finds a way for a track.
 #[tauri::command(async)]
 pub fn route(workspace: State<Workspace>, place: Place, request: Request) -> Result<Route> {

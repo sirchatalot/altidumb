@@ -65,10 +65,15 @@ export function point(menu: OpenMenu, level: number, index: number, items: Entry
   const { still } = menu;
   if (still && Math.hypot(lastPointer.x - still.x, lastPointer.y - still.y) < 12) return;
   if (!still && menu.path[level] === index) return;
+  enter(menu, level, index, items);
+}
+
+function enter(menu: OpenMenu, level: number, index: number, items: Entry[], still?: OpenMenu["still"]) {
   const item = items[index];
   const path = [...menu.path.slice(0, level), index];
   if (item !== "-" && item.items?.length) path.push(-1);
-  openMenu.value = { ...menu, path, still: undefined };
+  // A menu that a key opened can come up under the pointer too.
+  openMenu.value = { ...menu, path, still };
 }
 
 export function choose(item: Item) {
@@ -95,7 +100,7 @@ function menuKey(menu: OpenMenu, key: string) {
   const open = (index: number) => {
     const item = items[index];
     if (!item || item === "-") return;
-    if (item.items?.length) point(menu, level, index, items);
+    if (item.items?.length) enter(menu, level, index, items, { ...lastPointer });
     else if (isEnabled(item.command)) choose(item);
     else closeMenu();
   };
@@ -148,6 +153,9 @@ const FIELD_KEYS = new Set([" ", "Enter", "Tab", "Escape", "ArrowUp", "ArrowDown
 /** Changes to the selection, which make no sense while a tool is asking for a point. */
 const SELECTION = /^(edit\.(clear|cut|duplicate|rotate|rotateBack|(far)?(left|right|up|down))|align\..*)$/i;
 
+/** What only changes how things are shown, so it needs no tool to be ready for it. */
+const LOOKING = /^(view|panel|grid|jump|connections)\./;
+
 export function handleKey(event: KeyboardEvent) {
   if (isTyping(event)) return;
   const key = keyName(event);
@@ -161,6 +169,15 @@ export function handleKey(event: KeyboardEvent) {
     return;
   }
   const space = active.value;
+  const editor = space?.editor ?? "sch";
+  const command = shortcut(key, editor);
+  if (space?.busy && !(command && LOOKING.test(command))) {
+    event.preventDefault();
+    // What was meant for the tool must not reach the selection once the tool has ended.
+    const isForTool = key === "Backspace" || (command !== undefined && SELECTION.test(command));
+    space.later({ key, act: () => handleKey(event), isForTool });
+    return;
+  }
   if (space?.toolKey(key)) {
     event.preventDefault();
     return;
@@ -169,8 +186,6 @@ export function handleKey(event: KeyboardEvent) {
     space?.cancelPick();
     return;
   }
-  const editor = space?.editor ?? "sch";
-  const command = shortcut(key, editor);
   if (command) {
     event.preventDefault();
     if (space?.choosing && SELECTION.test(command)) return;

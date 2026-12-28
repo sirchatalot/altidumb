@@ -48,6 +48,10 @@ pub struct Request {
     /// A via to end with, through the whole board.
     #[serde(default)]
     pub via: Option<ViaSize>,
+    /// Whether tracks that aren't needed any more go, as when a connection is routed again. These are
+    /// the corners of the pieces that this route has already, except for its start.
+    #[serde(default)]
+    pub replaces: Option<Vec<At>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -73,6 +77,8 @@ pub struct Route {
     pub via: bool,
     /// Other tracks that have to move for it.
     pub pushed: Vec<Pushed>,
+    /// Tracks and vias that this makes needless.
+    pub loops: Vec<u32>,
 }
 
 /// A track to move sideways, by how far the pointer goes.
@@ -425,7 +431,34 @@ fn layer_bit(layer: i32) -> u32 {
     }
 }
 
-pub(super) fn route(check: &Check, layout: &Layout, request: &Request) -> Route {
+pub(super) fn route(
+    check: &Check,
+    layout: &Layout,
+    request: &Request,
+    part: impl Fn(u32) -> Option<super::attached::Part>,
+) -> Route {
+    let mut route = find(check, layout, request);
+    let nets = &check.page.nets;
+    let named = |name: &String| nets.iter().position(|n| n.name.eq_ignore_ascii_case(name));
+    let net = request.net.as_ref().and_then(named).map(|n| n as u32);
+    if let (Some(net), Some(own)) = (net, &request.replaces) {
+        let piece = |layers: u32, points: &[At], width: f64| {
+            let outline = Outline::line(points.to_vec(), width);
+            Copper::new(OWN, Some(net), layers, outline, points.to_vec())
+        };
+        let sides = route.points.windows(2);
+        let mut new: Vec<_> = sides
+            .map(|s| piece(layer_bit(request.layer), s, request.width))
+            .collect();
+        if let (Some(via), true, Some(end)) = (request.via, route.via, route.points.last()) {
+            new.push(piece(u32::MAX, &[*end], via.diameter));
+        }
+        route.loops = super::attached::loops(layout, net, new, own, check.is_on_plane(net), part);
+    }
+    route
+}
+
+fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
     let nets = &check.page.nets;
     let named = |name: &String| nets.iter().position(|n| n.name.eq_ignore_ascii_case(name));
     let net = request.net.as_ref().and_then(named).map(|n| n as u32);
@@ -508,6 +541,7 @@ pub(super) fn route(check: &Check, layout: &Layout, request: &Request) -> Route 
                     reached,
                     via: true,
                     pushed,
+                    loops: Vec::new(),
                 };
             }
             own.sides.retain(|(a, b, _)| a != b);
@@ -517,6 +551,7 @@ pub(super) fn route(check: &Check, layout: &Layout, request: &Request) -> Route 
                     reached,
                     via: false,
                     pushed,
+                    loops: Vec::new(),
                 };
             }
             // There is no room for the others, so this one has to go around them.
@@ -529,6 +564,7 @@ pub(super) fn route(check: &Check, layout: &Layout, request: &Request) -> Route 
         reached,
         via,
         pushed: Vec::new(),
+        loops: Vec::new(),
     }
 }
 

@@ -302,6 +302,8 @@ export interface RouteRequest {
   conflicts: Conflicts;
   slantedFirst: boolean;
   via: ViaSize | null;
+  /** The corners this route has already, except for its start. Tracks it makes needless go. */
+  replaces: Point[];
 }
 
 export interface Route {
@@ -375,6 +377,8 @@ export const api = {
   makeOutput: (path: string, project: string | null, kind: OutputKind) =>
     invoke<{ folder: string; files: string[]; warnings: string[] }>("make_output", { path, project, kind }),
   rules: (path: string) => invoke<[DesignRule[], RuleKind[]]>("rules", { path }),
+  /** Which of some objects are locked. */
+  locked: (place: Place, objects: number[]) => invoke<number[]>("locked", { place, objects }),
   matching: (place: Place, scope: string) => invoke<number>("matching", { place, scope }),
   route: (place: Place, request: RouteRequest) => invoke<Route>("route", { place, request }),
   routeStart: (place: Place, at: Point) =>

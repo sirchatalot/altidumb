@@ -21,6 +21,7 @@ use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
 use crate::{LayerInfo, Net, Object, OutputKind, Page, Section, pcb, stroke_font};
 
+mod attached;
 mod drc;
 mod fabrication;
 mod gerber;
@@ -616,7 +617,9 @@ impl Builder {
                 .collect();
             self.area(layer, object).draw_area(&outline, &holes, color);
         } else {
-            self.draw_outline(layer, object, &outline, 1.0, color);
+            // Lighter, because a cutout has copper of its layer below it until that is poured again.
+            let color = opaque(layers::color(layer).map(|c| c / 2 + 127));
+            self.draw_outline(layer, object, &outline, 4.0, color);
         }
     }
 
@@ -1591,7 +1594,69 @@ impl PageContent for Board {
     }
 
     fn route(&self, page: &Page, request: &Request) -> Route {
-        route::route(&drc::Check::new(self, page), self.layout(page), request)
+        let part = |object: u32| {
+            let is_alone = page.object(object).is_some_and(|o| o.owner.is_none());
+            match self.items.get(object as usize)? {
+                Item::Track(i) if is_alone => {
+                    let is_free = !self.parts.tracks[*i].is_locked;
+                    is_free.then_some(attached::Part::Track)
+                }
+                Item::Via(i) if is_alone => {
+                    let is_free = !self.parts.vias[*i].is_locked;
+                    is_free.then_some(attached::Part::Via)
+                }
+                _ => None,
+            }
+        };
+        route::route(
+            &drc::Check::new(self, page),
+            self.layout(page),
+            request,
+            part,
+        )
+    }
+
+    fn follow(&self, page: &Page, moved: &[u32], to: &dyn Fn([f64; 2]) -> [f64; 2]) -> Vec<Pushed> {
+        let layout = self.layout(page);
+        let is_moved = |o: &u32| moved.binary_search(o).is_ok();
+        let movers = layout.pieces.iter().filter(|p| is_moved(&p.object));
+        // Tracks only hold on to pads and vias.
+        let holds = |p: &&Copper| {
+            let item = self.items.get(p.object as usize);
+            matches!(item, Some(Item::Pad(_) | Item::Via(_)))
+        };
+        let movers: Vec<_> = movers.filter(holds).collect();
+        let tracks = layout.pieces.iter().filter(|p| {
+            let item = self.items.get(p.object as usize);
+            let is_free = page.object(p.object).is_some_and(|o| o.owner.is_none());
+            matches!(item, Some(Item::Track(_)))
+                && is_free
+                && !is_moved(&p.object)
+                && p.net.is_some()
+        });
+        let lines = tracks.filter_map(|track| {
+            let [from, to_end] = track.anchors[..] else {
+                return None;
+            };
+            let is_held = |at: [f64; 2]| {
+                let point = Outline::line(vec![at], 0.0);
+                movers.iter().any(|m| {
+                    let is_same = m.net == track.net && m.layers & track.layers != 0;
+                    is_same && m.outline.distance(&point, 0.01) <= 0.0
+                })
+            };
+            let points = match (is_held(from), is_held(to_end)) {
+                (true, true) => vec![to(from), to(to_end)],
+                (true, false) => attached::bent(to_end, from, to(from)),
+                (false, true) => attached::bent(from, to_end, to(to_end)),
+                (false, false) => return None,
+            };
+            Some(Pushed {
+                objects: vec![track.object],
+                points,
+            })
+        });
+        lines.collect()
     }
 
     fn output(&self, page: &Page, kind: OutputKind) -> Output {

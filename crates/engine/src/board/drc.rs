@@ -133,6 +133,11 @@ fn mil(value: f64) -> String {
 }
 
 impl<'a> Check<'a> {
+    /// Whether an internal plane connects a net.
+    pub fn is_on_plane(&self, net: u32) -> bool {
+        self.board.design.planes.contains(&net)
+    }
+
     pub fn new(board: &'a Board, page: &'a Page) -> Self {
         Self {
             board,

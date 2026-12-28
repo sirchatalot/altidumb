@@ -72,6 +72,22 @@ export interface Highlight {
 
 let spaces = 0;
 
+/** A click or key that came before a tool was ready for it. */
+interface EarlyClick {
+  at: Point;
+  event: PointerEvent;
+  /** Whether it ended a drag. */
+  moved: boolean;
+}
+
+interface EarlyKey {
+  key: string;
+  time: number;
+  act: () => void;
+  /** Whether it makes no sense any more once the tool has ended. */
+  isForTool: boolean;
+}
+
 export class Space {
   /** Different for each space, because a canvas can't be used again for another one. */
   readonly id = ++spaces;
@@ -122,7 +138,9 @@ export class Space {
   /** Whether a tool is at work, though it may not be asking for a point just now. */
   private working = false;
   /** A click that came while the tool was busy, for when it asks again. */
-  private early: Point | null = null;
+  private early: (EarlyClick | EarlyKey)[] = [];
+  /** Whether what is at work asks for points. */
+  private isTool = false;
   /** Done when what the last click selects is known. */
   settled: Promise<unknown> = Promise.resolve();
 
@@ -579,9 +597,11 @@ export class Space {
     return new Promise((resolve) => {
       this.pick = { ...options, resolve };
       if (options.hide) this.updateStates();
-      const { early } = this;
-      this.early = null;
-      if (early) this.finishPick(early);
+      while (this.pick && this.early.length > 0) {
+        const next = this.early.shift()!;
+        if ("key" in next) next.act();
+        else this.finishPick(next.at);
+      }
     });
   }
 
@@ -592,10 +612,30 @@ export class Space {
     this.updateStates();
   }
 
+  /** Whether a tool is at work, and will ask for a point soon. */
+  get busy(): boolean {
+    return this.working && this.isTool && !this.pick;
+  }
+
+  /** Keeps a key until the tool in use is ready for it. */
+  later(key: Omit<EarlyKey, "time">) {
+    const waiting = this.early.find((e) => "key" in e && e.key === "Esc");
+    // In case a tool never gets ready. Two quick ones are only a habit.
+    const isStuck = waiting && "key" in waiting && Date.now() - waiting.time > 1000;
+    if (key.key === "Esc" && isStuck) this.stopTool();
+    else this.early.push({ ...key, time: Date.now() });
+  }
+
+  /** What the user did before a question that they have answered since doesn't count. */
+  forgetEarly() {
+    this.early = [];
+  }
+
   /** Ends whatever is waiting for a point. Returns whether the new tool may still go on. */
   startTool(): () => boolean {
     this.stopTool();
     this.working = true;
+    this.isTool = true;
     const mine = this.tool;
     return () => this.tool === mine;
   }
@@ -604,19 +644,29 @@ export class Space {
    * Clicks count while something is at work, even if they come before it asks for a point. Letting
    * go of what is dragged is one of them.
    */
-  follow(work: Promise<unknown>) {
+  follow(work: Promise<unknown>, isTool = this.isTool) {
     this.working = true;
+    this.isTool = isTool;
     const mine = this.tool;
     void work.finally(() => {
-      if (this.tool === mine) this.working = false;
-      this.early = null;
+      if (this.tool !== mine) return;
+      const { early } = this;
+      this.working = false;
+      this.isTool = false;
+      this.early = [];
+      for (const next of early) {
+        if (!("key" in next)) {
+          if (!next.moved) this.settled = this.click(next.at, next.event);
+        } else if (!next.isForTool) next.act();
+      }
     });
   }
 
   stopTool() {
     this.tool++;
     this.working = false;
-    this.early = null;
+    this.isTool = false;
+    this.early = [];
     this.cancelPick();
     this.pending.value = null;
   }
@@ -677,7 +727,7 @@ export class Space {
       const handle = this.pick || event.button !== 0 ? -1 : this.handleAt(this.pointer.value);
       if (handle >= 0) {
         down.moved = true;
-        this.follow(this.onHandle(this.selected[0], handle));
+        this.follow(this.onHandle(this.selected[0], handle), true);
       } else if (this.editable && !this.pick && event.button === 0 && !event.shiftKey) {
         down.found = this.hit(this.toScene(down.x, down.y));
       }
@@ -711,7 +761,7 @@ export class Space {
             if (object === undefined) this.band = { from, to: this.pointer.value };
             else {
               const objects = this.selected.includes(object) ? this.selected : [object];
-              this.follow(this.onGrab(objects, from, keepWires));
+              this.follow(this.onGrab(objects, from, keepWires), true);
             }
             this.redraw();
           });
@@ -736,7 +786,7 @@ export class Space {
       } else if (this.pick && start.button === 0) {
         this.finishPick(at);
       } else if (this.working && start.button === 0) {
-        this.early = at;
+        this.early.push({ at, event, moved: start.moved });
       } else if (!start.moved && start.button === 0) {
         this.settled = this.click(at, event);
       } else if (!start.moved && start.button === 2) {

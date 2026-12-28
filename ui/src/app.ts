@@ -137,6 +137,15 @@ export async function openDocument(path: string): Promise<OpenDocument> {
     layout?.getPanel(path)?.api.setActive();
     return existing;
   }
+  // Twice at once, as with a double click, is once.
+  const started = opening.get(path) ?? showDocument(path).finally(() => opening.delete(path));
+  opening.set(path, started);
+  return started;
+}
+
+const opening = new Map<string, Promise<OpenDocument>>();
+
+async function showDocument(path: string): Promise<OpenDocument> {
   const info = await api.openDocument(path);
   const document = { path, name: fileName(path), info, page: new Signal(0) };
   documents.value = [...documents.value, document];
@@ -206,11 +215,15 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
  * Makes a change to a page. `edit` is asked for it once earlier changes are done. What changed is
  * selected, unless `select` is false.
  */
-export function change(space: Space, edit: () => Edit | null, select = true): Promise<void> {
+export function change(
+  space: Space,
+  edit: () => Edit | null | Promise<Edit | null>,
+  select = true,
+): Promise<void> {
   return inTurn(async () => {
     // A click just before this may still be selecting something.
     await space.settled;
-    const wanted = edit();
+    const wanted = await edit();
     if (!wanted) return;
     const changed = await api.edit(space.place, wanted);
     await showChange(select ? changed : { ...changed, objects: [] });
@@ -403,7 +416,10 @@ export async function validate() {
 /** Checks the board in front against its design rules. */
 export async function checkRules(space: Space) {
   const { path } = space.place;
-  const none = "No rule violations were found.";
+  const [rules] = await api.rules(path);
+  const none = rules.some((rule) => rule.enabled)
+    ? "No rule violations were found."
+    : "This board has no design rules, so nothing was checked.";
   showViolations(await api.checkRules(path), path, "Design Rule Checker", none);
   showPanel("messages");
 }

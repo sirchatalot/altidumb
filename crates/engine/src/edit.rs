@@ -38,6 +38,8 @@ pub enum Fault {
     RuleValue(String, &'static str),
     #[error("select a polygon first")]
     NoPolygon,
+    #[error("the board has no Clearance rule, so poured copper would touch other nets")]
+    NoClearance,
     #[error("there is more than one rule called {0}")]
     RuleName(String),
     #[error("a library needs at least one component")]

@@ -15,6 +15,7 @@ import {
   type Value,
 } from "./api";
 import { attempt, change, showPanel, step } from "./app";
+import { askYesNo } from "./dialogs";
 import {
   angle,
   box,
@@ -423,7 +424,9 @@ async function routeFrom(
   show: () => Promise<void>,
 ) {
   let from = start;
-  const earlier: { from: Point; layer: number }[] = [];
+  /** The pieces that are there already. */
+  const earlier: { from: Point; layer: number; corners: Point[] }[] = [];
+  let note = "";
   while (going()) {
     // Going to another layer, with * or in any other way, ends this piece with a via.
     const { currentLayer: layer } = space;
@@ -444,11 +447,12 @@ async function routeFrom(
       conflicts,
       slantedFirst,
       via: goesOn() ? sizes.via : null,
+      replaces: earlier.flatMap((piece) => piece.corners),
     });
     const prompt = () => {
       const ending = goesOn() ? ", ending with a via" : "";
       const keys = "Shift+R changes the mode, * the layer";
-      return `Interactive Routing ${net ?? "No Net"}: ${CONFLICTS[conflicts]}${ending} (${keys})`;
+      return `Interactive Routing ${net ?? "No Net"}: ${CONFLICTS[conflicts]}${ending}${note} (${keys})`;
     };
     const again = (act: () => void) => () => {
       act();
@@ -500,9 +504,10 @@ async function routeFrom(
     if (!end || route.points.length < 2) continue;
     await change(space, () => ({ type: "route", request: wanted }), false);
     await show();
-    earlier.push({ from, layer });
+    earlier.push({ from, layer, corners: route.points.slice(1) });
     from = end;
     // Without room for the via, it goes on where it was.
+    note = wanted.via && !route.via ? ", no room for the via there" : "";
     if (!route.via) space.setLayer(layer);
     if (route.via) continue;
     // Done where it meets something of its own net.
@@ -681,16 +686,22 @@ export async function moveObjects(
   objects: readonly number[],
   at: Point,
   keepWires = false,
+  grabbed = false,
 ) {
   const wanted = [...objects];
+  if (!(await mayChange(space, wanted))) return;
   const same = wanted.every((o) => space.selectedObjects.includes(o));
   if (!same || space.selectedObjects.length !== wanted.length) attempt(space.select(wanted));
   if (keepWires && space.kind === "schematic") return dragObjects(space, wanted, at);
-  if (keepWires && space.kind === "board" && wanted.length === 1) {
-    if (await dragTrack(space, wanted[0], at)) return;
+  const board = space.kind === "board";
+  if (board && (keepWires || grabbed)) {
+    // As in Altium, tracks and vias stay connected when they are dragged, and components only when
+    // the user asks for it.
+    if (wanted.length === 1 && (await dragTrack(space, wanted[0], at))) return;
+    const isVia = async () => (await api.describe(space.place, wanted)).objects[0]?.kind === "Via";
+    if (keepWires || (wanted.length === 1 && (await isVia()))) return dragObjects(space, wanted, at);
   }
   const from = space.snapped(at);
-  const board = space.kind === "board";
   // On a board, what belongs to a component moves with all of it.
   const hide = board ? await api.followers(space.place, wanted) : wanted;
   const { objects: chosen } = await api.describe(space.place, wanted);
@@ -705,7 +716,19 @@ export async function moveObjects(
   if (moved?.type === "transform" && moved.motions.length > 0) await change(space, () => moved);
 }
 
-/** Moves parts while their wires stay attached, which changes shape with every step. */
+/** Asks before something that is locked changes. */
+async function mayChange(space: Space, objects: number[]): Promise<boolean> {
+  if (space.kind !== "board" || objects.length === 0) return true;
+  const { length } = await api.locked(space.place, objects);
+  if (length === 0) return true;
+  const what = length === 1 ? "An object is locked" : `${length} objects are locked`;
+  const answer = await askYesNo("Confirm", `${what}. Do you want to continue?`);
+  // The button may have been let go while the question was open.
+  space.forgetEarly();
+  return answer;
+}
+
+/** Moves objects while wires or tracks stay attached, which change shape with every step. */
 async function dragObjects(space: Space, objects: number[], at: Point) {
   const from = space.snapped(at);
   const turns: Turn[] = [];
@@ -828,6 +851,7 @@ async function live(
 export async function reshape(space: Space, object: number, handle: number) {
   const edit = (to: Point): Edit => ({ type: "reshape", object, handle, to });
   const start = space.snapped(space.pointer.value);
+  if (!(await mayChange(space, [object]))) return;
   const at = await live(space, "Reshape", start, edit, { hide: [object] });
   if (at && (at[0] !== start[0] || at[1] !== start[1])) await change(space, () => edit(at));
 }
@@ -851,9 +875,10 @@ export async function moveSelection(space: Space, keepWires = false) {
 }
 
 export function deleteSelection(space: Space) {
-  return change(space, () => {
+  return change(space, async () => {
     const objects = [...space.selectedObjects];
-    return objects.length > 0 ? { type: "delete", objects } : null;
+    if (objects.length === 0 || !(await mayChange(space, objects))) return null;
+    return { type: "delete", objects };
   });
 }
 
@@ -865,20 +890,22 @@ export async function deleteEach(space: Space) {
     const at = await space.choose("Choose Object to Delete");
     if (!at) break;
     const object = await space.objectAt(at);
-    if (object !== null) await change(space, () => ({ type: "delete", objects: [object] }));
+    if (object === null || !(await mayChange(space, [object]))) continue;
+    await change(space, () => ({ type: "delete", objects: [object] }));
   }
 }
 
 /** Changes the selection without the pointer: turning it in place, or moving it a little. */
 export function transformSelection(space: Space, motion: (middle: Point) => Motion) {
-  return change(space, () => {
+  return change(space, async () => {
     const { bounds, sections } = space.selection.value ?? {};
     const objects = [...space.selectedObjects];
-    if (objects.length === 0 || !bounds) return null;
+    if (objects.length === 0 || !bounds || !(await mayChange(space, objects))) return null;
     let middle = space.snapped([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
     // One object stays where it is, by the position it is known by.
-    const places = sections?.flatMap((s) => s.rows).filter((r) => r.field?.key === "Location");
-    const own = objects.length === 1 ? places?.[0]?.value : undefined;
+    const rows = sections?.flatMap((s) => s.rows) ?? [];
+    const place = rows.find((r) => r.value.type === "point" && /^(Location|\(X\/Y\))$/.test(r.name));
+    const own = objects.length === 1 ? place?.value : undefined;
     const { origin } = space.info;
     if (own?.type === "point") middle = [own.value[0] - origin[0], own.value[1] - origin[1]];
     return { type: "transform", objects, motions: [motion(middle)] };
@@ -908,11 +935,11 @@ export async function arrange(space: Space, how: Arrangement) {
     if (!going()) return;
   }
   // The selection may have changed while the user was choosing.
-  await change(space, () =>
-    space.selectedObjects.length > 0
-      ? { type: "arrange", objects: [...space.selectedObjects], how: chosen }
-      : null,
-  );
+  await change(space, async () => {
+    const objects = [...space.selectedObjects];
+    if (objects.length === 0 || !(await mayChange(space, objects))) return null;
+    return { type: "arrange", objects, how: chosen };
+  });
 }
 
 /** Where the last copied objects were held. */

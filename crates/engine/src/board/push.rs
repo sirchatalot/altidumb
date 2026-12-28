@@ -140,6 +140,12 @@ impl Layout {
         self.roles[piece as usize] == Role::Free
     }
 
+    /// Everything that moves with a track, and the corners it goes through.
+    pub fn chain(&self, piece: u32) -> (Vec<u32>, Vec<At>) {
+        let (line, _) = self.line(piece);
+        (line.pieces, line.points)
+    }
+
     /// Everything that moves with a track. Also gives which of its sides the track is.
     fn line(&self, piece: u32) -> (Line, usize) {
         let ends = |p: u32| {

@@ -104,6 +104,7 @@ fn routes_keep_their_distance() {
                 conflicts: Conflicts::WalkAround,
                 slanted_first: i % 2 == 0,
                 via: None,
+                replaces: None,
             };
             let start = Instant::now();
             let route = page.route(&request);
@@ -160,6 +161,7 @@ fn a_route_goes_around_a_wall() {
             conflicts: Conflicts::Ignore,
             slanted_first: false,
             via: None,
+            replaces: None,
         };
         board
             .apply(0, &Edit::Route { request }, &Clipboard::default())
@@ -178,6 +180,7 @@ fn a_route_goes_around_a_wall() {
             diameter: 50.0,
             hole: 28.0,
         }),
+        replaces: None,
     };
     let page = board.pages()[0].clone();
     // The wall's edge is at 995, and the rules of a new board ask for 10 mil.
@@ -306,6 +309,7 @@ fn pushed_tracks_keep_their_distance() {
                     conflicts,
                     slanted_first: i % 2 == 0,
                     via: None,
+                    replaces: None,
                 };
                 let start = Instant::now();
                 let route = page.route(&request);
@@ -439,6 +443,7 @@ fn pushing_breaks_no_rules() {
                     diameter: 24.0,
                     hole: 12.0,
                 }),
+                replaces: None,
             };
             if !page.route(&request).pushed.is_empty() {
                 edits.push(Edit::Route { request });

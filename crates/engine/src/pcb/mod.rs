@@ -394,6 +394,12 @@ impl<'a> Board<'a> {
         Ok(nets.items.iter().position(named))
     }
 
+    /// Whether old tracks of a net stay when a connection is routed again.
+    pub fn keeps_loops(&mut self, net: usize) -> Outcomes<bool> {
+        let setting = self.fields(NETS, net)?.get("LOOPREMOVAL");
+        Ok(setting.is_some_and(|v| v.eq_ignore_ascii_case("FALSE")))
+    }
+
     /// The name of the net something is on.
     pub fn net_of(&mut self, thing: &Thing) -> Outcomes<Option<String>> {
         match link(&thing.shape, NET) {

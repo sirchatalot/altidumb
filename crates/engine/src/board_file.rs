@@ -50,6 +50,12 @@ impl BoardFile {
         ids
     }
 
+    /// The objects of some records.
+    fn objects(&self, ids: &[Id]) -> Vec<u32> {
+        let records: Vec<_> = ids.iter().map(|i| i.number() as usize).collect();
+        numbers_of(&self.page, &records)
+    }
+
     /// Makes a change and returns the records to select.
     /// With `trial`, it is only shown: polygons are not filled, because that takes a while, and the
     /// objects that are replaced are listed there.
@@ -85,10 +91,39 @@ impl BoardFile {
                 select.extend(ids.into_iter().filter(|id| id.0 != kind::REGION));
                 select
             }
-            Edit::Transform { motions, side, .. } => {
+            Edit::Transform {
+                motions,
+                keep,
+                side,
+                ..
+            } => {
                 let ids = board.grouped(&ids)?;
+                let moved = self.objects(&board.spread(&ids)?);
                 board.transform(&ids, motions, *side)?;
-                ids
+                // On the other side, tracks would be on the wrong layer.
+                if !keep || *side {
+                    return Ok(ids);
+                }
+                let to = |at: [f64; 2]| {
+                    let start = (at[0] * 10_000.0, at[1] * 10_000.0);
+                    let (x, y) = motions.iter().fold(start, |at, m| m.exact(at));
+                    [x / 10_000.0, y / 10_000.0]
+                };
+                let lines = self.page.follow(&moved, &to);
+                let gone: Vec<u32> = lines.iter().flat_map(|l| &l.objects).copied().collect();
+                let gone = self.ids(&gone);
+                let things = self.moved(board, &lines, trial)?;
+                // Tracks that moved themselves have other places now.
+                let place = |id: Id| {
+                    let before = gone.iter().filter(|g| g.0 == id.0 && g.1 < id.1);
+                    Id(id.0, id.1 - before.count())
+                };
+                let mut select: Vec<Id> = ids.into_iter().map(place).collect();
+                let added = board.add(things)?;
+                if is_trial {
+                    select.extend(added);
+                }
+                select
             }
             Edit::Arrange { how, .. } => {
                 let ids = board.grouped(&ids)?;
@@ -158,8 +193,34 @@ impl BoardFile {
             }
             Edit::Route { request } => {
                 let route = self.page.route(request);
-                let mut things = self.moved(board, &route.pushed, trial)?;
+                let mut things = Vec::new();
+                for line in &route.pushed {
+                    things.extend(self.replaced(board, line)?);
+                }
                 things.extend(routed(board, &route, request)?);
+                let pushed = route.pushed.iter().flat_map(|l| &l.objects);
+                let mut gone: Vec<u32> = pushed.copied().collect();
+                // Nets can be left out of this, in the settings of the net.
+                let net = match &request.net {
+                    Some(name) => board.net_named(name)?,
+                    None => None,
+                };
+                let keeps = match net {
+                    Some(net) => board.keeps_loops(net)?,
+                    None => true,
+                };
+                for &object in route.loops.iter().filter(|_| !keeps) {
+                    // Hatched copper is made of tracks too. Only their records say so.
+                    let ids = self.ids(&[object]);
+                    let id = *ids.first().ok_or(Fault::Missing)?;
+                    if board.thing(id)?.polygon().is_none() {
+                        gone.push(object);
+                    }
+                }
+                board.remove(&self.ids(&gone))?;
+                if let Some(hidden) = trial {
+                    *hidden = gone;
+                }
                 board.add(things)?
             }
             Edit::Drag { dragged } => {
@@ -228,6 +289,20 @@ impl BoardFile {
         Ok(moves.filter(|(_, by)| *by != [0.0; 2]).collect())
     }
 
+    /// The tracks that replace those of a line, and are like the first of them.
+    fn replaced(&self, board: &mut Board, line: &Pushed) -> Outcomes<Vec<Thing>> {
+        let old = self.ids(&line.objects);
+        let like = board.thing(*old.first().ok_or(Fault::Missing)?)?;
+        let mut things = Vec::new();
+        for side in line.points.windows(2) {
+            let mut thing = like.clone();
+            thing.shape.set_field("Start", &Value::Point(side[0]))?;
+            thing.shape.set_field("End", &Value::Point(side[1]))?;
+            things.push(thing);
+        }
+        Ok(things)
+    }
+
     /// Takes away tracks that move, and makes those that replace them.
     fn moved(
         &self,
@@ -237,14 +312,7 @@ impl BoardFile {
     ) -> Outcomes<Vec<Thing>> {
         let mut things = Vec::new();
         for line in lines {
-            let old = self.ids(&line.objects);
-            let like = board.thing(*old.first().ok_or(Fault::Missing)?)?;
-            for side in line.points.windows(2) {
-                let mut thing = like.clone();
-                thing.shape.set_field("Start", &Value::Point(side[0]))?;
-                thing.shape.set_field("End", &Value::Point(side[1]))?;
-                things.push(thing);
-            }
+            things.extend(self.replaced(board, line)?);
         }
         let gone: Vec<u32> = lines.iter().flat_map(|l| &l.objects).copied().collect();
         board.remove(&self.ids(&gone))?;
@@ -256,6 +324,10 @@ impl BoardFile {
 
     /// Fills polygons with copper.
     fn pour(&self, board: &mut Board, polygons: &BTreeSet<usize>) -> Outcomes<Vec<Id>> {
+        let rules = board.rules()?;
+        if !rules.iter().any(|r| r.enabled && r.kind == "Clearance") {
+            return Err(Fault::NoClearance);
+        }
         let fields = board.polygons()?;
         let settings = polygons.iter().filter_map(|&polygon| {
             let fields = fields.get(polygon)?;
@@ -471,7 +543,6 @@ impl Editable for BoardFile {
         let mut board = Board::new(package);
         let ids = board.grouped(&self.ids(objects));
         let all = ids.and_then(|ids| board.spread(&ids)).unwrap_or_default();
-        let records: Vec<_> = all.iter().map(|i| i.number() as usize).collect();
-        numbers_of(&self.page, &records)
+        self.objects(&all)
     }
 }

@@ -11,6 +11,17 @@ import "dockview-react/dist/styles/dockview.css";
 import "./style.css";
 
 window.addEventListener("keydown", handleKey);
+// A box that was ticked or a list that was used with the mouse gives the keys back, so that Space
+// turns the selection again.
+let byMouse = false;
+window.addEventListener("pointerdown", () => (byMouse = true), true);
+window.addEventListener("keydown", () => (byMouse = false), true);
+window.addEventListener("change", ({ target }) => {
+  const isField =
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLInputElement && target.type === "checkbox");
+  if (byMouse && isField && !target.closest("dialog")) target.blur();
+});
 // On macOS the Edit menu can take these keys. The page then gets events instead.
 for (const name of ["cut", "copy", "paste"] as const) {
   window.addEventListener(name, (event) => {

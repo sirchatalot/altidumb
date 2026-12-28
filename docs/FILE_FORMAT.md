@@ -128,6 +128,8 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
 
 ### Nets, classes and rules
 
+- `Nets6`: `LOOPREMOVAL=FALSE` keeps old tracks when a connection of the net is routed again. All
+  samples say `TRUE`.
 - `Classes6`: `KIND` 0 for nets, 1 for components. Members are `M0`, `M1` and so on.
 - Rules have a `PRIORITY`, with 1 first, and two scope expressions. The first rule of its kind that
   fits, either way around, decides.

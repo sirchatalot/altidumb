@@ -142,6 +142,7 @@ fn a_new_polygon_makes_way_for_tracks() {
         conflicts: Conflicts::Ignore,
         slanted_first: false,
         via: None,
+        replaces: None,
     };
     let none = Clipboard::default();
     board.apply(0, &Edit::Route { request }, &none).unwrap();

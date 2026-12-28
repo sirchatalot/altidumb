@@ -81,12 +81,19 @@ This starts a bridge on port 1421, which runs the same Rust commands, and the in
 1420. Open a file with `http://localhost:1420/?open=/absolute/path/to/File.PcbDoc`.
 `.claude/launch.json` starts the same two, called `bridge` and `interface`.
 
+**Make sure that you see your own code.** Tools that use `launch.json` may start the servers in the
+main checkout although you work in a worktree. `lsof -a -p PID -d cwd` tells where a server runs. If it
+is the wrong place, run `npm run dev:browser` in your worktree yourself.
+
 - **Work on a copy** of a sample. Saving changes the file.
 - After changing Rust code, restart the bridge. It keeps open files in memory, so also reload.
 - Keyboard sequences are the quickest way around: `J, C` and a designator jumps to a component,
   `V, F` fits the page, `P, T` routes.
 - Wait about a second between steps while you look for a cause. Then try it without waiting, too:
   clicks and keys that come early are a source of problems of their own.
+- After any change to `menu.ts`, try a sequence with a submenu, such as `T, G, A`, without moving the
+  pointer. It broke once, and no test noticed.
+- Take a component by one of its pads as well. All of it moves, and so must everything attached.
 - Messages need a double click.
 - To see whether undo or saving gave back the same drawing, compare a hash of the reply to
   `/bridge/page_scene`, called from the page on port 1420. Port 1421 refuses other pages.

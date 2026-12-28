@@ -58,9 +58,7 @@ function Canvas({ space }: { space: Space }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     space.onOpen = () => showPanel("properties");
-    // As in Altium, a track on a board stays connected.
-    space.onGrab = (objects, at, keep) =>
-      attempt(moveObjects(space, objects, at, keep || space.kind === "board"));
+    space.onGrab = (objects, at, keep) => attempt(moveObjects(space, objects, at, keep, true));
     space.onHandle = (object, handle) => attempt(reshape(space, object, handle));
     space.onMenu = (at) => openAt(contextMenu(space.editor), at);
     return space.attach(canvas.current!);

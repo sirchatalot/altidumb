@@ -32,14 +32,14 @@ Add yourself when you start, and take yourself out when it is merged.
 | **More rules in the check:** silkscreen, solder mask sliver, component spacing, height, routing layers, hole clearances of pads | M | `board/drc.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
 | **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |
 | **Checking while editing** | M | `drc.rs`, `app.ts` | Check only what changed, using the index. Show violations in the design space |
-| **Tracks and vias follow** a component or via that is dragged | M | `board/push.rs` | `Layout::line` finds what is attached. Pushing vias belongs here too |
-| **Loop removal** when a connection is routed again | M | `board/route.rs` | `copper::groups` tells whether the net stays connected without the old tracks |
+| **Following tracks, the rest:** they should go around obstacles, and arcs should follow too. Pushing vias | M | `board/attached.rs`, `board/push.rs` | Tracks follow a dragged via, and a component with `M, D`, but can end up on other copper. The rule check finds that |
+| **Loop removal, the rest:** shortening a stub that is left behind a pad, arcs in old routes | S | `board/attached.rs` | `tests/attached.rs` counts the stubs |
 | **Differential pairs** (`P, I`), then **length tuning** | L | `board/route.rs` | `DifferentialPairs6`, and the rules `DiffPairsRouting` and `MatchedLengths` |
 | **Polygons:** reshape, manager, shelve, hatched fill, pour by themselves after a change | M | `pcb/polygon.rs`, `board/pour.rs` | Only solid fills are in the samples |
 | **Planes:** split planes, clearances and reliefs drawn | M | `board/pour.rs` | Planes are negative: what is drawn is removed |
 | **Schematic from board:** Design » Update Schematics | M | `pcb/sync.rs`, `sheet/` | The other half of the change order. Designators and comments first |
 | **Placing a component by hand** on a board | S | `pcb/source.rs`, `tools.ts` | `Board::add_component_at` exists for updating boards |
-| **Locked objects** can still be moved, without a question. Texts, fills, regions, bodies and components have no Locked row in Properties, arcs no Keepout row, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
+| **Rows in Properties:** texts, fills, regions, bodies and components have no Locked row in Properties, arcs no Keepout row, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
 | **Copying components**, rooms, component classes | M | `pcb/` | |
 | **Turning by any angle** | M | `footprint/shape.rs`, `pcb/outline.rs` | `Motion::Turn` has quarters only. Arcs, pads, texts and 3D bodies each keep angles differently |
 | **Teardrops** | M | new file in `board/` | |
@@ -81,6 +81,11 @@ Found by a tester, and all **S**:
 - Names in Chinese and other older encodings come out wrong in some libraries (C1 on USB2CAN).
 - A branch from a wide track starts with the width that the rule prefers, not with that of the track.
 - Routes have one style of corner. Altium goes through several with `Shift+Space`.
+- A polygon with only a little copper, on top of another pour, shows no outline.
+- The message about a short circuit with poured copper zooms to all of the pour, not to the spot.
+- Distributing parts on a sheet can put them off the grid. The Align dialog has an option for that,
+  the menu command doesn't.
+- `ending with a via` sometimes doesn't show at once in the status bar after `+`.
 
 ## Known problems
 

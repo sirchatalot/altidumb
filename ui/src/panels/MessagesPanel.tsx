@@ -1,7 +1,17 @@
+import { useEffect, useRef } from "react";
 import { attempt, goTo, messages } from "../app";
 
 export function MessagesPanel() {
   const list = messages.use();
+  const body = useRef<HTMLTableSectionElement>(null);
+  const before = useRef(list);
+  // Shows the first message that is new.
+  useEffect(() => {
+    const seen = new Set(before.current.map((m) => m.text));
+    before.current = list;
+    const first = list.findIndex((m) => !seen.has(m.text));
+    if (first >= 0) body.current?.children[first]?.scrollIntoView({ block: "nearest" });
+  }, [list]);
   return (
     <div className="panel messages">
       <table>
@@ -16,7 +26,7 @@ export function MessagesPanel() {
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={body}>
           {list.map((message, index) => (
             <tr
               key={index}

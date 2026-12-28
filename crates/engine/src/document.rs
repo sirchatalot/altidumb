@@ -135,6 +135,11 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    /// Tracks that are attached to objects that move, and where they go.
+    fn follow(&self, _: &Page, _: &[u32], _: &dyn Fn([f64; 2]) -> [f64; 2]) -> Vec<crate::Pushed> {
+        Vec::new()
+    }
+
     /// Moves a track sideways, with what it is connected to.
     fn drag(&self, _: &Page, _: &crate::Dragged) -> Option<Vec<crate::Pushed>> {
         None
@@ -388,6 +393,14 @@ impl Page {
         self.content.pour(self, polygons)
     }
 
+    /// The tracks on a board that are attached to objects that move, and where they go. `to` moves a
+    /// point like the objects.
+    pub fn follow(&self, moved: &[u32], to: &dyn Fn([f64; 2]) -> [f64; 2]) -> Vec<crate::Pushed> {
+        let mut all: Vec<_> = moved.iter().flat_map(|o| self.members(*o)).collect();
+        all.sort_unstable();
+        self.content.follow(self, &all, to)
+    }
+
     /// Moves a track on a board sideways. Gives the tracks to replace, or `None` if it is held in
     /// place.
     pub fn drag(&self, dragged: &crate::Dragged) -> Option<Vec<crate::Pushed>> {
@@ -546,6 +559,12 @@ impl Page {
             }
         }
         found
+    }
+
+    /// Which of some objects are locked.
+    pub fn locked(&self, objects: &[u32]) -> Vec<u32> {
+        let locked = objects.iter().copied();
+        locked.filter(|o| self.content.is_locked(*o)).collect()
     }
 
     /// The object and everything it is made of.
