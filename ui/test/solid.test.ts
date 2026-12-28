@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Solid } from "../src/api.ts";
-import { Camera, CORNER, mesh, type Mesh, type Part, type Vector } from "../src/solid.ts";
+import { Camera, CORNER, mesh, unpack, type Mesh, type Part, type Vector } from "../src/solid.ts";
 
 const near = (a: number, b: number, slack = 1e-6) =>
   assert.ok(Math.abs(a - b) <= slack, `${a} instead of ${b}`);
@@ -36,6 +36,7 @@ const solid: Solid = [
         color: [255, 0, 0],
         opacity: 1,
         is_bottom: false,
+        model: null,
       },
       {
         object: 9,
@@ -48,6 +49,8 @@ const solid: Solid = [
         color: [0, 0, 255],
         opacity: 0.5,
         is_bottom: true,
+        // Turned over, with its middle at that of the block.
+        model: { id: "M", frame: [[1, 0, 0], [0, -1, 0], [0, 0, -1], [650, 150, -5]] },
       },
     ],
   },
@@ -191,4 +194,44 @@ test("a click finds the part in front", () => {
   camera.look(0, 90);
   assert.equal(at([150, 0, 50]), 7);
   assert.equal(at([150, 0, 90]), undefined);
+});
+
+/** One model with two colors: a triangle at the height 20, and another at 10. */
+function packed(): ArrayBuffer {
+  const words = new DataView(new ArrayBuffer(4 * (3 + 2 * (2 + 3 * CORNER))));
+  let at = 0;
+  const int = (value: number) => words.setInt32((at += 4) - 4, value, true);
+  const float = (value: number) => words.setFloat32((at += 4) - 4, value, true);
+  int(1);
+  words.setUint8(at, "M".charCodeAt(0));
+  at += 4;
+  int(2);
+  for (const [color, z] of [[0xff8000, 20], [-1, 10]]) {
+    int(color);
+    int(3);
+    for (const [x, y] of [[-40, -40], [40, -40], [40, 40]]) [x, y, z, 0, 0, 1].forEach(float);
+  }
+  return words.buffer;
+}
+
+test("models are unpacked, and are clicked by their own shape", () => {
+  const models = unpack(packed());
+  const model = models.get("M")!;
+  assert.deepEqual(model.patches, [
+    { color: [1, 128 / 255, 0], first: 0, count: 3 },
+    { color: null, first: 3, count: 3 },
+  ]);
+  assert.equal(model.corners.length, 6 * CORNER);
+  assert.equal(model.corners[2], 20);
+  const made = mesh(solid, area);
+  // From the bottom side of the board, 30 below its middle, and 5 more.
+  assert.deepEqual(made.parts[1].model?.frame[3], [650, 150, -35]);
+  const camera = new Camera();
+  camera.look(0);
+  camera.rotate(0, 180, 0);
+  const at = (point: Vector) => camera.partAt(made, camera.toScreen(point), models)?.object;
+  // The model is a triangle, and its Y points the other way. The block is there in both places.
+  assert.equal(at([670, 140, 0]), 9);
+  assert.equal(at([630, 120, 0]), undefined);
+  assert.equal(camera.partAt(made, camera.toScreen([630, 120, 0]))?.object, 9);
 });

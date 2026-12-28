@@ -983,6 +983,37 @@ pub fn board_solid(workspace: State<Workspace>, place: Place) -> Result<(Solid, 
     Ok((document.pages[place.page].solid(), thickness))
 }
 
+/// Models of parts, by their ids. For each: the length of its id and the id, how many colors it has, and for
+/// each of those the color, or -1 if it has none, how many corners there are, and six numbers for each: where
+/// it is and which way the surface looks. Everything takes four bytes, and the id is filled up to that.
+#[tauri::command(async)]
+pub fn board_models(
+    workspace: State<Workspace>,
+    place: Place,
+    ids: Vec<String>,
+) -> Result<Response> {
+    let document = place.open(&workspace)?;
+    let mut bytes: Vec<u8> = Vec::new();
+    for (id, model) in document.pages[place.page].models(&ids) {
+        bytes.extend((id.len() as u32).to_le_bytes());
+        bytes.extend(id.bytes());
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+        bytes.extend((model.patches.len() as u32).to_le_bytes());
+        for patch in &model.patches {
+            let color = patch
+                .color
+                .map_or(-1, |[r, g, b]| i32::from_be_bytes([0, r, g, b]));
+            bytes.extend(color.to_le_bytes());
+            bytes.extend((patch.points.len() as u32).to_le_bytes());
+            let corners = patch.points.iter().zip(&patch.normals);
+            for (at, normal) in corners {
+                bytes.extend(at.iter().chain(normal).flat_map(|v| v.to_le_bytes()));
+            }
+        }
+    }
+    Ok(Response::new(bytes))
+}
+
 /// The drawing, packed by [`scene::Scene::encode`].
 #[tauri::command(async)]
 pub fn page_scene(workspace: State<Workspace>, place: Place) -> Result<Response> {

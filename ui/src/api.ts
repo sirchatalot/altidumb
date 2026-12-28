@@ -136,7 +136,11 @@ export interface Body {
   color: [number, number, number];
   opacity: number;
   is_bottom: boolean;
+  /** Its 3D model, and where that is: which way its X, Y and Z point, and its middle. */
+  model: { id: string; frame: [Triple, Triple, Triple, Triple] } | null;
 }
+
+type Triple = [number, number, number];
 
 /** A board and its parts, and how thick the board is. */
 export type Solid = [{ board: Flat; bodies: Body[] }, number];
@@ -821,6 +825,9 @@ export const api = {
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
   pageScene: (place: Place) => invoke<ArrayBuffer>("page_scene", { place }),
   boardSolid: (place: Place) => invoke<Solid>("board_solid", { place }),
+  /** Packed 3D models. See `unpack` in solid.ts. */
+  boardModels: (place: Place, ids: string[]) =>
+    invoke<ArrayBuffer>("board_models", { place, ids }),
   hit: (place: Place, at: Point, reach: number, shown: number[]) =>
     invoke<Summary[]>("hit", { place, at, reach, shown }),
   selectArea: (place: Place, area: Rect, touching: boolean, shown: number[]) =>

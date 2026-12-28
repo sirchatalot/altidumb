@@ -28,6 +28,7 @@ mod save;
 mod schematic;
 mod sheet;
 mod sheet_file;
+pub mod step;
 mod stroke_font;
 mod symbol;
 mod symbol_library;

@@ -21,7 +21,7 @@ import {
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { DEFAULTS, settings } from "./settings";
 import { Signal } from "./signal";
-import { Camera, mesh, type Mesh, type Vector } from "./solid";
+import { Camera, mesh, unpack, type Mesh, type Model, type Vector } from "./solid";
 import { SIDES, THROUGH } from "./stage";
 import type { Units } from "./units";
 import { covered, drawMarks } from "./violations";
@@ -148,6 +148,9 @@ export class Space {
   /** The board in space, once it was shown. */
   private wholeMesh: Mesh | null = null;
   private bareMesh: Mesh | null = null;
+  /** The shapes of parts, by the ids of their models, and those that were asked for. */
+  private models = new Map<string, Model>();
+  private wantedModels = new Set<string>();
   /** Whether parts are shown in 3D. */
   bodiesShown = true;
 
@@ -286,7 +289,7 @@ export class Space {
       const away = Math.hypot(x - (left + right) / 2, y - (bottom + top) / 2, z);
       // Room for the board and for parts of up to a few inches, however it is turned.
       const reach = away + Math.hypot(right - left, top - bottom) + 5000;
-      renderer.drawSolid(this.mesh, camera, reach, this.highlight.value ? 0.8 : 0);
+      renderer.drawSolid(this.mesh, this.models, camera, reach, this.highlight.value ? 0.8 : 0);
       return;
     }
     this.drawOverlay(renderer);
@@ -561,7 +564,25 @@ export class Space {
   }
 
   private async readMesh(): Promise<Mesh> {
-    return mesh(await api.boardSolid(this.place), this.info.area);
+    const read = mesh(await api.boardSolid(this.place), this.info.area);
+    void this.readModels(read);
+    return read;
+  }
+
+  /** Reads the models that parts have. Until they are there, parts are blocks. */
+  private async readModels({ parts }: Mesh) {
+    const ids = new Set(parts.flatMap((p) => p.model?.id ?? []));
+    const missing = [...ids].filter((id) => !this.wantedModels.has(id));
+    if (missing.length === 0) return;
+    for (const id of missing) this.wantedModels.add(id);
+    try {
+      const found = unpack(await api.boardModels(this.place, missing));
+      for (const [id, model] of found) this.models.set(id, model);
+    } catch {
+      // Blocks will do.
+      for (const id of missing) this.wantedModels.delete(id);
+    }
+    this.redraw();
   }
 
   /** The height of the side of the board that is seen. */
@@ -636,7 +657,7 @@ export class Space {
   private partAt(at: Point): Summary | null {
     const { camera } = this;
     if (!camera || !this.mesh) return null;
-    const part = camera.partAt(this.mesh, camera.toScreen(this.onSurface(at)));
+    const part = camera.partAt(this.mesh, camera.toScreen(this.onSurface(at)), this.models);
     if (!part) return null;
     const component = this.info.components.find((c) => c.object === part.object);
     const [kind, name] = component ? ["Component", component.name] : ["3D Body", ""];

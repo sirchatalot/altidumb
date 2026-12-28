@@ -3,21 +3,23 @@
 // The layers are the same shapes as in 2D, drawn on the face of the board, so they are as sharp from close
 // by. What is seen of the board is marked in the stencil buffer, so nothing is drawn over a cutout.
 
-import { CORNER, type Camera, type Mesh, type Part } from "./solid";
+import { CORNER, type Camera, type Mesh, type Model, type Models, type Part, type Vector } from "./solid";
 
 const VERTEX = `#version 300 es
 layout(location = 0) in vec3 at;
 layout(location = 1) in vec3 normal;
 uniform mat4 matrix;
+uniform mat4 place; // of a model
 uniform vec3 right;
 uniform vec3 up;
 uniform vec3 toward;
 out float light;
 void main() {
   // From above and a bit to the left, as seen on the screen, wherever the board is turned.
-  vec3 seen = vec3(dot(normal, right), dot(normal, up), dot(normal, toward));
+  vec3 way = mat3(place) * normal;
+  vec3 seen = vec3(dot(way, right), dot(way, up), dot(way, toward));
   light = 0.45 + 0.55 * max(dot(seen, normalize(vec3(-0.35, 0.55, 0.9))), 0.0);
-  gl_Position = matrix * vec4(at, 1.0);
+  gl_Position = matrix * place * vec4(at, 1.0);
 }`;
 
 const FRAGMENT = `#version 300 es
@@ -132,39 +134,67 @@ export interface Backstage {
   drawLayer: (id: number) => void;
 }
 
+interface Loaded {
+  vertices: WebGLVertexArrayObject;
+  buffer: WebGLBuffer;
+}
+
+/** Where what isn't a model is. */
+const HERE = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
 export class Stage {
   private solids: Compiled;
   private layers: Compiled;
-  private vertices: WebGLVertexArrayObject;
-  private buffer: WebGLBuffer;
+  private board: Loaded;
   private mesh: Mesh | null = null;
+  private models = new Map<Model, Loaded>();
 
   constructor(private back: Backstage) {
-    const { gl, stateWidth, flags } = back;
+    const { stateWidth, flags } = back;
     this.solids = back.compile(VERTEX, FRAGMENT);
     this.layers = back.compile(
       layerVertex(stateWidth),
       layerFragment(flags.selected, flags.highlighted),
     );
-    this.vertices = gl.createVertexArray()!;
-    this.buffer = gl.createBuffer()!;
-    gl.bindVertexArray(this.vertices);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    this.board = this.room();
+  }
+
+  /** Room for corners on the graphics card. */
+  private room(): Loaded {
+    const { gl } = this.back;
+    const [vertices, buffer] = [gl.createVertexArray()!, gl.createBuffer()!];
+    gl.bindVertexArray(vertices);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     for (const location of [0, 1]) {
       gl.vertexAttribPointer(location, 3, gl.FLOAT, false, CORNER * 4, location * 12);
       gl.enableVertexAttribArray(location);
     }
+    return { vertices, buffer };
+  }
+
+  private modelOf(part: Part, models: Models): Model | null {
+    return (part.model && models.get(part.model.id)) ?? null;
+  }
+
+  private loadModel(model: Model): Loaded {
+    const known = this.models.get(model);
+    if (known) return known;
+    const { gl } = this.back;
+    const loaded = this.room();
+    gl.bufferData(gl.ARRAY_BUFFER, model.corners, gl.STATIC_DRAW);
+    this.models.set(model, loaded);
+    return loaded;
   }
 
   private load(mesh: Mesh) {
     if (this.mesh === mesh) return;
     const { gl } = this.back;
     this.mesh = mesh;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.board.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.corners, gl.STATIC_DRAW);
   }
 
-  draw(mesh: Mesh, camera: Camera, reach: number, dim: number) {
+  draw(mesh: Mesh, models: Models, camera: Camera, reach: number, dim: number) {
     const { gl } = this.back;
     this.load(mesh);
     const { width, height } = gl.canvas;
@@ -218,10 +248,10 @@ export class Stage {
     this.startSolids(matrix, camera);
     gl.enable(gl.DEPTH_TEST);
     const isClear = (part: Part) => part.color[3] < 1;
-    for (const part of mesh.parts) if (!isClear(part)) this.drawPart(part);
+    for (const part of mesh.parts) if (!isClear(part)) this.drawPart(part, models);
     // What can be seen through doesn't hide what is behind it.
     gl.depthMask(false);
-    for (const part of mesh.parts) if (isClear(part)) this.drawPart(part);
+    for (const part of mesh.parts) if (isClear(part)) this.drawPart(part, models);
     gl.depthMask(true);
     gl.disable(gl.DEPTH_TEST);
   }
@@ -234,13 +264,29 @@ export class Stage {
     gl.uniform3f(solids.at("right"), ...right);
     gl.uniform3f(solids.at("up"), ...up);
     gl.uniform3f(solids.at("toward"), ...toward);
-    gl.bindVertexArray(this.vertices);
+    gl.uniformMatrix4fv(solids.at("place"), false, HERE);
+    gl.bindVertexArray(this.board.vertices);
   }
 
-  private drawPart(part: Part) {
+  private drawPart(part: Part, models: Models) {
     const [r, g, b, opacity] = part.color;
     const lit = (c: number) => (this.back.isSelected(part.object) ? c * 0.4 + 0.6 : c);
-    this.drawSection(part, [lit(r), lit(g), lit(b), opacity]);
+    const color = ([r, g, b]: Vector): Parameters<Stage["drawSection"]>[1] => {
+      return [lit(r), lit(g), lit(b), opacity];
+    };
+    const model = this.modelOf(part, models);
+    if (!model || !part.model) {
+      this.drawSection(part, color([r, g, b]));
+      return;
+    }
+    const { gl } = this.back;
+    const [x, y, z, middle] = part.model.frame;
+    const place = new Float32Array([...x, 0, ...y, 0, ...z, 0, ...middle, 1]);
+    gl.bindVertexArray(this.loadModel(model).vertices);
+    gl.uniformMatrix4fv(this.solids.at("place"), false, place);
+    for (const patch of model.patches) this.drawSection(patch, color(patch.color ?? [r, g, b]));
+    gl.uniformMatrix4fv(this.solids.at("place"), false, HERE);
+    gl.bindVertexArray(this.board.vertices);
   }
 
   private drawSection(

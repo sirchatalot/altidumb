@@ -104,6 +104,8 @@ is the wrong place, run `npm run dev:browser` in your worktree yourself.
 - Messages need a double click.
 - To see whether undo or saving gave back the same drawing, compare a hash of the reply to
   `/bridge/page_scene`, called from the page on port 1420. Port 1421 refuses other pages.
+- In 3D, compare a part with a picture of the real one. `tests/step.rs` knows that a model is where Altium has
+  it, but not whether a face inside its outline is missing.
 - What the browser can't do: file dialogs, the macOS menu, and the question before quitting. Those
   need the app: `npx tauri build --debug --bundles app`. Quit it from the Dock too, not only from its menu,
   because macOS does that in another way (`src-tauri/src/quit.rs`).

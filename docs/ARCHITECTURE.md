@@ -95,7 +95,14 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 | `planes.rs` | Internal planes: their parts, their copper, and what they connect. They have no objects, and aren't in `Page::copper` |
 | `fabrication.rs` | Decides what goes on each layer of the output, and writes drill files and part positions |
 | `gerber.rs` | Writes Gerber X2, and knows nothing about boards |
-| `solid.rs` | The board and its 3D bodies as flat shapes with heights, for the 3D view |
+| `solid.rs` | The board and its 3D bodies as flat shapes with heights, for the 3D view, and where the models of parts go |
+
+**3D models.** `step/` reads STEP files (ISO 10303) into triangles, and knows nothing about boards. `records.rs`
+takes the text apart, only as far as needed, because models can have hundreds of thousands of records.
+`curves.rs`, `spline.rs` and `surfaces.rs` are the shapes. `faces.rs` cuts a face into triangles in the flat
+coordinates of its surface; most of the care is for faces that go all the way around. `mod.rs` puts
+assemblies together. A face that can't be drawn is counted in `Model::missing`, and there are none in the
+samples.
 
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
 netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.

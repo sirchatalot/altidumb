@@ -1,7 +1,7 @@
 // Draws scenes packed by the `scene` crate with WebGL2.
 
 import type { Rect } from "./api";
-import type { Camera, Mesh } from "./solid";
+import type { Camera, Mesh, Models } from "./solid";
 import { Stage } from "./stage";
 
 const SHAPE_BYTES = 36;
@@ -334,7 +334,7 @@ export class Renderer {
   }
 
   /** Draws a board in space, with everything on it within `reach` of the middle of the screen. */
-  drawSolid(mesh: Mesh, camera: Camera, reach: number, dim: number) {
+  drawSolid(mesh: Mesh, models: Models, camera: Camera, reach: number, dim: number) {
     const { gl } = this;
     this.stage ??= new Stage({
       gl,
@@ -350,7 +350,7 @@ export class Renderer {
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
       },
     });
-    this.stage.draw(mesh, camera, reach, dim);
+    this.stage.draw(mesh, models, camera, reach, dim);
   }
 
   private setView(program: Program, view: View) {

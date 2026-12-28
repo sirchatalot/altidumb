@@ -1,9 +1,18 @@
 //! A board as a solid: its outline with a thickness, and what stands on it. Parts are drawn by the outlines
-//! and heights of their 3D bodies. The exact shapes of STEP models aren't read.
+//! and heights of their 3D bodies, or by their models, which [`crate::step`] reads.
 
 use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
+use altium::pcb::{ComponentBody, Model3d, model3d};
+use flate2::Compression;
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
 use serde::Serialize;
+
+use crate::step::{self, Frame, Model};
 
 use super::{Board, Item, layers};
 
@@ -28,6 +37,114 @@ pub struct Body {
     pub color: [u8; 3],
     pub opacity: f64,
     pub is_bottom: bool,
+    pub model: Option<Placed>,
+}
+
+/// Where the model of a body is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Placed {
+    /// Its id, for [`Page::models`](crate::Page::models).
+    pub id: String,
+    /// Where the model's X, Y and Z point, and then where its middle is. Heights are from the side of the
+    /// board that the body is on, and go down on the bottom side.
+    pub frame: [[f64; 3]; 4],
+}
+
+/// The 3D models in a file by their ids, compressed as they are there. They are read when they are shown.
+#[derive(Clone, Default)]
+pub(crate) struct Models(Arc<HashMap<String, Vec<u8>>>);
+
+impl Models {
+    /// From the `Models` storage of a board or library, given what is in its streams.
+    pub fn from_streams<'a>(
+        stream: impl Fn(&str) -> Option<&'a Vec<u8>>,
+        is_wanted: impl Fn(&str) -> bool,
+    ) -> Self {
+        let ids = stream("Models/Data").map(|data| model3d::model_ids(data));
+        let ids = ids.unwrap_or_default().into_iter().enumerate();
+        let models = ids
+            .filter(|(_, id)| is_wanted(id))
+            .filter_map(|(place, id)| {
+                let data = stream(&format!("Models/{place}"))?;
+                Some((id, data.clone()))
+            });
+        Self(Arc::new(models.collect()))
+    }
+
+    /// Those that are in memory already.
+    pub fn from_library(models: &[Model3d]) -> Self {
+        let packed = |text: &str| {
+            let mut packed = ZlibEncoder::new(Vec::new(), Compression::fast());
+            packed.write_all(text.as_bytes()).ok()?;
+            packed.finish().ok()
+        };
+        let models = models.iter();
+        let models = models.filter_map(|m| Some((m.id.to_uppercase(), packed(&m.step_data)?)));
+        Self(Arc::new(models.collect()))
+    }
+
+    pub fn read(&self, ids: &[String]) -> Vec<(String, Model)> {
+        let own = ids
+            .iter()
+            .filter_map(|id| Some((id, self.0.get(&id.to_uppercase())?)));
+        let own: Vec<_> = own.collect();
+        // Some take longer than all others together, so each thread takes the next one.
+        let next = AtomicUsize::new(0);
+        let found = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..4.min(own.len()) {
+                scope.spawn(|| {
+                    while let Some((id, packed)) = own.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let mut text = Vec::new();
+                        let whole = ZlibDecoder::new(&packed[..]).read_to_end(&mut text);
+                        let model = whole.ok().and_then(|_| step::read(&text));
+                        if let (Some(model), Ok(mut found)) = (model, found.lock()) {
+                            found.push((id.to_string(), model));
+                        }
+                    }
+                });
+            }
+        });
+        found.into_inner().unwrap_or_default()
+    }
+}
+
+/// Bodies of this type have a STEP model. Others are an outline with a height, or a simple shape.
+const WITH_MODEL: i32 = 1;
+
+/// Where a model goes: it is turned around X, Y and then Z, and raised. On the bottom side it is turned
+/// over around X. Then it is turned with its part, and moved to its place. Proven by the outlines and
+/// heights that Altium stored for hundreds of them.
+fn placed(body: &ComponentBody, is_bottom: bool) -> Option<Placed> {
+    let id = body
+        .model_id
+        .as_ref()
+        .filter(|_| body.model_type == WITH_MODEL)?;
+    let turn = |axis: usize, degrees: f64, p: [f64; 3]| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+        let mut turned = p;
+        turned[a] = p[a] * cos - p[b] * sin;
+        turned[b] = p[a] * sin + p[b] * cos;
+        turned
+    };
+    let around = [
+        body.model_3d_rot_x,
+        body.model_3d_rot_y,
+        body.model_3d_rot_z,
+    ];
+    let over = |[x, y, z]: [f64; 3]| if is_bottom { [x, -y, -z] } else { [x, y, z] };
+    let whole = |p: [f64; 3]| {
+        let p = (0..3).fold(p, |p, axis| turn(axis, around[axis], p));
+        turn(2, body.model_2d_rotation, over(p))
+    };
+    let Frame { x, y, z, .. } = Frame::HOME;
+    let [across, up] = [body.model_2d_location.x, body.model_2d_location.y].map(|c| c.to_mils());
+    let [_, _, raised] = over([0.0, 0.0, body.model_3d_dz.to_mils()]);
+    Some(Placed {
+        id: id.to_uppercase(),
+        frame: [whole(x), whole(y), whole(z), [across, up, raised]],
+    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -77,6 +194,7 @@ pub(super) fn solid(board: &Board) -> Solid {
         }
         let component = usize::try_from(body.component_index).ok();
         let component = component.and_then(|c| board.parts.components.get(c));
+        let is_bottom = component.is_some_and(|c| c.layer == layers::BOTTOM);
         let [r, g, b, _] = body.body_color_3d.to_le_bytes();
         Some(Body {
             object: components
@@ -92,7 +210,8 @@ pub(super) fn solid(board: &Board) -> Solid {
             } else {
                 1.0
             },
-            is_bottom: component.is_some_and(|c| c.layer == layers::BOTTOM),
+            is_bottom,
+            model: placed(body, is_bottom),
         })
     });
     Solid {

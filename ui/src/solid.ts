@@ -17,6 +17,50 @@ export interface Part {
   /** Its corners in the mesh: the first, and how many. */
   first: number;
   count: number;
+  /** Its 3D model, which is drawn instead of a block once it is there. */
+  model: { id: string; frame: Vector[] } | null;
+}
+
+/** The shape of a part. */
+export interface Model {
+  /** As in a mesh. */
+  corners: Float32Array;
+  /** Which corners have which color. Those without one have the color of the part. */
+  patches: { color: Vector | null; first: number; count: number }[];
+}
+
+export type Models = ReadonlyMap<string, Model>;
+
+/** Takes apart what the command `board_models` says. */
+export function unpack(bytes: ArrayBuffer): Map<string, Model> {
+  const data = new DataView(bytes);
+  const models = new Map<string, Model>();
+  let at = 0;
+  const word = () => data.getInt32((at += 4) - 4, true);
+  while (at < bytes.byteLength) {
+    const length = word();
+    const id = new TextDecoder().decode(new Uint8Array(bytes, at, length));
+    at += Math.ceil(length / 4) * 4;
+    const parts: Float32Array[] = [];
+    const patches: Model["patches"] = [];
+    let first = 0;
+    for (let left = word(); left > 0; left--) {
+      const rgb = word();
+      const count = word();
+      const color = [16, 8, 0].map((shift) => ((rgb >> shift) & 255) / 255) as Vector;
+      patches.push({ color: rgb < 0 ? null : color, first, count });
+      parts.push(new Float32Array(bytes, at, count * CORNER));
+      at += count * CORNER * 4;
+      first += count;
+    }
+    const corners = new Float32Array(first * CORNER);
+    parts.reduce((offset, part) => {
+      corners.set(part, offset);
+      return offset + part.length;
+    }, 0);
+    models.set(id, { corners, patches });
+  }
+  return models;
 }
 
 export interface Mesh {
@@ -115,7 +159,10 @@ export function mesh([solid, thickness]: Solid, area: Rect): Mesh {
       builder.face(body.shape, low, false);
       builder.walls(body.shape, low, high);
     });
-    return { object: body.object, color: [r, g, b, body.opacity], ...corners };
+    const model = body.model && { id: body.model.id, frame: body.model.frame.map((v) => [...v] as Vector) };
+    // Its heights are from the side of the board that it is on.
+    if (model) model.frame[3][2] += body.is_bottom ? -half : half;
+    return { object: body.object, color: [r, g, b, body.opacity], ...corners, model };
   });
   return { corners: new Float32Array(builder.numbers), top, bottom, sides, parts, thickness };
 }
@@ -230,9 +277,14 @@ export class Camera {
    * The part that is seen at a place on the screen, unless the board is in front of it. The board has to
    * be there: what is seen through a cutout is in front of nothing.
    */
-  partAt({ corners, parts, top, bottom }: Mesh, screen: Point): Part | null {
-    const from = this.inPlane(screen);
-    const nearest = (part: Pick<Part, "first" | "count">): number => {
+  partAt({ corners, parts, top, bottom }: Mesh, screen: Point, models?: Models): Part | null {
+    const eye = this.inPlane(screen);
+    const nearest = (
+      part: Pick<Part, "first" | "count">,
+      corners: Float32Array,
+      from = eye,
+      toward = this.toward,
+    ): number => {
       let best = -Infinity;
       for (let i = part.first; i < part.first + part.count; i += 3) {
         const [a, b, c] = [i, i + 1, i + 2].map((corner): Vector => {
@@ -240,23 +292,33 @@ export class Camera {
           return [corners[n], corners[n + 1], corners[n + 2]];
         });
         const [ab, ac] = [minus(b, a), minus(c, a)];
-        const across = cross(this.toward, ac);
+        const across = cross(toward, ac);
         const size = dot(ab, across);
         if (Math.abs(size) < 1e-6) continue;
         const start = minus(from, a);
         const u = dot(start, across) / size;
         const around = cross(start, ab);
-        const v = dot(this.toward, around) / size;
+        const v = dot(toward, around) / size;
         if (u < 0 || v < 0 || u + v > 1) continue;
         best = Math.max(best, dot(ac, around) / size);
       }
       return best;
     };
-    const board = nearest(this.isBelow ? bottom : top);
+    const board = nearest(this.isBelow ? bottom : top, corners);
     let found: Part | null = null;
     let front = board;
     for (const part of parts) {
-      const at = nearest(part);
+      let at = nearest(part, corners);
+      if (at <= front) continue;
+      const model = part.model && models?.get(part.model.id);
+      if (model && part.model) {
+        // Its block is around it. What counts is the part itself, looked at from where it is.
+        const [x, y, z, middle] = part.model.frame;
+        const away = minus(eye, middle);
+        const own = (v: Vector): Vector => [dot(v, x), dot(v, y), dot(v, z)];
+        const all = { first: 0, count: model.corners.length / CORNER };
+        at = nearest(all, model.corners, own(away), own(this.toward));
+      }
       if (at > front) [found, front] = [part, at];
     }
     return found;

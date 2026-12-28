@@ -1,6 +1,6 @@
 //! `.PcbLib` files.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use altium::encoding;
 use altium_io::{Package, Params};
@@ -150,8 +150,15 @@ impl Format for Footprints {
         Ok(vec![Self::page(package, streams, 1, texts)?])
     }
 
-    fn page(_: &Package, streams: Streams, _: i32, _: bool) -> Result<Page> {
-        Ok(board::footprint_page(decode(streams)?))
+    fn page(package: &Package, streams: Streams, _: i32, _: bool) -> Result<Page> {
+        let footprint = decode(streams)?;
+        let used = footprint.component_bodies.iter();
+        let used = used.filter_map(|b| Some(b.model_id.as_ref()?.to_uppercase()));
+        let used: HashSet<_> = used.collect();
+        let all = &package.contents().streams;
+        let stream = |path: &str| all.get(&format!("/Library/{path}"));
+        let models = board::Models::from_streams(stream, |id| used.contains(id));
+        Ok(board::footprint_page(footprint, models))
     }
 
     fn load(streams: &Streams) -> Outcomes<Footprint> {

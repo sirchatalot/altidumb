@@ -60,6 +60,13 @@ pub(crate) fn parse_models_data(data: &[u8]) -> Vec<BTreeMap<String, String>> {
     metas
 }
 
+/// The ids of the models in a `Models/Data` stream, in capitals. The model at each place is in the stream
+/// `Models/<place>`, compressed.
+pub fn model_ids(data: &[u8]) -> Vec<String> {
+    let metas = parse_models_data(data).into_iter();
+    metas.map(|m| m.get("ID").map(|id| id.to_uppercase()).unwrap_or_default()).collect()
+}
+
 /// Build [`Model3d`]s from a parsed `Models/Data` plus a per-index stream
 /// lookup returning the zlib-compressed model bytes.
 pub(crate) fn build_models(

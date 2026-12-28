@@ -46,6 +46,7 @@ pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use planes::PlanePart;
 pub use push::Pushed;
 pub use route::{Conflicts, Corners, Dragged, Request, Route, Sizes, ViaSize};
+pub(crate) use solid::Models;
 pub use solid::{Body, Flat, Solid};
 pub use teardrops::{Failed, Size, TeardropOptions, Teardrops};
 
@@ -130,6 +131,7 @@ struct Parts {
     regions: Vec<Region>,
     bodies: Vec<ComponentBody>,
     polygons: Vec<Polygon>,
+    models: Models,
 }
 
 /// Whether a track or an arc keeps a plane away from the board's edge. Altium makes those by itself,
@@ -219,6 +221,7 @@ pub(crate) fn board_page(
         regions: document.regions,
         bodies: document.component_bodies,
         polygons: document.polygons,
+        models: Models::from_streams(|path| document.additional_streams.get(path), |_| true),
     };
     let mut builder = Builder::new(name, parts, expansions, &outline);
     builder.own = own.into();
@@ -252,11 +255,14 @@ fn rule(document: &Document, kind: &str, only: &str) -> Option<f64> {
 }
 
 pub(crate) fn footprint_pages(library: Library) -> Vec<Page> {
+    let models = Models::from_library(&library.models);
     let footprints = library.components.into_iter();
-    footprints.map(footprint_page).collect()
+    footprints
+        .map(|f| footprint_page(f, models.clone()))
+        .collect()
 }
 
-pub(crate) fn footprint_page(footprint: Component) -> Page {
+pub(crate) fn footprint_page(footprint: Component, models: Models) -> Page {
     let mut footprint = footprint;
     let parts = Parts {
         tracks: std::mem::take(&mut footprint.tracks),
@@ -269,6 +275,7 @@ pub(crate) fn footprint_page(footprint: Component) -> Page {
         bodies: std::mem::take(&mut footprint.component_bodies),
         components: Vec::new(),
         polygons: Vec::new(),
+        models,
     };
     let expansions = Expansions {
         solder: 4.0,
@@ -2001,6 +2008,10 @@ impl PageContent for Board {
 
     fn solid(&self) -> Solid {
         solid::solid(self)
+    }
+
+    fn models(&self, ids: &[String]) -> Vec<(String, crate::step::Model)> {
+        self.parts.models.read(ids)
     }
 
     fn output(&self, page: &Page, kind: OutputKind, variant: Option<&Variant>) -> Output {

@@ -1005,6 +1005,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "i_overlay",
+ "lyon_tessellation",
  "scene",
  "serde",
  "thiserror 2.0.24",

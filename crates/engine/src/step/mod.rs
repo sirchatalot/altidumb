@@ -1,0 +1,497 @@
+//! Reads the shapes in STEP files, which is how boards keep the 3D models of parts.
+//!
+//! Only what is needed to draw them: solids and surfaces, how assemblies are put together, units and colors.
+//! `records` takes the text apart, `curves` and `surfaces` know the shapes, and `faces` makes triangles.
+
+mod curves;
+mod faces;
+mod records;
+mod space;
+mod spline;
+mod surfaces;
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use curves::Geometry;
+use faces::Corner;
+use records::{Record, Records, Value};
+pub use space::{Frame, Point};
+
+/// Triangles of one color. Positions are in mils.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Patch {
+    /// As in the file, if it says.
+    pub color: Option<[u8; 3]>,
+    /// Three for each triangle, counterclockwise as seen from outside.
+    pub points: Vec<[f32; 3]>,
+    /// Which way the surface looks at each of them.
+    pub normals: Vec<[f32; 3]>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Model {
+    pub patches: Vec<Patch>,
+    /// How many faces there are, and how many of them couldn't be drawn.
+    pub faces: usize,
+    pub missing: usize,
+}
+
+const MILS_IN_MM: f64 = 1.0 / 0.0254;
+/// How far a drawing may be from the real shape, in millimeters.
+const TOLERANCE: f64 = 0.01;
+/// An assembly in an assembly, and so on.
+const DEEPEST: usize = 24;
+/// More copies of parts than any model has.
+const MOST_PARTS: usize = 20_000;
+
+/// Reads a model. `None` if there is nothing to draw in it.
+pub fn read(text: &[u8]) -> Option<Model> {
+    let records = Records::read(text);
+    let units = Units::read(&records);
+    let geometry = Geometry {
+        records,
+        tolerance: TOLERANCE / units.length,
+        angle: units.angle,
+    };
+    let mut reader = Reader {
+        colors: colors(&geometry.records),
+        geometry,
+        edges: HashMap::new(),
+        solids: HashMap::new(),
+        model: Model::default(),
+        scale: units.length * MILS_IN_MM,
+        parts: 0,
+    };
+    reader.assemble();
+    let mut model = reader.model;
+    model.patches.retain(|p| !p.points.is_empty());
+    (!model.patches.is_empty()).then_some(model)
+}
+
+struct Units {
+    /// Millimeters in one unit.
+    length: f64,
+    /// Radians in one unit.
+    angle: f64,
+}
+
+impl Units {
+    fn read(records: &Records) -> Self {
+        let mut units = Self {
+            length: 1.0,
+            angle: 1.0,
+        };
+        let contexts = records.with(&["GLOBAL_UNIT_ASSIGNED_CONTEXT"]);
+        let used = contexts
+            .iter()
+            .find_map(|(_, r)| r.part("GLOBAL_UNIT_ASSIGNED_CONTEXT"));
+        for id in used
+            .iter()
+            .flat_map(|u| u.first())
+            .flat_map(Value::references)
+        {
+            let Some(unit) = records.get(id) else {
+                continue;
+            };
+            let size = size_of(records, &unit, 0);
+            if let (true, Some(size)) = (unit.part("LENGTH_UNIT").is_some(), size) {
+                units.length = size * 1000.0;
+            } else if let (true, Some(size)) = (unit.part("PLANE_ANGLE_UNIT").is_some(), size) {
+                units.angle = size;
+            }
+        }
+        units
+    }
+}
+
+/// Meters or radians in a unit.
+fn size_of(records: &Records, unit: &Record, depth: usize) -> Option<f64> {
+    if let Some(si) = unit.part("SI_UNIT") {
+        return Some(match si.first() {
+            Some(Value::Word("MILLI")) => 1e-3,
+            Some(Value::Word("CENTI")) => 1e-2,
+            Some(Value::Word("DECI")) => 1e-1,
+            Some(Value::Word("MICRO")) => 1e-6,
+            Some(Value::Word("KILO")) => 1e3,
+            _ => 1.0,
+        });
+    }
+    // Such as an inch, which is 25.4 of another unit.
+    let measure = records.get(unit.part("CONVERSION_BASED_UNIT")?.get(1)?.reference()?)?;
+    let times = measure
+        .value(0)
+        .number()
+        .filter(|t| *t > 0.0 && t.is_finite())?;
+    let other = records.get(measure.value(1).reference()?)?;
+    (depth < 4)
+        .then(|| size_of(records, &other, depth + 1))?
+        .map(|size| size * times)
+}
+
+/// The colors of solids and faces.
+fn colors(records: &Records) -> HashMap<u32, [u8; 3]> {
+    let styled = records.with(&["STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"]);
+    let color = |r: &Record| Some((r.value(2).reference()?, color_in(records, r.value(1), 0)?));
+    styled.iter().filter_map(|(_, r)| color(r)).collect()
+}
+
+/// The first color of a surface in a style, which is several records away.
+fn color_in(records: &Records, value: &Value, depth: usize) -> Option<[u8; 3]> {
+    if depth > 9 {
+        return None;
+    }
+    if let Value::List(list) = value {
+        return list.iter().find_map(|v| color_in(records, v, depth));
+    }
+    let record = records.get(value.reference()?)?;
+    match record.name() {
+        "COLOUR_RGB" => {
+            let part = |i: usize| Some((record.value(i).number()?.clamp(0.0, 1.0) * 255.0) as u8);
+            Some([part(1)?, part(2)?, part(3)?])
+        }
+        // Their names are texts, which aren't read. There are hardly any.
+        "DRAUGHTING_PRE_DEFINED_COLOUR" | "CURVE_STYLE" | "POINT_STYLE" => None,
+        _ => {
+            let mut values = record.values().iter();
+            values.find_map(|v| color_in(records, v, depth + 1))
+        }
+    }
+}
+
+/// Triangles of a solid, by their color, in the units of the file.
+type Drawn = Vec<(Option<[u8; 3]>, Vec<[Corner; 3]>)>;
+
+struct Reader<'a> {
+    geometry: Geometry<'a>,
+    colors: HashMap<u32, [u8; 3]>,
+    /// The points of each edge, for the faces on both sides of it.
+    edges: HashMap<u32, Option<Rc<Vec<Point>>>>,
+    solids: HashMap<u32, Rc<Drawn>>,
+    model: Model,
+    scale: f64,
+    parts: usize,
+}
+
+/// What belongs together without being moved, and what it is put together from.
+#[derive(Default)]
+struct Group {
+    items: Vec<u32>,
+    parts: Vec<(usize, Frame)>,
+}
+
+const SOLIDS: [&str; 5] = [
+    "MANIFOLD_SOLID_BREP",
+    "BREP_WITH_VOIDS",
+    "FACETED_BREP",
+    "SHELL_BASED_SURFACE_MODEL",
+    "MAPPED_ITEM",
+];
+
+impl Reader<'_> {
+    fn assemble(&mut self) {
+        let records = &self.geometry.records;
+        let shapes = records.with(&[
+            "SHAPE_REPRESENTATION",
+            "ADVANCED_BREP_SHAPE_REPRESENTATION",
+            "FACETED_BREP_SHAPE_REPRESENTATION",
+            "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
+            "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION",
+        ]);
+        let mut group_of: HashMap<u32, usize> = HashMap::new();
+        for (id, _) in &shapes {
+            group_of.insert(*id, group_of.len());
+        }
+        let links = records.with(&["SHAPE_REPRESENTATION_RELATIONSHIP"]);
+        let mut placed = Vec::new();
+        for (id, link) in &links {
+            let shape = link.part("REPRESENTATION_RELATIONSHIP");
+            let values = shape.unwrap_or(link.values());
+            let pair = [2, 3].map(|i| values.get(i).and_then(Value::reference));
+            let [Some(one), Some(other)] = pair else {
+                continue;
+            };
+            let transform = link.part("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION");
+            if let Some(transform) = transform.and_then(|t| t.first()?.reference()) {
+                placed.push((*id, one, other, transform));
+            } else if let (Some(&a), Some(&b)) = (group_of.get(&one), group_of.get(&other)) {
+                // Two descriptions of the same thing.
+                group_of
+                    .values_mut()
+                    .filter(|g| **g == b)
+                    .for_each(|g| *g = a);
+            }
+        }
+        let mut groups: HashMap<usize, Group> = HashMap::new();
+        let mut known = HashSet::new();
+        for (id, shape) in &shapes {
+            let group = groups.entry(group_of[id]).or_default();
+            group
+                .items
+                .extend(shape.value(1).references().filter(|i| known.insert(*i)));
+        }
+        let children = self.children();
+        let mut inner = HashSet::new();
+        for (link, one, other, transform) in placed {
+            let Some((from, to)) = self.moves(transform) else {
+                continue;
+            };
+            let (Some(&a), Some(&b)) = (group_of.get(&one), group_of.get(&other)) else {
+                continue;
+            };
+            let up = to.holding(&from.inverse());
+            // The first is usually the part, but the assembly says for sure.
+            let is_first = children
+                .get(&link)
+                .is_none_or(|child| group_of.get(child) != Some(&b));
+            let (child, parent, frame) = if is_first {
+                (a, b, up)
+            } else {
+                (b, a, up.inverse())
+            };
+            if child != parent {
+                groups.entry(parent).or_default().parts.push((child, frame));
+                inner.insert(child);
+            }
+        }
+        let mut tops: Vec<_> = groups
+            .keys()
+            .copied()
+            .filter(|g| !inner.contains(g))
+            .collect();
+        tops.sort_unstable();
+        for top in tops {
+            self.place(&groups, &group_of, top, Frame::HOME, 0);
+        }
+        if self.parts == 0 {
+            // Solids that no shape speaks of.
+            for (id, _) in self.geometry.records.with(&SOLIDS[..4]) {
+                self.add(id, Frame::HOME);
+            }
+        }
+    }
+
+    /// The part of each link between a part and an assembly, as the structure of the product says.
+    fn children(&self) -> HashMap<u32, u32> {
+        let records = &self.geometry.records;
+        let shown = records.with(&["SHAPE_DEFINITION_REPRESENTATION"]);
+        let definition = |value: &Value| records.get(value.reference()?)?.value(2).reference();
+        let shape_of: HashMap<u32, u32> = shown
+            .iter()
+            .filter_map(|(_, r)| Some((definition(r.value(0))?, r.value(1).reference()?)))
+            .collect();
+        let uses = records.with(&["CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"]);
+        let child = |r: &Record| {
+            let use_ = records.get(definition(r.value(1))?)?;
+            let part = use_.value(4).reference()?;
+            Some((r.value(0).reference()?, *shape_of.get(&part)?))
+        };
+        uses.iter().filter_map(|(_, r)| child(r)).collect()
+    }
+
+    /// Two axes that a transformation puts on each other.
+    fn moves(&self, transform: u32) -> Option<(Frame, Frame)> {
+        let record = self.geometry.records.get(transform)?;
+        let frame = |i: usize| self.geometry.frame(record.value(i));
+        (record.name() == "ITEM_DEFINED_TRANSFORMATION").then(|| Some((frame(2)?, frame(3)?)))?
+    }
+
+    fn place(
+        &mut self,
+        groups: &HashMap<usize, Group>,
+        group_of: &HashMap<u32, usize>,
+        group: usize,
+        at: Frame,
+        depth: usize,
+    ) {
+        let Some(found) = groups.get(&group) else {
+            return;
+        };
+        if depth > DEEPEST || self.parts > MOST_PARTS {
+            return;
+        }
+        for item in &found.items {
+            let Some(record) = self.geometry.records.get(*item) else {
+                continue;
+            };
+            if record.name() != "MAPPED_ITEM" {
+                if SOLIDS.contains(&record.name()) {
+                    self.add(*item, at);
+                }
+                continue;
+            }
+            // A copy of another shape, at another place.
+            let copy = || {
+                let map = self.geometry.records.get(record.value(1).reference()?)?;
+                let from = self.geometry.frame(map.value(0))?;
+                let to = self.geometry.frame(record.value(2))?;
+                Some((map.value(1).reference()?, to.holding(&from.inverse())))
+            };
+            if let Some((shape, frame)) = copy()
+                && let Some(&other) = group_of.get(&shape)
+            {
+                self.place(groups, group_of, other, at.holding(&frame), depth + 1);
+            }
+        }
+        for (part, frame) in &found.parts {
+            self.place(groups, group_of, *part, at.holding(frame), depth + 1);
+        }
+    }
+
+    /// Adds a solid at a place.
+    fn add(&mut self, solid: u32, frame: Frame) {
+        self.parts += 1;
+        let drawn = match self.solids.get(&solid) {
+            Some(drawn) => drawn.clone(),
+            None => {
+                let drawn = Rc::new(self.solid(solid));
+                self.solids.insert(solid, drawn.clone());
+                drawn
+            }
+        };
+        let scale = self.scale;
+        for (color, triangles) in drawn.iter() {
+            let found = self.model.patches.iter().position(|p| p.color == *color);
+            let patch = found.unwrap_or_else(|| {
+                self.model.patches.push(Patch {
+                    color: *color,
+                    ..Patch::default()
+                });
+                self.model.patches.len() - 1
+            });
+            let patch = &mut self.model.patches[patch];
+            for (at, normal) in triangles.iter().flatten() {
+                patch
+                    .points
+                    .push(frame.out(*at).map(|v| (v * scale) as f32));
+                patch.normals.push(frame.turn(*normal).map(|v| v as f32));
+            }
+        }
+    }
+
+    fn solid(&mut self, solid: u32) -> Drawn {
+        let mut drawn = Drawn::new();
+        let own = self.colors.get(&solid).copied();
+        for (shell, is_reversed) in self.shells(solid, 0) {
+            let of_shell = self.colors.get(&shell).copied().or(own);
+            let faces = self.geometry.records.get(shell);
+            let faces: Vec<_> = faces.iter().flat_map(|s| s.value(1).references()).collect();
+            for face in faces {
+                self.model.faces += 1;
+                let Some(mut triangles) = self.face(face) else {
+                    self.model.missing += 1;
+                    continue;
+                };
+                if is_reversed {
+                    triangles.iter_mut().for_each(|t| {
+                        t.swap(1, 2);
+                        t.iter_mut().for_each(|c| c.1 = c.1.map(|v| -v));
+                    });
+                }
+                let color = self.colors.get(&face).copied().or(of_shell);
+                match drawn.iter_mut().find(|d| d.0 == color) {
+                    Some(d) => d.1.extend(triangles),
+                    None => drawn.push((color, triangles)),
+                }
+            }
+        }
+        drawn
+    }
+
+    /// The shells of a solid, and whether each is turned inside out.
+    fn shells(&self, item: u32, depth: usize) -> Vec<(u32, bool)> {
+        let Some(record) = self.geometry.records.get(item).filter(|_| depth < 4) else {
+            return Vec::new();
+        };
+        let of = |ids: Vec<u32>| {
+            ids.into_iter()
+                .flat_map(|i| self.shells(i, depth + 1))
+                .collect()
+        };
+        match record.name() {
+            "CLOSED_SHELL" | "OPEN_SHELL" | "CONNECTED_FACE_SET" => vec![(item, false)],
+            "ORIENTED_CLOSED_SHELL" | "ORIENTED_OPEN_SHELL" => {
+                let mut shells: Vec<_> = of(record.value(2).reference().into_iter().collect());
+                let is_reversed = !record.value(3).is_true();
+                shells.iter_mut().for_each(|s| s.1 ^= is_reversed);
+                shells
+            }
+            "SHELL_BASED_SURFACE_MODEL" => of(record.value(1).references().collect()),
+            _ => {
+                let outer = record.value(1).reference().into_iter();
+                of(outer.chain(record.value(2).references()).collect())
+            }
+        }
+    }
+
+    fn face(&mut self, face: u32) -> Option<Vec<[Corner; 3]>> {
+        let record = self.geometry.records.get(face)?;
+        let surface = self.geometry.surface(record.value(2), 0)?;
+        let bounds = record.value(1).references();
+        let rings: Option<Vec<_>> = bounds.map(|b| self.ring(b)).collect();
+        faces::fill(
+            &surface,
+            &rings?,
+            record.value(3).is_true(),
+            self.geometry.tolerance,
+        )
+    }
+
+    /// The points around a face or a hole in it, without the first one again at the end.
+    fn ring(&mut self, bound: u32) -> Option<Vec<Point>> {
+        let bound = self.geometry.records.get(bound)?;
+        let edges = self.geometry.records.get(bound.value(1).reference()?)?;
+        let mut points: Vec<Point> = Vec::new();
+        match edges.name() {
+            "VERTEX_LOOP" => points.push(self.geometry.point(edges.value(1))?),
+            "POLY_LOOP" => {
+                for corner in edges.value(1).list() {
+                    points.push(self.geometry.point(corner)?);
+                }
+            }
+            _ => {
+                for id in edges.value(1).references() {
+                    let oriented = self.geometry.records.get(id)?;
+                    let edge = self.edge(oriented.value(3).reference()?)?;
+                    let forward = oriented.value(4).is_true();
+                    let along: Box<dyn Iterator<Item = &Point>> = match forward {
+                        true => Box::new(edge.iter()),
+                        false => Box::new(edge.iter().rev()),
+                    };
+                    // The last one is the first of the next edge.
+                    points.extend(along.take(edge.len() - 1));
+                }
+            }
+        }
+        points.dedup();
+        if !bound.value(2).is_true() {
+            points.reverse();
+        }
+        Some(points)
+    }
+
+    fn edge(&mut self, id: u32) -> Option<Rc<Vec<Point>>> {
+        if let Some(known) = self.edges.get(&id) {
+            return known.clone();
+        }
+        let geometry = &self.geometry;
+        let read = || {
+            let record = geometry.records.get(id)?;
+            let [from, to] = [
+                geometry.point(record.value(1))?,
+                geometry.point(record.value(2))?,
+            ];
+            let curve = geometry.curve(record.value(3), 0)?;
+            let forward = record.value(4).is_true();
+            Some(Rc::new(curve.between(
+                from,
+                to,
+                forward,
+                geometry.tolerance,
+            )))
+        };
+        let found = read();
+        self.edges.insert(id, found.clone());
+        found
+    }
+}

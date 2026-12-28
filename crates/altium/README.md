@@ -21,6 +21,7 @@ Changes from upstream:
   `corpus/`): sheet entry shapes, pin arrows, pin name margins, title block, zones on A2 and A3
   sheets, differential pair markers, and no hops where wires cross.
 - Pins on sheets show their inside and outside symbols.
+- `pcb::model3d::model_ids` tells which 3D models there are, without reading them.
 - Footprints with empty records of type 16 are read to the end.
 - Symbols whose storage name ends in a space are found.
 - Tests that fail on our sample files are ignored, each with its reason.

@@ -29,7 +29,7 @@ Windows. The Windows version is new, and nobody has worked with it yet. Linux sh
 
 | | |
 |---|---|
-| **Viewing** | Projects, sheets, boards and libraries. Boards and footprints in 3D (`3`), with parts as simple blocks. Net highlighting, cross-probing, measuring, layers |
+| **Viewing** | Projects, sheets, boards and libraries. Boards and footprints in 3D (`3`), with the STEP models of their parts. Net highlighting, cross-probing, measuring, layers |
 | **Libraries** | Symbols and footprints: draw, edit, create, copy between libraries |
 | **Schematics** | Parts, wires, buses, labels, ports, sheet symbols, harnesses, off-sheet connectors and directives. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, project options, variants, validation, annotation, bill of materials. Smart Paste |
 | **Boards** | Placing, moving, flipping, copying, and turning by any angle. Updating from the schematic, and the schematic from the board, with an Engineering Change Order. Rooms and object classes. Interactive routing that walks around or pushes and replaces old routes, also of differential pairs, length tuning, dragging tracks, vias and components with their tracks, polygon pours, solid or hatched, keepouts, teardrops, internal planes that can be split, the layer stack, and design rules that are checked while editing |
@@ -38,7 +38,7 @@ Windows. The Windows version is new, and nobody has worked with it yet. Linux sh
 ## What doesn't, yet
 
 - Pushing tracks aside with a differential pair, and tuning the length of both its tracks at once.
-- The real shapes of parts in 3D, from their STEP models, and choosing alternate parts for variants.
+- Choosing alternate parts for variants.
 
 The [roadmap](docs/ROADMAP.md) has the full list, sorted into tasks you can take.
 

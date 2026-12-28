@@ -162,6 +162,10 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
 ### Turning and flipping
 
 - **To the other side:** mirror x, swap paired layers, and negate the rotation.
+- Models of 3D bodies (`MODEL.MODELTYPE` 1) are turned around X, Y and then Z by `MODEL.3D.ROTX` and so on,
+  and raised by `MODEL.3D.DZ`. On the bottom side they are then turned over around X. Last come
+  `MODEL.2D.ROTATION` and the place, `MODEL.2D.X` and `Y`. `Models/Data` has their ids, in the order of
+  the streams `Models/0`, `Models/1` and so on, which are STEP files, compressed with zlib.
 - 3D bodies: only `MODEL.3D.ROTZ` (if `MODEL.MODELTYPE` is 1) and `TEXTUREROTATION` change.
   `MODEL.2D.ROTATION` stays. `BODYPROJECTION` changes with the side.
 

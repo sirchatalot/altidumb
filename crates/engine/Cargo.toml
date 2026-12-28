@@ -12,6 +12,7 @@ altium-io = { workspace = true }
 scene = { workspace = true }
 base64 = { workspace = true }
 flate2 = { workspace = true }
+lyon_tessellation = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 i_overlay = "9.5"

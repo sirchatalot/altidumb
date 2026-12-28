@@ -157,6 +157,10 @@ pub(crate) trait PageContent: Send + Sync {
         crate::Solid::default()
     }
 
+    fn models(&self, _: &[String]) -> Vec<(String, crate::step::Model)> {
+        Vec::new()
+    }
+
     fn output(&self, _: &Page, _: OutputKind, _: Option<&crate::Variant>) -> crate::Output {
         crate::Output::default()
     }
@@ -496,6 +500,11 @@ impl Page {
     /// What the board and its parts are in space. Nothing for a sheet.
     pub fn solid(&self) -> crate::Solid {
         self.content.solid()
+    }
+
+    /// The models that bodies of [`Page::solid`] name, as far as they can be read.
+    pub fn models(&self, ids: &[String]) -> Vec<(String, crate::step::Model)> {
+        self.content.models(ids)
     }
 
     pub fn output(&self, kind: OutputKind) -> crate::Output {
