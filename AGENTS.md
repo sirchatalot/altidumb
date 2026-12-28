@@ -12,6 +12,7 @@ Altidumb is an open source editor for Altium Designer files, in Rust (engine) an
 | Touch anything that is saved | [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md) |
 | Test, or see your change in the window | [docs/TESTING.md](docs/TESTING.md) |
 | Pick a task, or see what is missing | [docs/ROADMAP.md](docs/ROADMAP.md) |
+| Run it on Windows, Linux or the web | [docs/PORTING.md](docs/PORTING.md) |
 | Know why things are the way they are | [docs/PLAN.md](docs/PLAN.md) |
 
 ## Rules that are not up for discussion

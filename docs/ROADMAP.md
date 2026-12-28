@@ -20,7 +20,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | Selecting by a lasso or a line, and deselecting with a lasso | S | `commands.tsx`, `Page::in_area` in `document.rs`, `scene/src/hit.rs` | As in the `S` and `X` menus |
 | More preferences: Protect Locked Objects, Rotation Step, Repour Polygons After Modification, cursor types | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
 | What a keepout keeps out can be chosen, and the rule check finds what is in one | S | `keepouts` in `board.rs`, `set_keepout` in `footprint/shape.rs`, `board/drc.rs` | Vias, tracks, copper and pads each have a box in Properties. The router tells tracks from vias |
-| Build on Linux or Windows | M | `src-tauri`, CI | It builds, runs and is checked by CI. Shortcuts follow the platform |
+| Build on Windows or Linux | M | `src-tauri`, CI. [PORTING.md](PORTING.md) says what to do | It builds, runs and is checked by CI |
 
 ## Boards
 
@@ -101,4 +101,4 @@ Found by a tester, and all **S**:
 
 ## Later, or not at all
 
-A browser version is on hold. Simulation, Draftsman and Altium 365 are not planned.
+A browser version is on hold. [PORTING.md](PORTING.md#web) has what it would take. Simulation, Draftsman and Altium 365 are not planned.
