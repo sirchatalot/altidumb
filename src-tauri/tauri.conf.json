@@ -22,7 +22,9 @@
     "targets": [
       "app",
       "dmg",
-      "nsis"
+      "nsis",
+      "deb",
+      "rpm"
     ],
     "icon": [
       "icons/icon.png",
@@ -39,6 +41,15 @@
     "macOS": {
       "minimumSystemVersion": "12.0",
       "signingIdentity": "-"
+    },
+    "linux": {
+      "deb": {
+        "recommends": ["fonts-liberation"],
+        "section": "electronics"
+      },
+      "rpm": {
+        "recommends": ["liberation-sans-fonts", "liberation-serif-fonts"]
+      }
     }
   }
 }

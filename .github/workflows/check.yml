@@ -17,10 +17,11 @@ permissions:
 jobs:
   check:
     strategy:
-      # What fails on one system should still be seen on the other.
+      # What fails on one system should still be seen on the others.
       fail-fast: false
+      # GitHub often has no Mac with an Apple processor to spare, and then gives up after a while.
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-26-intel, windows-latest, ubuntu-22.04]
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -35,6 +36,9 @@ jobs:
       # The sample files have to arrive as they are.
       - run: git config --global core.autocrlf false && git config --global core.longpaths true
       - uses: actions/checkout@v7
+      - name: Libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy libwebkit2gtk-4.1-dev librsvg2-dev fonts-liberation
       - uses: actions/setup-node@v7
         with:
           node-version: 24

@@ -73,7 +73,39 @@ pub fn generic_family(family: &str) -> &'static str {
 /// Process-wide font database. Loading system fonts is slow, so it happens once.
 pub fn font_system() -> &'static Mutex<FontSystem> {
     static FS: OnceLock<Mutex<FontSystem>> = OnceLock::new();
-    FS.get_or_init(|| Mutex::new(FontSystem::new()))
+    FS.get_or_init(|| {
+        let mut fonts = FontSystem::new();
+        choose_stand_ins(fonts.db_mut());
+        Mutex::new(fonts)
+    })
+}
+
+/// Stand-ins for fonts that aren't installed, best first. After those of Windows come some with the same
+/// widths, which most Linux distributions have, and then what is there in any case.
+const SANS: &[&str] = &["Arial", "Liberation Sans", "Arimo", "Helvetica", "DejaVu Sans", "Noto Sans"];
+const SERIF: &[&str] =
+    &["Times New Roman", "Liberation Serif", "Tinos", "Times", "DejaVu Serif", "Noto Serif"];
+const MONO: &[&str] =
+    &["Courier New", "Liberation Mono", "Cousine", "Courier", "DejaVu Sans Mono", "Noto Sans Mono"];
+
+fn choose_stand_ins(db: &mut fontdb::Database) {
+    let choose = |names: &[&'static str]| {
+        let is_there = |name: &&&str| {
+            let families = &[fontdb::Family::Name(name)];
+            db.query(&fontdb::Query { families, ..Default::default() }).is_some()
+        };
+        names.iter().find(is_there).copied()
+    };
+    let (sans, serif, mono) = (choose(SANS), choose(SERIF), choose(MONO));
+    if let Some(name) = sans {
+        db.set_sans_serif_family(name);
+    }
+    if let Some(name) = serif {
+        db.set_serif_family(name);
+    }
+    if let Some(name) = mono {
+        db.set_monospace_family(name);
+    }
 }
 
 pub(crate) fn swash_cache() -> &'static Mutex<SwashCache> {

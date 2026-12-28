@@ -17,23 +17,35 @@ installer for releases. **Nobody has worked with it by hand yet.** What to look 
 To build it there, see [CONTRIBUTING.md](../CONTRIBUTING.md#getting-started). WebView2 is part of Windows
 10 (1803 and later) and 11.
 
-Neither system knows who made the programs, as we have no paid certificates, so both warn at the first
+macOS and Windows don't know who made the programs, as we have no paid certificates, so both warn at the first
 start. [The notes of the first release](releases/v0.1.0.md#download) say how to get past that.
 
 ## Making a release
 
 1. Set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
 2. Write `docs/releases/vX.Y.Z.md`, and merge it into `main`.
-3. Push the tag `vX.Y.Z`. `.github/workflows/release.yml` runs all tests on both systems, builds, checks
+3. Push the tag `vX.Y.Z`. `.github/workflows/release.yml` runs all tests on all systems, builds, checks
    that the programs start, and publishes them with the notes. If anything fails, nothing is published.
 
 Releases are the owner's decision.
 
 ## Linux
 
-Like Windows, but with WebKitGTK as the webview, whose WebGL2 is the biggest question. Arial and Times New
-Roman are usually missing: see the fonts below. Names of files depend on case, which `locate` in
-`project.rs` takes care of for projects.
+GitHub runs all tests on it, and makes a `.deb` and an `.rpm` for releases. It builds on Ubuntu 22.04, because
+programs also run on newer systems than they were built on, but not on older ones. Before a release, both are
+installed and started in containers (`scripts/try-package.sh`): on Debian 12, Ubuntu 22.04 and the latest
+one, and on Fedora. **Nobody has worked with it by hand yet.**
+
+- These two packages are meant to be enough for most people. We don't make special ones for each distribution.
+- The webview is WebKitGTK, from the system. Boards are drawn with WebGL2, also without a graphics card.
+- If the window stays empty, which some graphics drivers cause with WebKitGTK, try to start it with
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1 altidumb`.
+- Without desktop services, such as on a bare server, starting takes half a minute.
+- Arial and Times New Roman are usually missing. Liberation Sans and Serif, which have the same widths, stand in
+  for them (`choose_stand_ins` in `crates/altium/src/render/text.rs`). The packages recommend them.
+- Names of files depend on case, which `locate` in `project.rs` takes care of for projects.
+
+To build it, see [CONTRIBUTING.md](../CONTRIBUTING.md#getting-started).
 
 ## Web
 

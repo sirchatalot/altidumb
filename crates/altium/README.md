@@ -22,6 +22,7 @@ Changes from upstream:
   sheets, differential pair markers, and no hops where wires cross.
 - Pins on sheets show their inside and outside symbols.
 - `pcb::model3d::model_ids` tells which 3D models there are, without reading them.
+- Fonts that are missing, such as Arial on Linux, are replaced by installed ones with the same widths.
 - Footprints with empty records of type 16 are read to the end.
 - Symbols whose storage name ends in a space are found.
 - Tests that fail on our sample files are ignored, each with its reason.

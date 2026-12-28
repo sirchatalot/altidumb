@@ -1,4 +1,4 @@
-# Makes a release from a tag such as v0.1.0: only if all checks pass, on both systems.
+# Makes a release from a tag such as v0.1.0: only if all checks pass, on all systems.
 name: Release
 
 on:
@@ -18,12 +18,16 @@ jobs:
       matrix:
         include:
           # For Macs with Apple's and with Intel's processors.
-          - os: macos-latest
+          - os: macos-26-intel
             target: universal-apple-darwin
             rust: aarch64-apple-darwin,x86_64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             rust: x86_64-pc-windows-msvc
+          # An old one, because programs built on it also run on newer ones, but not the other way.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            rust: x86_64-unknown-linux-gnu
     name: build ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -37,6 +41,9 @@ jobs:
         run: |
           version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, version $version"; exit 1; }
+      - name: Libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy libwebkit2gtk-4.1-dev librsvg2-dev
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -52,6 +59,9 @@ jobs:
           built=target/${{ matrix.target }}/release
           if [ "$RUNNER_OS" = macOS ]; then
             cp "$built"/bundle/dmg/*.dmg "out/Altidumb-$GITHUB_REF_NAME-macos-universal.dmg"
+          elif [ "$RUNNER_OS" = Linux ]; then
+            cp "$built"/bundle/deb/*.deb "out/Altidumb-$GITHUB_REF_NAME-linux-x64.deb"
+            cp "$built"/bundle/rpm/*.rpm "out/Altidumb-$GITHUB_REF_NAME-linux-x64.rpm"
           else
             cp "$built"/bundle/nsis/*-setup.exe "out/Altidumb-$GITHUB_REF_NAME-windows-x64-setup.exe"
             mkdir Altidumb
@@ -59,7 +69,15 @@ jobs:
             7z a "out/Altidumb-$GITHUB_REF_NAME-windows-x64-portable.zip" Altidumb
           fi
           ls -la out
+      - name: The packages install, and what is in them starts
+        if: runner.os == 'Linux'
+        run: |
+          for system in debian:12 ubuntu:22.04 ubuntu:latest; do
+            docker run --rm -v "$PWD:/here" -w /here $system scripts/try-package.sh out/*.deb
+          done
+          docker run --rm -v "$PWD:/here" -w /here fedora:latest scripts/try-package.sh out/*.rpm
       - name: It starts, and stays open
+        if: runner.os != 'Linux'
         run: |
           built=target/${{ matrix.target }}/release
           if [ "$RUNNER_OS" = macOS ]; then

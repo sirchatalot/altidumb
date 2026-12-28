@@ -24,8 +24,8 @@ reporting what breaks, fixing a label, or writing a whole feature.
 ## Getting started
 
 You need Rust 1.101 or later and Node.js 22.18 or later. On macOS, also the Xcode Command Line Tools. On
-Windows, the Microsoft C++ Build Tools, and Git for Windows, whose shell runs the scripts. Nobody has
-built Altidumb on Linux yet, and that is a fine first contribution.
+Windows, the Microsoft C++ Build Tools, and Git for Windows, whose shell runs the scripts. On Linux, a C
+compiler and WebKitGTK: `libwebkit2gtk-4.1-dev` on Debian and Ubuntu, `webkit2gtk4.1-devel` on Fedora.
 
 ```sh
 npm install
