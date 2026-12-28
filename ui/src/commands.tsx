@@ -61,6 +61,8 @@ export interface Command {
   editor?: "sch" | "pcb";
   /** Works only in documents that can be changed, of this kind if one is given. */
   edits?: true | "library" | "drawing" | "copper" | "design" | Kind;
+  /** Works only while a board is shown in 3D. */
+  in3d?: true;
   /** Works without an open document. */
   always?: boolean;
   /** Whether a check mark shows next to it. */
@@ -530,6 +532,35 @@ export const commands: Record<string, Command> = {
     run: (space) => space.flip(),
   },
 
+  "view.2d": {
+    editor: "pcb",
+    checked: (space) => !space?.camera,
+    run: (space) => space.show2d(),
+  },
+  "view.3d": {
+    editor: "pcb",
+    checked: (space) => !!space?.camera,
+    run: (space) => space.show3d(),
+  },
+  "view.2dHere": { editor: "pcb", run: (space) => space.show2d(true) },
+  "view.3dHere": { editor: "pcb", run: (space) => space.show3d(true) },
+  "view.bodies": {
+    in3d: true,
+    checked: (space) => space?.bodiesShown ?? false,
+    run: (space) => space.toggleBodies(),
+  },
+  "view.zeroRotation": { in3d: true, run: (space) => space.look(0) },
+  "view.90Rotation": { in3d: true, run: (space) => space.look(90) },
+  "view.orthogonal": { in3d: true, run: (space) => space.look(45, 55) },
+  "view.rotateLeft": { in3d: true, run: (space) => space.rotate(0, -30) },
+  "view.rotateRight": { in3d: true, run: (space) => space.rotate(0, 30) },
+  "view.rotateUp": { in3d: true, run: (space) => space.rotate(-30, 0) },
+  "view.rotateDown": { in3d: true, run: (space) => space.rotate(30, 0) },
+  "view.panLeft": { in3d: true, run: (space) => space.slide(-500, 0) },
+  "view.panRight": { in3d: true, run: (space) => space.slide(500, 0) },
+  "view.panUp": { in3d: true, run: (space) => space.slide(0, 500) },
+  "view.panDown": { in3d: true, run: (space) => space.slide(0, -500) },
+
   "connections.show": { editor: "pcb", run: (space) => space.showLayers([CONNECTIONS], true) },
   "connections.hide": { editor: "pcb", run: (space) => space.showLayers([CONNECTIONS], false) },
   "layer.next": { editor: "pcb", run: (space) => space.stepLayer(1, false) },
@@ -892,6 +923,7 @@ export function isEnabled(name: string | undefined): boolean {
   const space = active.value;
   if (command.always) return true;
   if (!space || (command.editor && command.editor !== space.editor)) return false;
+  if (command.in3d && !space.camera) return false;
   if (!command.edits) return true;
   const library = space.kind !== "schematic" && space.kind !== "board";
   const { edits } = command;

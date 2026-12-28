@@ -10,8 +10,9 @@ use engine::{
     Document, Edit, Editor, Failed, Fitting, FootprintLibraries, Group, Kind, LayerInfo,
     ListedPart, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest,
     PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Project, ProjectSettings, Request,
-    Route, RuleKind, RuleSet, Section, Sizes, StackLayer, TeardropOptions, TuneRequest, Tuned,
-    Variant, Violation, back_changes, check, compile, counterpart, print, rule_kinds, wanted,
+    Route, RuleKind, RuleSet, Section, Sizes, Solid, StackLayer, TeardropOptions, TuneRequest,
+    Tuned, Variant, Violation, back_changes, check, compile, counterpart, print, rule_kinds,
+    wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -968,6 +969,18 @@ pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply>
             })
             .collect(),
     })
+}
+
+/// A board in space, with its thickness in mils.
+#[tauri::command(async)]
+pub fn board_solid(workspace: State<Workspace>, place: Place) -> Result<(Solid, f64)> {
+    let document = place.open(&workspace)?;
+    let stack = workspace.ask(&place.path, Editor::stack).map_err(text)?;
+    let layers = stack.and_then(engine::Result::ok).unwrap_or_default();
+    let thickness: f64 = layers.iter().filter_map(|l| l.thickness).sum();
+    // What boards usually have, for those that don't say.
+    let thickness = if thickness > 1.0 { thickness } else { 62.0 };
+    Ok((document.pages[place.page].solid(), thickness))
 }
 
 /// The drawing, packed by [`scene::Scene::encode`].

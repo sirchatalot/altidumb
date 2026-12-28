@@ -47,7 +47,7 @@ Then claim your task: see [Working in parallel](#working-in-parallel).
 Start from these pages, because guessed addresses rarely exist. All are under
 `https://www.altium.com/documentation/altium-designer/`: `shortcut-keys`, `design-object-selection`,
 `pcb/placement-editing-techniques`, `schematic/placement-editing-techniques`,
-`pcb/defining-polygons-copper-regions`, `pcb/removing-unused-pads-adding-teardrops`, `pcb/rooms`,
+`pcb/defining-polygons-copper-regions`, `pcb/3d-view`, `pcb/removing-unused-pads-adding-teardrops`, `pcb/rooms`,
 `sch-pcb/classes`, `sch-pcb/keeping-synchronized`, `preferences/pcb-editor`, `preferences/schematic` and
 `preparing-for-manufacture/output-jobs`. If you find another useful one, add it here. If the
 documentation is silent, choose what seems most natural, and write the choice down in your commit.

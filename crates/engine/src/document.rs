@@ -153,6 +153,10 @@ pub(crate) trait PageContent: Send + Sync {
     }
 
     /// Files for making a board.
+    fn solid(&self) -> crate::Solid {
+        crate::Solid::default()
+    }
+
     fn output(&self, _: &Page, _: OutputKind, _: Option<&crate::Variant>) -> crate::Output {
         crate::Output::default()
     }
@@ -489,6 +493,11 @@ impl Page {
     }
 
     /// Files for making a board.
+    /// What the board and its parts are in space. Nothing for a sheet.
+    pub fn solid(&self) -> crate::Solid {
+        self.content.solid()
+    }
+
     pub fn output(&self, kind: OutputKind) -> crate::Output {
         self.content.output(self, kind, None)
     }

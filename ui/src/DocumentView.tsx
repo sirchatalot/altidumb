@@ -6,7 +6,7 @@ import { active, attempt, documents, showPanel, spaceFor } from "./app";
 import { openAt } from "./menu";
 import { contextMenu, type Entry } from "./menus";
 import { choosePlaneNet, isPlane } from "./planes";
-import type { Space } from "./space";
+import { SPHERE, type Space, type Turning } from "./space";
 import { moveObjects, reshape } from "./tools";
 import { length } from "./units";
 import { violationsHere } from "./violations";
@@ -92,6 +92,7 @@ function Canvas({ space }: { space: Space }) {
         onPointerDown={() => (active.value = space)}
       />
       {space.editor === "pcb" && <HeadsUp space={space} />}
+      {space.editor === "pcb" && <Sphere space={space} />}
       <Filter space={space} />
       <ActiveBar space={space} />
     </div>
@@ -123,6 +124,32 @@ function HeadsUp({ space }: { space: Space }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** Altium's directional sphere. Its dot turns a board freely, its arrows one way, and its ring around. */
+function Sphere({ space }: { space: Space }) {
+  const sphere = space.sphere.use();
+  if (!sphere) return null;
+  const { dot, arrow, ring, edge } = SPHERE;
+  const look = (turning: Turning) => (turning === sphere.turning ? "chosen" : "");
+  const head = `M${dot + 6} -4 H${arrow - 14} V-10 L${arrow} 0 L${arrow - 14} 10 V4 H${dot + 6} Z`;
+  const arrows = (angles: number[]) =>
+    angles.map((angle) => <path key={angle} d={head} transform={`rotate(${angle})`} />);
+  return (
+    <svg
+      className="sphere"
+      style={{ left: sphere.x - edge, top: sphere.y - edge }}
+      width={2 * edge}
+      height={2 * edge}
+      viewBox={`${-edge} ${-edge} ${2 * edge} ${2 * edge}`}
+    >
+      <circle r={edge - 1} />
+      <circle className={`ring ${look("around")}`} r={(ring + edge) / 2} />
+      <g className={look("across")}>{arrows([0, 180])}</g>
+      <g className={look("up")}>{arrows([90, 270])}</g>
+      <circle className={`dot ${look("free")}`} r={dot - 4} />
+    </svg>
   );
 }
 

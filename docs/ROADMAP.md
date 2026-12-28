@@ -67,7 +67,8 @@ Gerber X2, drill, and pick and place files work.
 |---|---|---|
 | **Output, the rest:** square and routed holes, a drill drawing, choosing layers and formats | M | `board/fabrication.rs`. Internal planes are plotted as copper, where Altium plots what is left out |
 | IPC-2581 or ODB++ | L | |
-| 3D view and STEP | L | Models are in the files. A STEP reader with a suitable licence is needed |
+| **3D: STEP models** | L | `board/solid.rs` draws each 3D body as its outline with a height. The models are in the files, compressed. A STEP reader with a suitable licence is needed |
+| **3D, the rest:** perspective, colours and the other settings of View Configuration, measuring between parts, parts that a variant leaves out, and marks of violations | M | `ui/src/solid.ts` has the camera, `stage.ts` the drawing. Both are independent of each other |
 
 ## Smaller things
 

@@ -23,7 +23,8 @@ export function keyName(event: KeyboardEvent): string | null {
   // With Alt or Shift the key's character changes, so go by its place on the keyboard.
   const letter = /^Key([A-Z])$/.exec(event.code)?.[1];
   const digit = /^Digit(\d)$/.exec(event.code)?.[1];
-  let key = letter ?? (event.key === "*" ? "*" : digit) ?? NAMES[event.key] ?? event.key;
+  const keypad = /^Numpad\d$/.test(event.code) && /^\d$/.test(event.key) && `Num${event.key}`;
+  let key = letter || (event.key === "*" ? "*" : digit) || keypad || NAMES[event.key] || event.key;
   // Typing "+" and "*" on the main keys takes Shift, which isn't part of the shortcut.
   const typed = (key === "+" || key === "*") && !event.code.startsWith("Numpad");
   if (key.length === 1) key = key.toUpperCase();

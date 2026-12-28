@@ -462,6 +462,31 @@ canvas:focus-visible {
 .heads-up .found {
   color: #ffd866;
 }
+.sphere {
+  position: absolute;
+  pointer-events: none;
+}
+.sphere circle {
+  fill: rgb(255 255 255 / 12%);
+}
+.sphere .ring {
+  fill: none;
+  stroke: rgb(255 255 255 / 45%);
+  stroke-width: 8;
+}
+.sphere g,
+.sphere .dot {
+  fill: rgb(255 255 255 / 65%);
+}
+.sphere .ring.chosen {
+  stroke: var(--accent);
+}
+.sphere .chosen {
+  fill: var(--accent);
+}
+.sphere .ring.chosen {
+  fill: none;
+}
 .filter {
   position: absolute;
   top: 8px;

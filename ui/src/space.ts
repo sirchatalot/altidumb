@@ -21,6 +21,8 @@ import {
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { DEFAULTS, settings } from "./settings";
 import { Signal } from "./signal";
+import { Camera, mesh, type Mesh, type Vector } from "./solid";
+import { SIDES, THROUGH } from "./stage";
 import type { Units } from "./units";
 import { covered, drawMarks } from "./violations";
 
@@ -67,6 +69,20 @@ export interface Pending {
   title: string;
   sections: Section[];
   set: (key: string, value: Value) => void;
+}
+
+/** How a drag with the right button and Shift turns a board: by where on the sphere it starts. */
+export type Turning = "free" | "across" | "up" | "around";
+
+/** The sphere for turning a board, in pixels on the page. */
+export const SPHERE = { dot: 14, arrow: 46, ring: 56, edge: 74 };
+
+function turningAt(x: number, y: number): Turning {
+  const away = Math.hypot(x, y);
+  if (away >= SPHERE.ring && away <= SPHERE.edge) return "around";
+  if (away <= SPHERE.dot || away > SPHERE.arrow) return "free";
+  if (Math.abs(y) < SPHERE.dot) return "across";
+  return Math.abs(x) < SPHERE.dot ? "up" : "free";
 }
 
 /** The snap grids that `G` goes through in schematic editors, in mils. */
@@ -123,6 +139,18 @@ export class Space {
   singleLayer: SingleLayer = "off";
   gridShown = true;
 
+  /** How the board is looked at in 3D, or null in 2D. */
+  camera: Camera | null = null;
+  /** The sphere for turning the board, while Shift is held down in 3D. */
+  readonly sphere = new Signal<{ x: number; y: number; turning: Turning } | null>(null);
+  /** As it was when the user went back to 2D. */
+  private lastCamera: Camera | null = null;
+  /** The board in space, once it was shown. */
+  private wholeMesh: Mesh | null = null;
+  private bareMesh: Mesh | null = null;
+  /** Whether parts are shown in 3D. */
+  bodiesShown = true;
+
   private view: View = { x: 0, y: 0, scale: 1, mirrored: false };
   private fitted = false;
   private renderer: Renderer | null = null;
@@ -171,6 +199,7 @@ export class Space {
       api.pageScene(this.place),
     ]);
     const description = objects.length > 0 ? await api.describe(this.place, [...objects]) : null;
+    this.mesh = this.camera ? await this.readMesh() : null;
     // The first object on a layer adds it. The user's choice of layers stays.
     const shown = new Map(this.layers.map((l) => [l.id, l.shown]));
     this.layers = this.info.layers.map((l) => ({ ...l, shown: shown.get(l.id) ?? l.shown }));
@@ -249,8 +278,17 @@ export class Space {
   }
 
   drawNow() {
-    const { renderer } = this;
+    const { renderer, camera } = this;
     if (!renderer) return;
+    if (camera && this.mesh) {
+      const [left, bottom, right, top] = this.info.area;
+      const [x, y, z] = camera.at;
+      const away = Math.hypot(x - (left + right) / 2, y - (bottom + top) / 2, z);
+      // Room for the board and for parts of up to a few inches, however it is turned.
+      const reach = away + Math.hypot(right - left, top - bottom) + 5000;
+      renderer.drawSolid(this.mesh, camera, reach, this.highlight.value ? 0.8 : 0);
+      return;
+    }
     this.drawOverlay(renderer);
     renderer.draw(this.view, this.styles(), {
       background: this.editor === "sch" ? this.paper() : [0.2, 0.2, 0.2],
@@ -307,6 +345,11 @@ export class Space {
 
   /** Ids of the layers that can be clicked, from the one that is drawn first. */
   clickable(): number[] {
+    if (this.camera) {
+      const side = this.camera.isBelow ? SIDES.bottom : SIDES.top;
+      const seen = [side.copper, THROUGH, side.overlay];
+      return seen.filter((id) => this.layers.some((l) => l.id === id));
+    }
     // Labels are above everything, and lie on their pads, which can be under other copper.
     const labels = new Set(this.layers.filter((l) => l.group === "labels").map((l) => l.id));
     const ids = this.styles().map((s) => s.id);
@@ -396,7 +439,7 @@ export class Space {
 
   /** How many mils a pixel on the page takes. */
   get pixel(): number {
-    return devicePixelRatio / this.view.scale;
+    return devicePixelRatio / this.scale;
   }
 
   private visible(): Rect {
@@ -406,8 +449,17 @@ export class Space {
     return [x - across, y - up, x + across, y + up];
   }
 
+  private get scale(): number {
+    return (this.camera ?? this.view).scale;
+  }
+
   private toScene(x: number, y: number): Point {
     const { width, height } = this.size;
+    if (this.camera) {
+      const at: Point = [x * devicePixelRatio - width / 2, height / 2 - y * devicePixelRatio];
+      const [across, up] = this.camera.toBoard(at, this.surface);
+      return [across, up];
+    }
     const { view } = this;
     const across = (x * devicePixelRatio - width / 2) / view.scale;
     const up = (height / 2 - y * devicePixelRatio) / view.scale;
@@ -417,6 +469,11 @@ export class Space {
   /** Shows all of an area, or the whole document. */
   fit(area: Rect = this.info.area) {
     const { width, height } = this.size;
+    if (this.camera) {
+      const scale = this.camera.fit(area, this.mesh?.thickness ?? 0, width, height);
+      this.setScale(scale * 0.94);
+      return;
+    }
     const across = Math.max(area[2] - area[0], 1);
     const up = Math.max(area[3] - area[1], 1);
     this.view.x = (area[0] + area[2]) / 2;
@@ -426,12 +483,18 @@ export class Space {
   }
 
   private setScale(scale: number) {
-    this.view.scale = Math.min(500, Math.max(0.002, scale));
+    (this.camera ?? this.view).scale = Math.min(500, Math.max(0.002, scale));
     this.redraw();
   }
 
   /** Zooms while keeping what is under the pointer in place. */
   zoom(factor: number, at: Point = this.pointer.value) {
+    if (this.camera) {
+      const scale = Math.min(500, Math.max(0.002, this.camera.scale * factor));
+      this.camera.zoom(scale, this.onSurface(at));
+      this.redraw();
+      return;
+    }
     const before = this.view.scale;
     this.setScale(before * factor);
     const keep = before / this.view.scale;
@@ -441,15 +504,21 @@ export class Space {
 
   /** Shows the document at its real size, times `times`. */
   zoomTo(times: number) {
-    this.zoom(((96 * devicePixelRatio) / 1000) * times / this.view.scale);
+    this.zoom(((96 * devicePixelRatio) / 1000) * times / this.scale);
   }
 
   center(at: Point = this.pointer.value) {
-    [this.view.x, this.view.y] = at;
+    if (this.camera) this.camera.at = this.onSurface(at);
+    else [this.view.x, this.view.y] = at;
     this.redraw();
   }
 
   private pan(dx: number, dy: number) {
+    if (this.camera) {
+      this.camera.pan(dx * devicePixelRatio, -dy * devicePixelRatio);
+      this.redraw();
+      return;
+    }
     const across = (dx * devicePixelRatio) / this.view.scale;
     this.view.x += this.view.mirrored ? -across : across;
     this.view.y -= (dy * devicePixelRatio) / this.view.scale;
@@ -463,13 +532,115 @@ export class Space {
   }
 
   flip() {
-    this.view.mirrored = !this.view.mirrored;
+    if (this.camera) this.camera.rotate(0, 180, 0);
+    else this.view.mirrored = !this.view.mirrored;
     this.redraw();
     this.bump();
   }
 
   get mirrored(): boolean {
-    return this.view.mirrored;
+    return this.camera?.isBelow ?? this.view.mirrored;
+  }
+
+  // In space.
+
+  /** What is drawn in 3D. */
+  private get mesh(): Mesh | null {
+    return this.bodiesShown ? this.wholeMesh : this.bareMesh;
+  }
+
+  private set mesh(mesh: Mesh | null) {
+    this.wholeMesh = mesh;
+    this.bareMesh = mesh && { ...mesh, parts: [] };
+  }
+
+  toggleBodies() {
+    this.bodiesShown = !this.bodiesShown;
+    this.redraw();
+    this.bump();
+  }
+
+  private async readMesh(): Promise<Mesh> {
+    return mesh(await api.boardSolid(this.place), this.info.area);
+  }
+
+  /** The height of the side of the board that is seen. */
+  private get surface(): number {
+    const half = (this.mesh?.thickness ?? 0) / 2;
+    return this.camera?.isBelow ? -half : half;
+  }
+
+  private onSurface([x, y]: Point): Vector {
+    return [x, y, this.surface];
+  }
+
+  /**
+   * Shows the board in space. It is looked at as it was the last time, or if `here`, like it is in 2D now.
+   */
+  async show3d(here = false) {
+    if (this.editor !== "pcb" || this.camera) return;
+    this.stopTool();
+    this.mesh ??= await this.readMesh();
+    // Another key may have come meanwhile.
+    if (this.camera) return;
+    const camera = this.lastCamera ?? new Camera();
+    this.camera = camera;
+    if (here) {
+      const { x, y, scale, mirrored } = this.view;
+      camera.look(0);
+      camera.at = [x, y, 0];
+      if (mirrored) camera.rotate(0, 180, 0);
+      camera.scale = scale;
+    } else if (!this.lastCamera) this.fit();
+    this.hover.value = [];
+    this.redraw();
+    this.bump();
+  }
+
+  /** Shows the board as a drawing again, as it was before, or if `here`, the same place. */
+  show2d(here = false) {
+    const { camera } = this;
+    if (!camera) return;
+    if (here) {
+      const [x, y] = camera.toBoard([0, 0], this.surface);
+      Object.assign(this.view, { x, y, scale: camera.scale, mirrored: camera.isBelow });
+    }
+    this.lastCamera = camera;
+    this.camera = null;
+    this.sphere.value = null;
+    this.redraw();
+    this.bump();
+  }
+
+  /** Looks at the board from above, after turning and tilting it by some degrees. */
+  look(turn: number, tilt = 0) {
+    this.camera?.look(turn, tilt);
+    this.redraw();
+    this.bump();
+  }
+
+  /** Turns the board by some degrees around the screen's axes. */
+  rotate(x: number, y: number, z = 0) {
+    this.camera?.rotate(x, y, z);
+    this.redraw();
+    this.bump();
+  }
+
+  /** Moves what is seen by some mils on the screen. */
+  slide(x: number, y: number) {
+    this.camera?.pan(x * this.scale, y * this.scale);
+    this.redraw();
+  }
+
+  /** The part in front at a point on the board, as seen in 3D. */
+  private partAt(at: Point): Summary | null {
+    const { camera } = this;
+    if (!camera || !this.mesh) return null;
+    const part = camera.partAt(this.mesh, camera.toScreen(this.onSurface(at)));
+    if (!part) return null;
+    const component = this.info.components.find((c) => c.object === part.object);
+    const [kind, name] = component ? ["Component", component.name] : ["3D Body", ""];
+    return { object: part.object, kind, name, net: null, owner: null };
   }
 
   toggleGrid() {
@@ -661,6 +832,8 @@ export class Space {
   /** Lets the user choose a point. Gives null if they cancel. */
   choose(prompt: string, options: Omit<Pick, "resolve"> = {}): Promise<Point | null> {
     this.cancelPick();
+    // Tools need the drawing.
+    this.show2d(true);
     this.prompt.value = prompt;
     this.redraw();
     return new Promise((resolve) => {
@@ -785,7 +958,35 @@ export class Space {
       moved: boolean;
       /** What is under the pointer, for dragging it. */
       found?: Promise<Summary[]>;
+      /** What a board in space turns around, once Shift is held down. */
+      pivot?: Vector;
     } | null = null;
+    /** Where the pointer was last, on the page. */
+    let last: Point = [0, 0];
+    /** Shows the sphere where the pointer is, and what part of it that is. */
+    const aim = (shift: boolean) => {
+      if (!this.camera || !shift) {
+        this.sphere.value = null;
+        return;
+      }
+      const { x, y } = this.sphere.value ?? { x: last[0], y: last[1] };
+      this.sphere.value = { x, y, turning: turningAt(last[0] - x, last[1] - y) };
+    };
+    /** Turns the board as the pointer moves. */
+    const turn = (camera: Camera, pivot: Vector, before: Point) => {
+      const sphere = this.sphere.value;
+      const [dx, dy] = [last[0] - before[0], last[1] - before[1]];
+      const { turning = "free" } = sphere ?? {};
+      if (turning === "around" && sphere) {
+        const angle = ([x, y]: Point) => Math.atan2(sphere.y - y, x - sphere.x);
+        const by = ((angle(last) - angle(before)) * 180) / Math.PI;
+        camera.rotate(0, 0, ((by + 540) % 360) - 180, pivot);
+      } else {
+        const [x, y] = [turning === "across" ? 0 : dy * 0.4, turning === "up" ? 0 : dx * 0.4];
+        camera.rotate(x, y, 0, pivot);
+      }
+      this.redraw();
+    };
     const stop = new AbortController();
     const on = <K extends keyof HTMLElementEventMap>(
       name: K,
@@ -797,6 +998,12 @@ export class Space {
       canvas.setPointerCapture(event.pointerId);
       down = { button: event.button, x: event.offsetX, y: event.offsetY, moved: false };
       this.pointer.value = this.toScene(down.x, down.y);
+      last = [down.x, down.y];
+      if (this.camera) {
+        aim(event.shiftKey);
+        if (event.shiftKey) down.pivot = this.onSurface(this.pointer.value);
+        return;
+      }
       const handle = this.pick || event.button !== 0 ? -1 : this.handleAt(this.pointer.value);
       if (handle >= 0) {
         down.moved = true;
@@ -809,6 +1016,10 @@ export class Space {
     on("pointermove", (event) => {
       const at = this.toScene(event.offsetX, event.offsetY);
       this.pointer.value = at;
+      const before = last;
+      last = [event.offsetX, event.offsetY];
+      // While the board turns, the sphere stays as it was when that began.
+      if (!down?.pivot) aim(event.shiftKey);
       if (!down) {
         if (this.pick?.electrical) void this.lookForConnection(at);
         if (this.pick) this.redraw();
@@ -819,10 +1030,14 @@ export class Space {
       if (!down.moved && !far) return;
       const first = !down.moved;
       down.moved = true;
-      if (down.button === 2) {
+      if (down.button === 2 && this.camera && down.pivot) {
+        turn(this.camera, down.pivot, first ? [down.x, down.y] : before);
+      } else if (down.button === 2) {
         this.pan(-event.movementX, -event.movementY);
       } else if (down.button === 1) {
         this.zoom(Math.exp(-event.movementY / 100), this.toScene(down.x, down.y));
+      } else if (this.camera) {
+        // Nothing is moved in 3D, and no area selected.
       } else if (!this.pick) {
         const from = this.toScene(down.x, down.y);
         const start = down;
@@ -850,6 +1065,8 @@ export class Space {
       const start = down;
       down = null;
       if (!start) return;
+      if (start.pivot) this.bump();
+      aim(event.shiftKey);
       const at = this.toScene(event.offsetX, event.offsetY);
       if (this.band) {
         const { from, to } = this.band;
@@ -872,6 +1089,15 @@ export class Space {
       down = null;
       this.band = null;
       this.redraw();
+    });
+    on("keydown", (event) => {
+      if (event.key === "Shift" && !down) aim(true);
+    });
+    on("keyup", (event) => {
+      if (event.key === "Shift" && !down) aim(false);
+    });
+    on("pointerleave", () => {
+      if (!down) aim(false);
     });
     on("dblclick", (event) => {
       if (!this.pick && !event.ctrlKey && !event.metaKey) this.onOpen();
@@ -914,7 +1140,9 @@ export class Space {
 
   /** The objects at a point, with the one a click selects first. */
   hit(at: Point): Promise<Summary[]> {
-    const reach = (REACH * devicePixelRatio) / this.view.scale;
+    const part = this.partAt(at);
+    if (part) return Promise.resolve([part]);
+    const reach = REACH * this.pixel;
     return api.hit(this.place, at, reach, this.clickable());
   }
 

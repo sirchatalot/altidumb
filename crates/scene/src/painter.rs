@@ -54,6 +54,26 @@ impl Transform {
     }
 }
 
+fn fill<'a>(rings: impl Iterator<Item = &'a [Point]>) -> Vec<[Point; 3]> {
+    let mut path = Path::builder();
+    for ring in rings {
+        if ring.len() < 3 || ring.iter().flatten().any(|v| !v.is_finite()) {
+            continue;
+        }
+        path.begin(point(ring[0][0], ring[0][1]));
+        for p in &ring[1..] {
+            path.line_to(point(p[0], p[1]));
+        }
+        path.end(true);
+    }
+    glyphs::fill(&path.build(), FillOptions::even_odd())
+}
+
+/// The area inside the first ring and outside the others, as triangles.
+pub fn triangles(rings: &[Vec<Point>]) -> Vec<[Point; 3]> {
+    fill(rings.iter().map(Vec::as_slice))
+}
+
 impl Painter {
     /// For boards. Call [`Painter::finish_layer`] after drawing each layer.
     pub fn new() -> Self {
@@ -119,18 +139,8 @@ impl<F: FnMut(SchItem) -> u32> Painter<F> {
 
     /// Fills the area inside `outline` and outside `holes`.
     pub fn draw_area(&mut self, outline: &[Point], holes: &[Vec<Point>], color: Color) {
-        let mut path = Path::builder();
-        for ring in std::iter::once(outline).chain(holes.iter().map(Vec::as_slice)) {
-            if ring.len() < 3 || ring.iter().flatten().any(|v| !v.is_finite()) {
-                continue;
-            }
-            path.begin(point(ring[0][0], ring[0][1]));
-            for p in &ring[1..] {
-                path.line_to(point(p[0], p[1]));
-            }
-            path.end(true);
-        }
-        for triangle in glyphs::fill(&path.build(), FillOptions::even_odd()) {
+        let rings = std::iter::once(outline).chain(holes.iter().map(Vec::as_slice));
+        for triangle in fill(rings) {
             self.push(Shape::triangle(triangle, color, self.object));
         }
     }

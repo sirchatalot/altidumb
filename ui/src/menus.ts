@@ -226,15 +226,29 @@ const zoom = (editor: "sch" | "pcb"): Entry[] =>
         item("Zoom &Out", "view.zoomOut"),
       ];
 
+const view3d = menu(
+  "3D View &Control",
+  item("&Zero Rotation", "view.zeroRotation"),
+  item("&90 Degree Rotation", "view.90Rotation"),
+  item("&Orthogonal Rotation", "view.orthogonal"),
+  "-",
+  item("Rotate &Left", "view.rotateLeft"),
+  item("Rotate &Right", "view.rotateRight"),
+  item("Rotate &Up", "view.rotateUp"),
+  item("Rotate &Down", "view.rotateDown"),
+  "-",
+  item("&Show 3D Bodies", "view.bodies"),
+);
+
 const view = (editor: "sch" | "pcb"): Item =>
   menu(
     "&View",
     ...(editor === "pcb"
-      ? [item("Board Planning Mode"), item("&2D Layout Mode"), item("&3D Layout Mode"), "-" as const]
+      ? [item("Board Planning Mode"), item("&2D Layout Mode", "view.2d"), item("&3D Layout Mode", "view.3d"), "-" as const]
       : []),
     ...zoom(editor),
     "-",
-    ...(editor === "pcb" ? [item("Flip &Board", "view.flip"), "-" as const] : []),
+    ...(editor === "pcb" ? [item("Flip &Board", "view.flip"), view3d, "-" as const] : []),
     menu("Pane&ls", ...panels(editor)),
     menu(
       "&Grids",

@@ -119,6 +119,28 @@ export interface PageInfo {
   sections: Section[];
 }
 
+/** A flat shape: x and y of the points of its outline and of its holes, and of triangles that fill it. */
+export interface Flat {
+  rings: number[][];
+  triangles: number[];
+}
+
+/** What stands on a board. */
+export interface Body {
+  /** Its component, or itself if it belongs to none. */
+  object: number;
+  shape: Flat;
+  /** How far from the board it begins and ends. */
+  low: number;
+  high: number;
+  color: [number, number, number];
+  opacity: number;
+  is_bottom: boolean;
+}
+
+/** A board and its parts, and how thick the board is. */
+export type Solid = [{ board: Flat; bodies: Body[] }, number];
+
 export interface Summary {
   object: number;
   kind: string;
@@ -798,6 +820,7 @@ export const api = {
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
   pageScene: (place: Place) => invoke<ArrayBuffer>("page_scene", { place }),
+  boardSolid: (place: Place) => invoke<Solid>("board_solid", { place }),
   hit: (place: Place, at: Point, reach: number, shown: number[]) =>
     invoke<Summary[]>("hit", { place, at, reach, shown }),
   selectArea: (place: Place, area: Rect, touching: boolean, shown: number[]) =>

@@ -95,6 +95,7 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 | `planes.rs` | Internal planes: their parts, their copper, and what they connect. They have no objects, and aren't in `Page::copper` |
 | `fabrication.rs` | Decides what goes on each layer of the output, and writes drill files and part positions |
 | `gerber.rs` | Writes Gerber X2, and knows nothing about boards |
+| `solid.rs` | The board and its 3D bodies as flat shapes with heights, for the 3D view |
 
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
 netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
@@ -147,7 +148,13 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 | `menus.ts` | The menus. `&` marks the letter that chooses an item |
 | `keymap.ts` | Shortcuts, from Altium's documentation |
 | `renderer.ts` | WebGL2. `Ghost` is a drawing that follows the pointer |
+| `solid.ts` | Boards in space, without anything that needs a browser: the triangles, the `Camera`, and which part is at a point. Tested in `ui/test/solid.test.ts` |
+| `stage.ts` | Draws them. Layers are the same shapes as in 2D, on the face of the board that is seen |
 | `panels/`, `*Dialog.tsx` | Panels and dialogs |
+
+In 3D, `Space.camera` is set. Positions given to and by `Space` are then those on the side of the board that
+is seen, so that most code needs to know nothing about it. Tools need the drawing, so `choose` goes back
+to 2D, at the same place.
 
 `signal.ts` has a small observable value. Components call `.use()`; other code reads `.value`.
 

@@ -165,7 +165,9 @@ const SELECTION = /^(edit\.(clear|cut|duplicate|rotate|rotateBack|(far)?(left|ri
 const LOOKING = /^(view|panel|grid|jump|connections)\./;
 
 export function handleKey(event: KeyboardEvent) {
-  const key = keyName(event);
+  // The digits of a keypad turn a board in 3D. Otherwise they are digits like others.
+  const named = keyName(event);
+  const key = active.value?.camera ? named : (named?.replace(/Num(?=\d$)/, "") ?? null);
   if (isTyping(event)) {
     const field = event.target as HTMLElement;
     if (key !== "Ctrl+S" || field.closest("dialog")) return;

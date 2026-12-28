@@ -36,6 +36,7 @@ pub(crate) mod pour;
 mod push;
 mod route;
 mod rules;
+mod solid;
 mod spacing;
 mod teardrops;
 
@@ -45,6 +46,7 @@ pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use planes::PlanePart;
 pub use push::Pushed;
 pub use route::{Conflicts, Corners, Dragged, Request, Route, Sizes, ViaSize};
+pub use solid::{Body, Flat, Solid};
 pub use teardrops::{Failed, Size, TeardropOptions, Teardrops};
 
 use drc::Design;
@@ -1995,6 +1997,10 @@ impl PageContent for Board {
             can_follow,
             to,
         )
+    }
+
+    fn solid(&self) -> Solid {
+        solid::solid(self)
     }
 
     fn output(&self, page: &Page, kind: OutputKind, variant: Option<&Variant>) -> Output {

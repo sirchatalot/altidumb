@@ -1,6 +1,8 @@
 // Draws scenes packed by the `scene` crate with WebGL2.
 
 import type { Rect } from "./api";
+import type { Camera, Mesh } from "./solid";
+import { Stage } from "./stage";
 
 const SHAPE_BYTES = 36;
 /** Width of the texture that holds the state of each object. */
@@ -200,11 +202,13 @@ export class Renderer {
   private overlay: Batch;
   private states: WebGLTexture;
   private stateData = new Uint8Array(STATE_WIDTH);
+  /** For boards in space, once one is shown. */
+  private stage: Stage | null = null;
   /** Called when something finishes loading and the picture should be redrawn. */
   onLoad: () => void = () => {};
 
   constructor(readonly canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, stencil: true });
     if (!gl) throw new Error("WebGL2 is not available");
     this.gl = gl;
     this.shapes = new Program(gl, SHAPE_VERTEX, SHAPE_FRAGMENT);
@@ -327,6 +331,26 @@ export class Renderer {
     }
     this.drawPictures(view, this.batches.length);
     this.drawBatch(this.overlay, view, { id: 0, opacity: 1, tint: 0 }, { ...look, dim: 0 });
+  }
+
+  /** Draws a board in space, with everything on it within `reach` of the middle of the screen. */
+  drawSolid(mesh: Mesh, camera: Camera, reach: number, dim: number) {
+    const { gl } = this;
+    this.stage ??= new Stage({
+      gl,
+      compile: (vertex, fragment) => new Program(gl, vertex, fragment),
+      states: this.states,
+      stateWidth: STATE_WIDTH,
+      flags: { selected: SELECTED, highlighted: HIGHLIGHTED },
+      isSelected: (object) => (this.stateData[object] & SELECTED) !== 0,
+      drawLayer: (id) => {
+        const batch = this.batches.find((b) => b.id === id);
+        if (!batch || batch.count === 0) return;
+        gl.bindVertexArray(batch.vertices);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+      },
+    });
+    this.stage.draw(mesh, camera, reach, dim);
   }
 
   private setView(program: Program, view: View) {

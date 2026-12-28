@@ -181,3 +181,13 @@ test("lengths are read and written in either unit", () => {
   assert.equal(parseLength("0.1in", "mm"), 100);
   assert.equal(parseLength("ten", "mm"), null);
 });
+
+test("the keypad turns a board, and other digits choose a view", () => {
+  assert.equal(press({ key: "4", code: "Numpad4" }), "Num4");
+  assert.equal(press({ key: "8", code: "Digit8" }), "8");
+  assert.equal(press({ key: "8", code: "Numpad8", ctrlKey: true }), "Ctrl+Num8");
+  // Without Num Lock they are arrows.
+  assert.equal(press({ key: "ArrowLeft", code: "Numpad4" }), "Left");
+  assert.equal(shortcut("3", "pcb"), "view.3d");
+  assert.equal(shortcut("3", "sch"), undefined);
+});
