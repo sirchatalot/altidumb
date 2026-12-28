@@ -19,8 +19,9 @@ jobs:
     strategy:
       # What fails on one system should still be seen on the other.
       fail-fast: false
+      # GitHub often has no Mac with an Apple processor to spare, and then gives up after a while.
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-26-intel, windows-latest]
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120

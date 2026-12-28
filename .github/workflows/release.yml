@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           # For Macs with Apple's and with Intel's processors.
-          - os: macos-latest
+          - os: macos-26-intel
             target: universal-apple-darwin
             rust: aarch64-apple-darwin,x86_64-apple-darwin
           - os: windows-latest
