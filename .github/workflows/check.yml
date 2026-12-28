@@ -34,14 +34,15 @@ jobs:
     steps:
       # The sample files have to arrive as they are.
       - run: git config --global core.autocrlf false && git config --global core.longpaths true
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - name: Rust
         run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: built
         with:
           path: |
             ~/.cargo/registry
@@ -49,7 +50,7 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: corpus
           key: corpus-${{ runner.os }}-${{ hashFiles('scripts/fetch-corpus.sh') }}
@@ -58,3 +59,12 @@ jobs:
       # The app needs the interface to be built before it compiles.
       - run: npm run build
       - run: scripts/check.sh
+      # Also after a failure, so that the next try doesn't build everything again.
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() && steps.built.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}

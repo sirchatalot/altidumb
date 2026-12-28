@@ -1,0 +1,54 @@
+//! The menu bar of macOS. Other systems have none, only the menus in the window.
+
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Builder, Manager, Runtime};
+
+/// The system's own Quit would skip asking about changes, so this one closes the window.
+const QUIT: &str = "quit";
+
+/// The macOS menu bar holds only what macOS expects there. The editors' own menus are in the
+/// window, as in Altium, where their letters can be typed.
+///
+/// There is no Close item because its shortcut would close the window, not the document.
+fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let about = AboutMetadata {
+        comments: Some("Not affiliated with or endorsed by Altium.".into()),
+        license: Some("MIT or Apache-2.0".into()),
+        ..AboutMetadata::default()
+    };
+    let application = Submenu::with_items(
+        app,
+        "Altidumb",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, QUIT, "Quit Altidumb", true, Some("Cmd+Q"))?,
+        ],
+    )?;
+    // Without these, copying and pasting in text boxes doesn't work on macOS.
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&application, &edit])
+}
+
+/// Gives the app its menu bar.
+pub fn add<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    builder.menu(menu).on_menu_event(|app, event| {
+        if let (true, Some(window)) = (event.id() == QUIT, app.get_webview_window("main")) {
+            // Fails only if the window is already closing.
+            let _ = window.close();
+        }
+    })
+}

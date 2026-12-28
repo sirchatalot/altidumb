@@ -39,7 +39,8 @@ if [ "${1:-}" = quick ]; then
         --test cross_probe --test copper --test drc --test pour --test sync
     exit
 fi
-step cargo test -q --workspace
+# All of them, so that one run shows everything that is wrong.
+step cargo test -q --workspace --no-fail-fast
 step cargo test -q -p altium --all-features
 echo
 echo "All checks passed."

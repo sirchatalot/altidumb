@@ -32,12 +32,12 @@ jobs:
         shell: bash
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The tag is the version
         run: |
           version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, version $version"; exit 1; }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -64,8 +64,8 @@ jobs:
           built=target/${{ matrix.target }}/release
           if [ "$RUNNER_OS" = macOS ]; then
             codesign --verify --deep --strict "$built/bundle/macos/Altidumb.app"
-            lipo -archs "$built/bundle/macos/Altidumb.app/Contents/MacOS/altidumb"
             program="$built/bundle/macos/Altidumb.app/Contents/MacOS/altidumb"
+            lipo "$program" -verify_arch arm64 x86_64
           else
             program="$built/altidumb.exe"
           fi
@@ -73,7 +73,7 @@ jobs:
           sleep 20
           kill -0 $process || { echo "It closed by itself"; exit 1; }
           kill $process
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.os }}
           path: out
@@ -85,8 +85,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true
