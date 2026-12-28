@@ -37,8 +37,9 @@ impl Contents {
     }
 }
 
+/// Always with slashes. On Windows, paths have backslashes, which names in these files can't have.
 fn name(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// One way two files differ.
@@ -271,5 +272,11 @@ mod tests {
         package.put("/Drop/Inner/Data", old);
         assert_eq!(*package.contents(), before);
         assert_eq!(Contents::read(package.save().unwrap()).unwrap(), before);
+    }
+
+    #[test]
+    fn names_have_slashes_on_every_system() {
+        assert_eq!(name(Path::new("/Rules6\\Data")), "/Rules6/Data");
+        assert_eq!(name(Path::new("/Rules6/Data")), "/Rules6/Data");
     }
 }

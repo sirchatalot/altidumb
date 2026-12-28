@@ -1,0 +1,10 @@
+# The same everywhere, so that tests which compare files don't fail on Windows.
+* text=auto eol=lf
+*.PcbDoc binary
+*.PcbLib binary
+*.SchDoc binary
+*.SchLib binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.icns binary

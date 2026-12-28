@@ -1,25 +1,11 @@
 # Porting: Windows, Linux and the web
 
-What we know about running Altidumb elsewhere than on macOS, from reading the code on 2026-12-28.
-**Nothing here has been tried yet.** Correct it as you find out.
+What we know about running Altidumb elsewhere than on macOS. Correct it as you find out.
 
 ## Windows
 
-The code is close. Tauri supports Windows, only the menu of the app is for macOS alone
-(`src-tauri/src/lib.rs`), and shortcuts are Altium's own with `Ctrl`. Arial and Times New Roman, which most
-files ask for, are there.
-
-What has to be done:
-
-| Work | Where |
-|---|---|
-| An icon in Windows' format. Tauri's build looks for `icons/icon.ico`, and we only have a PNG. `npm run tauri icon` makes one | `src-tauri/icons` |
-| Names of files that are taken from paths by `/` only | `PdfDialog.tsx`, which should use `fileName` of `app.ts`, and messages that put a folder and a name together |
-| `npm run dev:browser` uses `&` and `kill`, and the scripts need `sh`. Git for Windows has that | `package.json`, `scripts/` |
-| Line ends: Git may change them in fixtures. A `.gitattributes` prevents it | new |
-| A job for CI, and an installer. `bundle.active` is off | `.github/workflows/check.yml`, `tauri.conf.json` |
-
-What to look at once it runs:
+GitHub builds it and runs all tests on it for each change (`.github/workflows/check.yml`), and makes the
+installer for releases. **Nobody has worked with it by hand yet.** What to look at first:
 
 - Keys that the webview takes for itself, such as `F5`, `Ctrl+R`, `Ctrl+P` and `Ctrl+F`.
 - Saving while another program has the file open, which Windows forbids. `save.rs` should leave the file as
@@ -28,17 +14,20 @@ What to look at once it runs:
   dialog could be open twice. macOS has the same question.
 - Drawing with WebGL2, and the speed, in WebView2.
 
-### How to build it
+To build it there, see [CONTRIBUTING.md](../CONTRIBUTING.md#getting-started). WebView2 is part of Windows
+10 (1803 and later) and 11.
 
-- **On Windows:** Rust, Node.js, and the Microsoft C++ Build Tools with "Desktop development with C++".
-  WebView2 is part of Windows 10 (1803 and later) and 11. See
-  [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/).
-- **On GitHub**, with a `windows-latest` runner. This is the best way for us: it needs no Windows computer,
-  and runs all tests for each change. It needs the repository to be there.
-- **On a Mac**, with [cargo-xwin](https://v2.tauri.app/distribute/windows-installer/), which downloads
-  Microsoft's SDK. The result can't be run or tested there, so it is only good for finding compile errors.
+Neither system knows who made the programs, as we have no paid certificates, so both warn at the first
+start. [The notes of the first release](releases/v0.1.0.md#download) say how to get past that.
 
-Windows warns about programs that aren't signed. A certificate costs money every year.
+## Making a release
+
+1. Set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
+2. Write `docs/releases/vX.Y.Z.md`, and merge it into `main`.
+3. Push the tag `vX.Y.Z`. `.github/workflows/release.yml` runs all tests on both systems, builds, checks
+   that the programs start, and publishes them with the notes. If anything fails, nothing is published.
+
+Releases are the owner's decision.
 
 ## Linux
 

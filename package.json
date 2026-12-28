@@ -9,7 +9,7 @@
     "build": "tsc && vite build",
     "tauri": "tauri",
     "bench": "tauri build --no-bundle && ALTIDUMB_BENCH=1 ./target/release/altidumb",
-    "dev:browser": "cargo run -p altidumb --example bridge & vite; kill %1",
+    "dev:browser": "node scripts/dev-browser.mjs",
     "test": "node --test ui/test/*.test.ts"
   },
   "dependencies": {

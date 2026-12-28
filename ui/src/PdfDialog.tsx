@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, type PdfColors, type PdfOptions } from "./api";
-import { attempt, dialog, project, report, showPanel } from "./app";
+import { attempt, dialog, fileName, inFolder, project, report, showPanel } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 
@@ -24,7 +24,7 @@ let last: PdfOptions = {
 async function print(paths: string[], own: string | null, options: PdfOptions) {
   const { folder, files } = await api.exportPdf(paths, own, options);
   const source = "Smart PDF";
-  report(...files.map((name) => ({ kind: "Info" as const, text: `Generated ${folder}/${name}`, source })));
+  report(...files.map((name) => ({ kind: "Info" as const, text: `Generated ${inFolder(folder, name)}`, source })));
   showPanel("messages");
 }
 
@@ -78,7 +78,7 @@ export function PdfDialog({ space }: { space: Space }) {
       </label>
       <label className="option">
         <input type="radio" checked={!whole} onChange={() => setWhole(false)} />
-        Current Document ({path.split("/").pop()})
+        Current Document ({fileName(path)})
       </label>
       <h3>Schematics</h3>
       {colors("sheetColors")}

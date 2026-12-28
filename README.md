@@ -16,8 +16,9 @@ Altium's code or artwork.
 *The [ODrive v3](https://github.com/odriverobotics/ODriveHardware) board, by ODrive Robotics, MIT
 licensed.*
 
-Built with Rust and Tauri to run on macOS, Windows and Linux. So far, only macOS is built and tested.
-[Help with the others](docs/ROADMAP.md#good-first-tasks) is welcome.
+Built with Rust and Tauri. **[Download it](https://github.com/sirchatalot/altidumb/releases)** for macOS and
+Windows. The Windows version is new, and nobody has worked with it yet. Linux should follow, and
+[help](docs/PORTING.md#linux) is welcome.
 
 > [!WARNING]
 > **Altidumb is young. Keep backups.** It is developed without Altium's software, so nobody has
@@ -41,10 +42,10 @@ Built with Rust and Tauri to run on macOS, Windows and Linux. So far, only macOS
 
 The [roadmap](docs/ROADMAP.md) has the full list, sorted into tasks you can take.
 
-## Try it
+## Build it
 
 You need [Rust](https://rustup.rs) 1.101 or later, [Node.js](https://nodejs.org) 22.18 or later and,
-on macOS, the Xcode Command Line Tools. There are no downloads yet.
+on macOS, the Xcode Command Line Tools, or on Windows, the Microsoft C++ Build Tools.
 
 ```sh
 npm install

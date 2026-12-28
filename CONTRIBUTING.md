@@ -23,9 +23,9 @@ reporting what breaks, fixing a label, or writing a whole feature.
 
 ## Getting started
 
-You need Rust 1.101 or later and Node.js 22.18 or later. On macOS, also the Xcode Command Line
-Tools. Altidumb is developed on macOS. Tauri supports Linux and Windows, but nobody has built
-Altidumb there yet, and that is a fine first contribution.
+You need Rust 1.101 or later and Node.js 22.18 or later. On macOS, also the Xcode Command Line Tools. On
+Windows, the Microsoft C++ Build Tools, and Git for Windows, whose shell runs the scripts. Nobody has
+built Altidumb on Linux yet, and that is a fine first contribution.
 
 ```sh
 npm install

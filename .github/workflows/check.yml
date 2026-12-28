@@ -4,26 +4,43 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Releases run this first.
+  workflow_call:
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 60
+  check:
+    strategy:
+      # What fails on one system should still be seen on the other.
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        # The one of Git on Windows.
+        shell: bash
+    env:
+      # Links that are links, for testdata/ on Windows.
+      MSYS: winsymlinks:nativestrict
     steps:
+      # The sample files have to arrive as they are.
+      - run: git config --global core.autocrlf false && git config --global core.longpaths true
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - name: Rust
-        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
       - uses: actions/cache@v4
         with:
           path: |
@@ -35,7 +52,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: corpus
-          key: corpus-${{ hashFiles('scripts/fetch-corpus.sh') }}
+          key: corpus-${{ runner.os }}-${{ hashFiles('scripts/fetch-corpus.sh') }}
       - run: npm ci
       - run: scripts/fetch-corpus.sh
       # The app needs the interface to be built before it compiles.

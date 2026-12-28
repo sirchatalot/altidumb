@@ -55,7 +55,9 @@ impl CompoundFile {
 
     /// The path as [`from_streams`](Self::from_streams) has it.
     fn key(path: &Path) -> String {
-        format!("/{}", path.to_string_lossy().trim_matches('/'))
+        // On Windows, joined paths have backslashes, which names can't have.
+        let path = path.to_string_lossy().replace('\\', "/");
+        format!("/{}", path.trim_matches('/'))
     }
 
     /// Whether `path` resolves to either a storage or a stream.

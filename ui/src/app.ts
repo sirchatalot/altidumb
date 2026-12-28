@@ -64,6 +64,10 @@ export function setLayout(api: DockviewApi) {
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
+/** The path of a file in a folder, with the separator that the folder has. */
+export const inFolder = (folder: string, name: string) =>
+  `${folder}${folder.includes("\\") ? "\\" : "/"}${name}`;
+
 export function kindOf(path: string): Kind | null {
   const kinds: Record<string, Kind> = {
     schdoc: "schematic",
@@ -87,7 +91,7 @@ export async function makeOutput(space: Space, kind: OutputKind) {
   const source = "Output";
   report(
     ...warnings.map((text): Message => ({ kind: "Warning", text, source })),
-    ...files.map((name): Message => ({ kind: "Info", text: `Generated ${folder}/${name}`, source })),
+    ...files.map((name): Message => ({ kind: "Info", text: `Generated ${inFolder(folder, name)}`, source })),
   );
   showPanel("messages");
 }

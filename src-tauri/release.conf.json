@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": {
+      "../LICENSE-MIT": "LICENSE-MIT",
+      "../LICENSE-APACHE": "LICENSE-APACHE",
+      "gen/THIRD-PARTY.txt": "THIRD-PARTY.txt"
+    }
+  }
+}
