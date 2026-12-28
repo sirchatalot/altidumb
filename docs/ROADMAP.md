@@ -28,7 +28,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | Task | Size | Where | Hints |
 |---|---|---|---|
 | **Board shape, the rest:** cutouts, moving its corners, boards with flexible parts | M | `pcb/shape.rs` | How Altium stores board cutouts isn't known: no sample has one |
-| **Layer stack manager** (`D, K`): add, remove, order and name layers | L | `layers.rs`, `pcb/`, new dialog | In `Board6`, in up to three versions of numbering in one file. Read them all before writing any |
+| **Layer stack, the rest:** presets, copper weights, kinds of vias, impedance, flexible parts, and planes in files with `V9_STACKCUSTOMDATA` | M | `pcb/stack.rs`, `pcb/stack_xml.rs`, `StackDialog.tsx` | How the XML calls a plane isn't known: no sample has one. Impedance profiles aren't worked out again after a change |
 | **More rules in the check:** height, routing layers, hole clearances of pads, silkscreen to the board's edge, acute angles, modified polygons, courtyards and real 3D shapes for component clearance | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
 | **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |
 | **Violations, the rest:** waiving them, the panel PCB Rules and Violations, choosing how they are shown | M | `violations.ts` | Boards are checked after every change, which takes 80 ms at most for the samples |

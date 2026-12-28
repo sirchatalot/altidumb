@@ -1001,6 +1001,7 @@ version = "0.1.0"
 dependencies = [
  "altium",
  "altium-io",
+ "base64 0.22.1",
  "flate2",
  "i_overlay",
  "scene",

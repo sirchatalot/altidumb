@@ -112,6 +112,10 @@ pub(crate) trait Editable: Send {
     fn rules(&self, _: &Package) -> Outcomes<Vec<crate::DesignRule>> {
         Err(Fault::ReadOnly)
     }
+    /// The layer stack, which only boards have.
+    fn stack(&self, _: &Package) -> Outcomes<Vec<crate::StackLayer>> {
+        Err(Fault::ReadOnly)
+    }
     /// Makes a change. Returns where to look afterwards, and the records to select there.
     fn apply(
         &self,

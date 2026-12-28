@@ -36,6 +36,10 @@ pub enum Fault {
     NoName,
     #[error("{0}: {1}")]
     RuleValue(String, &'static str),
+    #[error("the layer stack can't be changed: {0}")]
+    Stack(&'static str),
+    #[error("there is something on the layer {0}, or a via ends there. Delete or move that first")]
+    LayerInUse(String),
     #[error("select a polygon first")]
     NoPolygon,
     #[error("the board has no Clearance rule, so poured copper would touch other nets")]
@@ -90,6 +94,10 @@ pub enum Edit {
     /// Sets which kinds of rule are checked.
     Checks {
         checks: crate::Checks,
+    },
+    /// Makes the layer stack of a board what it is here.
+    LayerStack {
+        layers: Vec<crate::StackLayer>,
     },
     /// Makes a board's design rules what they are here. Those that aren't are removed.
     Rules {
@@ -185,6 +193,7 @@ impl Edit {
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
             Self::Drag { .. } => "Drag Track",
+            Self::LayerStack { .. } => "Layer Stack",
             Self::Checks { .. } => "Rules To Check",
             Self::Rules { .. } => "Change Rules",
             Self::BoardShape { .. } => "Board Shape",
@@ -462,6 +471,11 @@ impl Editor {
     /// The design rules of a board.
     pub fn rules(&self) -> Result<Vec<crate::DesignRule>> {
         Ok(self.library.rules(&self.package)?)
+    }
+
+    /// The layer stack of a board.
+    pub fn stack(&self) -> Result<Vec<crate::StackLayer>> {
+        Ok(self.library.stack(&self.package)?)
     }
 
     /// Makes a change, or changes nothing at all if it can't be made.

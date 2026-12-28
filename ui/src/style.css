@@ -612,6 +612,26 @@ dialog th {
   color: var(--faint);
 }
 
+/* Layer Stack Manager */
+
+dialog .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* Always as high, so that the buttons above stay where they are. */
+.table.stack {
+  height: 55vh;
+}
+.table tr.chosen {
+  background: var(--accent);
+}
+.table td input,
+.table td select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
 /* PCB Rules and Constraints Editor */
 
 .rules {

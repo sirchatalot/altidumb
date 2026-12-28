@@ -312,6 +312,7 @@ impl Format for Symbols {
             | Edit::Route { .. }
             | Edit::Drag { .. }
             | Edit::Checks { .. }
+            | Edit::LayerStack { .. }
             | Edit::Rules { .. }
             | Edit::BoardShape { .. }
             | Edit::Repour { .. } => {

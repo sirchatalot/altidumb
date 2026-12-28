@@ -38,6 +38,7 @@ import { PartDialog } from "./PartDialog";
 import { RuleCheckDialog } from "./RuleCheckDialog";
 import { RulesDialog } from "./RulesDialog";
 import { SimilarDialog } from "./SimilarDialog";
+import { StackDialog } from "./StackDialog";
 import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
@@ -570,6 +571,13 @@ export const commands: Record<string, Command> = {
   "output.gerbers": { edits: "board", run: (space) => makeOutput(space, "gerbers") },
   "output.drills": { edits: "board", run: (space) => makeOutput(space, "drills") },
   "output.positions": { edits: "board", run: (space) => makeOutput(space, "positions") },
+  "design.layerStack": {
+    edits: "board",
+    run: async (space) => {
+      const stack = await api.stack(space.place.path);
+      dialog.value = <StackDialog space={space} stack={stack} />;
+    },
+  },
   "design.rules": { edits: "board", run: editRules },
   "tools.ruleCheck": { edits: "board", run: chooseChecks },
   "tools.resetMarkers": { edits: "board", run: (space) => space.showViolations([]) },

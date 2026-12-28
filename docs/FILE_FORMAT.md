@@ -135,6 +135,20 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
   off for some components.
 - Openings in the solder mask of rectangular pads have sharp corners. Texts on the silkscreen are
   measured by their strokes, not by a box.
+- The layer stack is in `Board6`, up to four times. All of them have to agree:
+  1. A chain by old numbers: `LAYER1NEXT=2`, `LAYER2PREV=1`. Each copper layer has the dielectric below
+     it (`DIELTYPE` 0 not said, 1 core, 2 prepreg, 3 mask).
+  2. `LAYER_V8_0NAME` and so on: the stack from the top, then drawing layers. Dielectrics are entries of
+     their own, with ids from `0x01040001`. Signals are `0x0100nnnn`, planes `0x0101nnnn`.
+  3. `V9_STACK_LAYER0_NAME`, the same without drawing layers, and `V9_CACHE_LAYER0_NAME` with every layer
+     there can be. What is in the stack has fields such as `{id of the part}CONTEXT` there. Dielectrics
+     that were removed stay in the cache.
+  4. `V9_STACKCUSTOMDATA` in newer files: XML, compressed with zlib and written as base64. Its layers have
+     the same ids. Paste isn't in it. Via spans and impedance profiles refer to layers.
+
+  `LAYERSET1LAYERS` lists inner layers by name. No other stream changes when layers are added.
+- The record of `Board6` has lines: every so often a value ends with a carriage return, before
+  `|RECORD=Board`. Keep it when such a value changes.
 - `Design Rule Checker Options6`: `ONLINERULESETTOCHECK` and `RULESETTOCHECK` list the kinds of rule
   that are checked while editing and on demand, by the number in front of the rules' records.
 - `Nets6`: `LOOPREMOVAL=FALSE` keeps old tracks when a connection of the net is routed again. All

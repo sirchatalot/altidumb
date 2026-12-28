@@ -346,7 +346,7 @@ const designBoard = menu(
   ),
   menu("&Netlist", item("Edit &Nets..."), item("&Clean All Nets...")),
   "-",
-  item("Layer Stac&k Manager..."),
+  item("Layer Stac&k Manager...", "design.layerStack"),
   item("&Classes..."),
   item("Roo&ms"),
   item("Make &PCB Library"),

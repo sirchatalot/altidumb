@@ -1759,6 +1759,22 @@ impl PageContent for Board {
         drc::check(self, page, kinds)
     }
 
+    fn uses_layer(&self, layer: i32) -> bool {
+        let parts = &self.parts;
+        let is_on = |item: &Item| match *item {
+            Item::Track(i) => parts.tracks[i].layer == layer,
+            Item::Arc(i) => parts.arcs[i].layer == layer,
+            Item::Pad(i) => parts.pads[i].layer == layer,
+            Item::Text(i) => parts.texts[i].layer == layer,
+            Item::Fill(i) => parts.fills[i].layer == layer,
+            Item::Region(i) => parts.regions[i].layer == layer,
+            Item::Polygon(i) => parts.polygons[i].layer == layer,
+            Item::Via(i) => [parts.vias[i].start_layer, parts.vias[i].end_layer].contains(&layer),
+            Item::Component(_) | Item::Body(_) => false,
+        };
+        self.items.iter().any(is_on)
+    }
+
     fn checks(&self) -> Option<crate::Checks> {
         self.design.checks.clone()
     }

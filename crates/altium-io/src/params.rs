@@ -17,6 +17,43 @@ pub struct Params {
     terminated: bool,
 }
 
+/// A field of a list, such as `3NAME=Top Layer` of the fields that begin with `LAYER_V8_`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    pub name: String,
+    /// Whether it is the UTF-8 copy of another.
+    pub is_copy: bool,
+    pub value: Vec<u8>,
+}
+
+impl Field {
+    /// A field for a value, and its copy if it needs one, which comes first.
+    pub fn new(name: &str, value: &str) -> Vec<Self> {
+        let value = value.replace('|', "\u{a6}");
+        let field = |is_copy, value| Self {
+            name: name.to_owned(),
+            is_copy,
+            value,
+        };
+        let old = WINDOWS_1252.encode(&value).0.into_owned();
+        let mut fields = vec![field(false, old)];
+        if !value.is_ascii() {
+            fields.insert(0, field(true, value.into_bytes()));
+        }
+        fields
+    }
+
+    pub fn text(&self) -> String {
+        match self.is_copy {
+            true => String::from_utf8_lossy(&self.value).into_owned(),
+            false => WINDOWS_1252
+                .decode_without_bom_handling(&self.value)
+                .0
+                .into_owned(),
+        }
+    }
+}
+
 impl Params {
     pub fn parse(bytes: &[u8]) -> Self {
         let (text, terminated) = match bytes.split_last() {
@@ -106,6 +143,56 @@ impl Params {
     pub fn remove(&mut self, key: &str) -> bool {
         self.remove_raw(&marked(key));
         self.remove_raw(key.as_bytes())
+    }
+
+    /// Takes out all fields whose names begin with `start` and a digit, each with what follows
+    /// `start`. They come as they are in the file, with their UTF-8 copies. Also gives the place
+    /// of the first, for [`Params::put_list`].
+    pub fn take_list(&mut self, start: &str) -> Option<(usize, Vec<Field>)> {
+        let split = |piece: &[u8]| {
+            let (is_copy, text) = match piece.strip_prefix(UTF8_MARK) {
+                Some(rest) => (true, rest),
+                None => (false, piece),
+            };
+            let end = text.iter().position(|b| *b == b'=')?;
+            let key = std::str::from_utf8(&text[..end]).ok()?;
+            let own = key.get(..start.len())?;
+            let rest = &key[start.len()..];
+            let is_own =
+                own.eq_ignore_ascii_case(start) && rest.starts_with(|c: char| c.is_ascii_digit());
+            is_own.then(|| Field {
+                name: rest.to_owned(),
+                is_copy,
+                value: text[end + 1..].to_vec(),
+            })
+        };
+        let place = self.pieces.iter().position(|p| split(p).is_some())?;
+        let mut fields = Vec::new();
+        self.pieces.retain(|piece| match split(piece) {
+            Some(field) => {
+                fields.push(field);
+                false
+            }
+            None => true,
+        });
+        Some((place, fields))
+    }
+
+    /// Puts fields in at a place, with `start` before their names.
+    pub fn put_list(&mut self, place: usize, start: &str, fields: Vec<Field>) {
+        let pieces = fields.into_iter().map(|field| {
+            let mark = if field.is_copy { UTF8_MARK } else { b"" };
+            [
+                mark,
+                start.as_bytes(),
+                field.name.as_bytes(),
+                b"=",
+                &field.value,
+            ]
+            .concat()
+        });
+        let place = place.min(self.pieces.len());
+        self.pieces.splice(place..place, pieces);
     }
 
     fn set_raw(&mut self, key: &[u8], value: &[u8]) {

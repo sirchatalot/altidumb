@@ -12,7 +12,7 @@ mod params;
 mod records;
 
 pub use package::{Contents, Difference, Package, compare};
-pub use params::Params;
+pub use params::{Field, Params};
 pub use records::{Block, Layout, Record, Records};
 
 #[derive(Debug, thiserror::Error)]

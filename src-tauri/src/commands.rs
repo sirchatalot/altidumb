@@ -7,8 +7,8 @@ use engine::copper::Outline;
 use engine::{
     Annotation, BomLine, Change, Checks, Clipboard, Condition, DesignRule, Document, Edit, Editor,
     FootprintLibraries, Group, Kind, LayerInfo, Netlist, Outcome, OutputKind, Page, Preview,
-    Project, Request, Route, RuleKind, RuleSet, Section, Sizes, Violation, check, compile,
-    counterpart, rule_kinds, wanted,
+    Project, Request, Route, RuleKind, RuleSet, Section, Sizes, StackLayer, Violation, check,
+    compile, counterpart, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -265,6 +265,13 @@ pub fn rules(
 pub fn matching(workspace: State<Workspace>, place: Place, scope: String) -> Result<usize> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].matching(&scope)?.len())
+}
+
+/// The layer stack of a board, from the top.
+#[tauri::command(async)]
+pub fn stack(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<StackLayer>> {
+    let stack = workspace.ask(&path, Editor::stack).map_err(text)?;
+    stack.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// Which of some objects are locked.

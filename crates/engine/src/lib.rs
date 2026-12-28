@@ -41,8 +41,8 @@ pub use document::{
 };
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{
-    Change, Checks, DesignRule, FootprintLibraries, RuleField, RuleKind, Target, Wanted,
-    rule_kinds, wanted,
+    Change, Checks, DesignRule, FootprintLibraries, LayerKind, RuleField, RuleKind, StackLayer,
+    Target, Wanted, rule_kinds, wanted,
 };
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use properties::{Field, Row, Section, Value};

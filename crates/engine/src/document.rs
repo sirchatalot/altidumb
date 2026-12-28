@@ -165,6 +165,11 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    /// Whether anything is on a layer, or a via ends there.
+    fn uses_layer(&self, _: i32) -> bool {
+        false
+    }
+
     /// Which kinds of design rule are checked, if the file says so.
     fn checks(&self) -> Option<crate::Checks> {
         None
@@ -451,6 +456,11 @@ impl Page {
             RuleSet::Any => found,
             _ => crate::board::shorten(found),
         }
+    }
+
+    /// Whether anything is on a layer of a board, or a via ends there.
+    pub fn uses_layer(&self, layer: i32) -> bool {
+        self.content.uses_layer(layer)
     }
 
     /// Which kinds of design rule are checked, if the file says so.

@@ -238,6 +238,17 @@ impl BoardFile {
                 }
                 ids
             }
+            Edit::LayerStack { layers } => {
+                let kept = |id| layers.iter().any(|l| l.id == id);
+                for gone in board.stack()?.iter().filter(|l| !kept(l.id)) {
+                    let number = gone.id.and_then(crate::pcb::old_number);
+                    if number.is_some_and(|n| self.page.uses_layer(n)) {
+                        return Err(Fault::LayerInUse(gone.name.clone()));
+                    }
+                }
+                board.set_stack(layers)?;
+                Vec::new()
+            }
             Edit::Checks { checks } => {
                 board.set_checks(checks)?;
                 Vec::new()
@@ -486,6 +497,10 @@ impl Editable for BoardFile {
 
     fn rules(&self, package: &Package) -> Outcomes<Vec<crate::DesignRule>> {
         Board::new(package).rules()
+    }
+
+    fn stack(&self, package: &Package) -> Outcomes<Vec<crate::StackLayer>> {
+        Board::new(package).stack()
     }
 
     fn apply(

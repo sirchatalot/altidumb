@@ -203,6 +203,7 @@ export type Edit =
   /** Makes a board's design rules what they are here. */
   | { type: "rules"; rules: DesignRule[] }
   | { type: "checks"; checks: RuleSets }
+  | { type: "layerStack"; layers: StackLayer[] }
   /** Gives a board the shape of tracks and arcs, or one with corners at some points. */
   | { type: "boardShape"; objects: number[]; points: Point[] }
   | { type: "annotate"; designators: [number, string][] }
@@ -238,6 +239,20 @@ export interface Mark {
   layer: number;
   /** The length that the rule asks for, and whether it is the most instead of the least. */
   limit: [number, boolean] | null;
+}
+
+/** A layer of a board's stack. Lengths are in mils. */
+export interface StackLayer {
+  /** Its number in the file. Null for a new one. */
+  id: number | null;
+  kind: "signal" | "plane" | "dielectric" | "core" | "prepreg" | "solderMask" | "overlay" | "paste";
+  name: string;
+  thickness: number | null;
+  material: string | null;
+  constant: number | null;
+  loss: number | null;
+  /** The net of an internal plane. */
+  net: string | null;
 }
 
 /** The kinds of rule that are checked while the user works, and on demand. */
@@ -408,6 +423,7 @@ export const api = {
     invoke<{ width: number; via: ViaSize } | null>("route_sizes", { place, net, layer }),
   checkRules: (path: string, which: "batch" | "any") =>
     invoke<Violation[]>("check_rules", { path, which }),
+  stack: (path: string) => invoke<StackLayer[]>("stack", { path }),
   ruleSets: (path: string) => invoke<RuleSets | null>("rule_sets", { path }),
   annotate: (path: string, how: Annotation) =>
     invoke<{ path: string; designators: [number, string][] }[]>("annotate", { path, how }),
