@@ -39,6 +39,7 @@ fn drawn(sheets: &[(&str, Vec<NewItem>)]) -> Vec<String> {
         documents: files.collect(),
         parameters: Vec::new(),
         options: Options::default(),
+        variants: Vec::new(),
     };
     let netlist = compile(&project, |path| documents.get(path).cloned());
     let found = check(&project.options, &netlist);
@@ -200,7 +201,7 @@ fn every_part_of_a_board_is_in_the_bill() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
     let project = Project::open(&corpus.join("odrive/v3/two_ax_PCB.PrjPcb")).unwrap();
     let netlist = compile(&project, |path| Document::open(path).ok().map(Arc::new));
-    let lines = bill_of_materials(&netlist);
+    let lines = bill_of_materials(&netlist, None);
     let listed: Vec<_> = lines.iter().flat_map(|l| &l.designators).collect();
     let total: usize = lines.iter().map(|l| l.quantity).sum();
     assert_eq!(listed.len(), total);
@@ -216,7 +217,7 @@ fn every_part_of_a_board_is_in_the_bill() {
     // Parts with different values are never on one line.
     let project = Project::open(&corpus.join("lorabug/LoRaBugBoard.PrjPcb")).unwrap();
     let netlist = compile(&project, |path| Document::open(path).ok().map(Arc::new));
-    let lines = bill_of_materials(&netlist);
+    let lines = bill_of_materials(&netlist, None);
     let capacitors: Vec<_> = lines.iter().filter(|l| l.comment == "Cap").collect();
     let values: std::collections::BTreeSet<_> = capacitors.iter().map(|l| &l.value).collect();
     println!("{values:?}");

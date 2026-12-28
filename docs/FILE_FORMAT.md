@@ -281,6 +281,10 @@ Curves come out about 0.35 mil further away than the clearance. We are closer to
 - Files have either kind of line end. They are UTF-8 if they begin with a mark, and otherwise mostly in
   the old Windows encoding.
 - `[Annotate] SortOrder`: 3 is across, then down.
+- `[ProjectVariant1]` and so on are variants. `Description` is the name. Each `Variation` is about one part,
+  by designator and by the same ids that boards have. `Kind` is 0 for fitted, 1 for not fitted and 2 for an
+  alternate part: `tests/variants.rs` compares that with a list that Altium made. Parts that aren't
+  named are fitted. `ParamVariation5` is a value, and `ParamDesignator5` says of which part.
 
 ## Finding out more
 

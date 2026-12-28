@@ -20,7 +20,9 @@ use crate::copper::{self, Copper, Outline};
 use crate::document::{PageContent, Zone};
 use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
-use crate::{LayerInfo, Net, Object, OutputKind, Page, RuleSet, Section, pcb, stroke_font};
+use crate::{
+    LayerInfo, Net, Object, OutputKind, Page, RuleSet, Section, Variant, pcb, stroke_font,
+};
 
 mod attached;
 mod drc;
@@ -1995,12 +1997,12 @@ impl PageContent for Board {
         )
     }
 
-    fn output(&self, page: &Page, kind: OutputKind) -> Output {
+    fn output(&self, page: &Page, kind: OutputKind, variant: Option<&Variant>) -> Output {
         let plotter = fabrication::Plotter { board: self, page };
         match kind {
             OutputKind::Gerbers => plotter.gerbers(),
             OutputKind::Drills => plotter.drills(),
-            OutputKind::Positions => plotter.positions(),
+            OutputKind::Positions => plotter.positions(variant),
         }
     }
 

@@ -153,7 +153,7 @@ pub(crate) trait PageContent: Send + Sync {
     }
 
     /// Files for making a board.
-    fn output(&self, _: &Page, _: OutputKind) -> crate::Output {
+    fn output(&self, _: &Page, _: OutputKind, _: Option<&crate::Variant>) -> crate::Output {
         crate::Output::default()
     }
 
@@ -490,7 +490,12 @@ impl Page {
 
     /// Files for making a board.
     pub fn output(&self, kind: OutputKind) -> crate::Output {
-        self.content.output(self, kind)
+        self.content.output(self, kind, None)
+    }
+
+    /// The same for a variant of the project, which only makes a difference for lists of parts.
+    pub fn output_of(&self, kind: OutputKind, variant: Option<&crate::Variant>) -> crate::Output {
+        self.content.output(self, kind, variant)
     }
 
     /// The objects on a board that a rule's scope applies to, or the part of the scope that isn't

@@ -17,6 +17,10 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         .invoke_handler(tauri::generate_handler![
             commands::open_project,
             commands::project_settings,
+            commands::project_variants,
+            commands::set_project_variants,
+            commands::project_parts,
+            commands::not_fitted,
             commands::set_project_settings,
             commands::hierarchy,
             commands::validate,

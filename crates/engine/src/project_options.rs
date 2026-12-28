@@ -121,8 +121,8 @@ fn with_settings(path: &Path, bytes: &[u8], new: &ProjectSettings) -> Result<Vec
 }
 
 /// A file with sections, line by line, with the ends of the lines.
-struct Lines {
-    lines: Vec<Vec<u8>>,
+pub(crate) struct Lines {
+    pub lines: Vec<Vec<u8>>,
     end: &'static [u8],
     is_utf8: bool,
 }
@@ -136,7 +136,7 @@ fn parameter_number(title: &[u8]) -> Option<usize> {
 }
 
 impl Lines {
-    fn of(bytes: &[u8]) -> Self {
+    pub fn of(bytes: &[u8]) -> Self {
         let lines = bytes.split_inclusive(|b| *b == b'\n');
         let end: &[u8] = match bytes.windows(2).any(|w| w == b"\r\n") {
             true => b"\r\n",
@@ -149,17 +149,17 @@ impl Lines {
         }
     }
 
-    fn text(&self, line: usize) -> &[u8] {
+    pub fn text(&self, line: usize) -> &[u8] {
         let line = self.lines[line].as_slice();
         line.strip_prefix(MARK).unwrap_or(line).trim_ascii()
     }
 
-    fn title(&self, line: usize) -> Option<&[u8]> {
+    pub fn title(&self, line: usize) -> Option<&[u8]> {
         self.text(line).strip_prefix(b"[")?.strip_suffix(b"]")
     }
 
     /// The lines of a section after its title.
-    fn section(&self, is_it: impl Fn(&[u8]) -> bool) -> Option<std::ops::Range<usize>> {
+    pub fn section(&self, is_it: impl Fn(&[u8]) -> bool) -> Option<std::ops::Range<usize>> {
         let count = self.lines.len();
         let start = (0..count).find(|&i| self.title(i).is_some_and(&is_it))? + 1;
         let end = (start..count).find(|&i| self.title(i).is_some());
@@ -185,7 +185,7 @@ impl Lines {
         altium::encoding::try_encode_strict(text).map_err(|_| Error::Setting)
     }
 
-    fn line(&mut self, key: &str, value: &str) -> Result<Vec<u8>> {
+    pub fn line(&mut self, key: &str, value: &str) -> Result<Vec<u8>> {
         let value = self.encoded(value)?;
         Ok([key.as_bytes(), b"=", &value, self.end].concat())
     }
@@ -201,7 +201,7 @@ impl Lines {
     }
 
     /// Adds a section after a line, with an empty line before it.
-    fn add_section(&mut self, title: &str, at: usize) -> usize {
+    pub fn add_section(&mut self, title: &str, at: usize) -> usize {
         self.make_room(at);
         let mut new = Vec::new();
         if at > 0 && !self.text(at - 1).is_empty() {
@@ -225,7 +225,7 @@ impl Lines {
         self.set_in(lines, key, value)
     }
 
-    fn set_in(&mut self, lines: std::ops::Range<usize>, key: &str, value: &str) -> Result<()> {
+    pub fn set_in(&mut self, lines: std::ops::Range<usize>, key: &str, value: &str) -> Result<()> {
         let new = self.line(key, value)?;
         let is_key = |line: &[u8]| {
             let at = line.iter().position(|b| *b == b'=');

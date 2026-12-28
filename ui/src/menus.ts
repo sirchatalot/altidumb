@@ -255,7 +255,7 @@ const project = menu(
   "-",
   item("Show &Differences..."),
   "-",
-  item("&Variants..."),
+  item("&Variants...", "project.variants"),
   item("Project &Options...", "project.options"),
 );
 

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Kind, Result};
+use crate::{Error, Kind, Result, Variant};
 
 /// A project and its documents.
 #[derive(Debug, Clone, PartialEq)]
@@ -15,6 +15,7 @@ pub struct Project {
     /// Project parameters, as name and value.
     pub parameters: Vec<(String, String)>,
     pub options: Options,
+    pub variants: Vec<Variant>,
 }
 
 /// How far names connect.
@@ -201,6 +202,7 @@ impl Project {
             }],
             parameters: Vec::new(),
             options: Options::default(),
+            variants: Vec::new(),
         }
     }
 
@@ -267,6 +269,7 @@ impl Project {
             documents,
             parameters,
             options,
+            variants: crate::variants::read(text),
         })
     }
 }

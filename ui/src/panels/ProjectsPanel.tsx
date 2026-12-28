@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { Kind, ProjectFile } from "../api";
 import { active, attempt, documents, fileName, hierarchy, openPath, project } from "../app";
 import { run } from "../commands";
+import { chooseVariant, NO_VARIATIONS, variant, variants } from "../variants";
 
 export function ProjectsPanel() {
   const open = project.use();
@@ -21,6 +22,7 @@ export function ProjectsPanel() {
       {open && (
         <Branch label={fileName(open.path)} strong>
           <ProjectFiles files={open.documents} inside={inside} />
+          <Variants />
         </Branch>
       )}
       {loose.length > 0 && (
@@ -31,6 +33,28 @@ export function ProjectsPanel() {
         </Branch>
       )}
     </div>
+  );
+}
+
+/** The variants of the project. A double click makes one current, as in Altium. */
+function Variants() {
+  const all = variants.use();
+  const current = variant.use();
+  if (all.length === 0) return null;
+  return (
+    <Branch label="Variants">
+      {[null, ...all.map((v) => v.name)].map((name) => (
+        <div role="treeitem" key={name ?? ""} aria-selected={name === current}>
+          <div
+            className={`row leaf open${name === current ? " strong" : ""}`}
+            title="Double click to make it current"
+            onDoubleClick={() => chooseVariant(name)}
+          >
+            {name ?? NO_VARIATIONS}
+          </div>
+        </div>
+      ))}
+    </Branch>
   );
 }
 

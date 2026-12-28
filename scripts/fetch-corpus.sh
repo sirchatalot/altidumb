@@ -58,7 +58,8 @@ project lorabug OpenChirp/LoRaBug a6c35323bd2f560d3068d2bbe08ab8e84bf242f0 \
     '/Project Outputs for LoRaBugBoard/' '!*.zip'
 project snes-tap defparam/snes-tap 077a5c6763dcb347dad2b30f85d84aebaf9b1488
 
-# Boards with internal planes, and what Altium plotted for those planes. The licence is MIT, or that of
+# Boards with internal planes, and what Altium plotted for those planes. One of them is a whole project
+# with two variants, and the lists of parts that Altium made for each. The licence is MIT, or that of
 # KiCad's libraries, as one likes. The repository is large, so only these files.
 fetch oak https://github.com/luxonis/oak-hardware.git \
     0df22b26389f14305365ea69a5eaf1f9565bb56a \
@@ -66,6 +67,8 @@ fetch oak https://github.com/luxonis/oak-hardware.git \
     '/BG0250TG_DepthAI_Mono_Camera/**/BG0250TG.PcbDoc' '/BG0250TG_DepthAI_Mono_Camera/**/*.GP[0-9]' \
     '/DD2090FFC_DepthAI_4-camera_FFC/**/DD2090_4CAM_FFC.PcbDoc' \
     '/DD2090FFC_DepthAI_4-camera_FFC/**/*.GP[0-9]' \
+    '/DD2090FFC_DepthAI_4-camera_FFC/PCB/*.PrjPcb' '/DD2090FFC_DepthAI_4-camera_FFC/PCB/*.SchDoc' \
+    '/DD2090FFC_DepthAI_4-camera_FFC/**/Pick Place/*.csv' \
     '/OAK-T/EL6905_OAK-T_Power-board/**/EL6905.PcbDoc' '/OAK-T/EL6905_OAK-T_Power-board/**/*.GP[0-9]'
 
 # The tests inherited from altiumrs look for a testdata/ directory.

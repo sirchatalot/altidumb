@@ -915,3 +915,47 @@ dialog .tabs button[aria-selected="true"] {
 .legend .level-3 {
   background: #cf3a33;
 }
+
+/* Variant Management */
+
+.variant-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.table.variants {
+  height: 300px;
+}
+.table.variant-parameters {
+  height: 170px;
+}
+.variant-tools button {
+  white-space: nowrap;
+}
+.variants th input,
+.variants select {
+  width: 100%;
+  min-width: 150px;
+}
+.variant-parameters input {
+  min-width: 150px;
+}
+.variants th.chosen {
+  background: var(--accent);
+}
+.variants tr.chosen td {
+  background: rgb(80 140 220 / 25%);
+}
+.variants select.notFitted {
+  color: #ff7a70;
+}
+.variants select.alternate {
+  color: #ffd866;
+}
+.variant-parameters input {
+  width: 100%;
+}
+.variant-parameters input.varied {
+  font-weight: bold;
+}

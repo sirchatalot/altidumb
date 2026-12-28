@@ -40,6 +40,7 @@ const REACH = 4;
 const YELLOW = [255, 255, 0, 255];
 const GREEN = [0, 160, 0, 255];
 const WHITE = [255, 255, 255, 255];
+const RED = [220, 0, 0, 255];
 
 interface Pick {
   resolve: (at: Point | null) => void;
@@ -131,6 +132,8 @@ export class Space {
   private pick: Pick | null = null;
   private band: { from: Point; to: Point } | null = null;
   private overlayDrawn = false;
+  /** Places on a sheet with a cross over them. */
+  private crossed: Rect[] = [];
   /** Whether something is being looked for: what to connect to, and what is under the pointer. */
   private hovering = false;
   private looking = false;
@@ -320,6 +323,11 @@ export class Space {
       area: this.visible(),
       isShown: (layer) => this.layers.some((l) => l.id === layer && l.shown),
     });
+    for (const [left, bottom, right, top] of this.crossed) {
+      lines.line([left, bottom], [right, top], 2 * pixel, RED);
+      lines.line([left, top], [right, bottom], 2 * pixel, RED);
+      any = true;
+    }
     const { pick } = this;
     if (this.editor === "sch" && this.selection.value && !pick?.hide) {
       for (const [left, bottom, right, top] of this.selection.value.boxes) {
@@ -369,9 +377,8 @@ export class Space {
       lines.line([at[0], at[1] - far], [at[0], at[1] + far], pixel, cross);
       if (this.hot) {
         const size = 6 * pixel;
-        const red = [220, 0, 0, 255];
-        lines.line([at[0] - size, at[1] - size], [at[0] + size, at[1] + size], 2 * pixel, red);
-        lines.line([at[0] - size, at[1] + size], [at[0] + size, at[1] - size], 2 * pixel, red);
+        lines.line([at[0] - size, at[1] - size], [at[0] + size, at[1] + size], 2 * pixel, RED);
+        lines.line([at[0] - size, at[1] + size], [at[0] + size, at[1] - size], 2 * pixel, RED);
       }
       any = true;
     }
@@ -634,6 +641,12 @@ export class Space {
     const hidden = this.pick?.hide ?? [];
     const highlighted = this.highlight.value?.objects ?? [];
     this.renderer?.setStates(selected, highlighted, hidden, covered(this.violations.value));
+  }
+
+  /** Puts crosses over some places, instead of those that have one. */
+  crossOut(places: Rect[]) {
+    this.crossed = places;
+    this.redraw();
   }
 
   /** Shows violations of design rules, instead of those on show. */

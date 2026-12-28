@@ -31,14 +31,14 @@ Windows. The Windows version is new, and nobody has worked with it yet. Linux sh
 |---|---|
 | **Viewing** | Projects, sheets, boards and libraries. Net highlighting, cross-probing, measuring, layers |
 | **Libraries** | Symbols and footprints: draw, edit, create, copy between libraries |
-| **Schematics** | Parts, wires, buses, labels, ports, sheet symbols, harnesses, off-sheet connectors and directives. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, project options, validation, annotation, bill of materials. Smart Paste |
+| **Schematics** | Parts, wires, buses, labels, ports, sheet symbols, harnesses, off-sheet connectors and directives. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, project options, variants, validation, annotation, bill of materials. Smart Paste |
 | **Boards** | Placing, moving, flipping, copying, and turning by any angle. Updating from the schematic, and the schematic from the board, with an Engineering Change Order. Rooms and object classes. Interactive routing that walks around or pushes and replaces old routes, also of differential pairs, length tuning, dragging tracks, vias and components with their tracks, polygon pours, solid or hatched, keepouts, teardrops, internal planes that can be split, the layer stack, and design rules that are checked while editing |
 | **Output** | Gerber X2, drill, and pick and place files. PDFs that can be searched. [Compared with Altium's](docs/TESTING.md#what-the-tests-are-based-on) for the same boards, they match |
 
 ## What doesn't, yet
 
 - Pushing tracks aside with a differential pair, and tuning the length of both its tracks at once.
-- Variants, a 3D view.
+- A 3D view, and choosing alternate parts for variants.
 
 The [roadmap](docs/ROADMAP.md) has the full list, sorted into tasks you can take.
 

@@ -21,6 +21,7 @@ import {
 import { Signal } from "./signal";
 import { Space } from "./space";
 import { inUnits } from "./units";
+import { loadVariants, markLeftOut, variant, variantFor } from "./variants";
 import { areaOf, forgetViolations, showFound, watch } from "./violations";
 
 export interface Message {
@@ -53,6 +54,12 @@ export const documents = new Signal<OpenDocument[]>([]);
 /** The design space the user is working in. */
 export const active = new Signal<Space | null>(null);
 export const messages = new Signal<Message[]>([]);
+/** Shows on the sheet in front what the current variant leaves out. */
+const showLeftOut = () => {
+  if (active.value) void attempt(markLeftOut(active.value));
+};
+active.subscribe(showLeftOut);
+variant.subscribe(showLeftOut);
 /** A dialog on top of everything. */
 export const dialog = new Signal<ReactNode>(null);
 
@@ -88,7 +95,7 @@ export function report(...added: Message[]) {
 export async function makeOutput(space: Space, kind: OutputKind) {
   const { path } = space.place;
   const own = project.value?.documents.some((d) => d.path === path) ? project.value.path : null;
-  const { folder, files, warnings } = await api.makeOutput(path, own, kind);
+  const { folder, files, warnings } = await api.makeOutput(path, own, variantFor(own), kind);
   const source = "Output";
   report(
     ...warnings.map((text): Message => ({ kind: "Warning", text, source })),
@@ -134,12 +141,15 @@ export async function openPath(path: string): Promise<void> {
 
 /** Reads the project again after its options were changed. */
 export const reopenProject = async () => {
-  if (project.value) project.value = await api.openProject(project.value.path);
+  if (!project.value) return;
+  project.value = await api.openProject(project.value.path);
+  await loadVariants(project.value.path);
 };
 
 async function openProject(path: string) {
   const opened = await api.openProject(path);
   project.value = opened;
+  await loadVariants(path);
   hierarchy.value = new Map();
   showPanel("projects");
   const missing = opened.documents.filter((d) => !d.exists);
@@ -345,6 +355,7 @@ async function showChange({ document: info, page, objects }: Changed) {
   // Other pages can look different too, but only this one is on screen.
   forget(info.path, `${info.path}\n${page}`);
   await space.reload(objects);
+  void attempt(markLeftOut(space));
   document.page.value = page;
   if (active.value?.place.path === info.path) active.value = space;
   void attempt(watch(space));

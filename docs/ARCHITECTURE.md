@@ -69,7 +69,7 @@ pointer movement, so it has to take milliseconds.
 **Schematics.** `schematic.rs` draws sheets and symbols. `nets.rs` traces nets on one sheet.
 `compile.rs` joins the sheets of a project into a netlist: hierarchy, repeated channels, buses,
 harnesses, net names. `check.rs` (validation), `annotate.rs` and `bom.rs` work on that. `project.rs` reads
-project files, and `project_options.rs` changes single lines of them.
+project files, and `project_options.rs` and `variants.rs` change single lines of them.
 
 A sheet is in two streams, because harnesses have their own. `sheet::Sheet` has all records in one list,
 harnesses last. On a page, their record numbers are marked (`sheet::HARNESS`), and `Sheet::place_of` turns

@@ -6,6 +6,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use altium_io::{Package, Params};
 use common::{objects, place, streams};
@@ -61,6 +62,7 @@ fn compiled(sheets: &[&Editor]) -> Netlist {
         documents: files.collect(),
         parameters: Vec::new(),
         options: Options::default(),
+        variants: Vec::new(),
     };
     compile(&project, |path| documents.get(path).cloned())
 }
@@ -233,7 +235,13 @@ fn harness_records_are_like_altiums() {
                 all.extend(k);
                 all
             });
-            known.extend(["DISTANCEFROMTOP_FRAC1", "HARNESSCONNECTORSIDE"].map(String::from));
+            // Only newer versions give them an id.
+            let sometimes = ["DISTANCEFROMTOP_FRAC1", "HARNESSCONNECTORSIDE", "UNIQUEID"];
+            known.extend(sometimes.map(String::from));
+            // What a type has that isn't where it was put first.
+            known.extend(
+                ["NOTAUTOPOSITION", "ISMIRRORED", "JUSTIFICATION", "ISHIDDEN"].map(String::from),
+            );
             for theirs in of_kind(&old, kind) {
                 let more: Vec<_> = keys(&theirs).difference(&known).cloned().collect();
                 assert!(more.is_empty(), "{}: {kind} has {more:?}", path.display());
@@ -256,90 +264,119 @@ fn harness_records_are_like_altiums() {
     assert_eq!(header.get("Weight"), Some(new.len().to_string()));
 }
 
+/// Changes everything about harnesses on a sheet, one by one. Gives how many objects there were, how many
+/// entries were as far down as they go, and how many hidden types went with their connector.
+fn change_harnesses(path: &Path) -> [usize; 3] {
+    let (mut changed, mut stuck, mut with_hidden) = (0, 0, 0);
+    let (bytes, mut editor) = common::open(path);
+    let original = streams(bytes);
+    let page = editor.pages()[0].clone();
+    for kind in [
+        "Harness Connector",
+        "Harness Entry",
+        "Harness Type",
+        "Signal Harness",
+    ] {
+        for object in objects(&page, kind) {
+            let name = format!("{}: {kind} {object}", path.display());
+            let motions = vec![Motion::Move {
+                by: [100.0, -100.0],
+            }];
+            let edit = Edit::Transform {
+                objects: vec![object],
+                motions,
+                keep: false,
+                side: false,
+            };
+            apply(&mut editor, edit);
+            let now = streams(editor.to_bytes().unwrap());
+            let changed_now = common::changed(&original, &now);
+            // An entry can be as far down as it goes.
+            let is_stuck = kind == "Harness Entry" && changed_now.is_empty();
+            assert!(
+                is_stuck || changed_now == ["/Additional"],
+                "{name}: {changed_now:?}"
+            );
+            stuck += usize::from(is_stuck);
+            editor.undo().unwrap();
+            // Nothing else of that stream changes.
+            let before = records(&editor, "/Additional");
+            apply(
+                &mut editor,
+                Edit::Delete {
+                    objects: vec![object],
+                },
+            );
+            let after = records(&editor, "/Additional");
+            let own = page
+                .objects
+                .iter()
+                .filter(|o| o.owner == Some(object))
+                .count();
+            let own = own + usize::from(kind == "Harness Connector");
+            // A type that is hidden goes along, though it isn't an object of the page.
+            let hidden = |records: &[Params]| {
+                let types = records
+                    .iter()
+                    .filter(|p| p.get("RECORD").as_deref() == Some("217"));
+                types.filter(|p| p.get("IsHidden").is_some()).count()
+            };
+            let unseen = hidden(&before) - hidden(&after);
+            assert!(unseen == 0 || kind == "Harness Connector", "{name}");
+            assert_eq!(before.len() - after.len(), own.max(1) + unseen, "{name}");
+            with_hidden += unseen;
+            let owner = |p: &Params| p.get("OwnerIndex").map_or(0, |o| o.parse().unwrap());
+            for (i, record) in after.iter().enumerate() {
+                let owned = record.get("OwnerIndexAdditionalList").is_some();
+                let at: usize = owner(record);
+                let is_fine = !owned || at < i && after[at].get("RECORD").as_deref() == Some("215");
+                assert!(is_fine, "{name}: {record:?}");
+            }
+            editor.undo().unwrap();
+            changed += 1;
+        }
+    }
+    // A new wire comes before them, which must not mix them up.
+    apply(
+        &mut editor,
+        place(ItemKind::Wire, &[[0.0, 0.0], [500.0, 0.0]]),
+    );
+    let now = streams(editor.to_bytes().unwrap());
+    assert_eq!(
+        common::changed(&original, &now),
+        ["/FileHeader"],
+        "{}",
+        path.display()
+    );
+    editor.undo().unwrap();
+    assert!(
+        streams(editor.to_bytes().unwrap()) == original,
+        "{}",
+        path.display()
+    );
+    let connectors = objects(&editor.pages()[0], "Harness Connector").len();
+    assert!(stuck <= connectors, "{}: {stuck}", path.display());
+    [changed, stuck, with_hidden]
+}
+
 #[test]
 fn harnesses_of_samples_can_be_changed() {
-    let (mut changed, mut stuck) = (0, 0);
-    for path in common::libraries("SchDoc") {
-        let (bytes, mut editor) = common::open(&path);
-        let original = streams(bytes);
-        let page = editor.pages()[0].clone();
-        for kind in [
-            "Harness Connector",
-            "Harness Entry",
-            "Harness Type",
-            "Signal Harness",
-        ] {
-            for object in objects(&page, kind) {
-                let name = format!("{}: {kind} {object}", path.display());
-                let motions = vec![Motion::Move {
-                    by: [100.0, -100.0],
-                }];
-                let edit = Edit::Transform {
-                    objects: vec![object],
-                    motions,
-                    keep: false,
-                    side: false,
-                };
-                apply(&mut editor, edit);
-                let now = streams(editor.to_bytes().unwrap());
-                let changed_now = common::changed(&original, &now);
-                // An entry can be as far down as it goes.
-                let is_stuck = kind == "Harness Entry" && changed_now.is_empty();
-                assert!(
-                    is_stuck || changed_now == ["/Additional"],
-                    "{name}: {changed_now:?}"
-                );
-                stuck += usize::from(is_stuck);
-                editor.undo().unwrap();
-                // Nothing else of that stream changes.
-                let before = records(&editor, "/Additional");
-                apply(
-                    &mut editor,
-                    Edit::Delete {
-                        objects: vec![object],
-                    },
-                );
-                let after = records(&editor, "/Additional");
-                let own = page
-                    .objects
-                    .iter()
-                    .filter(|o| o.owner == Some(object))
-                    .count();
-                let own = own + usize::from(kind == "Harness Connector");
-                assert_eq!(before.len() - after.len(), own.max(1), "{name}");
-                let owner = |p: &Params| p.get("OwnerIndex").map_or(0, |o| o.parse().unwrap());
-                for (i, record) in after.iter().enumerate() {
-                    let owned = record.get("OwnerIndexAdditionalList").is_some();
-                    let at: usize = owner(record);
-                    let is_fine =
-                        !owned || at < i && after[at].get("RECORD").as_deref() == Some("215");
-                    assert!(is_fine, "{name}: {record:?}");
-                }
-                editor.undo().unwrap();
-                changed += 1;
-            }
-        }
-        // A new wire comes before them, which must not mix them up.
-        apply(
-            &mut editor,
-            place(ItemKind::Wire, &[[0.0, 0.0], [500.0, 0.0]]),
-        );
-        let now = streams(editor.to_bytes().unwrap());
-        assert_eq!(
-            common::changed(&original, &now),
-            ["/FileHeader"],
-            "{}",
-            path.display()
-        );
-        editor.undo().unwrap();
-        assert!(
-            streams(editor.to_bytes().unwrap()) == original,
-            "{}",
-            path.display()
-        );
-    }
-    println!("{changed} objects of harnesses, {stuck} entries at the bottom");
-    assert!(changed > 40 && stuck < 10);
+    let mut paths = common::libraries("SchDoc");
+    // Those that take longest first.
+    paths.sort_by_key(|p| std::cmp::Reverse(p.metadata().unwrap().len()));
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mine = std::iter::from_fn(|| paths.get(next.fetch_add(1, Ordering::Relaxed)));
+        mine.map(|p| change_harnesses(p))
+            .fold([0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]])
+    };
+    let [changed, stuck, with_hidden] = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
+        let done = threads.into_iter().map(|t| t.join().unwrap());
+        done.fold([0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]])
+    });
+    println!("{changed} objects of harnesses, {stuck} entries at the bottom, {with_hidden} hidden");
+    assert!(changed > 300 && with_hidden > 0);
 }
 
 #[test]

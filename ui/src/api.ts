@@ -49,6 +49,28 @@ export interface ProjectSettings {
   parameters: [string, string][];
 }
 
+export type Fitting = "fitted" | "notFitted" | "alternate";
+
+/** A variant of a project: see crates/engine/src/variants.rs. */
+export interface Variant {
+  /** The number of its section in the file, or null for a new one. */
+  number: number | null;
+  name: string;
+  /** Parts that aren't fitted, or replaced. */
+  variations: { designator: string; id: string; fitting: Fitting; rest: string }[];
+  /** Parameters that have other values. */
+  parameters: { designator: string; name: string; value: string }[];
+}
+
+/** A part of a project, for choosing what variants do with it. */
+export interface ProjectPart {
+  designator: string;
+  id: string;
+  comment: string;
+  document: string;
+  parameters: [string, string][];
+}
+
 export interface DocumentInfo {
   path: string;
   kind: Kind;
@@ -704,8 +726,15 @@ export const api = {
   hierarchy: (paths: string[]) =>
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
   validate: (path: string) => invoke<Violation[]>("validate", { path }),
-  makeOutput: (path: string, project: string | null, kind: OutputKind) =>
-    invoke<Made>("make_output", { path, project, kind }),
+  projectVariants: (path: string) => invoke<Variant[]>("project_variants", { path }),
+  setProjectVariants: (path: string, variants: Variant[]) =>
+    invoke<void>("set_project_variants", { path, variants }),
+  projectParts: (path: string) => invoke<ProjectPart[]>("project_parts", { path }),
+  /** The parts on a sheet that a variant leaves out. */
+  notFitted: (path: string, variant: string, sheet: string) =>
+    invoke<number[]>("not_fitted", { path, variant, sheet }),
+  makeOutput: (path: string, project: string | null, variant: string | null, kind: OutputKind) =>
+    invoke<Made>("make_output", { path, project, variant, kind }),
   rules: (path: string) => invoke<[DesignRule[], RuleKind[]]>("rules", { path }),
   /** Which of some objects are locked. */
   locked: (place: Place, objects: number[]) => invoke<number[]>("locked", { place, objects }),
@@ -733,8 +762,10 @@ export const api = {
   ruleSets: (path: string) => invoke<RuleSets | null>("rule_sets", { path }),
   annotate: (path: string, how: Annotation) =>
     invoke<{ path: string; designators: [number, string][] }[]>("annotate", { path, how }),
-  billOfMaterials: (path: string) => invoke<BomLine[]>("bill_of_materials", { path }),
-  exportBill: (path: string, to: string) => invoke<void>("export_bill", { path, to }),
+  billOfMaterials: (path: string, variant: string | null) =>
+    invoke<BomLine[]>("bill_of_materials", { path, variant }),
+  exportBill: (path: string, variant: string | null, to: string) =>
+    invoke<void>("export_bill", { path, variant, to }),
   similar: (place: Place, object: number, conditions: Condition[]) =>
     invoke<number[]>("similar", { place, object, conditions }),
   compareBoard: (path: string, board: string) =>

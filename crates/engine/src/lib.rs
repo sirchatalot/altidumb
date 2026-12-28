@@ -31,6 +31,7 @@ mod sheet_file;
 mod stroke_font;
 mod symbol;
 mod symbol_library;
+mod variants;
 
 pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
@@ -40,7 +41,7 @@ pub use board::{
     PairRoute, PlanePart, Pushed, Request, Route, Size, Sizes, TeardropOptions, Teardrops,
     TuneRequest, Tuned, ViaSize,
 };
-pub use bom::{BomLine, bill_of_materials};
+pub use bom::{BomLine, ListedPart, bill_of_materials, parts_of};
 pub use check::{Mark, Violation, check};
 pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};
 pub use connected::Reach;
@@ -63,6 +64,7 @@ pub use sheet::smart::{
     Copied, Increment, PasteArray, PasteAs, PortWidth, SignalNames, SmartPaste, SortOrder,
 };
 pub use symbol::{ItemKind, Motion, NewItem};
+pub use variants::{Fitting, Variant, Variation, VariedParameter};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

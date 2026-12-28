@@ -1,16 +1,17 @@
 //! What the interface can ask for. Positions are in mils, relative to the page's origin.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::copper::{Copper, Outline};
 use engine::{
     Annotation, BackChange, BomLine, Change, Checks, Clipboard, Condition, Copied, DesignRule,
-    Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo, NetLength, Netlist,
-    ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest, PairRoute, PdfOptions, PlanePart,
-    PolygonEntry, Preview, Project, ProjectSettings, Request, Route, RuleKind, RuleSet, Section,
-    Sizes, StackLayer, TeardropOptions, TuneRequest, Tuned, Violation, back_changes, check,
-    compile, counterpart, print, rule_kinds, wanted,
+    Document, Edit, Editor, Failed, Fitting, FootprintLibraries, Group, Kind, LayerInfo,
+    ListedPart, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest,
+    PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Project, ProjectSettings, Request,
+    Route, RuleKind, RuleSet, Section, Sizes, StackLayer, TeardropOptions, TuneRequest, Tuned,
+    Variant, Violation, back_changes, check, compile, counterpart, print, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -100,17 +101,82 @@ fn compiled(workspace: &Workspace, path: &Path) -> Result<(Project, Netlist)> {
     Ok((project, netlist))
 }
 
+/// The variant of a project by its name. No name stands for the design without variations.
+fn variant_of<'a>(project: &'a Project, name: Option<&str>) -> Result<Option<&'a Variant>> {
+    let Some(name) = name else { return Ok(None) };
+    let found = project.variants.iter().find(|v| v.name == name);
+    found
+        .map(Some)
+        .ok_or_else(|| format!("The project has no variant called {name}"))
+}
+
 #[tauri::command(async)]
-pub fn bill_of_materials(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<BomLine>> {
+pub fn project_variants(path: PathBuf) -> Result<Vec<Variant>> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    Ok(project.variants)
+}
+
+#[tauri::command(async)]
+pub fn set_project_variants(path: PathBuf, variants: Vec<Variant>) -> Result<()> {
+    let saved = Project::save_variants(&path, &variants);
+    saved.map_err(|e| format!("Can't change the project: {e}"))
+}
+
+/// The parts of a project, for choosing what variants do with them.
+#[tauri::command(async)]
+pub fn project_parts(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<ListedPart>> {
     let (_, netlist) = compiled(&workspace, &path)?;
-    Ok(engine::bill_of_materials(&netlist))
+    Ok(engine::parts_of(&netlist))
+}
+
+/// The parts on a sheet that a variant leaves out, wherever the sheet is used.
+#[tauri::command(async)]
+pub fn not_fitted(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    variant: String,
+    sheet: PathBuf,
+) -> Result<Vec<u32>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let variant = variant_of(&project, Some(&variant))?;
+    let mut found: BTreeMap<u32, bool> = BTreeMap::new();
+    for part in &netlist.parts {
+        let document = netlist.sheets[part.sheet].document;
+        if netlist.documents[document].0 == sheet {
+            let fitting = variant.map(|v| v.fitting(&part.designator, &part.id));
+            let is_out = fitting == Some(Fitting::NotFitted);
+            let all = found.entry(part.object).or_insert(true);
+            *all &= is_out;
+        }
+    }
+    Ok(found
+        .into_iter()
+        .filter_map(|(o, out)| out.then_some(o))
+        .collect())
+}
+
+#[tauri::command(async)]
+pub fn bill_of_materials(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    variant: Option<String>,
+) -> Result<Vec<BomLine>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let variant = variant_of(&project, variant.as_deref())?;
+    Ok(engine::bill_of_materials(&netlist, variant))
 }
 
 /// Writes the bill of materials where the user chose to.
 #[tauri::command(async)]
-pub fn export_bill(workspace: State<Workspace>, path: PathBuf, to: PathBuf) -> Result<()> {
-    let (_, netlist) = compiled(&workspace, &path)?;
-    let table = BomLine::to_csv(&engine::bill_of_materials(&netlist));
+pub fn export_bill(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    variant: Option<String>,
+    to: PathBuf,
+) -> Result<()> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let variant = variant_of(&project, variant.as_deref())?;
+    let table = BomLine::to_csv(&engine::bill_of_materials(&netlist, variant));
     // Without the mark at the start, Excel would not read it as UTF-8.
     std::fs::write(&to, format!("\u{feff}{table}"))
         .map_err(|e| format!("Can't write the file: {e}"))
@@ -131,11 +197,19 @@ pub fn make_output(
     workspace: State<Workspace>,
     path: PathBuf,
     project: Option<PathBuf>,
+    variant: Option<String>,
     kind: OutputKind,
 ) -> Result<Made> {
     let document = workspace.open(&path).map_err(text)?;
     let page = document.pages.first().ok_or("There is no board")?;
-    let output = page.output(kind);
+    let whole = project.as_ref().filter(|_| variant.is_some());
+    let whole = whole.map(|p| Project::open(p)).transpose();
+    let whole = whole.map_err(|e| format!("Can't open the project: {e}"))?;
+    let chosen = match &whole {
+        Some(project) => variant_of(project, variant.as_deref())?,
+        None => None,
+    };
+    let output = page.output_of(kind, chosen);
     if output.files.is_empty() {
         return Err(output.warnings.join(". ") + "There is nothing to make files of");
     }
@@ -149,7 +223,10 @@ pub fn make_output(
     std::fs::create_dir_all(&folder).map_err(failed)?;
     let mut files = Vec::new();
     for file in output.files {
-        let name = named(&path) + &file.ending;
+        // Only lists of parts depend on the variant, and are called after it as in Altium.
+        let of = chosen.filter(|_| kind == OutputKind::Positions);
+        let of = of.map(|v| format!("({})", v.name.replace(['/', '\\', ':'], "_")));
+        let name = named(&path) + &of.unwrap_or_default() + &file.ending;
         std::fs::write(folder.join(&name), file.contents).map_err(failed)?;
         files.push(name);
     }

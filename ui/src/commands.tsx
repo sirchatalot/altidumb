@@ -40,6 +40,8 @@ import { PartDialog } from "./PartDialog";
 import { PasteSpecialDialog } from "./PasteSpecialDialog";
 import { PdfDialog } from "./PdfDialog";
 import { PolygonDialog } from "./PolygonDialog";
+import { VariantsDialog } from "./VariantsDialog";
+import { variantFor } from "./variants";
 import { ProjectOptionsDialog } from "./ProjectOptionsDialog";
 import { PreferencesDialog } from "./PreferencesDialog";
 import { RuleCheckDialog } from "./RuleCheckDialog";
@@ -284,6 +286,16 @@ async function chooseSnap(space: Space) {
 const rotate = (space: Space, way: 1 | -1) =>
   tools.transformSelection(space, (around) => tools.spaceTurn(space, way, around));
 
+async function manageVariants() {
+  const open = project.value;
+  if (!open) throw "Open a project first";
+  const [parts, all] = await Promise.all([
+    api.projectParts(open.path),
+    api.projectVariants(open.path),
+  ]);
+  dialog.value = <VariantsDialog path={open.path} parts={parts} variants={all} />;
+}
+
 async function projectOptions() {
   const open = project.value;
   if (!open) throw "Open a project first";
@@ -419,7 +431,9 @@ async function compareBoard() {
 
 async function showBill() {
   const path = compiledPath();
-  dialog.value = <BillDialog path={path} lines={await api.billOfMaterials(path)} />;
+  const variant = variantFor(path);
+  const lines = await api.billOfMaterials(path, variant);
+  dialog.value = <BillDialog path={path} variant={variant} lines={lines} />;
 }
 
 const align = (horizontal: Along | null, vertical: Along | null): Command => ({
@@ -463,6 +477,7 @@ export const commands: Record<string, Command> = {
   "design.updateBoard": { always: true, run: compareBoard },
   "design.updateSchematics": { editor: "pcb", run: compareSchematic },
   "project.validate": { always: true, run: validate },
+  "project.variants": { always: true, run: manageVariants },
   "project.options": { always: true, run: projectOptions },
   "annotate.new": { always: true, run: () => annotate("new") },
   "annotate.all": { always: true, run: () => annotate("all") },

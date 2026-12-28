@@ -11,7 +11,7 @@ use super::drc::Check;
 use super::gerber::{self, Form, Function, Mark};
 use super::{Board, Item};
 use crate::copper::{At, Outline};
-use crate::{Page, layers};
+use crate::{Fitting, Page, Variant, layers};
 
 /// A file to write, by the end of its name.
 #[derive(Debug, Clone, PartialEq)]
@@ -437,7 +437,7 @@ impl Plotter<'_> {
     }
 
     /// Where the parts go, as a table with commas.
-    pub fn positions(&self) -> Output {
+    pub fn positions(&self, variant: Option<&Variant>) -> Output {
         let quoted = |text: &str| format!("\"{}\"", text.replace('"', "\"\""));
         let head = [
             "Designator",
@@ -453,25 +453,33 @@ impl Plotter<'_> {
         for (number, item) in self.board.items.iter().enumerate() {
             let Item::Component(i) = *item else { continue };
             let part = &self.board.parts.components[i];
+            let name = self.page.objects[number].name.clone();
+            let id = part.source_unique_id.as_deref().unwrap_or_default();
+            if variant.is_some_and(|v| v.fitting(&name, id) == Fitting::NotFitted) {
+                continue;
+            }
+            let varied = |key: &str| variant?.parameter(&name, key).map(str::to_owned);
             let datum = self.page.datum;
             let middle = self
                 .middle_of(number as u32)
                 .unwrap_or([part.x.to_mils(), part.y.to_mils()]);
             let [x, y] = [0, 1].map(|axis| format!("{:.4}", (middle[axis] - datum[axis]) * 0.0254));
             let is_bottom = part.layer == layers::BOTTOM;
-            let comment = self
-                .comment_of(i)
+            let comment = varied("Comment")
+                .or(self.comment_of(i))
                 .or(part.comment.clone())
                 .unwrap_or_default();
             rows.push([
-                self.page.objects[number].name.clone(),
+                name.clone(),
                 comment,
                 if is_bottom { "BottomLayer" } else { "TopLayer" }.to_owned(),
                 part.pattern.clone().unwrap_or_default(),
                 x,
                 y,
                 format!("{}", part.rotation.rem_euclid(360.0)),
-                part.source_description.clone().unwrap_or_default(),
+                varied("Description")
+                    .or(part.source_description.clone())
+                    .unwrap_or_default(),
             ]);
         }
         rows.sort_by_key(|row| crate::compile::natural(&row[0]));

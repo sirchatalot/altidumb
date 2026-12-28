@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::compile::{Netlist, natural};
 use crate::schematic::{designator, parameter, resolve};
+use crate::{Fitting, Variant};
 
 /// Parts that are the same, with the columns a new report has in Altium. It also has their values,
 /// because parts whose comment only says "Cap" would be merged otherwise.
@@ -34,7 +35,8 @@ fn footprint(component: &Component) -> &str {
     name.unwrap_or_default()
 }
 
-pub fn bill_of_materials(netlist: &Netlist) -> Vec<BomLine> {
+/// With a variant, parts that it leaves out aren't listed, and others are as it says.
+pub fn bill_of_materials(netlist: &Netlist, variant: Option<&Variant>) -> Vec<BomLine> {
     type Key = [String; 5];
     // By how they sort, so that `C9` comes before `C10`.
     type Designators = BTreeSet<(Vec<(String, u64)>, String)>;
@@ -56,16 +58,28 @@ pub fn bill_of_materials(netlist: &Netlist) -> Vec<BomLine> {
         if NOT_IN_BOM.contains(&component.component_kind) {
             continue;
         }
+        let fitting = variant.map(|v| v.fitting(&part.designator, &part.id));
+        if fitting == Some(Fitting::NotFitted) {
+            continue;
+        }
+        let varied = |name: &str| variant?.parameter(&part.designator, name);
+        let other = |name: &str| variant?.alternate(&part.designator, &part.id, name);
         let text = |name: &str| {
-            let found = parameter(component, name).map(|v| resolve(component, v));
-            found.unwrap_or_default().to_owned()
+            let own = || parameter(component, name).map(|v| resolve(component, v));
+            let varied = varied(name).map(|v| resolve(component, v));
+            varied.or_else(own).unwrap_or_default().to_owned()
         };
+        let or =
+            |other: Option<&str>, own: Option<&str>| other.or(own).unwrap_or_default().to_owned();
         let key = [
             text("Comment"),
             text("Value"),
-            component.description.clone().unwrap_or_default(),
-            footprint(component).to_owned(),
-            component.lib_reference.clone().unwrap_or_default(),
+            or(varied("Description"), component.description.as_deref()),
+            or(other("AltLibLink_Footprint"), Some(footprint(component))),
+            or(
+                varied("Library Reference"),
+                component.lib_reference.as_deref(),
+            ),
         ];
         // Parts of one component share a designator. Those without a number are all different.
         let name = part.designator.clone();
@@ -91,6 +105,58 @@ pub fn bill_of_materials(netlist: &Netlist) -> Vec<BomLine> {
         .collect();
     lines.sort_by_cached_key(|l| natural(l.designators.first().map_or("", |d| d)));
     lines
+}
+
+/// A component of a project, for choosing what variants do with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedPart {
+    pub designator: String,
+    /// As in [`PartInstance`](crate::PartInstance).
+    pub id: String,
+    pub comment: String,
+    /// The file of the sheet that it is on.
+    pub document: String,
+    /// Names and values, as on the sheet.
+    pub parameters: Vec<(String, String)>,
+}
+
+/// Every component of a project once.
+pub fn parts_of(netlist: &Netlist) -> Vec<ListedPart> {
+    let mut seen = BTreeSet::new();
+    let mut found = Vec::new();
+    for part in &netlist.parts {
+        let (path, document) = &netlist.documents[netlist.sheets[part.sheet].document];
+        let sheet = document.pages.first().and_then(|p| p.content.sheet());
+        let component = sheet.and_then(|s| {
+            let mut all = s.components();
+            all.find(|(object, _)| *object == part.object)
+        });
+        let Some((_, component)) = component else {
+            continue;
+        };
+        // The parts of one component share a designator.
+        if NOT_IN_BOM.contains(&component.component_kind) || !seen.insert(&part.designator) {
+            continue;
+        }
+        let parameters = component.parameters.iter();
+        let mut parameters: Vec<_> = parameters
+            .filter(|p| !p.name.eq_ignore_ascii_case("Designator"))
+            .map(|p| (p.name.clone(), resolve(component, &p.value).to_owned()))
+            .collect();
+        let description = component.description.clone().unwrap_or_default();
+        parameters.push(("Description".to_owned(), description));
+        let comment = parameter(component, "Comment").map(|c| resolve(component, c));
+        let file = path.file_name().unwrap_or_default();
+        found.push(ListedPart {
+            designator: part.designator.clone(),
+            id: part.id.clone(),
+            comment: comment.unwrap_or_default().to_owned(),
+            document: file.to_string_lossy().into_owned(),
+            parameters,
+        });
+    }
+    found.sort_by_cached_key(|part| natural(&part.designator));
+    found
 }
 
 impl BomLine {

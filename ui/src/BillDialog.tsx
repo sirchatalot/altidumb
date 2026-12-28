@@ -4,13 +4,14 @@ import { attempt } from "./app";
 import { Dialog } from "./dialogs";
 
 /** The parts of the project, as Altium's Report Manager lists them. */
-export function BillDialog({ path, lines }: { path: string; lines: BomLine[] }) {
+export function BillDialog(props: { path: string; variant: string | null; lines: BomLine[] }) {
+  const { path, variant, lines } = props;
   const save = async () => {
     const to = await askWhere({
-      defaultPath: path.replace(/\.[^.]*$/, ".csv"),
+      defaultPath: path.replace(/\.[^.]*$/, variant ? `(${variant.replace(/[\\/:]/g, "_")}).csv` : ".csv"),
       filters: [{ name: "CSV (Comma Delimited)", extensions: ["csv"] }],
     });
-    if (to) await api.exportBill(path, to);
+    if (to) await api.exportBill(path, variant, to);
   };
   const hasValues = lines.some((line) => line.value !== "");
   const total = lines.reduce((sum, line) => sum + line.quantity, 0);
@@ -20,7 +21,7 @@ export function BillDialog({ path, lines }: { path: string; lines: BomLine[] }) 
     </button>
   );
   return (
-    <Dialog title="Bill of Materials" wide buttons={["OK", others]}>
+    <Dialog title={`Bill of Materials${variant ? ` (${variant})` : ""}`} wide buttons={["OK", others]}>
       <div className="table">
         <table>
           <thead>
