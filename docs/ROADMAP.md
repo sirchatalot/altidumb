@@ -12,13 +12,12 @@ Add yourself when you start, and take yourself out when it is merged.
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
 | Rule editor | Claude, main session | `main` | 2026-12-27 | `board/rules.rs`, `pcb/`, new dialog |
-| Select commands | Claude, trying out the guides | `worktree-agent-a2612e85689b5b351` | 2026-12-27 | `document.rs`, `commands.tsx`, `menus.ts` |
 
 ## Good first tasks
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
-| Select commands: Inside Area, Outside Area, Free Objects, All Locked | S | `commands.tsx`, `space.ts` | The greyed-out items in the `S` menu work as documented |
+| The rest of the `S` menu, and `X`: Touching Rectangle, Board, Connected Copper, Physical Connection, Component Connections; deselecting inside and outside an area | S | `commands.tsx`, `space.ts`, `Page::group` in `document.rs` | The greyed-out items work as documented |
 | Keepout tracks, fills and regions from the menu | S | `tools.ts`, `menus.ts` | Placed with the keepout flag, and the router avoids them |
 | Jump to Pad, String and Error Marker | S | `commands.tsx` | As in the `J` menu |
 | Build on Linux or Windows | M | `src-tauri`, CI | It builds, runs and is checked by CI. Shortcuts follow the platform |

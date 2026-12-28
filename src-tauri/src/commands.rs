@@ -6,8 +6,8 @@ use std::sync::Arc;
 use engine::copper::Outline;
 use engine::{
     Annotation, BomLine, Change, Clipboard, Condition, Document, Edit, Editor, FootprintLibraries,
-    Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project, Request, Route, Section, Sizes,
-    Violation, check, compile, counterpart, wanted,
+    Group, Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project, Request, Route, Section,
+    Sizes, Violation, check, compile, counterpart, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -660,6 +660,19 @@ pub fn select_area(
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
     Ok(page.in_area(area, touching, visible(page, &shown)))
+}
+
+/// Finds what one of the commands of the Select menu selects.
+#[tauri::command(async)]
+pub fn select_group(
+    workspace: State<Workspace>,
+    place: Place,
+    group: Group,
+    shown: Vec<i32>,
+) -> Result<Vec<u32>> {
+    let document = place.open(&workspace)?;
+    let page = &*document.pages[place.page];
+    Ok(page.group(&group, visible(page, &shown)))
 }
 
 #[derive(Serialize)]

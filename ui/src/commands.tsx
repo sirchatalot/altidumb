@@ -1,7 +1,7 @@
 // Everything the menus and shortcuts can do, by name.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type Along, type Annotation, type Edit, type ItemKind, type Kind, type Point } from "./api";
+import { api, type Along, type Annotation, type Edit, type ItemKind, type Kind, type Point, type Rect } from "./api";
 import {
   active,
   attempt,
@@ -36,7 +36,7 @@ import { BillDialog } from "./BillDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { PartDialog } from "./PartDialog";
 import { SimilarDialog } from "./SimilarDialog";
-import type { Space } from "./space";
+import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
 
@@ -60,17 +60,27 @@ async function openFiles(extensions: string[], name: string) {
   for (const path of paths ?? []) await openPath(path);
 }
 
-async function zoomArea(space: Space) {
+/** Asks for two opposite corners. Gives null if the user cancels. */
+async function chooseArea(space: Space): Promise<Rect | null> {
   const a = await space.choose("Choose First Corner");
-  if (!a) return;
+  if (!a) return null;
   const b = await space.choose("Choose Second Corner", { corner: a });
-  if (!b) return;
-  space.fit([
-    Math.min(a[0], b[0]),
-    Math.min(a[1], b[1]),
-    Math.max(a[0], b[0]),
-    Math.max(a[1], b[1]),
-  ]);
+  return b && rect(a, b);
+}
+
+async function zoomArea(space: Space) {
+  const area = await chooseArea(space);
+  if (area) space.fit(area);
+}
+
+async function selectInside(space: Space) {
+  const area = await chooseArea(space);
+  if (area) await space.selectInside(area);
+}
+
+async function selectOutside(space: Space) {
+  const area = await chooseArea(space);
+  if (area) await space.selectGroup({ type: "outside", area });
 }
 
 async function zoomAroundPoint(space: Space) {
@@ -508,6 +518,10 @@ export const commands: Record<string, Command> = {
 
   "select.all": { run: (space) => space.selectAll() },
   "select.none": { run: (space) => space.select([]) },
+  "select.inside": { run: selectInside },
+  "select.outside": { run: selectOutside },
+  "select.free": { editor: "pcb", run: (space) => space.selectGroup({ type: "free" }) },
+  "select.locked": { editor: "pcb", run: (space) => space.selectGroup({ type: "locked" }) },
   "select.net": { run: selectNet },
   "select.layer": { editor: "pcb", run: selectLayer },
   "select.next": { run: (space) => space.selectNext() },

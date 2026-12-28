@@ -82,6 +82,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::page_scene,
             commands::hit,
             commands::select_area,
+            commands::select_group,
             commands::describe,
             commands::net_objects,
             commands::find_text,

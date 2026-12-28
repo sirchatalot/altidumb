@@ -289,6 +289,9 @@ export interface Condition {
   same: boolean;
 }
 
+/** What the Select menu can find, besides what is in an area. */
+export type Group = { type: "outside"; area: Rect } | { type: "free" } | { type: "locked" };
+
 /** A document after a change, and where to look. */
 export interface Changed {
   document: DocumentInfo;
@@ -373,6 +376,8 @@ export const api = {
     invoke<Summary[]>("hit", { place, at, reach, shown }),
   selectArea: (place: Place, area: Rect, touching: boolean, shown: number[]) =>
     invoke<number[]>("select_area", { place, area, touching, shown }),
+  selectGroup: (place: Place, group: Group, shown: number[]) =>
+    invoke<number[]>("select_group", { place, group, shown }),
   describe: (place: Place, objects: number[]) =>
     invoke<Description>("describe", { place, objects }),
   netObjects: (place: Place, net: string) => invoke<number[]>("net_objects", { place, net }),

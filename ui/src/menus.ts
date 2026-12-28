@@ -62,8 +62,8 @@ const jump = (editor: "sch" | "pcb"): Entry[] => [
 ];
 
 const select = (editor: "sch" | "pcb"): Entry[] => [
-  item("&Inside Area"),
-  item("&Outside Area"),
+  item("&Inside Area", "select.inside"),
+  item("&Outside Area", "select.outside"),
   item("&Touching Rectangle"),
   item("&All", "select.all"),
   ...(editor === "pcb"
@@ -73,7 +73,7 @@ const select = (editor: "sch" | "pcb"): Entry[] => [
     ? [item("Physical Connection"), item("Component Connections"), "-" as const]
     : []),
   ...(editor === "pcb"
-    ? [item("All on La&yer", "select.layer"), item("&Free Objects"), item("All &Locked")]
+    ? [item("All on La&yer", "select.layer"), item("&Free Objects", "select.free"), item("All &Locked", "select.locked")]
     : []),
   "-",
   item("Select o&verlapped", "select.next"),

@@ -105,6 +105,10 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("schlib", "PR"), "place.rectangle");
   assert.equal(follow("sch", "TP"), "&Preferences...");
   assert.equal(follow("pcb", "VF"), "view.fit");
+  assert.equal(follow("sch", "SI"), "select.inside");
+  assert.equal(follow("pcb", "SO"), "select.outside");
+  assert.equal(follow("pcb", "SF"), "select.free");
+  assert.equal(follow("pcb", "ESL"), "select.locked");
   assert.equal(follow("pcb", "SY"), "select.layer");
   assert.equal(follow("pcb", "PT"), "place.track");
   assert.equal(follow("pcb", "PS"), "place.string");
