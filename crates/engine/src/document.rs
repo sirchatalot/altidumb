@@ -104,6 +104,11 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    /// Moves a track sideways, with what it is connected to.
+    fn drag(&self, _: &Page, _: &crate::Dragged) -> Option<Vec<crate::Pushed>> {
+        None
+    }
+
     /// What the rules prefer for new tracks and vias.
     fn sizes_for(&self, _: &Page, _: &str, _: i32) -> Option<crate::Sizes> {
         None
@@ -340,6 +345,12 @@ impl Page {
     /// Computes the copper of polygons on a board.
     pub(crate) fn pour(&self, polygons: &[Settings]) -> Vec<Vec<Area>> {
         self.content.pour(self, polygons)
+    }
+
+    /// Moves a track on a board sideways. Gives the tracks to replace, or `None` if it is held in
+    /// place.
+    pub fn drag(&self, dragged: &crate::Dragged) -> Option<Vec<crate::Pushed>> {
+        self.content.drag(self, dragged)
     }
 
     /// What a board's rules prefer for new tracks and vias of a net.

@@ -343,12 +343,17 @@ saved-file checks.
   of these kinds that Altium stored in the samples, more than 300 in all, and nothing else where
   Altium had checked. It takes at most 85 ms.
 - **Interactive routing:** `P, T` routes in 45 degree steps from pad to pad, with sizes from the
-  rules. It ignores obstacles, stops at them or walks around them (`Shift+R`), changes layer
-  through a via (`*`), and takes back the last piece with Backspace. On the sample boards, 589
-  routes were checked against every piece of copper by a separate calculation, and none came closer
-  than the rules allow. A route takes 5 ms on average and 61 ms at most.
-- **Not yet:** pushing tracks aside, hugging them, removing loops, dragging tracks, differential
-  pairs and length tuning. Clearance to the board's edge isn't kept, only to keepouts.
+  rules. It ignores obstacles, stops at them, walks around them, or pushes other tracks aside
+  (`Shift+R`), changes layer through a via (`*`), and takes back the last piece with Backspace.
+  Poured copper is no obstacle, because it makes way when it is poured again. Routes keep the
+  clearance to the edge of the board if there is a rule for it.
+- **Dragging tracks:** with the mouse or `M, D`. Neighbours keep their directions, and other tracks
+  are pushed aside.
+- Routes, pushed and dragged tracks are checked against every piece of copper by a separate
+  calculation, and 116 edits that push others with the full rule check. None adds a violation or
+  leaves something unconnected.
+- **Not yet:** pushing vias, removing loops, dragging the ends of tracks and vias, tracks that
+  follow a component, differential pairs and length tuning.
 - **Polygon pours:** `P, G` draws one, and `T, G, A` fills all of them again. The copper keeps the
   clearances of the rules, connects pads with spokes where the rules ask for that, and leaves out
   narrow necks, small islands and dead copper. On six sample boards, the copper of each net and

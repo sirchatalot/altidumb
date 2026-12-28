@@ -114,7 +114,7 @@ const move = (editor: "sch" | "pcb"): Entry[] =>
       ]
     : [
         item("&Move", "edit.move"),
-        item("&Drag"),
+        item("&Drag", "edit.drag"),
         item("&Component"),
         item("&Re-Route"),
         item("&Break Track"),

@@ -172,7 +172,7 @@ async function float(space: Space, options: Floating): Promise<Edit | null> {
   let side = false;
   const load = async () => {
     const mine = ++latest;
-    const scene = await api.preview(space.place, edit(motions(), side));
+    const { scene } = await api.preview(space.place, edit(motions(), side));
     if (mine !== latest) return;
     shapes = new Ghost(scene);
     space.redraw();
@@ -374,9 +374,11 @@ export async function placeTracks(space: Space) {
 }
 
 const CONFLICTS: Record<Conflicts, string> = {
-  walkAround: "Walkaround Obstacles",
-  stop: "Stop At First Obstacle",
   ignore: "Ignore Obstacles",
+  walkAround: "Walkaround Obstacles",
+  push: "Push Obstacles",
+  hugAndPush: "HugNPush Obstacles",
+  stop: "Stop At First Obstacle",
 };
 const MODES = Object.keys(CONFLICTS) as Conflicts[];
 
@@ -629,6 +631,9 @@ export async function moveObjects(
   const same = wanted.every((o) => space.selectedObjects.includes(o));
   if (!same || space.selectedObjects.length !== wanted.length) attempt(space.select(wanted));
   if (keepWires && space.kind === "schematic") return dragObjects(space, wanted, at);
+  if (keepWires && space.kind === "board" && wanted.length === 1) {
+    if (await dragTrack(space, wanted[0], at)) return;
+  }
   const from = space.snapped(at);
   const board = space.kind === "board";
   // On a board, what belongs to a component moves with all of it.
@@ -673,6 +678,47 @@ async function dragObjects(space: Space, objects: number[], at: Point) {
   if (to && (moved || turns.length > 0)) await change(space, () => edit(to));
 }
 
+/** Kept from one drag to the next. */
+let dragging: Conflicts = "push";
+
+/**
+ * Moves a track sideways while it stays connected, and pushes others away. Returns false for
+ * anything but tracks, and for tracks that something along the way holds in place.
+ */
+async function dragTrack(space: Space, object: number, at: Point): Promise<boolean> {
+  const { objects } = await api.describe(space.place, [object]);
+  if (objects[0]?.kind !== "Track") return false;
+  const from = space.snapped(at);
+  const edit = (to: Point): Edit => ({
+    type: "drag",
+    dragged: { object, from, to, conflicts: dragging },
+  });
+  try {
+    await api.preview(space.place, edit(from));
+  } catch {
+    return false;
+  }
+  let changed = false;
+  const prompt = () => `Drag Track: ${CONFLICTS[dragging]} (Shift+R changes the mode)`;
+  const to = await live(space, prompt(), from, edit, {
+    hide: [],
+    keys: {
+      "Shift+R": () => {
+        dragging = MODES[(MODES.indexOf(dragging) + 1) % MODES.length];
+        changed = true;
+        space.prompt.value = prompt();
+      },
+    },
+    changed: () => {
+      const now = changed;
+      changed = false;
+      return now;
+    },
+  });
+  if (to && (to[0] !== from[0] || to[1] !== from[1])) await change(space, () => edit(to), false);
+  return true;
+}
+
 interface Live {
   hide: readonly number[];
   /** Whether pads and tracks attract the pointer. */
@@ -693,10 +739,14 @@ async function live(
   let shapes: Ghost | null = null;
   let shown = start;
   let loading = false;
+  let ended = false;
   const load = async (at: Point) => {
     loading = true;
     try {
-      shapes = new Ghost(await api.preview(space.place, edit(at)));
+      const { scene, hidden } = await api.preview(space.place, edit(at));
+      if (ended) return;
+      shapes = new Ghost(scene);
+      space.hide([...hide, ...hidden]);
     } finally {
       loading = false;
     }
@@ -704,7 +754,7 @@ async function live(
     space.redraw();
   };
   attempt(load(start));
-  return space.choose(prompt, {
+  const chosen = await space.choose(prompt, {
     snap: true,
     electrical,
     hide,
@@ -715,6 +765,8 @@ async function live(
       return shapes && { shapes, from: at };
     },
   });
+  ended = true;
+  return chosen;
 }
 
 /** Moves one of an object's handles with the pointer. */

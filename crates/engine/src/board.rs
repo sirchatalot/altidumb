@@ -23,10 +23,12 @@ use crate::{LayerInfo, Net, Object, Page, Section, pcb, stroke_font};
 
 mod drc;
 pub(crate) mod pour;
+mod push;
 mod route;
 mod rules;
 
-pub use route::{Conflicts, Request, Route, Sizes, ViaSize};
+pub use push::Pushed;
+pub use route::{Conflicts, Dragged, Request, Route, Sizes, ViaSize};
 
 use drc::Design;
 
@@ -1068,7 +1070,7 @@ impl Builder {
             objects: self.objects,
             nets: members,
             content: Box::new(Board {
-                obstacles: OnceLock::new(),
+                layout: OnceLock::new(),
                 design: self.design,
                 own_nets: self.own_nets,
                 edges: edges(&self.outline, &parts),
@@ -1529,7 +1531,7 @@ impl Nets<'_> {
 
 struct Board {
     /// Everything a new track has to keep away from, once it was needed.
-    obstacles: OnceLock<(Vec<Copper>, copper::Index)>,
+    layout: OnceLock<push::Layout>,
     design: Design,
     own_nets: usize,
     /// The outline of the board and of holes in it.
@@ -1544,13 +1546,11 @@ struct Board {
 
 impl PageContent for Board {
     fn route(&self, page: &Page, request: &Request) -> Route {
-        let (pieces, index) = self.obstacles.get_or_init(|| {
-            let mut pieces = copper_of(&self.parts, &self.items, &page.objects);
-            pieces.extend(keepouts(&self.parts, &self.items, &page.objects));
-            let index = copper::Index::new(&pieces);
-            (pieces, index)
-        });
-        route::route(&drc::Check::new(self, page), pieces, index, request)
+        route::route(&drc::Check::new(self, page), self.layout(page), request)
+    }
+
+    fn drag(&self, page: &Page, dragged: &Dragged) -> Option<Vec<Pushed>> {
+        route::drag(&drc::Check::new(self, page), self.layout(page), dragged)
     }
 
     fn pour(&self, page: &Page, wanted: &[pour::Settings]) -> Vec<Vec<pour::Area>> {
@@ -1789,6 +1789,37 @@ impl PageContent for Board {
 }
 
 impl Board {
+    fn layout(&self, page: &Page) -> &push::Layout {
+        self.layout.get_or_init(|| {
+            let mut pieces = copper_of(&self.parts, &self.items, &page.objects);
+            let role = |copper: &Copper| match self.items[copper.object as usize] {
+                Item::Track(i) => {
+                    let track = &self.parts.tracks[i];
+                    let owner = page.objects[copper.object as usize].owner;
+                    match track.is_locked || owner.is_some() {
+                        true => push::Role::Fixed,
+                        false => push::Role::Free,
+                    }
+                }
+                Item::Region(i) if Link::of(&self.parts.regions[i]).polygon.is_some() => {
+                    push::Role::Poured
+                }
+                _ => push::Role::Fixed,
+            };
+            let mut roles: Vec<_> = pieces.iter().map(role).collect();
+            pieces.extend(keepouts(&self.parts, &self.items, &page.objects));
+            for edge in &self.edges {
+                let sides = edge.iter().zip(edge.iter().cycle().skip(1));
+                pieces.extend(sides.map(|(a, b)| {
+                    let outline = Outline::line(vec![*a, *b], 0.0);
+                    Copper::new(push::EDGE, None, u32::MAX, outline, Vec::new())
+                }));
+            }
+            roles.resize(pieces.len(), push::Role::Fixed);
+            push::Layout::new(pieces, roles)
+        })
+    }
+
     fn polygon_sections(&self, net: &Nets, polygon: &Polygon) -> Vec<Section> {
         let settings = pour::Settings::of(polygon);
         let copper = self

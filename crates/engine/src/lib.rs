@@ -28,7 +28,7 @@ mod symbol;
 mod symbol_library;
 
 pub use annotate::{Annotation, annotate};
-pub use board::{Conflicts, Request, Route, Sizes, ViaSize};
+pub use board::{Conflicts, Dragged, Pushed, Request, Route, Sizes, ViaSize};
 pub use bom::{BomLine, bill_of_materials};
 pub use check::{Violation, check};
 pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};

@@ -43,7 +43,7 @@ export interface Command {
   /** Works only in this kind of editor. */
   editor?: "sch" | "pcb";
   /** Works only in documents that can be changed, of this kind if one is given. */
-  edits?: true | "library" | "drawing" | "copper" | Kind;
+  edits?: true | "library" | "drawing" | "copper" | "design" | Kind;
   /** Works without an open document. */
   always?: boolean;
   /** Whether a check mark shows next to it. */
@@ -372,7 +372,7 @@ export const commands: Record<string, Command> = {
   "edit.stamp": { edits: true, run: tools.stamp },
   "edit.move": { edits: true, run: (space) => tools.moveOne(space) },
   "edit.moveSelection": { edits: true, run: (space) => tools.moveSelection(space) },
-  "edit.drag": { edits: "schematic", run: (space) => tools.moveOne(space, true) },
+  "edit.drag": { edits: "design", run: (space) => tools.moveOne(space, true) },
   "edit.dragSelection": { edits: "schematic", run: (space) => tools.moveSelection(space, true) },
   "edit.moveBy": { edits: true, run: moveBy },
   "edit.rotate": { edits: true, run: (space) => rotate(space, 1) },
@@ -533,6 +533,7 @@ export function isEnabled(name: string | undefined): boolean {
     (edits === true ||
       edits === space.kind ||
       (edits === "library" && library) ||
+      (edits === "design" && !library) ||
       (edits === "drawing" && drawing) ||
       (edits === "copper" && space.editor === "pcb"))
   );

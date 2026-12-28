@@ -565,6 +565,13 @@ export class Space {
     });
   }
 
+  /** Changes which objects aren't drawn while a point is chosen. */
+  hide(objects: readonly number[]) {
+    if (!this.pick) return;
+    this.pick.hide = objects;
+    this.updateStates();
+  }
+
   /** Ends whatever is waiting for a point. Returns whether the new tool may still go on. */
   startTool(): () => boolean {
     this.stopTool();

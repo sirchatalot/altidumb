@@ -173,7 +173,7 @@ fn ring_sides(points: &[At], closed: bool) -> impl Iterator<Item = (At, At)> + '
 }
 
 /// Whether a point is inside a ring, by counting the sides to its right.
-fn inside(ring: &[At], [x, y]: At) -> bool {
+pub fn inside(ring: &[At], [x, y]: At) -> bool {
     let mut is_inside = false;
     let mut from = match ring.last() {
         Some(last) => *last,

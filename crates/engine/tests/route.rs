@@ -5,7 +5,9 @@ mod common;
 use std::time::{Duration, Instant};
 
 use engine::copper::{Copper, Outline, gap};
-use engine::{Clipboard, Conflicts, Document, Edit, Editor, Request, ViaSize};
+use engine::{
+    Clipboard, Conflicts, Document, Dragged, Edit, Editor, Page, Pushed, Request, ViaSize,
+};
 
 /// The clearance that every rule of these boards asks for at least.
 fn least_clearance(path: &std::path::Path) -> f64 {
@@ -27,6 +29,18 @@ fn least_clearance(path: &std::path::Path) -> f64 {
         Some(own.map(|v| v / 10_000.0).fold(gap, f64::min))
     });
     gaps.fold(f64::MAX, f64::min)
+}
+
+/// All copper except that of polygons, which is poured again after routing.
+fn unpoured(page: &Page) -> Vec<Copper> {
+    let is_poured = |c: &Copper| {
+        let is_region = page.objects[c.object as usize].kind.contains("Region");
+        is_region && page.properties(c.object)[0].title == "Polygon Pour"
+    };
+    page.copper()
+        .into_iter()
+        .filter(|c| !is_poured(c))
+        .collect()
 }
 
 /// Looks at all copper, one piece after another. Gives the smallest distance to another net.
@@ -65,7 +79,7 @@ fn routes_keep_their_distance() {
         }
         let document = Document::open(&path).unwrap();
         let page = &document.pages[0];
-        let pieces = page.copper();
+        let pieces = unpoured(page);
         let clearance = least_clearance(&path);
         let is_pad = |p: &&Copper| page.objects[p.object as usize].kind == "Pad" && p.net.is_some();
         let pads: Vec<_> = pieces.iter().filter(is_pad).collect();
@@ -188,4 +202,305 @@ fn a_route_goes_around_a_wall() {
         .apply(0, &Edit::Route { request }, &Clipboard::default())
         .unwrap();
     assert_eq!(board.pages()[0].objects.len(), count + tracks + 1);
+}
+
+/// Checks lines that replaced tracks against everything else, one piece after another.
+fn check_pushed(
+    pieces: &[Copper],
+    moved: &[Pushed],
+    new: Option<(&[[f64; 2]], f64, u32, i32)>,
+    clearance: f64,
+) -> Result<(), String> {
+    let gone: Vec<u32> = moved.iter().flat_map(|p| p.objects.clone()).collect();
+    let find = |object: u32| pieces.iter().find(|p| p.object == object).unwrap();
+    let mut left: Vec<Copper> = pieces
+        .iter()
+        .filter(|p| !gone.contains(&p.object))
+        .cloned()
+        .collect();
+    let mut lines = Vec::new();
+    for line in moved {
+        let old = find(line.objects[0]);
+        let width = 2.0 * old.outline.radius;
+        lines.push((
+            line.points.clone(),
+            width,
+            old.net.unwrap(),
+            old.layers.trailing_zeros() as i32 + 1,
+        ));
+        // Both ends stay where they were.
+        let ends = |object: &u32| find(*object).anchors.clone();
+        let old: Vec<_> = line.objects.iter().flat_map(ends).collect();
+        for end in [line.points[0], *line.points.last().unwrap()] {
+            if !old.iter().any(|p| gap(*p, end) < 0.011) {
+                return Err(format!("{end:?} was no end of {line:?}"));
+            }
+        }
+    }
+    if let Some((points, width, net, layer)) = new {
+        lines.push((points.to_vec(), width, net, layer));
+    }
+    for (points, width, net, layer) in &lines {
+        let own = Outline::line(points.clone(), *width);
+        left.push(Copper::new(
+            u32::MAX,
+            Some(*net),
+            1 << (layer - 1),
+            own,
+            Vec::new(),
+        ));
+    }
+    for (i, (points, width, net, layer)) in lines.iter().enumerate() {
+        // Where tracks were too close before, they may still be.
+        let before = moved.get(i).map_or(f64::MAX, |line| {
+            let old = line
+                .objects
+                .iter()
+                .map(|o| nearest(pieces, &find(*o).anchors, *width, *layer, *net));
+            old.fold(f64::MAX, f64::min)
+        });
+        let start = nearest(pieces, &[points[0], points[0]], *width, *layer, *net);
+        let least = nearest(&left, points, *width, *layer, *net);
+        if least < clearance.min(before).min(start) - 0.01 {
+            return Err(format!("{least} instead of {clearance} at {points:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn boards() -> Vec<std::path::PathBuf> {
+    let mut paths = common::libraries("PcbDoc");
+    let skipped = ["Panel", "Blank", "CaseV2", "CaseV3", "45attempt"];
+    paths.retain(|p| !skipped.iter().any(|s| p.to_string_lossy().contains(s)));
+    paths
+}
+
+#[test]
+fn pushed_tracks_keep_their_distance() {
+    for conflicts in [Conflicts::Push, Conflicts::HugAndPush] {
+        let (mut total, mut reached, mut pushed, mut moved) = (0, 0, 0, 0);
+        let (mut time, mut slowest) = (Duration::ZERO, Duration::ZERO);
+        for path in boards() {
+            let document = Document::open(&path).unwrap();
+            let page = &document.pages[0];
+            let pieces = unpoured(page);
+            let clearance = least_clearance(&path);
+            let is_pad =
+                |p: &&Copper| page.objects[p.object as usize].kind == "Pad" && p.net.is_some();
+            let pads: Vec<_> = pieces.iter().filter(is_pad).collect();
+            for (i, from) in pads.iter().enumerate().step_by((pads.len() / 60).max(1)) {
+                let net = from.net.unwrap();
+                let layer = if from.layers & 1 != 0 { 1 } else { 32 };
+                let by = [
+                    [180.0, 60.0],
+                    [-140.0, 90.0],
+                    [40.0, -200.0],
+                    [-90.0, -120.0],
+                ][i % 4];
+                let request = Request {
+                    from: from.anchors[0],
+                    to: [from.anchors[0][0] + by[0], from.anchors[0][1] + by[1]],
+                    layer,
+                    net: Some(page.nets[net as usize].name.clone()),
+                    width: 6.0,
+                    conflicts,
+                    slanted_first: i % 2 == 0,
+                    via: None,
+                };
+                let start = Instant::now();
+                let route = page.route(&request);
+                let took = start.elapsed();
+                time += took;
+                slowest = slowest.max(took);
+                total += 1;
+                reached += usize::from(route.reached);
+                pushed += usize::from(!route.pushed.is_empty());
+                moved += route.pushed.len();
+                let own = (&route.points[..], request.width, net, layer);
+                if let Err(error) = check_pushed(&pieces, &route.pushed, Some(own), clearance) {
+                    panic!("{}: {error} for {request:?}", path.display());
+                }
+            }
+        }
+        println!(
+            "{conflicts:?}: {reached} of {total} reached, {pushed} pushed {moved} lines, {:?} on average, {slowest:?} at most",
+            time / total
+        );
+        assert!(pushed > 20);
+    }
+}
+
+#[test]
+fn dragged_tracks_stay_connected() {
+    let (mut total, mut done, mut others) = (0, 0, 0);
+    let (mut time, mut slowest) = (Duration::ZERO, Duration::ZERO);
+    for path in boards() {
+        let document = Document::open(&path).unwrap();
+        let page = &document.pages[0];
+        let pieces = unpoured(page);
+        let clearance = least_clearance(&path);
+        let is_track = |p: &&Copper| {
+            let object = &page.objects[p.object as usize];
+            object.kind == "Track" && object.owner.is_none() && p.net.is_some()
+        };
+        let tracks: Vec<_> = pieces.iter().filter(is_track).collect();
+        for (i, track) in tracks
+            .iter()
+            .enumerate()
+            .step_by((tracks.len() / 60).max(1))
+        {
+            let from = track.anchors[0];
+            let by = [[13.0, 9.0], [-25.0, 4.0], [3.0, -40.0], [-8.0, 8.0]][i % 4];
+            let dragged = Dragged {
+                object: track.object,
+                from,
+                to: [from[0] + by[0], from[1] + by[1]],
+                conflicts: Conflicts::Push,
+            };
+            let start = Instant::now();
+            let lines = page.drag(&dragged);
+            let took = start.elapsed();
+            time += took;
+            slowest = slowest.max(took);
+            total += 1;
+            let Some(lines) = lines.filter(|l| !l.is_empty()) else {
+                continue;
+            };
+            done += 1;
+            others += lines.len() - 1;
+            assert!(lines[0].objects.contains(&track.object));
+            if let Err(error) = check_pushed(&pieces, &lines, None, clearance) {
+                panic!("{}: {error} for {dragged:?}", path.display());
+            }
+        }
+    }
+    println!(
+        "{done} of {total} dragged, {others} others pushed, {:?} on average, {slowest:?} at most",
+        time / total
+    );
+    assert!(done > total / 3 && others > 20);
+}
+
+/// Clearance violations between anything but poured copper, and missing connections.
+fn problems(page: &Page) -> [usize; 2] {
+    let found = page.check_rules();
+    let is_poured = |o: &u32| page.objects[*o as usize].kind.contains("Region");
+    // Tracks can be too close by a hair already, which rounding brings to light when they are cut.
+    let is_real = |text: &str| {
+        let numbers = text
+            .split(['(', ')'])
+            .nth(1)
+            .and_then(|t| t.split_once(" < "));
+        let mil = |t: &str| t.trim_end_matches("mil").parse::<f64>().unwrap();
+        numbers.is_none_or(|(is, wanted)| mil(wanted) - mil(is) > 0.005)
+    };
+    let is_clearance = |text: &str| {
+        text.contains("Short") || text.contains("Clearance Constraint") && is_real(text)
+    };
+    let clearances = found
+        .iter()
+        .filter(|v| is_clearance(&v.text) && !v.objects.iter().any(is_poured));
+    let missing = found.iter().filter(|v| v.text.contains("Un-Routed"));
+    [clearances.count(), missing.count()]
+}
+
+#[test]
+fn pushing_breaks_no_rules() {
+    let none = Clipboard::default();
+    let check = |path: &std::path::PathBuf| {
+        let (bytes, mut editor) = common::open(path);
+        let original = common::streams(bytes);
+        let page = editor.pages()[0].clone();
+        let before = problems(&page);
+        let pieces = unpoured(&page);
+        let mut edits = Vec::new();
+        let is_pad = |p: &&Copper| page.objects[p.object as usize].kind == "Pad" && p.net.is_some();
+        let pads: Vec<_> = pieces.iter().filter(is_pad).collect();
+        for (i, from) in pads.iter().enumerate().step_by((pads.len() / 150).max(1)) {
+            let layer = if from.layers & 1 != 0 { 1 } else { 32 };
+            let by = [
+                [180.0, 60.0],
+                [-140.0, 90.0],
+                [40.0, -200.0],
+                [-90.0, -120.0],
+            ][i % 4];
+            let request = Request {
+                from: from.anchors[0],
+                to: [from.anchors[0][0] + by[0], from.anchors[0][1] + by[1]],
+                layer,
+                net: page
+                    .nets
+                    .get(from.net.unwrap() as usize)
+                    .map(|n| n.name.clone()),
+                width: 8.0,
+                conflicts: Conflicts::HugAndPush,
+                slanted_first: false,
+                via: (i % 3 == 0).then_some(ViaSize {
+                    diameter: 24.0,
+                    hole: 12.0,
+                }),
+            };
+            if !page.route(&request).pushed.is_empty() {
+                edits.push(Edit::Route { request });
+            }
+        }
+        edits.truncate(8);
+        let tracks: Vec<_> = pieces
+            .iter()
+            .filter(|p| page.objects[p.object as usize].kind == "Track")
+            .collect();
+        let mut drags = Vec::new();
+        for (i, track) in tracks
+            .iter()
+            .enumerate()
+            .step_by((tracks.len() / 100).max(1))
+        {
+            let from = track.anchors[0];
+            let by = [[13.0, 9.0], [-25.0, 4.0], [3.0, -40.0], [-8.0, 8.0]][i % 4];
+            let to = [from[0] + by[0], from[1] + by[1]];
+            let dragged = Dragged {
+                object: track.object,
+                from,
+                to,
+                conflicts: Conflicts::Push,
+            };
+            if page.drag(&dragged).is_some_and(|lines| lines.len() > 1) {
+                drags.push(Edit::Drag { dragged });
+            }
+        }
+        drags.truncate(8);
+        edits.extend(drags);
+        for edit in &edits {
+            let preview = editor.preview(0, edit, &none).unwrap();
+            assert!(!preview.hidden.is_empty());
+            editor.apply(0, edit, &none).unwrap();
+            let after = problems(&editor.pages()[0]);
+            assert!(
+                after[0] <= before[0],
+                "{}: {before:?}, then {after:?} for {edit:?}",
+                path.display()
+            );
+            // A route to nowhere connects nothing, but nothing may come apart.
+            assert!(
+                after[1] <= before[1],
+                "{}: {before:?}, then {after:?} for {edit:?}",
+                path.display()
+            );
+            editor.undo().unwrap();
+        }
+        assert_eq!(common::streams(editor.to_bytes().unwrap()), original);
+        edits.len()
+    };
+    let paths = boards();
+    // Three at a time, because each board takes some memory.
+    let counts = std::thread::scope(|scope| {
+        let parts = [0, 1, 2].map(|part| {
+            let (paths, check) = (&paths, &check);
+            scope.spawn(move || paths.iter().skip(part).step_by(3).map(check).sum::<usize>())
+        });
+        parts.map(|p| p.join().unwrap())
+    });
+    let count: usize = counts.iter().sum();
+    println!("{count} edits that push");
+    assert!(count > 40);
 }

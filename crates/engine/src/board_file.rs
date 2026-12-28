@@ -13,7 +13,7 @@ use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
 use crate::pcb::{Board, COMPONENT, Id, POLYGON, Thing, build};
 use crate::symbol::{ItemKind, Motion, NewItem, raw};
-use crate::{Kind, Page, Result, board};
+use crate::{Kind, Page, Pushed, Result, Value, board};
 
 /// An empty board with two layers. See `templates/LICENSE.txt`.
 const TEMPLATE: &[u8] = include_bytes!("../templates/Blank.PcbDoc");
@@ -50,14 +50,16 @@ impl BoardFile {
     }
 
     /// Makes a change and returns the records to select.
-    /// While something is only tried out, polygons are not filled, because that takes a while.
+    /// With `trial`, it is only shown: polygons are not filled, because that takes a while, and the
+    /// objects that are replaced are listed there.
     fn change(
         &self,
         board: &mut Board,
         edit: &Edit,
         clipboard: &Clipboard,
-        is_trial: bool,
+        trial: Option<&mut Vec<u32>>,
     ) -> Outcomes<Vec<Id>> {
+        let is_trial = trial.is_some();
         let ids = self.ids(objects_of(edit));
         Ok(match edit {
             Edit::Set {
@@ -147,7 +149,17 @@ impl BoardFile {
                 board.add(things)?
             }
             Edit::Route { request } => {
-                let things = routed(board, &self.page, request)?;
+                let route = self.page.route(request);
+                let mut things = self.moved(board, &route.pushed, trial)?;
+                things.extend(routed(board, &route, request)?);
+                board.add(things)?
+            }
+            Edit::Drag { dragged } => {
+                let lines = self.page.drag(dragged).ok_or(Fault::Held)?;
+                if lines.is_empty() && !is_trial {
+                    return Err(Fault::Held);
+                }
+                let things = self.moved(board, &lines, trial)?;
                 board.add(things)?
             }
             Edit::Synchronize { changes } => board.synchronize(changes, &clipboard.footprints)?,
@@ -157,6 +169,32 @@ impl BoardFile {
 }
 
 impl BoardFile {
+    /// Takes away tracks that move, and makes those that replace them.
+    fn moved(
+        &self,
+        board: &mut Board,
+        lines: &[Pushed],
+        trial: Option<&mut Vec<u32>>,
+    ) -> Outcomes<Vec<Thing>> {
+        let mut things = Vec::new();
+        for line in lines {
+            let old = self.ids(&line.objects);
+            let like = board.thing(*old.first().ok_or(Fault::Missing)?)?;
+            for side in line.points.windows(2) {
+                let mut thing = like.clone();
+                thing.shape.set_field("Start", &Value::Point(side[0]))?;
+                thing.shape.set_field("End", &Value::Point(side[1]))?;
+                things.push(thing);
+            }
+        }
+        let gone: Vec<u32> = lines.iter().flat_map(|l| &l.objects).copied().collect();
+        board.remove(&self.ids(&gone))?;
+        if let Some(hidden) = trial {
+            *hidden = gone;
+        }
+        Ok(things)
+    }
+
     /// Fills polygons with copper.
     fn pour(&self, board: &mut Board, polygons: &BTreeSet<usize>) -> Outcomes<Vec<Id>> {
         let fields = board.polygons()?;
@@ -174,9 +212,11 @@ impl BoardFile {
 }
 
 /// Makes the tracks and the via of a route.
-fn routed(board: &mut Board, page: &Page, request: &crate::Request) -> Outcomes<Vec<Thing>> {
-    use crate::Value;
-    let route = page.route(request);
+fn routed(
+    board: &mut Board,
+    route: &crate::Route,
+    request: &crate::Request,
+) -> Outcomes<Vec<Thing>> {
     let net = match &request.net {
         Some(name) => board.net_named(name)?,
         None => None,
@@ -317,7 +357,7 @@ impl Editable for BoardFile {
         clipboard: &Clipboard,
     ) -> Outcomes<(Place, Vec<usize>)> {
         let mut board = Board::new(transaction.package);
-        let select = self.change(&mut board, edit, clipboard, false)?;
+        let select = self.change(&mut board, edit, clipboard, None)?;
         for (path, bytes) in board.changes() {
             transaction.put(&path, Some(bytes));
         }
@@ -333,7 +373,8 @@ impl Editable for BoardFile {
         clipboard: &Clipboard,
     ) -> Result<Preview> {
         let mut board = Board::new(package);
-        let select = self.change(&mut board, edit, clipboard, true)?;
+        let mut hidden = Vec::new();
+        let select = self.change(&mut board, edit, clipboard, Some(&mut hidden))?;
         // Only what changed is read again, which is quick on any board.
         let page = page(&self.name, &self.folder, board.excerpt(&select)?)?;
         let is_drawn = |o: &crate::Object| {
@@ -355,7 +396,11 @@ impl Editable for BoardFile {
                 object.is_some() && id.is_none_or(|id| id.0 != POLYGON || select.contains(&id))
             });
         }
-        Ok(Preview { scene, sections })
+        Ok(Preview {
+            scene,
+            sections,
+            hidden,
+        })
     }
 
     /// The parts of a component, or the pour of a polygon, that go along when one is dragged.

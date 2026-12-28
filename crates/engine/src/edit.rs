@@ -43,6 +43,8 @@ pub enum Fault {
     NothingCopied,
     #[error("sheet entries go on a sheet symbol")]
     NoSymbol,
+    #[error("this track is held in place, or there is no room for it")]
+    Held,
     #[error("there is nothing like that here")]
     Missing,
 }
@@ -65,6 +67,10 @@ pub enum Edit {
     /// Adds tracks along the way that is found for them, and a via if there is room for it.
     Route {
         request: crate::Request,
+    },
+    /// Moves a track sideways, while it stays connected.
+    Drag {
+        dragged: crate::Dragged,
     },
     /// Fills polygons with copper again: those that some objects belong to, or all.
     Repour {
@@ -145,6 +151,7 @@ impl Edit {
             Self::Annotate { .. } => "Annotate",
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
+            Self::Drag { .. } => "Drag Track",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Reshape { .. } => "Reshape",
@@ -179,6 +186,8 @@ pub struct Preview {
     pub scene: scene::Scene,
     /// Its properties, if it is one object or several of one kind.
     pub sections: Vec<crate::Section>,
+    /// Objects that are replaced by what is shown.
+    pub hidden: Vec<u32>,
 }
 
 /// Streams before and after a change. `None` means there was no such stream.

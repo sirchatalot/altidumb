@@ -180,6 +180,8 @@ export type Edit =
       side?: boolean;
     }
   | { type: "route"; request: RouteRequest }
+  /** Moves a track sideways, while it stays connected. */
+  | { type: "drag"; dragged: { object: number; from: Point; to: Point; conflicts: Conflicts } }
   /** Fills the polygons of some objects again, or all of them. */
   | { type: "repour"; objects: number[] | null }
   | { type: "annotate"; designators: [number, string][] }
@@ -227,7 +229,7 @@ export interface Difference {
 }
 
 /** What to do about things in a track's way. */
-export type Conflicts = "ignore" | "stop" | "walkAround";
+export type Conflicts = "ignore" | "stop" | "walkAround" | "push" | "hugAndPush";
 
 export interface ViaSize {
   diameter: number;
@@ -331,7 +333,13 @@ export const api = {
   closeDocument: (path: string) => invoke<void>("close_document", { path }),
   edit: (place: Place, edit: Edit) => invoke<Changed>("edit", { place, edit }),
   step: (path: string, back: boolean) => invoke<Changed | null>("step", { path, back }),
-  preview: (place: Place, edit: Edit) => invoke<ArrayBuffer>("preview", { place, edit }),
+  /** What a change would add or alter, and which objects that replaces. */
+  preview: async (place: Place, edit: Edit) => {
+    const bytes = await invoke<ArrayBuffer>("preview", { place, edit });
+    const count = new DataView(bytes).getUint32(0, true);
+    const hidden = [...new Uint32Array(bytes.slice(4, 4 + 4 * count))];
+    return { scene: bytes.slice(4 + 4 * count), hidden };
+  },
   previewProperties: (place: Place, edit: Edit) =>
     invoke<Section[]>("preview_properties", { place, edit }),
   showTexts: (place: Place, shown: boolean) => invoke<Changed>("show_texts", { place, shown }),

@@ -221,7 +221,11 @@ pub fn route_start(workspace: State<Workspace>, place: Place, at: [f64; 2]) -> R
     let here: Vec<_> = here.collect();
     // Pads and tracks count before poured copper, which has no anchors.
     let found = here.iter().find(|p| !p.anchors.is_empty()).or(here.first());
-    let layers = found.map_or(0, |p| p.layers);
+    // A track that ends on a via can go on wherever the via goes.
+    let same = here
+        .iter()
+        .filter(|p| !p.anchors.is_empty() && Some(p.net) == found.map(|f| f.net));
+    let layers = same.fold(found.map_or(0, |p| p.layers), |all, p| all | p.layers);
     let on = (0..32).filter(|bit| layers >> bit & 1 == 1);
     Ok(RouteStart {
         net: found.and_then(|p| Some(page.nets.get(p.net? as usize)?.name.clone())),
@@ -412,12 +416,18 @@ fn previewed(workspace: &Workspace, place: &Place, edit: &Edit) -> Result<Previe
     shown.ok_or(READ_ONLY)?.map_err(text)
 }
 
-/// Draws what a change would add or alter, packed like a page's drawing.
+/// Draws what a change would add or alter. Before the drawing, which is packed like a page's, come
+/// the number of objects it replaces, and those.
 #[tauri::command(async)]
 pub fn preview(workspace: State<Workspace>, place: Place, edit: Edit) -> Result<Response> {
-    Ok(Response::new(
-        previewed(&workspace, &place, &edit)?.scene.encode(),
-    ))
+    let preview = previewed(&workspace, &place, &edit)?;
+    let count = preview.hidden.len() as u32;
+    let mut bytes = Vec::new();
+    for number in std::iter::once(&count).chain(&preview.hidden) {
+        bytes.extend(number.to_le_bytes());
+    }
+    bytes.extend(preview.scene.encode());
+    Ok(Response::new(bytes))
 }
 
 /// The properties of what a change would add.

@@ -146,13 +146,6 @@ impl<'a> Check<'a> {
         self.board.info.name(layer)
     }
 
-    /// The clearance that something new has to keep to an object.
-    pub fn clearance_from(&self, new: &Subject, object: u32) -> f64 {
-        let rule = self.rule_from("Clearance", new, object);
-        let own = self.describe(object);
-        rule.and_then(|r| r.clearance(new, &own)).unwrap_or(0.0)
-    }
-
     /// How far something new has to stay from the edge of the board, if a rule says so.
     pub fn edge_clearance(&self, new: &Subject) -> Option<f64> {
         let design = &self.board.design;
@@ -160,11 +153,6 @@ impl<'a> Check<'a> {
         let fits =
             |r: &&Rule| r.kind == "BoardOutlineClearance" && r.scopes[0].fits(new, &design.classes);
         rules.find(fits)?.length("GAP")
-    }
-
-    /// The first rule of a kind that applies between something new and an object.
-    fn rule_from(&self, kind: &str, new: &Subject, object: u32) -> Option<&'a Rule> {
-        self.rule_among(kind, new, &self.describe(object))
     }
 
     /// The first rule of a kind that applies between two things.

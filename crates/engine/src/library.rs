@@ -211,6 +211,7 @@ pub(crate) fn only(mut page: Page, records: &[usize]) -> Preview {
     Preview {
         scene: page.scene,
         sections,
+        hidden: Vec::new(),
     }
 }
 
