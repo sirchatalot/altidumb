@@ -68,7 +68,12 @@ pointer movement, so it has to take milliseconds.
 
 **Schematics.** `schematic.rs` draws sheets and symbols. `nets.rs` traces nets on one sheet.
 `compile.rs` joins the sheets of a project into a netlist: hierarchy, repeated channels, buses,
-harnesses, net names. `check.rs` (validation), `annotate.rs` and `bom.rs` work on that.
+harnesses, net names. `check.rs` (validation), `annotate.rs` and `bom.rs` work on that. `project.rs` reads
+project files, and `project_options.rs` changes single lines of them.
+
+A sheet is in two streams, because harnesses have their own. `sheet::Sheet` has all records in one list,
+harnesses last. On a page, their record numbers are marked (`sheet::HARNESS`), and `Sheet::place_of` turns
+them into places in the list.
 
 **Boards.** `board.rs` draws boards and footprints, and makes the page. `copper.rs` is all copper as
 plain geometry in mils, with an `Index` for finding neighbours, `groups` for what is connected and
@@ -82,7 +87,7 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 | `spacing.rs` | Checks that components have room |
 | `route.rs` | Finds a path for a track: straight, stopped, or around things by a grid search |
 | `push.rs` | Moves other tracks away, and drags tracks. `Layout` knows which tracks go together |
-| `attached.rs` | Tracks that follow what is dragged, and old tracks that a new route makes needless |
+| `attached.rs` | Tracks that follow what is dragged, around what is in the way, and old tracks that a new route makes needless |
 | `pairs.rs` | Routes both nets of a differential pair, as one wide track that is split |
 | `length.rs` | How long nets are, the rule for matched lengths, and bends that make tracks longer |
 | `pour.rs` | Fills polygons, with areas or with tracks |
@@ -93,6 +98,9 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
 netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
+
+**Copying on boards.** `pcb/copy.rs` copies objects with all that other lists say about them, and components
+with their 3D models. It also places components by hand.
 
 **Outlines of polygons.** `pcb/contour.rs` reads corners and arcs, moves them, and writes only what
 changed. Some files have corners twice, 0.0001 mil apart, so never take a direction from a short side.
