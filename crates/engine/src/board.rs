@@ -1973,47 +1973,26 @@ impl PageContent for Board {
     }
 
     fn follow(&self, page: &Page, moved: &[u32], to: &dyn Fn([f64; 2]) -> [f64; 2]) -> Vec<Pushed> {
-        let layout = self.layout(page);
-        let is_moved = |o: &u32| moved.binary_search(o).is_ok();
-        let movers = layout.pieces.iter().filter(|p| is_moved(&p.object));
         // Tracks only hold on to pads and vias.
-        let holds = |p: &&Copper| {
-            let item = self.items.get(p.object as usize);
+        let holds = |object: u32| {
+            let item = self.items.get(object as usize);
             matches!(item, Some(Item::Pad(_) | Item::Via(_)))
         };
-        let movers: Vec<_> = movers.filter(holds).collect();
-        let tracks = layout.pieces.iter().filter(|p| {
-            let item = self.items.get(p.object as usize);
-            let is_free = page.object(p.object).is_some_and(|o| o.owner.is_none());
-            let is_free = is_free && item.is_some_and(|i| self.parts.polygon_of(i).is_none());
+        let can_follow = |object: u32| {
+            let item = self.items.get(object as usize);
+            let is_free = page.object(object).is_some_and(|o| o.owner.is_none());
             matches!(item, Some(Item::Track(_)))
                 && is_free
-                && !is_moved(&p.object)
-                && p.net.is_some()
-        });
-        let lines = tracks.filter_map(|track| {
-            let [from, to_end] = track.anchors[..] else {
-                return None;
-            };
-            let is_held = |at: [f64; 2]| {
-                let point = Outline::line(vec![at], 0.0);
-                movers.iter().any(|m| {
-                    let is_same = m.net == track.net && m.layers & track.layers != 0;
-                    is_same && m.outline.distance(&point, 0.01) <= 0.0
-                })
-            };
-            let points = match (is_held(from), is_held(to_end)) {
-                (true, true) => vec![to(from), to(to_end)],
-                (true, false) => attached::bent(to_end, from, to(from)),
-                (false, true) => attached::bent(from, to_end, to(to_end)),
-                (false, false) => return None,
-            };
-            Some(Pushed {
-                objects: vec![track.object],
-                points,
-            })
-        });
-        lines.collect()
+                && item.is_some_and(|i| self.parts.polygon_of(i).is_none())
+        };
+        attached::follow(
+            &drc::Check::new(self, page),
+            self.layout(page),
+            &moved.iter().copied().collect(),
+            holds,
+            can_follow,
+            to,
+        )
     }
 
     fn output(&self, page: &Page, kind: OutputKind) -> Output {

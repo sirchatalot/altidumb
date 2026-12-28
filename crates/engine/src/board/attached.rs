@@ -3,8 +3,10 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use super::push::{Layout, Role};
-use super::route::{corner, straighten};
+use super::drc::Check;
+use super::push::{Distances, Layout, Pushed, Pusher, Role};
+use super::route::{Obstacles, corner, search, straighten, tighten};
+use super::rules::Subject;
 use crate::copper::{At, Copper, Outline, gap};
 
 /// Closer than this is the same point.
@@ -32,6 +34,205 @@ pub(super) fn bent(stays: At, was: At, goes: At) -> Vec<At> {
     } else {
         straight.1
     })
+}
+
+/// How many places to look at for a way around, for one track and for all of them. Every movement of
+/// the pointer looks for them again.
+const PATIENCE: usize = 400;
+const SEARCHES: usize = 24;
+/// How many tracks in a row may be replaced by a way around.
+const REACH: usize = 4;
+
+/// A track that is attached to something that moves.
+struct Attached {
+    /// Its position in the layout.
+    piece: u32,
+    /// Where it is attached, and its other end.
+    was: At,
+    stays: At,
+}
+
+/// Tracks that hold on to things that move, and the lines that replace them. `moved` are the objects
+/// that do, and `holds` says which of these tracks hold on to. `can_follow` says it of tracks.
+///
+/// A track bends in the simplest way. If that would come too close to something, it goes around that,
+/// for which some of the tracks after it may be replaced as well. If there is no way, it bends all the
+/// same, and the rule check finds that.
+pub(super) fn follow(
+    check: &Check,
+    layout: &Layout,
+    moved: &HashSet<u32>,
+    holds: impl Fn(u32) -> bool,
+    can_follow: impl Fn(u32) -> bool,
+    to: &dyn Fn(At) -> At,
+) -> Vec<Pushed> {
+    let pieces = &layout.pieces;
+    let movers: Vec<_> = pieces
+        .iter()
+        .filter(|p| moved.contains(&p.object))
+        .collect();
+    let holders: Vec<_> = movers.iter().filter(|p| holds(p.object)).collect();
+    let mut lines = Vec::new();
+    let mut attached = Vec::new();
+    let mut gone: HashSet<u32> = HashSet::new();
+    for (i, track) in pieces.iter().enumerate() {
+        let [from, end] = track.anchors[..] else {
+            continue;
+        };
+        if track.net.is_none() || moved.contains(&track.object) || !can_follow(track.object) {
+            continue;
+        }
+        let is_held = |at: At| {
+            let point = Outline::line(vec![at], 0.0);
+            holders.iter().any(|m| {
+                let is_same = m.net == track.net && m.layers & track.layers != 0;
+                is_same && m.outline.distance(&point, 0.01) <= 0.0
+            })
+        };
+        let (was, stays) = match (is_held(from), is_held(end)) {
+            (true, true) => {
+                gone.insert(i as u32);
+                lines.push((i, vec![track.object], vec![to(from), to(end)]));
+                continue;
+            }
+            (true, false) => (from, end),
+            (false, true) => (end, from),
+            (false, false) => continue,
+        };
+        gone.insert(i as u32);
+        attached.push(Attached {
+            piece: i as u32,
+            was,
+            stays,
+        });
+    }
+    let is_gone = |p: &&Copper| moved.contains(&p.object);
+    let all = pieces.iter().enumerate();
+    gone.extend(all.filter(|(_, p)| is_gone(p)).map(|(i, _)| i as u32));
+
+    // What moves is in the way at its new place, on its own layers.
+    let mut new: Vec<(u32, Pusher)> = movers
+        .iter()
+        .map(|m| (m.layers, at_new_place(m, to)))
+        .collect();
+    for (i, _, points) in &lines {
+        let width = 2.0 * pieces[*i].outline.radius;
+        let pusher = Pusher::new(pieces[*i].object, pieces[*i].net, points, width);
+        new.push((pieces[*i].layers, pusher));
+    }
+    let distances = Distances::new(check, Subject::default());
+    let obstacles = |track: &Copper, gone: &HashSet<u32>, new: &[(u32, Pusher)]| Obstacles {
+        layout,
+        distances: &distances,
+        who: track.object,
+        net: track.net,
+        partner: None,
+        layer: track.layers,
+        width: 2.0 * track.outline.radius,
+        reach: check.largest_clearance(),
+        only_fixed: false,
+        gone: gone.clone(),
+        pushers: new
+            .iter()
+            .filter(|(layers, _)| layers & track.layers != 0)
+            .map(|(_, pusher)| pusher.clone())
+            .collect(),
+        patience: PATIENCE,
+    };
+    let is_free = |obstacles: &Obstacles, points: &[At]| {
+        points.windows(2).all(|s| !obstacles.is_blocked(s[0], s[1]))
+    };
+    // Those that just bend come first, so that the others go around them, too.
+    let mut blocked = Vec::new();
+    for one in attached {
+        let track = &pieces[one.piece as usize];
+        let points = bent(one.stays, one.was, to(one.was));
+        if is_free(&obstacles(track, &gone, &new), &points) {
+            let width = 2.0 * track.outline.radius;
+            let pusher = Pusher::new(track.object, track.net, &points, width);
+            new.push((track.layers, pusher));
+            lines.push((one.piece as usize, vec![track.object], points));
+        } else {
+            blocked.push((one, points));
+        }
+    }
+    let mut searches = 0;
+    for (one, simple) in blocked {
+        let track = &pieces[one.piece as usize];
+        let obstacles = obstacles(track, &gone, &new);
+        let goes = to(one.was);
+        let mut found = (vec![one.piece], simple);
+        for (replaced, start) in starts(layout, &one, &gone) {
+            if searches == SEARCHES {
+                break;
+            }
+            // Nothing leads out of a place that is too close to something itself.
+            if obstacles.is_blocked(start, start) {
+                continue;
+            }
+            searches += 1;
+            let direct = obstacles.simple(start, goes, false);
+            let way = direct.map(straighten).or_else(|| {
+                let (points, reached) = search(&obstacles, start, goes);
+                reached.then(|| tighten(&obstacles, points))
+            });
+            if let Some(way) = way {
+                found = (replaced, way);
+                break;
+            }
+        }
+        let (replaced, points) = found;
+        let width = 2.0 * track.outline.radius;
+        let pusher = Pusher::new(track.object, track.net, &points, width);
+        new.push((track.layers, pusher));
+        gone.extend(&replaced);
+        let objects = replaced.iter().map(|p| pieces[*p as usize].object);
+        lines.push((one.piece as usize, objects.collect(), points));
+    }
+    lines.sort_by_key(|(i, ..)| *i);
+    let lines = lines.into_iter();
+    lines
+        .map(|(_, objects, points)| Pushed { objects, points })
+        .collect()
+}
+
+/// Where a way around may start: at the other end of the track, and then further along the tracks that
+/// go on from there, with the tracks that it would replace.
+fn starts(layout: &Layout, one: &Attached, gone: &HashSet<u32>) -> Vec<(Vec<u32>, At)> {
+    let mut found = vec![(vec![one.piece], one.stays)];
+    if layout.roles[one.piece as usize] != Role::Free {
+        return found;
+    }
+    let (mut chain, mut points) = layout.chain(one.piece);
+    if gap(points[0], one.was) >= SAME {
+        chain.reverse();
+        points.reverse();
+    }
+    // The track is at the end of its line, because nothing goes on from what it is attached to.
+    if chain[0] != one.piece || gap(points[0], one.was) >= SAME {
+        return found;
+    }
+    for n in 1..chain.len().min(REACH) {
+        // Those that move themselves have been dealt with.
+        if gone.contains(&chain[n]) {
+            break;
+        }
+        found.push((chain[..=n].to_vec(), points[n + 1]));
+    }
+    found
+}
+
+/// Something that moved, for keeping away from it.
+fn at_new_place(piece: &Copper, to: &dyn Fn(At) -> At) -> Pusher {
+    let width = 2.0 * piece.outline.radius;
+    let points: Vec<At> = piece.outline.points.iter().map(|p| to(*p)).collect();
+    let mut pusher = Pusher::new(piece.object, piece.net, &points, width);
+    if let [.., last] = points[..]
+        && (piece.outline.filled || points.len() == 1)
+    {
+        pusher.sides.push((last, points[0], width));
+    }
+    pusher
 }
 
 /// The copper of one net, old and new, and what touches what. Poured copper is part of it.

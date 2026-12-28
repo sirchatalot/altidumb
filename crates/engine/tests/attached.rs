@@ -3,7 +3,9 @@
 mod common;
 
 use common::{check_lists, objects, streams};
-use engine::copper::gap;
+use std::time::{Duration, Instant};
+
+use engine::copper::{Copper, Outline, gap};
 use engine::{Clipboard, Conflicts, Edit, Motion, Page, Request};
 
 fn boards() -> Vec<std::path::PathBuf> {
@@ -52,7 +54,14 @@ fn tracks_follow_what_they_are_attached_to() {
                     side: false,
                 };
                 let preview = editor.preview(0, &edit, &none).unwrap();
-                assert_eq!(preview.hidden.len(), lines.len(), "{name}");
+                let mut hidden = preview.hidden.clone();
+                let mut replaced: Vec<u32> = lines.iter().flat_map(|l| l.objects.clone()).collect();
+                hidden.sort_unstable();
+                replaced.sort_unstable();
+                assert_eq!(hidden, replaced, "{name}");
+                let count = replaced.len();
+                replaced.dedup();
+                assert_eq!(count, replaced.len(), "{name}: a track was replaced twice");
                 editor.apply(0, &edit, &none).unwrap();
                 let after = editor.pages()[0].clone();
                 tried += 1;
@@ -72,6 +81,104 @@ fn tracks_follow_what_they_are_attached_to() {
     }
     println!("{followed} tracks followed {tried} objects");
     assert!(tried > 40 && followed > 100);
+}
+
+/// How close the lines that replace tracks come to copper of other nets, which is where the move leaves it.
+/// Looks at all of it, without what the engine uses to be quick.
+fn too_close(page: &Page, moved: &[u32], lines: &[engine::Pushed], by: [f64; 2]) -> [usize; 2] {
+    let is_poured = |c: &Copper| page.objects[c.object as usize].kind.contains("Region");
+    let replaced: Vec<u32> = lines.iter().flat_map(|l| l.objects.clone()).collect();
+    let mut all: Vec<Copper> = Vec::new();
+    let pieces = page.copper();
+    for piece in pieces
+        .iter()
+        .filter(|c| !is_poured(c) && !replaced.contains(&c.object))
+    {
+        let mut piece = piece.clone();
+        if moved.contains(&piece.object) {
+            let shift = |p: &mut [f64; 2]| *p = [p[0] + by[0], p[1] + by[1]];
+            piece.outline.points.iter_mut().for_each(shift);
+            piece = Copper::new(
+                piece.object,
+                piece.net,
+                piece.layers,
+                piece.outline,
+                Vec::new(),
+            );
+        }
+        all.push(piece);
+    }
+    let old = |object: u32| pieces.iter().find(|p| p.object == object).unwrap();
+    let mut new = Vec::new();
+    for line in lines {
+        let like = old(line.objects[0]);
+        for side in line.points.windows(2) {
+            let outline = Outline::line(side.to_vec(), 2.0 * like.outline.radius);
+            new.push(Copper::new(
+                like.object,
+                like.net,
+                like.layers,
+                outline,
+                Vec::new(),
+            ));
+        }
+    }
+    // Every board here asks for more than this.
+    const LEAST: f64 = 3.9;
+    let hits = |own: &&Copper| {
+        let others = all.iter().chain(&new).filter(|o| o.net != own.net);
+        others
+            .filter_map(|o| own.distance(o, LEAST))
+            .any(|d| d < LEAST)
+    };
+    // Nothing helps a track that has to end in such a place.
+    let is_doomed = |line: &&engine::Pushed| {
+        let like = old(line.objects[0]);
+        let ends = [line.points[0], line.points[line.points.len() - 1]];
+        ends.iter().any(|end| {
+            let outline = Outline::line(vec![*end, *end], 2.0 * like.outline.radius);
+            let place = Copper::new(like.object, like.net, like.layers, outline, Vec::new());
+            hits(&&place)
+        })
+    };
+    let mut wrong: Vec<u32> = new.iter().filter(hits).map(|c| c.object).collect();
+    wrong.dedup();
+    let doomed = lines.iter().filter(is_doomed).map(|l| l.objects[0]);
+    let doomed: Vec<u32> = doomed.collect();
+    let avoidable = wrong.iter().filter(|o| !doomed.contains(o)).count();
+    [avoidable, wrong.len() - avoidable]
+}
+
+#[test]
+fn tracks_that_follow_go_around_what_is_in_the_way() {
+    let (mut lines_in_all, mut wrong, mut doomed, mut longer) = (0, 0, 0, 0);
+    let (mut slowest, mut time, mut tried) = (Duration::ZERO, Duration::ZERO, 0);
+    for path in boards() {
+        let (_, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        for (kind, step) in [("Via", 8), ("Component", 8)] {
+            let all = objects(&page, kind);
+            for (i, &object) in all.iter().enumerate().step_by((all.len() / step).max(1)) {
+                let by = [[31.0, 0.0], [-20.0, 25.0], [0.0, -40.0]][i % 3];
+                let mut moved = editor.followers(&[object]);
+                moved.sort_unstable();
+                let start = Instant::now();
+                let lines = page.follow(&moved, &|at| [at[0] + by[0], at[1] + by[1]]);
+                let took = start.elapsed();
+                (slowest, time, tried) = (slowest.max(took), time + took, tried + 1);
+                lines_in_all += lines.len();
+                longer += lines.iter().filter(|l| l.objects.len() > 1).count();
+                let [avoidable, others] = too_close(&page, &moved, &lines, by);
+                (wrong, doomed) = (wrong + avoidable, doomed + others);
+            }
+        }
+    }
+    println!(
+        "{wrong} of {lines_in_all} lines too close, and {doomed} that have to be, {longer} replace several tracks, {:?} on average, {slowest:?} at most",
+        time / tried
+    );
+    // It was 51 when tracks only bent.
+    assert!(lines_in_all > 800 && longer > 0 && wrong < 25, "{wrong}");
 }
 
 /// Taking a component by one of its pads moves all of it, so everything has to follow all the same.

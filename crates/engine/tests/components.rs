@@ -241,7 +241,7 @@ fn paste_special_does_what_is_chosen() {
     // The layer is for what is in no component.
     let side = |page: &Page, c| row(&page.properties(c), "Layer");
     assert_eq!(side(&after, new), side(&page, component));
-    assert_eq!(members, [label.clone()]);
+    assert_eq!(members, std::slice::from_ref(&label));
     let how = PasteOptions {
         join_classes: true,
         ..PasteOptions::default()
