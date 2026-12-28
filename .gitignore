@@ -1,10 +1,10 @@
 target/
-node_modules/
+node_modules
 dist/
 .DS_Store
 
 # Third-party sample projects fetched for testing, not ours to redistribute
-/corpus/
+/corpus
 /testdata
 /src-tauri/gen/
 

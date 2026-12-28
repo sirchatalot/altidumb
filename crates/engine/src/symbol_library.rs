@@ -309,6 +309,7 @@ impl Format for Symbols {
             | Edit::Route { .. }
             | Edit::Drag { .. }
             | Edit::Rules { .. }
+            | Edit::BoardShape { .. }
             | Edit::Repour { .. } => {
                 return Err(Fault::ReadOnly);
             }

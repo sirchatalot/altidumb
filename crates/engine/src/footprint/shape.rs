@@ -102,11 +102,11 @@ impl Shape {
         put(self.main_mut(), at, bytes);
     }
 
-    fn int(&self, at: usize) -> i32 {
+    pub(crate) fn int(&self, at: usize) -> i32 {
         int(self.main(), at)
     }
 
-    fn double(&self, at: usize) -> f64 {
+    pub(crate) fn double(&self, at: usize) -> f64 {
         let bytes = self.main().get(at..at + 8);
         bytes.map_or(0.0, |b| {
             f64::from_le_bytes(b.try_into().unwrap_or_default())

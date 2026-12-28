@@ -47,6 +47,8 @@ pub enum Fault {
     NoSymbol,
     #[error("this track is held in place, or there is no room for it")]
     Held,
+    #[error("a board's shape needs tracks and arcs that meet end to end, all the way around")]
+    Shape,
     #[error("there is nothing like that here")]
     Missing,
 }
@@ -81,6 +83,14 @@ pub enum Edit {
     /// Makes a board's design rules what they are here. Those that aren't are removed.
     Rules {
         rules: Vec<crate::DesignRule>,
+    },
+    /// Gives a board another shape: that of tracks and arcs that go around, or one with corners at
+    /// some points.
+    BoardShape {
+        #[serde(default)]
+        objects: Vec<u32>,
+        #[serde(default)]
+        points: Vec<[f64; 2]>,
     },
     /// Gives parts on a sheet other designators.
     Annotate {
@@ -159,6 +169,7 @@ impl Edit {
             Self::Repour { .. } => "Repour Polygons",
             Self::Drag { .. } => "Drag Track",
             Self::Rules { .. } => "Change Rules",
+            Self::BoardShape { .. } => "Board Shape",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Reshape { .. } => "Reshape",

@@ -162,6 +162,13 @@ impl BoardFile {
                 let things = self.moved(board, &lines, trial)?;
                 board.add(things)?
             }
+            Edit::BoardShape { points, .. } => {
+                match &ids[..] {
+                    [] => board.set_shape(points)?,
+                    ids => board.set_shape_from(ids)?,
+                }
+                ids
+            }
             Edit::Rules { rules } => {
                 board.set_rules(rules)?;
                 Vec::new()

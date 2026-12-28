@@ -180,7 +180,8 @@ pub(crate) fn objects_of(edit: &Edit) -> &[u32] {
         }
         Edit::Repour {
             objects: Some(objects),
-        } => objects,
+        }
+        | Edit::BoardShape { objects, .. } => objects,
         Edit::Reshape { object, .. }
         | Edit::AddParameter {
             object: Some(object),

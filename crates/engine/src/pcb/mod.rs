@@ -11,6 +11,7 @@ mod outline;
 mod place;
 mod polygon;
 mod rule;
+mod shape;
 mod source;
 mod sync;
 
