@@ -177,6 +177,10 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    fn polygon_of(&self, _: u32) -> Option<usize> {
+        None
+    }
+
     /// The parts of the internal planes of a board.
     fn planes(&self, _: &Page) -> Vec<crate::PlanePart> {
         Vec::new()
@@ -500,6 +504,11 @@ impl Page {
         self.content.net_lengths(self)
     }
 
+    /// The position of the polygon that an object is, or is the copper of.
+    pub fn polygon_of(&self, object: u32) -> Option<usize> {
+        self.content.polygon_of(object)
+    }
+
     /// The parts of the internal planes of a board. A plane that isn't split is one part.
     pub fn planes(&self) -> Vec<crate::PlanePart> {
         self.content.planes(self)
@@ -554,15 +563,25 @@ impl Page {
     }
 
     /// Objects at a point (relative to the scene's origin), in the order repeated clicks go
-    /// through them. `visible` says which layers to look at.
-    pub fn hit(&self, at: [f32; 2], reach: f32, visible: impl Fn(usize) -> bool) -> Vec<u32> {
+    /// through them.
+    ///
+    /// `place` says how far up a layer of the scene is drawn, or `None` if it isn't shown.
+    pub fn hit(
+        &self,
+        at: [f32; 2],
+        reach: f32,
+        place: impl Fn(usize) -> Option<usize>,
+    ) -> Vec<u32> {
+        let visible = |layer: usize| place(layer).is_some();
         let mut found: Vec<u32> = Vec::new();
         let mut add = |object: u32| {
             if !found.contains(&object) {
                 found.push(object);
             }
         };
-        let hits = self.scene.hit(at, reach, &visible);
+        let mut hits = self.scene.hit(at, reach, visible);
+        // What is drawn in front comes first. That is the current layer, not the one on top.
+        hits.sort_by_key(|hit| std::cmp::Reverse(place(hit.layer)));
         for hit in &hits {
             // Clicking the drawing of a component means the component. Pads and texts are
             // useful on their own, so they come before it.
@@ -584,7 +603,7 @@ impl Page {
             let [left, bottom, right, top] = z.bounds;
             (left..=right).contains(&at[0])
                 && (bottom..=top).contains(&at[1])
-                && z.layer.is_none_or(&visible)
+                && z.layer.is_none_or(visible)
         };
         let mut zones: Vec<_> = self.zones.iter().filter(inside).collect();
         let area = |z: &Zone| (z.bounds[2] - z.bounds[0]) * (z.bounds[3] - z.bounds[1]);

@@ -117,6 +117,8 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcb", "AA"), "align.dialog");
   assert.equal(follow("pcb", "AD"), "align.distributeHorizontally");
   assert.equal(follow("pcb", "TGA"), "polygons.repourAll");
+  assert.equal(follow("pcb", "TGM"), "polygons.manager");
+  assert.equal(follow("pcb", "TGV"), "polygons.repourViolating");
   assert.equal(follow("pcb", "DR"), "design.rules");
   assert.equal(follow("pcb", "FTX"), "output.gerbers");
   assert.equal(follow("pcb", "DSD"), "board.shapeFromSelection");

@@ -207,6 +207,11 @@ export type Edit =
   | { type: "pairs"; pairs: Pair[] }
   | { type: "routePair"; request: PairRequest }
   | { type: "tune"; request: TuneRequest }
+  | { type: "polygons"; polygons: PolygonEntry[] }
+  | { type: "planeNet"; layer: number; at: Point; net: string | null }
+  /** Puts a corner into the side of a polygon that a handle is on. */
+  | { type: "splitSide"; object: number; handle: number; to: Point }
+  | { type: "removeCorner"; object: number; handle: number }
   /** Gives a board the shape of tracks and arcs, or one with corners at some points. */
   | { type: "boardShape"; objects: number[]; points: Point[] }
   | { type: "annotate"; designators: [number, string][] }
@@ -256,6 +261,35 @@ export interface StackLayer {
   loss: number | null;
   /** The net of an internal plane. */
   net: string | null;
+  /** How far a plane ends from the board's edge. */
+  pullback: number | null;
+}
+
+/** A polygon, as the list of them has it. */
+export interface PolygonEntry {
+  index: number;
+  name: string;
+  layer: number;
+  net: string | null;
+  /** Lower numbers are poured first. */
+  order: number;
+  shelved: boolean;
+  locked: boolean;
+  ignoreViolations: boolean;
+  modified: boolean;
+  /** In square mils. */
+  area: number;
+}
+
+/** An internal plane, or a part that lines split off. */
+export interface PlanePart {
+  layer: number;
+  net: string | null;
+  outline: Point[];
+  isSplit: boolean;
+  polygon: number | null;
+  /** Pads and vias that are connected to it. */
+  objects: number[];
 }
 
 /** The kinds of rule that are checked while the user works, and on demand. */
@@ -458,6 +492,8 @@ export interface Description {
   boxes: Rect[];
   /** The points a single object can be reshaped by. */
   handles: Point[];
+  /** How many of them, at the end, are the middles of sides, as polygons have them. */
+  sides: number;
 }
 
 export interface Found {
@@ -495,6 +531,12 @@ export const api = {
     invoke<PairRoute>("route_pair", { place, request }),
   /** Null if the object isn't a track that can have bends. */
   tune: (place: Place, request: TuneRequest) => invoke<Tuned | null>("tune", { place, request }),
+  /** All polygons, or only those that some objects are or belong to. */
+  polygons: (place: Place, objects: number[] | null = null) =>
+    invoke<PolygonEntry[]>("polygons", { place, objects }),
+  planes: (place: Place) => invoke<PlanePart[]>("planes", { place }),
+  planeAt: (place: Place, layer: number, at: Point) =>
+    invoke<PlanePart | null>("plane_at", { place, layer, at }),
   netLengths: (place: Place) => invoke<NetLength[]>("net_lengths", { place }),
   routeStart: (place: Place, at: Point) =>
     invoke<{ net: string | null; layers: number[] }>("route_start", { place, at }),

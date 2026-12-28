@@ -7,8 +7,11 @@ import {
   isSymmetric,
   keeps,
   moveLayer,
+  preset,
+  PRESETS,
   removeLayer,
   totalThickness,
+  weightOf,
 } from "../src/stack.ts";
 
 let id = 0;
@@ -21,6 +24,7 @@ const layer = (kind: StackLayer["kind"], name: string, thickness: number | null)
   constant: null,
   loss: null,
   net: null,
+  pullback: null,
 });
 
 const two = [
@@ -100,4 +104,30 @@ test("a symmetric stack changes on both sides, except for names", () => {
   assert.equal(changeLayer(four, at, { thickness: 0.7 }, false).filter((l) => l.thickness === 0.7).length, 1);
   const mask = changeLayer(four, 1, { thickness: 1 }, true);
   assert.deepEqual(mask.filter((l) => l.thickness === 1).map((l) => l.name), ["Top Solder", "Bottom Solder"]);
+});
+
+test("presets have the layers that their names say", () => {
+  for (const [name, half] of PRESETS) {
+    // From any stack, and twice gives the same.
+    const all = preset(preset(two, ["signal", "signal"]), half);
+    assert.ok(isSound(all) && isSymmetric(all), name);
+    const count = (kind: string) => all.filter((l) => l.kind === kind).length;
+    const said = [...name.matchAll(/(\d+) x (Signal|Plane)/g)];
+    for (const [, number, kind] of said) assert.equal(count(kind.toLowerCase()), Number(number), name);
+    const numbers = ["Two", "Four", "Six", "Eight", "Ten"];
+    const copper = count("signal") + count("plane");
+    assert.equal(numbers[copper / 2 - 1], name.split(" ")[0]);
+    assert.ok(all.every((l) => (l.kind === "plane") === (l.pullback !== null)));
+    assert.equal(new Set(all.map((l) => l.name)).size, all.length, name);
+  }
+});
+
+test("weights go with the usual thicknesses", () => {
+  assert.equal(weightOf(1.4), "1oz");
+  // 35 and 18 micrometers.
+  assert.equal(weightOf(35 / 25.4), "1oz");
+  assert.equal(weightOf(18 / 25.4), "1/2oz");
+  assert.equal(weightOf(2), null);
+  assert.equal(totalThickness(two, "copper"), 2.8);
+  assert.equal(totalThickness(two, "dielectric"), 12.6);
 });

@@ -135,7 +135,7 @@ export class Space {
   /** What to do when the user starts dragging objects. */
   onGrab: (objects: number[], at: Point, keepWires: boolean) => Promise<void> = async () => {};
   /** What to do when the user starts dragging one of the selected object's handles. */
-  onHandle: (object: number, handle: number) => Promise<void> = async () => {};
+  onHandle: (object: number, handle: number, control: boolean) => Promise<void> = async () => {};
 
   /** Changes when a tool stops, so that it knows not to ask for more. */
   private tool = 0;
@@ -289,9 +289,12 @@ export class Space {
       });
   }
 
-  /** Ids of the layers that can be clicked. */
+  /** Ids of the layers that can be clicked, from the one that is drawn first. */
   private clickable(): number[] {
-    return this.styles().map((s) => s.id);
+    // Labels are above everything, and lie on their pads, which can be under other copper.
+    const labels = new Set(this.layers.filter((l) => l.group === "labels").map((l) => l.id));
+    const ids = this.styles().map((s) => s.id);
+    return this.editor === "sch" ? ids : ids.filter((id) => !labels.has(id));
   }
 
   private drawOverlay(renderer: Renderer) {
@@ -319,10 +322,15 @@ export class Space {
       }
     }
     if (this.editable && !pick) {
-      for (const handle of this.selection.value?.handles ?? []) {
-        lines.handle(handle, 7 * pixel, this.editor === "sch" ? GREEN : WHITE);
+      const { handles = [], sides = 0 } = this.selection.value ?? {};
+      handles.forEach(([x, y], i) => {
+        const half = 3.5 * pixel;
+        // As in Altium, those of corners are filled, and those of sides are empty.
+        if (i < handles.length - sides) {
+          lines.handle([x, y], 2 * half, this.editor === "sch" ? GREEN : WHITE);
+        } else lines.box([x - half, y - half, x + half, y + half], pixel, WHITE);
         any = true;
-      }
+      });
     }
     const at = this.aimed(this.pointer.value);
     const color = this.editor === "sch" ? [0, 0, 200, 255] : YELLOW;
@@ -759,7 +767,8 @@ export class Space {
       const handle = this.pick || event.button !== 0 ? -1 : this.handleAt(this.pointer.value);
       if (handle >= 0) {
         down.moved = true;
-        this.follow(this.onHandle(this.selected[0], handle), true);
+        const control = event.ctrlKey || event.metaKey;
+        this.follow(this.onHandle(this.selected[0], handle, control), true);
       } else if (this.editable && !this.pick && event.button === 0 && !event.shiftKey) {
         down.found = this.hit(this.toScene(down.x, down.y));
       }

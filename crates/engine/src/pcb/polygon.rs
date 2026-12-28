@@ -33,7 +33,7 @@ pub struct PolygonEntry {
     pub locked: bool,
     /// Whether the rule check leaves it out while editing.
     pub ignore_violations: bool,
-    /// Whether its copper isn't that of its outline any more.
+    /// Whether its copper isn't that of its outline any more. In a change, it is poured again.
     #[serde(default)]
     pub modified: bool,
     /// The area of its outline, in square mils.
@@ -251,7 +251,7 @@ impl Board<'_> {
                 }
             }
             let is_moved = order != Some(entry.order);
-            if is_moved && !entry.shelved {
+            if (is_moved || entry.modified) && !entry.shelved {
                 stale.insert(entry.index);
             }
             let name = super::polygon_name(old.get("NAME").as_deref());

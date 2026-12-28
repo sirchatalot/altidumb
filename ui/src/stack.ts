@@ -49,6 +49,8 @@ function insert(stack: StackLayer[], at: number, kind: Added, above: boolean): S
     constant: null,
     loss: null,
     net: null,
+    // What Altium starts with isn't documented.
+    pullback: kind === "plane" ? 20 : null,
   };
   // The same as the presets of Altium have.
   const dielectric: StackLayer = {
@@ -60,6 +62,7 @@ function insert(stack: StackLayer[], at: number, kind: Added, above: boolean): S
     constant: 4.1,
     loss: 0.02,
     net: null,
+    pullback: null,
   };
   // Nothing goes outside of the top and bottom layers.
   const place = Math.min(Math.max(at, top), bottom);
@@ -151,7 +154,7 @@ export function changeLayer(
   change: Partial<StackLayer>,
   symmetric: boolean,
 ): StackLayer[] {
-  const { name: _, net: __, ...shared } = change;
+  const { name: _, net: __, pullback: ___, ...shared } = change;
   const [top, bottom] = ends(stack);
   // Masks are around the copper, in the same order.
   const other = mirrored(stack, at);
@@ -160,6 +163,47 @@ export function changeLayer(
   return isPair ? both.with(other, { ...both[other], ...shared }) : both;
 }
 
-export function totalThickness(stack: StackLayer[]): number {
-  return stack.reduce((sum, layer) => sum + (layer.thickness ?? 0), 0);
+/** All of the board, or only its copper or its dielectrics. */
+export function totalThickness(stack: StackLayer[], part?: "copper" | "dielectric"): number {
+  const counts = part === "copper" ? isCopper : part === "dielectric" ? isDielectric : () => true;
+  return stack.filter(counts).reduce((sum, layer) => sum + (layer.thickness ?? 0), 0);
+}
+
+/** Copper by its weight on a square foot, with how thick it is in mils. */
+export const WEIGHTS: [string, number][] = [
+  ["1/3oz", 0.47],
+  ["1/2oz", 0.7],
+  ["1oz", 1.4],
+  ["2oz", 2.8],
+  ["3oz", 4.2],
+  ["4oz", 5.6],
+];
+
+/** The weight that goes with a thickness, or null if it is none of the usual ones. */
+export function weightOf(thickness: number): string | null {
+  const own = WEIGHTS.find(([, mils]) => Math.abs(mils - thickness) < 0.03 * mils);
+  return own?.[0] ?? null;
+}
+
+/** Stacks to start from: the copper layers between the top one and the middle, from the top. */
+export const PRESETS: [string, Added[]][] = [
+  ["Two Layer", []],
+  ["Four Layer (2 x Signal, 2 x Plane)", ["plane"]],
+  ["Four Layer (4 x Signal)", ["signal"]],
+  ["Six Layer (4 x Signal, 2 x Plane)", ["plane", "signal"]],
+  ["Six Layer (6 x Signal)", ["signal", "signal"]],
+  ["Eight Layer (4 x Signal, 4 x Plane)", ["plane", "signal", "plane"]],
+  ["Ten Layer (6 x Signal, 4 x Plane)", ["plane", "signal", "signal", "plane"]],
+];
+
+/** Makes a stack like a preset. The outer layers, the masks and the innermost dielectric stay. */
+export function preset(stack: StackLayer[], half: Added[]): StackLayer[] {
+  const [top, bottom] = ends(stack);
+  const inner = stack.slice(top + 1, bottom);
+  const core = inner[Math.floor(inner.length / 2)];
+  const kept = isDielectric(core) ? core : inner.find(isDielectric)!;
+  let all = [...stack.slice(0, top + 1), kept, ...stack.slice(bottom)];
+  let at = top;
+  for (const kind of half) [all, at] = addLayer(all, at, kind, false, true);
+  return all;
 }

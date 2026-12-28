@@ -614,7 +614,6 @@ dialog th {
 
 /* Layer Stack Manager */
 
-dialog .buttons,
 .lengths header,
 .lengths li {
   display: grid;
@@ -630,10 +629,17 @@ dialog .buttons,
 .lengths .wrong {
   color: #ff8a80;
 }
+dialog .buttons,
 .list .buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+dialog .buttons select {
+  width: 100px;
+}
+.stack select {
+  min-width: 85px;
 }
 /* Always as high, so that the buttons above stay where they are. */
 .table.stack {

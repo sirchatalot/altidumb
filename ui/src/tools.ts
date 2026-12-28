@@ -31,6 +31,7 @@ import {
   type Corner,
   type Line,
 } from "./geometry";
+import { isPlane } from "./planes";
 import { Ghost } from "./renderer";
 import { MULTI_LAYER, type Space } from "./space";
 import { length, parseLength } from "./units";
@@ -367,7 +368,9 @@ export async function placeTracks(space: Space) {
         },
       });
       if (!at) break;
-      if (!from && space.kind === "board") await takeNet(space, "track", at);
+      // On an internal plane, lines are gaps and belong to no net.
+      if (isPlane(space, space.currentLayer)) fieldsOf(space, "track").delete("Net");
+      else if (!from && space.kind === "board") await takeNet(space, "track", at);
       for (const points of joined(path(at))) {
         if (distance(...points) === 0) continue;
         const placed = placing(space, "track", points);
@@ -1106,13 +1109,33 @@ async function live(
   return chosen;
 }
 
-/** Moves one of an object's handles with the pointer. */
-export async function reshape(space: Space, object: number, handle: number) {
-  const edit = (to: Point): Edit => ({ type: "reshape", object, handle, to });
+/**
+ * Moves one of an object's handles with the pointer. On a side of a polygon, Ctrl makes a corner there,
+ * and Delete takes away the corner that is held.
+ */
+export async function reshape(space: Space, object: number, handle: number, control = false) {
+  const { handles = [], sides = 0 } = space.selection.value ?? {};
+  const isSide = handle >= handles.length - sides;
+  const edit = (to: Point): Edit =>
+    isSide && control
+      ? { type: "splitSide", object, handle, to }
+      : { type: "reshape", object, handle, to };
   const start = space.snapped(space.pointer.value);
   if (!(await mayChange(space, [object]))) return;
-  const at = await live(space, "Reshape", start, edit, { hide: [object] });
-  if (at && (at[0] !== start[0] || at[1] !== start[1])) await change(space, () => edit(at));
+  let isGone = false;
+  const at = await live(space, "Reshape", start, edit, {
+    // The copper of a polygon stays until it is poured again.
+    hide: sides > 0 ? [] : [object],
+    keys: {
+      Delete: () => {
+        if (sides === 0 || isSide) return;
+        isGone = true;
+        space.cancelPick();
+      },
+    },
+  });
+  if (isGone) await change(space, () => ({ type: "removeCorner", object, handle }));
+  else if (at && (at[0] !== start[0] || at[1] !== start[1])) await change(space, () => edit(at));
 }
 
 /** Edit, Move, Move: takes one object after another. */

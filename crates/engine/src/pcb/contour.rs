@@ -24,6 +24,9 @@ pub struct Contour {
     pub corners: Vec<Corner>,
 }
 
+/// Sides shorter than this are corners that are there twice, in mils.
+const SHORT: f64 = 0.01;
+
 const FIELDS: [&str; 8] = ["KIND", "VX", "VY", "CX", "CY", "SA", "EA", "R"];
 
 fn away(a: At, b: At) -> f64 {
@@ -194,18 +197,35 @@ impl Contour {
         let across = [-along[1] / length, along[0] / length];
         let by = (to[0] - from[0]) * across[0] + (to[1] - from[1]) * across[1];
         let moved = |p: At| [p[0] + across[0] * by, p[1] + across[1] * by];
-        let before = self.corners[(first + count - 1) % count];
-        let after = self.corners[(second + 1) % count];
-        // Beside an arc, or a side that goes on straight, the corner moves along.
-        let slide = |corner: At, other: At, is_straight: bool| {
-            let direction = [other[0] - corner[0], other[1] - corner[1]];
-            is_straight
-                .then(|| crossing(moved(corner), along, corner, direction))
-                .flatten()
-                .unwrap_or_else(|| moved(corner))
-        };
-        self.corners[first].at = slide(a.at, before.at, before.sweep == 0.0);
-        self.corners[second].at = slide(b.at, after.at, b.sweep == 0.0);
+        // Each end slides along the next straight side. What is between goes along as it is: rounded
+        // corners, and the second one where a corner is there twice.
+        let corners = self.corners.clone();
+        let place = |n: usize| corners[n % count];
+        for (own, step) in [(first, count - 1), (second, 1)] {
+            let mut group = vec![own];
+            let mut last = own;
+            let direction = loop {
+                let next = last + step;
+                let side = if step == 1 { last } else { next };
+                let (from, to) = (place(last).at, place(next).at);
+                if place(side).sweep == 0.0 && away(from, to) > SHORT {
+                    break Some([to[0] - from[0], to[1] - from[1]]);
+                }
+                if group.len() + 2 >= count {
+                    break None;
+                }
+                group.push(next);
+                last = next;
+            };
+            let from = place(last).at;
+            let slid = direction.and_then(|d| crossing(moved(from), along, from, d));
+            let slid = slid.unwrap_or_else(|| moved(from));
+            for n in group {
+                let at = place(n).at;
+                let new = [at[0] + slid[0] - from[0], at[1] + slid[1] - from[1]];
+                self.corners[n % count].at = new;
+            }
+        }
         Ok(())
     }
 
@@ -278,6 +298,37 @@ mod tests {
     }
 
     #[test]
+    fn rounded_corners_go_along_with_a_side() {
+        // A rectangle of 100 by 60 with round corners of 10.
+        let mut shape = contour(&[
+            (10.0, 0.0, 0.0),
+            (90.0, 0.0, 90.0),
+            (100.0, 10.0, 0.0),
+            (100.0, 50.0, 90.0),
+            (90.0, 60.0, 0.0),
+            (10.0, 60.0, 90.0),
+            (0.0, 50.0, 0.0),
+            (0.0, 10.0, 90.0),
+        ]);
+        // Its right side.
+        shape.reshape(8 + 2, [130.0, 20.0]).unwrap();
+        let corners: Vec<_> = shape.corners.iter().map(|c| c.at).collect();
+        let expected = [
+            [10.0, 0.0],
+            [120.0, 0.0],
+            [130.0, 10.0],
+            [130.0, 50.0],
+            [120.0, 60.0],
+            [10.0, 60.0],
+            [0.0, 50.0],
+            [0.0, 10.0],
+        ];
+        for (own, wanted) in corners.iter().zip(expected) {
+            assert!(away(*own, wanted) < 1e-9, "{corners:?}");
+        }
+    }
+
+    #[test]
     fn a_corner_that_is_there_twice_does_no_harm() {
         let mut shape = contour(&[
             (0.0, 0.0, 0.0),
@@ -286,7 +337,9 @@ mod tests {
             (100.0, 50.0, 0.0),
         ]);
         shape.reshape(4 + 1, [50.0, 10.0]).unwrap();
-        assert_eq!(shape.corners[1].at, [0.0, 10.0]);
+        // Both slide along the slanted side.
+        assert_eq!(shape.corners[0].at, [20.0, 10.0]);
+        assert_eq!(shape.corners[1].at, [20.0, 10.0]);
         assert_eq!(shape.corners[2].at, [100.0, 10.0]);
     }
 

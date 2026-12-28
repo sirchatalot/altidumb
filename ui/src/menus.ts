@@ -372,6 +372,18 @@ const toolsSheet = menu(
   item("&Preferences..."),
 );
 
+const polygonActions: Entry[] = [
+  item("&Shelve All Polygons", "polygons.shelveAll"),
+  item("R&estore All Shelved Polygons", "polygons.restoreAll"),
+  "-",
+  item("&Repour Selected", "polygons.repour"),
+  item("Repour &All", "polygons.repourAll"),
+  item("Repour &Violating Polygons", "polygons.repourViolating"),
+  item("Repour M&odified", "polygons.repourModified"),
+  "-",
+  item("Polygon &Manager...", "polygons.manager"),
+];
+
 const toolsBoard = menu(
   "&Tools",
   item("&Design Rule Check...", "tools.ruleCheck"),
@@ -380,9 +392,7 @@ const toolsBoard = menu(
   "-",
   menu(
     "Poly&gon Pours",
-    item("Polygon &Manager..."),
-    item("&Repour Selected", "polygons.repour"),
-    item("Repour &All", "polygons.repourAll"),
+    ...polygonActions,
   ),
   menu("C&omponent Placement"),
   "-",
@@ -567,6 +577,9 @@ export const contextMenu = (editor: "sch" | "pcb"): Entry[] => [
   item("&Paste", "edit.paste"),
   item("&Delete", "edit.clear"),
   "-",
+  ...(editor === "pcb"
+    ? [menu("Pol&ygon Actions", item("S&helve Selected", "polygons.shelve"), ...polygonActions)]
+    : []),
   item("P&roperties...", "panel.properties"),
 ];
 

@@ -173,6 +173,20 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
 - Without `IGNOREPADTOPADCLEARANCEINFOOTPRINT`, as in older files, pads of one component don't
   violate clearances with each other.
 
+### Internal planes
+
+No sample has any. What follows is from documentation and names, and nobody has compared it with a file
+that Altium wrote:
+
+- Copper is everything up to `PULLBACKDISTANCE` from the edge. What is drawn on the layer (39 to 54) is
+  a gap. Holes get room by the rules `PlaneClearance` and `PlaneConnect`, both measured from the hole.
+- `PLANE1NETNAME` in `Board6` is the net of a plane.
+- A part that lines split off has a record in `Polygons6` with `POLYGONTYPE=Split Plane`,
+  `LAYER=PLANE1`, its outline and its net. We write one when a part gets a net of its own, and find parts
+  by how much they overlap. These records must never be poured.
+- In `V9_STACKCUSTOMDATA`, a plane has the type `f59fab94-c5ed-467d-94cd-f60a323c5d5b` and a property
+  `PullbackDistance`, going by the notes in [altium_js](https://github.com/gsuberland/altium_js) (MIT).
+
 ### Polygons
 
 A record in `Polygons6` has the settings and the outline (`KIND0`, `VX0`, `VY0`, and for arcs `CX0`,
@@ -185,6 +199,12 @@ A record in `Polygons6` has the settings and the outline (`KIND0`, `VX0`, `VY0`,
 | `POUROVERSTYLE` | 0 nothing, 1 everything of the net, 2 only polygons of the net. `POUROVER` is true for 1 |
 | `AREATHRESHOLD` | Smallest island, in square units: divide by 1e8 for square mils |
 | `NECKWIDTHTHRESHOLD`, `ARCRESOLUTION` | Narrowest copper, and how exact curves are |
+
+`SHELVED=TRUE` puts a polygon away. We take its copper out then. What `RESTORELAYER` and `RESTORENET` are
+for isn't known, so they stay as they are. `HATCHSTYLE` is `Solid` in all samples. The other names,
+`90Degree`, `45Degree`, `Horizontal`, `Vertical` and `None`, are from the vendored decoder. A hatched
+polygon has tracks that name it, as wide as `TRACKWIDTH` and `GRIDSIZE` apart. Its edge is the middle of
+the outer tracks, as the documentation says.
 
 How Altium pours, worked out by comparing with its results (98.4% to 100% the same area):
 

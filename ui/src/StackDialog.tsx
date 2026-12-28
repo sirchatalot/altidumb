@@ -11,8 +11,12 @@ import {
   isSymmetric,
   keeps,
   moveLayer,
+  preset,
+  PRESETS,
   removeLayer,
   totalThickness,
+  weightOf,
+  WEIGHTS,
 } from "./stack";
 import { length, parseLength } from "./units";
 
@@ -104,6 +108,19 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
         }, why)}
         {button("Move Up", () => move(-1), moveLayer(stack, chosen, -1)[1] === chosen)}
         {button("Move Down", () => move(1), moveLayer(stack, chosen, 1)[1] === chosen)}
+        <select
+          aria-label="Presets"
+          value=""
+          onChange={(event) => {
+            const wanted = PRESETS.find(([name]) => name === event.target.value);
+            if (wanted) setStack(preset(stack, wanted[1]));
+          }}
+        >
+          <option value="">Presets</option>
+          {PRESETS.map(([name]) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
       </div>
       <div className="table stack">
         <table>
@@ -113,10 +130,12 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
               <th>Name</th>
               <th>Material</th>
               <th>Type</th>
+              <th>Weight</th>
               <th>Thickness</th>
               <th>Dk</th>
               <th>Df</th>
               <th>Net</th>
+              <th title="How far a plane ends from the board's edge">Pullback</th>
             </tr>
           </thead>
           <tbody>
@@ -171,6 +190,23 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                     )}
                   </td>
                   <td>
+                    {isCopper && layer.thickness !== null && (
+                      <select
+                        aria-label="Weight"
+                        value={weightOf(layer.thickness) ?? ""}
+                        onChange={(event) => {
+                          const own = WEIGHTS.find(([name]) => name === event.target.value);
+                          if (own) set(at, { thickness: own[1] });
+                        }}
+                      >
+                        <option value="" disabled />
+                        {WEIGHTS.map(([name]) => (
+                          <option key={name}>{name}</option>
+                        ))}
+                      </select>
+                    )}
+                  </td>
+                  <td>
                     {layer.thickness !== null && (
                       <Cell
                         label="Thickness"
@@ -216,6 +252,20 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                       </select>
                     )}
                   </td>
+                  <td>
+                    {layer.kind === "plane" && (
+                      <Cell
+                        label="Pullback"
+                        value={length(layer.pullback ?? 20, units)}
+                        read={(text) => {
+                          const mils = parseLength(text, units);
+                          if (mils === null || mils < 0) return false;
+                          set(at, { pullback: Math.round(mils * 1e4) / 1e4 });
+                          return true;
+                        }}
+                      />
+                    )}
+                  </td>
                 </tr>
               );
             })}
@@ -232,7 +282,9 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
         Stack Symmetry
       </label>
       <p>
-        {copper} copper layers, total thickness {length(totalThickness(stack), units)}
+        {copper} copper layers. Total thickness {length(totalThickness(stack), units)}, of which{" "}
+        {length(totalThickness(stack, "copper"), units)} is conductive and{" "}
+        {length(totalThickness(stack, "dielectric"), units)} dielectric.
       </p>
       {error && <p className="error">{error}</p>}
     </Dialog>

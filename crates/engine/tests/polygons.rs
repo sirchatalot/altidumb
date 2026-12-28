@@ -401,3 +401,109 @@ fn hatched_polygons_keep_the_rules() {
     }
     assert!(lines > 10_000, "{lines}");
 }
+
+#[test]
+fn a_click_takes_what_is_drawn_in_front() {
+    let mut editor = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let place = |kind, points: &[At], layer| Edit::Place {
+        item: engine::NewItem {
+            kind,
+            points: points.to_vec(),
+            motions: Vec::new(),
+            fields: vec![("Layer".to_owned(), Value::Choice(layer))],
+        },
+    };
+    let square = [[0.0, 0.0], [1000.0, 0.0], [1000.0, 1000.0], [0.0, 1000.0]];
+    let (polygon, track) = (engine::ItemKind::PolygonPour, engine::ItemKind::Track);
+    apply(&mut editor, &place(polygon, &square, 32));
+    apply(
+        &mut editor,
+        &place(track, &[[100.0, 500.0], [900.0, 500.0]], 1),
+    );
+    let page = editor.pages()[0].clone();
+    let first = |shown: &[i32]| {
+        let order = |i: usize| shown.iter().position(|id| *id == page.layers[i].id);
+        let found = page.hit([500.0, 500.0], 1.0, order);
+        page.objects[found[0] as usize].kind
+    };
+    // The current layer comes last in the drawing order.
+    assert_eq!(first(&[32, 1]), "Track");
+    assert_eq!(first(&[1, 32]), "Region");
+    assert_eq!(first(&[1]), "Track");
+}
+
+/// The outlines of samples have rounded corners, corners that are there twice, and both together.
+#[test]
+fn moving_a_side_changes_nothing_else() {
+    let mut count = 0;
+    for path in boards() {
+        let (_, mut editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        let Some((polygon, object)) = largest(&page) else {
+            continue;
+        };
+        let handles = editor.handles(0, object);
+        let corners = handles.len() / 2;
+        // Its longest side that is level or upright, with sides at right angles behind its corners.
+        let ends = |n: usize| (handles[n], handles[(n + 1) % corners]);
+        let is_straight = |n: usize| {
+            let (a, b) = ends(n);
+            let is_middle = gap(
+                handles[corners + n],
+                [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
+            );
+            is_middle < 1e-6 && ((a[0] - b[0]).abs() < 0.001 || (a[1] - b[1]).abs() < 0.001)
+        };
+        let straight = (0..corners).filter(|n| is_straight(*n));
+        let size = |n: usize| gap(ends(n).0, ends(n).1);
+        let Some(side) = straight.max_by(|a, b| size(*a).total_cmp(&size(*b))) else {
+            continue;
+        };
+        // 20 mil toward the middle of the polygon.
+        let (a, b) = ends(side);
+        let across = if (a[0] - b[0]).abs() < 0.001 { 0 } else { 1 };
+        let all = || handles[..corners].iter().map(|p| p[across]);
+        let (low, high) = (
+            all().fold(f64::MAX, f64::min),
+            all().fold(f64::MIN, f64::max),
+        );
+        if a[across] != low && a[across] != high || high - low < 200.0 {
+            continue;
+        }
+        let mut to = handles[corners + side];
+        to[across] += if a[across] == low { 20.0 } else { -20.0 };
+        let edit = Edit::Reshape {
+            object,
+            handle: corners + side,
+            to,
+        };
+        let selected = apply(&mut editor, &edit);
+        let new = editor.handles(0, selected[0]);
+        assert_eq!(new.len(), handles.len());
+        // Only what is near that side moved.
+        let mut slanted = false;
+        for (old, new) in handles[..corners].iter().zip(&new) {
+            let moved = [new[0] - old[0], new[1] - old[1]];
+            // Beside a slanted side, corners slide along it.
+            let along = moved[1 - across].abs();
+            let is_slanted = (along - 20.0).abs() < 0.001;
+            assert!(
+                along < 0.001 || is_slanted,
+                "{} {old:?} {new:?}",
+                path.display()
+            );
+            slanted |= is_slanted;
+            let by = moved[across].abs();
+            assert!(
+                by < 0.001 || (by - 20.0).abs() < 0.001,
+                "{} {by}",
+                path.display()
+            );
+        }
+        let after = editor.pages()[0].polygons();
+        let after = after.iter().find(|p| p.index == polygon.index).unwrap();
+        assert!(after.area < polygon.area - 20.0 * (size(side) - 20.0));
+        count += usize::from(!slanted);
+    }
+    assert!(count >= 8, "{count}");
+}

@@ -7,9 +7,9 @@ use engine::copper::Outline;
 use engine::{
     Annotation, BomLine, Change, Checks, Clipboard, Condition, DesignRule, Document, Edit, Editor,
     FootprintLibraries, Group, Kind, LayerInfo, NetLength, Netlist, Outcome, OutputKind, Page,
-    Pair, PairRequest, PairRoute, Preview, Project, Request, Route, RuleKind, RuleSet, Section,
-    Sizes, StackLayer, TuneRequest, Tuned, Violation, check, compile, counterpart, rule_kinds,
-    wanted,
+    Pair, PairRequest, PairRoute, PlanePart, PolygonEntry, Preview, Project, Request, Route,
+    RuleKind, RuleSet, Section, Sizes, StackLayer, TuneRequest, Tuned, Violation, check, compile,
+    counterpart, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -316,6 +316,42 @@ pub fn tune(
 ) -> Result<Option<Tuned>> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].tune(&request))
+}
+
+/// The polygons of a board, or only those that some objects are or belong to.
+#[tauri::command(async)]
+pub fn polygons(
+    workspace: State<Workspace>,
+    place: Place,
+    objects: Option<Vec<u32>>,
+) -> Result<Vec<PolygonEntry>> {
+    let document = place.open(&workspace)?;
+    let page = &document.pages[place.page];
+    let mut polygons = page.polygons();
+    if let Some(objects) = objects {
+        let wanted: Vec<_> = objects.iter().filter_map(|o| page.polygon_of(*o)).collect();
+        polygons.retain(|p| wanted.contains(&p.index));
+    }
+    Ok(polygons)
+}
+
+/// The parts of the internal planes of a board.
+#[tauri::command(async)]
+pub fn planes(workspace: State<Workspace>, place: Place) -> Result<Vec<PlanePart>> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].planes())
+}
+
+/// The part of an internal plane at a point, if the layer is one.
+#[tauri::command(async)]
+pub fn plane_at(
+    workspace: State<Workspace>,
+    place: Place,
+    layer: i32,
+    at: [f64; 2],
+) -> Result<Option<PlanePart>> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].plane_at(layer, at))
 }
 
 /// How long the tracks of each net are.
@@ -769,7 +805,12 @@ pub fn hit(
 ) -> Result<Vec<Summary>> {
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
-    let found = page.hit(at, reach, visible(page, &shown));
+    // Layers come in the order they are drawn in, and pages without any are in the right order.
+    let order = |i: usize| match page.layers.get(i) {
+        Some(layer) => shown.iter().position(|id| *id == layer.id),
+        None => Some(i),
+    };
+    let found = page.hit(at, reach, order);
     Ok(found.into_iter().filter_map(|o| summary(page, o)).collect())
 }
 
@@ -837,6 +878,8 @@ pub struct Description {
     boxes: Vec<[f32; 4]>,
     /// The points a single object can be reshaped by, relative to the scene's origin.
     handles: Vec<[f64; 2]>,
+    /// How many of the handles, at the end, are the middles of sides, as polygons have them.
+    sides: usize,
 }
 
 #[tauri::command(async)]
@@ -866,20 +909,35 @@ pub fn describe(
         };
         page.scene.bounds_of(drawn)
     });
+    // Several pieces of copper can be one polygon.
+    let polygon = objects.first().and_then(|o| page.polygon_of(*o));
+    let is_one = |o: &u32| page.polygon_of(*o) == polygon;
+    let single = match objects[..] {
+        [object] => Some(object),
+        [object, ..] if polygon.is_some() && objects.iter().all(is_one) => Some(object),
+        _ => None,
+    };
+    let handles: Vec<[f64; 2]> = match single {
+        Some(object) => {
+            let [x, y] = page.scene.origin;
+            let find = |editor: &Editor| editor.handles(place.page, object);
+            let handles = workspace.ask(&place.path, find).map_err(text)?;
+            let handles = handles.unwrap_or_default().into_iter();
+            handles.map(|h| [h[0] - x, h[1] - y]).collect()
+        }
+        None => Vec::new(),
+    };
+    let sides = if polygon.is_some() {
+        handles.len() / 2
+    } else {
+        0
+    };
     Ok(Description {
         sections: page.properties_of(&objects[..objects.len().min(MANY)]),
         bounds: page.scene.bounds_of(|o| members.binary_search(&o).is_ok()),
         boxes: boxes.collect(),
-        handles: match objects[..] {
-            [object] => {
-                let [x, y] = page.scene.origin;
-                let find = |editor: &Editor| editor.handles(place.page, object);
-                let handles = workspace.ask(&place.path, find).map_err(text)?;
-                let handles = handles.unwrap_or_default().into_iter();
-                handles.map(|h| [h[0] - x, h[1] - y]).collect()
-            }
-            _ => Vec::new(),
-        },
+        handles,
+        sides,
         objects: objects
             .iter()
             .take(MANY)

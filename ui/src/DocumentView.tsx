@@ -5,6 +5,7 @@ import { ActiveBar } from "./ActiveBar";
 import { active, attempt, documents, showPanel, spaceFor } from "./app";
 import { openAt } from "./menu";
 import { contextMenu, type Entry } from "./menus";
+import { choosePlaneNet, isPlane } from "./planes";
 import type { Space } from "./space";
 import { moveObjects, reshape } from "./tools";
 import { length } from "./units";
@@ -55,12 +56,25 @@ export function DocumentView({ path, panel }: { path: string; panel: DockviewPan
   );
 }
 
+/** What a double click opens: the properties of something, or the net of an internal plane. */
+async function openHere(space: Space) {
+  const { currentLayer } = space;
+  if (isPlane(space, currentLayer)) {
+    const at = space.pointer.value;
+    // A component covers all of its place, and isn't on the plane.
+    const [top] = await space.hit(at);
+    if (!top || top.kind === "Component") return choosePlaneNet(space, currentLayer, at);
+  }
+  showPanel("properties");
+}
+
 function Canvas({ space }: { space: Space }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    space.onOpen = () => showPanel("properties");
+    space.onOpen = () => attempt(openHere(space));
     space.onGrab = (objects, at, keep) => attempt(moveObjects(space, objects, at, keep, true));
-    space.onHandle = (object, handle) => attempt(reshape(space, object, handle));
+    space.onHandle = (object, handle, control) =>
+      attempt(reshape(space, object, handle, control));
     space.onMenu = (at) => {
       const found = violationsHere(space);
       const violations: Entry[] = found.length > 0 ? [{ label: "V&iolations", items: found }, "-"] : [];

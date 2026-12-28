@@ -1711,6 +1711,13 @@ impl PageContent for Board {
         drc::Check::new(self, page).net_lengths(&page.copper())
     }
 
+    fn polygon_of(&self, object: u32) -> Option<usize> {
+        match self.items.get(object as usize)? {
+            Item::Polygon(i) => Some(*i),
+            item => self.parts.polygon_of(item),
+        }
+    }
+
     fn planes(&self, page: &Page) -> Vec<PlanePart> {
         let count = |layer| self.planes.iter().filter(|p| p.layer == layer).count();
         let part = |part: &planes::Part| PlanePart {

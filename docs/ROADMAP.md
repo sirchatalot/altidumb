@@ -28,7 +28,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | Task | Size | Where | Hints |
 |---|---|---|---|
 | **Board shape, the rest:** cutouts, moving its corners, boards with flexible parts | M | `pcb/shape.rs` | How Altium stores board cutouts isn't known: no sample has one |
-| **Layer stack, the rest:** presets, copper weights, kinds of vias, impedance, flexible parts, and planes in files with `V9_STACKCUSTOMDATA` | M | `pcb/stack.rs`, `pcb/stack_xml.rs`, `StackDialog.tsx` | How the XML calls a plane isn't known: no sample has one. Impedance profiles aren't worked out again after a change |
+| **Layer stack, the rest:** kinds of vias, impedance, the library of materials, reading and writing `.stackup` files, flexible parts | M | `pcb/stack.rs`, `pcb/stack_xml.rs`, `StackDialog.tsx` | Our presets aren't taken from Altium, which doesn't document its own. Impedance profiles aren't worked out again after a change |
 | **More rules in the check:** height, routing layers, hole clearances of pads, silkscreen to the board's edge, acute angles, modified polygons, courtyards and real 3D shapes for component clearance | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
 | **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |
 | **Violations, the rest:** waiving them, the panel PCB Rules and Violations, choosing how they are shown | M | `violations.ts` | Boards are checked after every change, which takes 80 ms at most for the samples |
@@ -36,8 +36,8 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Loop removal, the rest:** shortening a stub that is left behind a pad, arcs in old routes | S | `board/attached.rs` | `tests/attached.rs` counts the stubs |
 | **Differential pairs, the rest:** pushing other tracks, dragging both, classes of pairs, taking them over from the schematic, coupled lengths | M | `board/pairs.rs`, `pcb/pair.rs` | They are routed around obstacles. Where both nets are the other way around, there is no way yet |
 | **Length tuning, the rest:** arcs and rounded corners (`Space`), changing bends that are there, the gauge (`Shift+G`), tuning both tracks of a pair, xSignals, pin lengths, the rule `Length` | L | `board/length.rs`, `tuneLength` in `tools.ts` | Mitered bends work, with the target of the rule `MatchedLengths`. Only one sample has a violation of that to compare with |
-| **Polygons:** reshape, manager, shelve, hatched fill, pour by themselves after a change | M | `pcb/polygon.rs`, `board/pour.rs` | Only solid fills are in the samples |
-| **Planes:** split planes, clearances and reliefs drawn | M | `board/pour.rs` | Planes are negative: what is drawn is removed |
+| **Polygons, the rest:** slicing, combining and subtracting, resizing, moving the border, making one from selected tracks, classes, arcs in hatched ones, pouring around new tracks by themselves, naming schemes. The rule check doesn't leave out polygons that say so yet | M | `pcb/contour.rs`, `pcb/polygon.rs`, `board/pour.rs` | A polygon is poured again when it changes, with those that depend on it. Altium has a preference for that |
+| **Planes, the rest:** texts on planes, direct and other connections by hand, the reports about broken planes and starved reliefs, colors of nets | S to M | `board/planes.rs` | Planes work, and can be split. No sample has one, so a board with planes under an open licence would be the best help: how Altium stores split planes is worked out from names only |
 | **Schematic from board:** Design » Update Schematics | M | `pcb/sync.rs`, `sheet/` | The other half of the change order. Designators and comments first |
 | **Placing a component by hand** on a board | S | `pcb/source.rs`, `tools.ts` | `Board::add_component_at` exists for updating boards |
 | **Rows in Properties:** texts, fills, regions, bodies and components have no Locked row in Properties, arcs no Keepout row, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
@@ -61,11 +61,11 @@ Add yourself when you start, and take yourself out when it is merged.
 
 ## Output
 
-Gerber X2, drill, and pick and place files work, except for boards with internal planes.
+Gerber X2, drill, and pick and place files work.
 
 | Task | Size | Hints |
 |---|---|---|
-| **Output, the rest:** internal planes, square and routed holes, a drill drawing, choosing layers and formats | M | `board/fabrication.rs`. No sample has a plane, so an openly licensed one is needed |
+| **Output, the rest:** square and routed holes, a drill drawing, choosing layers and formats | M | `board/fabrication.rs`. Internal planes are plotted as copper. No sample has any to compare with |
 | IPC-2581 or ODB++ | L | |
 | 3D view and STEP | L | Models are in the files. A STEP reader with a suitable licence is needed |
 

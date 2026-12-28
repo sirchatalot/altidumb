@@ -35,6 +35,7 @@ import { AlignDialog } from "./AlignDialog";
 import { BillDialog } from "./BillDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { PartDialog } from "./PartDialog";
+import { PolygonDialog } from "./PolygonDialog";
 import { RuleCheckDialog } from "./RuleCheckDialog";
 import { RulesDialog } from "./RulesDialog";
 import { SimilarDialog } from "./SimilarDialog";
@@ -485,6 +486,19 @@ export const commands: Record<string, Command> = {
     edits: "board",
     run: (space) => change(space, () => ({ type: "repour", objects: null }), false),
   },
+  "polygons.repourViolating": { edits: "board", run: repourViolating },
+  "polygons.repourModified": { edits: "board", run: repourModified },
+  "polygons.shelve": { edits: "board", run: (space) => shelve(space, true, true) },
+  "polygons.shelveAll": { edits: "board", run: (space) => shelve(space, true) },
+  "polygons.restoreAll": { edits: "board", run: (space) => shelve(space, false) },
+  "polygons.manager": {
+    edits: "board",
+    run: async (space) => {
+      const polygons = await api.polygons(space.place);
+      if (polygons.length === 0) await tell("Polygon Pour Manager", "This board has no polygons.");
+      else dialog.value = <PolygonDialog space={space} polygons={polygons} />;
+    },
+  },
   "edit.referencePin": {
     edits: "footprintLibrary",
     run: (space) => tools.setReference(space, "pin1"),
@@ -598,6 +612,28 @@ async function chooseChecks(space: Space) {
   const { path } = space.place;
   const [[, kinds], sets] = await Promise.all([api.rules(path), api.ruleSets(path)]);
   dialog.value = <RuleCheckDialog space={space} kinds={kinds} sets={sets} />;
+}
+
+/** Puts polygons away, or back: all of them, or only the selected ones. */
+async function shelve(space: Space, shelved: boolean, selected = false) {
+  const wanted = selected ? [...space.selectedObjects] : null;
+  const polygons = (await api.polygons(space.place, wanted)).filter((p) => p.shelved !== shelved);
+  if (polygons.length === 0) return;
+  const changed = polygons.map((p) => ({ ...p, shelved }));
+  await change(space, () => ({ type: "polygons", polygons: changed }), false);
+}
+
+async function repourViolating(space: Space) {
+  const found = await api.checkRules(space.place.path, "any");
+  const near = found.filter((v) => v.rule === "Clearance" || v.rule === "ShortCircuit");
+  const objects = near.flatMap((v) => v.objects);
+  if ((await api.polygons(space.place, objects)).length === 0) return;
+  await change(space, () => ({ type: "repour", objects }), false);
+}
+
+async function repourModified(space: Space) {
+  const polygons = (await api.polygons(space.place)).filter((p) => p.modified);
+  if (polygons.length > 0) await change(space, () => ({ type: "polygons", polygons }), false);
 }
 
 async function editRules(space: Space) {
