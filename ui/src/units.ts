@@ -16,6 +16,12 @@ export function position([x, y]: Point, units: Units): string {
   return `${length(x, units)}, ${length(y, units)}`;
 }
 
+/** A text about a board in the user's units. The engine writes lengths as `10mil`. */
+export const inUnits = (text: string, units: Units) =>
+  units === "mil"
+    ? text
+    : text.replace(/(?<![\w.-])-?\d+(\.\d+)?mil\b/g, (found) => length(parseFloat(found), units));
+
 /** Reads a length such as `10mm`, `5 mil` or `12`, which is in `units`. */
 export function parseLength(text: string, units: Units): number | null {
   const match = /^\s*(-?\d*\.?\d+)\s*(mm|mils?|in|")?\s*$/i.exec(text);

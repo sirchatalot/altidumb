@@ -424,7 +424,7 @@ export async function routeTracks(space: Space) {
     const begin = "Interactive Routing: choose where to start";
     const start = await space.choose(begin, { snap: true, electrical: true });
     if (!start) break;
-    const { net, layers } = await api.routeStart(space.place, start);
+    const { net, layers, width } = await api.routeStart(space.place, start);
     if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
     // A pad on one side can only be left on that side.
     if (layers.length > 0 && !layers.includes(space.currentLayer)) space.setLayer(layers[0]);
@@ -432,11 +432,22 @@ export async function routeTracks(space: Space) {
       if (net) await space.highlightNet(net);
     };
     await show();
-    await routeFrom(space, going, start, net, signals.length > 1, show);
+    const picked = settings.value.pickUpWidth ? width : null;
+    await routeFrom(space, going, start, net, picked, signals.length > 1, show);
     space.setHighlight(null);
   }
   if (going()) space.stopTool();
 }
+
+/** The corners of the last route, which the next one starts with. */
+let routeCorners: Corner = "45";
+
+/** Altium's words for them. */
+const CORNER_NAMES: Record<Corner, string> = {
+  "45": "Track 45",
+  "90": "Track 90",
+  any: "Any Angle",
+};
 
 /** Routes one connection from its start until it meets its net, or the user ends it. */
 async function routeFrom(
@@ -444,6 +455,8 @@ async function routeFrom(
   going: () => boolean,
   start: Point,
   net: string | null,
+  /** The width of the track it starts from, if it goes on with that. */
+  picked: number | null,
   hasLayers: boolean,
   show: () => Promise<void>,
 ) {
@@ -456,10 +469,12 @@ async function routeFrom(
     const { currentLayer: layer } = space;
     const sizes = await api.routeSizes(space.place, net, layer);
     if (!sizes) return;
+    const [least, most] = sizes.limits;
+    const width =
+      picked === null ? sizes.width : Math.max(least ?? 0, Math.min(most ?? Infinity, picked));
     const signals = signalLayers(space);
     const goesOn = () => space.currentLayer !== layer && signals.includes(space.currentLayer);
     let slantedFirst = false;
-    let shownLayer = layer;
     let back = false;
     let changed = false;
     const request = (to: Point): RouteRequest => ({
@@ -467,15 +482,17 @@ async function routeFrom(
       to,
       layer,
       net,
-      width: sizes.width,
+      width,
       conflicts: settings.value.conflicts,
       slantedFirst,
+      corners: routeCorners,
       via: goesOn() ? sizes.via : null,
       replaces: settings.value.removeLoops ? earlier.flatMap((piece) => piece.corners) : null,
     });
     const prompt = () => {
       const ending = goesOn() ? ", ending with a via" : "";
       const keys = "Shift+R changes the mode, * the layer";
+      space.mode.value = `${CORNER_NAMES[routeCorners]}, ${CONFLICTS[settings.value.conflicts]}`;
       return `Interactive Routing ${net ?? "No Net"}: ${CONFLICTS[settings.value.conflicts]}${ending}${note} (${keys})`;
     };
     const again = (act: () => void) => () => {
@@ -497,18 +514,22 @@ async function routeFrom(
           if (space.currentLayer !== layer) space.setLayer(layer);
           else if (hasLayers) space.stepLayer(1, true);
         }),
-        // Altium goes through the styles of corners here. There is only one so far.
-        "Shift+Space": () => {},
+        // Altium also has rounded ones.
+        "Shift+Space": again(() => {
+          routeCorners = CORNERS[(CORNERS.indexOf(routeCorners) + 1) % CORNERS.length];
+        }),
         Backspace: () => {
           back = true;
           space.cancelPick();
         },
       },
+      layerChanged: () => {
+        changed = true;
+        space.prompt.value = prompt();
+      },
       changed: () => {
-        const now = changed || space.currentLayer !== shownLayer;
+        const now = changed;
         changed = false;
-        if (space.currentLayer !== shownLayer) space.prompt.value = prompt();
-        shownLayer = space.currentLayer;
         return now;
       },
     });
@@ -707,7 +728,6 @@ async function routePairFrom(
     let slantedFirst = false;
     let changed = false;
     let back = false;
-    let shownLayer = layer;
     let problem = "";
     const request = (to: Point): PairRequest => ({
       net,
@@ -728,6 +748,7 @@ async function routePairFrom(
     const prompt = () => {
       const ending = changesLayer() ? ", ending with vias" : "";
       const why = problem ? `: ${problem}` : "";
+      space.mode.value = CONFLICTS[mode];
       return `Interactive Differential Pair Routing ${name}: ${CONFLICTS[mode]}${ending}${why}`;
     };
     const again = (act: () => void) => () => {
@@ -755,11 +776,13 @@ async function routePairFrom(
           space.cancelPick();
         },
       },
+      layerChanged: () => {
+        changed = true;
+        space.prompt.value = prompt();
+      },
       changed: () => {
-        const now = changed || space.currentLayer !== shownLayer;
+        const now = changed;
         changed = false;
-        if (space.currentLayer !== shownLayer) space.prompt.value = prompt();
-        shownLayer = space.currentLayer;
         return now;
       },
     });
@@ -1033,7 +1056,7 @@ export async function moveObjects(
     const isVia = async () => (await api.describe(space.place, wanted)).objects[0]?.kind === "Via";
     if (keepWires || (wanted.length === 1 && (await isVia()))) return dragObjects(space, wanted, at);
   }
-  const from = space.snapped(at);
+  const from = await heldAt(space, wanted, at);
   // On a board, what belongs to a component moves with all of it.
   const hide = board ? await api.followers(space.place, wanted) : wanted;
   const { objects: chosen } = await api.describe(space.place, wanted);
@@ -1046,6 +1069,35 @@ export async function moveObjects(
     solid: board && chosen.some((o) => o.kind === "Component" || o.owner !== null),
   });
   if (moved?.type === "transform" && moved.motions.length > 0) await change(space, () => moved);
+}
+
+/**
+ * Where the pointer holds what is moved. With Snap To Center, a component is held where it is known
+ * to be, and a pad or via in its middle, so that these land on the grid.
+ */
+async function heldAt(space: Space, objects: number[], at: Point): Promise<Point> {
+  const usual = space.snapped(at);
+  if (space.kind !== "board" || !settings.value.snapToCenter || objects.length !== 1) return usual;
+  let found = await api.describe(space.place, objects);
+  const owner = found.objects[0]?.owner ?? null;
+  if (owner !== null) {
+    // A pad takes its component along.
+    const components = await api.named(space.place, ["Component"]);
+    const all = components.find(([, name]) => name === owner);
+    if (all) found = await api.describe(space.place, [all[0]]);
+  }
+  if (!["Component", "Pad", "Via"].includes(found.objects[0]?.kind)) return usual;
+  return ownPlace(space, found.sections) ?? usual;
+}
+
+/** The position that one object is known by. */
+function ownPlace(space: Space, sections: Section[] = []): Point | null {
+  const rows = sections.flatMap((section) => section.rows);
+  const isPlace = /^(Location|\(X\/Y\))$/;
+  const own = rows.find((r) => r.value.type === "point" && isPlace.test(r.name))?.value;
+  if (own?.type !== "point") return null;
+  const { origin } = space.info;
+  return [own.value[0] - origin[0], own.value[1] - origin[1]];
 }
 
 /** Asks before something that is locked changes. */
@@ -1062,7 +1114,7 @@ async function mayChange(space: Space, objects: number[]): Promise<boolean> {
 
 /** Moves objects while wires or tracks stay attached, which change shape with every step. */
 async function dragObjects(space: Space, objects: number[], at: Point) {
-  const from = space.snapped(at);
+  const from = await heldAt(space, objects, at);
   const turns: Turn[] = [];
   const edit = (to: Point): Edit => {
     const motions = turns.map((turn) => turn(from));
@@ -1109,9 +1161,13 @@ async function dragTrack(space: Space, object: number, at: Point): Promise<boole
     return false;
   }
   let changed = false;
-  const prompt = () => `Drag Track: ${CONFLICTS[dragging]} (Shift+R changes the mode)`;
+  const prompt = () => {
+    space.mode.value = CONFLICTS[dragging];
+    return `Drag Track: ${CONFLICTS[dragging]} (Shift+R changes the mode)`;
+  };
   const to = await live(space, prompt(), from, edit, {
     hide: [],
+    bright: true,
     keys: {
       "Shift+R": () => {
         dragging = MODES[(MODES.indexOf(dragging) + 1) % MODES.length];
@@ -1131,6 +1187,9 @@ async function dragTrack(space: Space, object: number, at: Point): Promise<boole
 
 interface Live {
   hide: readonly number[];
+  /** Whether to draw it like something selected, so that it stands out from copper of its layer. */
+  bright?: boolean;
+  layerChanged?: () => void;
   /** Whether pads and tracks attract the pointer. */
   electrical?: boolean;
   keys?: Record<string, () => void>;
@@ -1146,7 +1205,7 @@ async function live(
   prompt: string,
   start: Point,
   edit: (to: Point) => Edit,
-  { hide, keys, electrical, changed = () => false, failed }: Live,
+  { hide, bright, layerChanged, keys, electrical, changed = () => false, failed }: Live,
 ): Promise<Point | null> {
   let shapes: Ghost | null = null;
   let shown = start;
@@ -1157,7 +1216,7 @@ async function live(
     try {
       const { scene, hidden } = await api.preview(space.place, edit(at));
       if (ended) return;
-      shapes = new Ghost(scene);
+      shapes = new Ghost(scene, bright);
       space.hide([...hide, ...hidden]);
       failed?.(null);
     } catch (error) {
@@ -1177,6 +1236,7 @@ async function live(
     snap: true,
     electrical,
     hide,
+    layerChanged,
     keys,
     ghost: (at) => {
       const moved = at[0] !== shown[0] || at[1] !== shown[1];
@@ -1264,11 +1324,7 @@ export function transformSelection(space: Space, motion: (middle: Point) => Moti
     if (objects.length === 0 || !bounds || !(await mayChange(space, objects))) return null;
     let middle = space.snapped([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
     // One object stays where it is, by the position it is known by.
-    const rows = sections?.flatMap((s) => s.rows) ?? [];
-    const place = rows.find((r) => r.value.type === "point" && /^(Location|\(X\/Y\))$/.test(r.name));
-    const own = objects.length === 1 ? place?.value : undefined;
-    const { origin } = space.info;
-    if (own?.type === "point") middle = [own.value[0] - origin[0], own.value[1] - origin[1]];
+    if (objects.length === 1) middle = ownPlace(space, sections) ?? middle;
     return { type: "transform", objects, motions: [motion(middle)] };
   });
 }

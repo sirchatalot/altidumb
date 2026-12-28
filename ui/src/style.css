@@ -425,6 +425,7 @@ canvas:focus-visible {
   height: 100%;
 }
 .canvas {
+  container-type: inline-size;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -447,6 +448,12 @@ canvas:focus-visible {
   color: #f2f2f2;
   background: rgb(20 20 20 / 62%);
   font-variant-numeric: tabular-nums;
+}
+/* The toolbar is in the middle, and would cover it. */
+@container (max-width: 960px) {
+  .heads-up {
+    top: 48px;
+  }
 }
 .heads-up .place {
   display: grid;

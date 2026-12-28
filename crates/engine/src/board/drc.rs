@@ -351,14 +351,17 @@ impl<'a> Check<'a> {
         };
         let width = find("Width", &subject("Track", layer));
         let own = layer_key(layer);
-        let width = width.and_then(|r| {
-            let own = r.length(&format!("{own}_PREFWIDTH"));
-            own.or_else(|| r.length("PREFEREDWIDTH"))
-        });
+        let limit = |one: &str, all: &str| {
+            let own = width.and_then(|r| r.length(&format!("{own}_{one}")));
+            own.or_else(|| width.and_then(|r| r.length(all)))
+        };
+        let limits = [limit("MINWIDTH", "MINLIMIT"), limit("MAXWIDTH", "MAXLIMIT")];
+        let width = limit("PREFWIDTH", "PREFEREDWIDTH");
         let via = find("RoutingVias", &subject("Via", layers::MULTI));
         let size = |key: &str| via.and_then(|r| r.length(key)).filter(|v| *v > 0.0);
         Sizes {
             width: width.filter(|w| *w > 0.0).unwrap_or(10.0),
+            limits,
             via: ViaSize {
                 diameter: size("WIDTH").unwrap_or(50.0),
                 hole: size("HOLEWIDTH").unwrap_or(28.0),

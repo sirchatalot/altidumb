@@ -30,10 +30,11 @@ out vec4 shade;
 flat out vec4 box; // half size, corner radius and hole radius, or zeros for a triangle
 flat out uint state;
 void main() {
-  bool real = object != 0xffffffffu;
+  // Two numbers stand for scenery, and for scenery that looks selected.
+  bool real = object < 0xfffffffeu;
   state = real
     ? texelFetch(states, ivec2(object % ${STATE_WIDTH}u, object / ${STATE_WIDTH}u), 0).r
-    : ${SELECTED | HIGHLIGHTED}u << 2;
+    : ${(SELECTED | HIGHLIGHTED) << 2}u | (object == 0xfffffffeu ? ${SELECTED}u : 0u);
   shade = color;
   vec2 at;
   if (hole < 0.0) {
@@ -508,7 +509,8 @@ export class Lines {
 export class Ghost {
   private shapes: Uint8Array;
 
-  constructor(scene: ArrayBuffer) {
+  /** `bright` ones look as if they were selected. */
+  constructor(scene: ArrayBuffer, bright = false) {
     const data = new DataView(scene);
     const parts: Uint8Array[] = [];
     let at = 4;
@@ -521,7 +523,8 @@ export class Ghost {
     parts.reduce((to, part) => (this.shapes.set(part, to), to + part.length), 0);
     // They aren't objects of the page.
     const all = new DataView(this.shapes.buffer);
-    for (let i = 0; i < all.byteLength; i += SHAPE_BYTES) all.setUint32(i + 32, 0xffffffff, true);
+    const number = bright ? 0xfffffffe : 0xffffffff;
+    for (let i = 0; i < all.byteLength; i += SHAPE_BYTES) all.setUint32(i + 32, number, true);
   }
 
   /** The shapes, moved by a distance. */

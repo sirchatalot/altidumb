@@ -15,6 +15,10 @@ export interface Settings {
   conflicts: Conflicts;
   /** Whether a new route takes the old one away. */
   removeLoops: boolean;
+  /** Whether a route goes on with the width of the track that it starts from. */
+  pickUpWidth: boolean;
+  /** Whether what is moved is held where it is known to be, so that it lands on the grid. */
+  snapToCenter: boolean;
   /** The snap grids of documents that are opened, in mils. */
   sheetSnap: number;
   boardSnap: number;
@@ -28,6 +32,8 @@ export const DEFAULTS: Readonly<Settings> = {
   clickClears: true,
   conflicts: "walkAround",
   removeLoops: true,
+  pickUpWidth: true,
+  snapToCenter: true,
   sheetSnap: 100,
   boardSnap: 5,
   units: "document",

@@ -51,17 +51,18 @@ const PAGES: PageOf[] = [
   },
   {
     name: "PCB Editor - General",
-    keys: ["onlineCheck", "boardSnap"],
+    keys: ["onlineCheck", "snapToCenter", "boardSnap"],
     show: ({ flag, size }) => (
       <>
         {flag("onlineCheck", "Online DRC")}
+        {flag("snapToCenter", "Snap To Center")}
         {size("boardSnap", "Snap Grid")}
       </>
     ),
   },
   {
     name: "PCB Editor - Interactive Routing",
-    keys: ["conflicts", "removeLoops"],
+    keys: ["conflicts", "removeLoops", "pickUpWidth"],
     show: ({ flag, choice }) => (
       <>
         {choice(
@@ -70,6 +71,7 @@ const PAGES: PageOf[] = [
           Object.entries(CONFLICTS) as [Settings["conflicts"], string][],
         )}
         {flag("removeLoops", "Automatically Remove Loops")}
+        {flag("pickUpWidth", "Pickup Track Width From Existing Routes")}
       </>
     ),
   },

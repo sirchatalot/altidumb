@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use engine::copper::{Copper, Outline, gap};
 use engine::{
-    Clipboard, Conflicts, Document, Dragged, Edit, Editor, ItemKind, NewItem, Page, Pushed,
-    Request, Value, ViaSize,
+    Clipboard, Conflicts, Corners, Document, Dragged, Edit, Editor, ItemKind, NewItem, Page,
+    Pushed, Request, Value, ViaSize,
 };
 
 /// The clearance that every rule of these boards asks for at least.
@@ -104,6 +104,7 @@ fn routes_keep_their_distance() {
                 width: 6.0f64.min(sizes.width),
                 conflicts: Conflicts::WalkAround,
                 slanted_first: i % 2 == 0,
+                corners: Default::default(),
                 via: None,
                 replaces: None,
             };
@@ -150,6 +151,60 @@ fn routes_keep_their_distance() {
 }
 
 #[test]
+fn corners_have_the_chosen_style() {
+    let mut board = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let mut request = Request {
+        from: [500.0, 500.0],
+        to: [1500.0, 800.0],
+        layer: 1,
+        net: None,
+        width: 10.0,
+        conflicts: Conflicts::WalkAround,
+        slanted_first: false,
+        corners: Corners::Square,
+        via: None,
+        replaces: None,
+    };
+    let page = board.pages()[0].clone();
+    let points = |request: &Request| page.route(request).points;
+    let (from, to) = (request.from, request.to);
+    assert_eq!(points(&request), [from, [1500.0, 500.0], to]);
+    request.slanted_first = true;
+    assert_eq!(points(&request), [from, [500.0, 800.0], to]);
+    request.corners = Corners::Any;
+    assert_eq!(points(&request), [from, to]);
+    request.corners = Corners::Slanted;
+    assert_eq!(points(&request), [from, [800.0, 800.0], to]);
+
+    // A wall across the straight way and one of the square ones.
+    let wall = Request {
+        from: [1000.0, 400.0],
+        to: [1000.0, 700.0],
+        conflicts: Conflicts::Ignore,
+        ..request.clone()
+    };
+    let edit = Edit::Route { request: wall };
+    board.apply(0, &edit, &Clipboard::default()).unwrap();
+    let page = board.pages()[0].clone();
+    request.corners = Corners::Square;
+    request.slanted_first = false;
+    let other = page.route(&request);
+    assert_eq!(other.points, [from, [500.0, 800.0], to], "the other way");
+    request.corners = Corners::Any;
+    let around = page.route(&request);
+    assert!(around.reached, "{around:?}");
+    let pieces = page.copper();
+    let crossing = |side: &[[f64; 2]]| {
+        let own = Copper::new(0, None, 1, Outline::line(side.to_vec(), 10.0), Vec::new());
+        pieces.iter().any(|p| own.distance(p, 9.9).is_some())
+    };
+    assert!(!around.points.windows(2).any(crossing), "{around:?}");
+    request.conflicts = Conflicts::Stop;
+    let stopped = page.route(&request);
+    assert!(!stopped.reached && stopped.points.len() == 2, "{stopped:?}");
+}
+
+#[test]
 fn a_route_goes_around_a_wall() {
     let mut board = Editor::create("New.PcbDoc".as_ref()).unwrap();
     let place = |board: &mut Editor, points: [[f64; 2]; 2]| {
@@ -161,6 +216,7 @@ fn a_route_goes_around_a_wall() {
             width: 10.0,
             conflicts: Conflicts::Ignore,
             slanted_first: false,
+            corners: Default::default(),
             via: None,
             replaces: None,
         };
@@ -177,6 +233,7 @@ fn a_route_goes_around_a_wall() {
         width: 10.0,
         conflicts: Conflicts::Stop,
         slanted_first: false,
+        corners: Default::default(),
         via: Some(ViaSize {
             diameter: 50.0,
             hole: 28.0,
@@ -309,6 +366,7 @@ fn pushed_tracks_keep_their_distance() {
                     width: 6.0,
                     conflicts,
                     slanted_first: i % 2 == 0,
+                    corners: Default::default(),
                     via: None,
                     replaces: None,
                 };
@@ -442,6 +500,7 @@ fn pushing_breaks_no_rules() {
                 width: 8.0,
                 conflicts: Conflicts::HugAndPush,
                 slanted_first: false,
+                corners: Default::default(),
                 via: (i % 3 == 0).then_some(ViaSize {
                     diameter: 24.0,
                     hole: 12.0,
@@ -538,6 +597,7 @@ fn nothing_goes_through_a_keepout() {
         width: 10.0,
         conflicts: Conflicts::Stop,
         slanted_first: false,
+        corners: Default::default(),
         via: None,
         replaces: None,
     };

@@ -75,28 +75,21 @@ Gerber X2, drill, and pick and place files work.
 
 Found by a tester, and all **S**:
 
-- The heads-up display: dx and dy don't start again at clicks made with a tool, and what is under the
-  pointer isn't updated while a tool is active. Altium also shows the routing mode there.
-- Rule check messages use mils on a board that is set to millimeters.
-- The Net Class in the rule editor is typed, not chosen from a list.
-- A moved component keeps its distance to the grid. Altium has a preference, Snap To Center.
-- A track that is dragged over copper of its own layer can hardly be seen.
-- Names in Chinese and other older encodings come out wrong in some libraries (C1 on USB2CAN).
-- A branch from a wide track starts with the width that the rule prefers, not with that of the track.
-- Routes have one style of corner. Altium goes through several with `Shift+Space`.
-- A polygon with only a little copper, on top of another pour, shows no outline.
-- The message about a short circuit with poured copper zooms to all of the pour, not to the spot.
-- Distributing parts on a sheet can put them off the grid. The Align dialog has an option for that,
-  the menu command doesn't.
-- `ending with a via` sometimes doesn't show at once in the status bar after `+`.
+- Routes have slanted and square corners, or none. Altium also has rounded ones, for which routes would
+  need arcs.
+- With `Shift+Space`, the corners of a route are square or go anywhere only where nothing is in the way.
+  Ways around something always have slanted corners.
+- Old files don't say which encoding their texts have. Chinese is recognised, others such as Japanese
+  and Cyrillic aren't (`encoding::decode_local`).
 
 ## Known problems
 
 - **Whether Altium accepts our files is not known.** We can't test it, and nobody should in our
   name. See [TESTING.md](TESTING.md#what-the-tests-are-based-on) for what we do instead.
 - The router's worst cases take 0.2 to 0.3 s, which can be felt while moving the pointer.
-- Many interface paths were only tried in the browser. In the app itself, Save As, exporting the
-  bill of materials, the question before quitting, and copying with `Cmd` need a careful look.
+- Copying and pasting with `Cmd+C` and `Cmd+V` in the macOS app hasn't been tried by hand since the menu
+  bar was added. The same commands work from the Edit menu in the window.
+- On Windows, nobody has tried what happens to changes when the system shuts down.
 - Board text uses our own stroke font. Widths follow measurements, but letters look different.
 - Old ASCII versions of Altium's files don't open.
 

@@ -35,9 +35,9 @@ pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
 pub use back::{BackChange, PartText, PartUpdate, back_changes};
 pub use board::{
-    Conflicts, Dragged, Failed, NetLength, Output, OutputFile, PairEnd, PairRequest, PairRoute,
-    PlanePart, Pushed, Request, Route, Size, Sizes, TeardropOptions, Teardrops, TuneRequest, Tuned,
-    ViaSize,
+    Conflicts, Corners, Dragged, Failed, NetLength, Output, OutputFile, PairEnd, PairRequest,
+    PairRoute, PlanePart, Pushed, Request, Route, Size, Sizes, TeardropOptions, Teardrops,
+    TuneRequest, Tuned, ViaSize,
 };
 pub use bom::{BomLine, bill_of_materials};
 pub use check::{Mark, Violation, check};

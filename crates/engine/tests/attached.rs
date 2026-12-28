@@ -178,6 +178,7 @@ fn route_again(path: &std::path::Path) -> Counts {
                     width: 6.0,
                     conflicts: Conflicts::Ignore,
                     slanted_first: false,
+                    corners: Default::default(),
                     via: None,
                     replaces: Some(own),
                 },

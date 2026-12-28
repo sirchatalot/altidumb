@@ -103,6 +103,7 @@ function HeadsUp({ space }: { space: Space }) {
   const at = space.pointer.use();
   const units = space.units.use();
   const hover = space.hover.use();
+  const mode = space.mode.use();
   space.version.use();
   const [x, y] = space.toUser(at);
   const layer = space.layers.find((l) => l.id === space.currentLayer);
@@ -115,6 +116,7 @@ function HeadsUp({ space }: { space: Space }) {
         <span>dy: {length(at[1] - space.mark[1], units)}</span>
       </div>
       <div>{layer?.name}</div>
+      {mode && <div>{mode}</div>}
       {hover.slice(0, 3).map((o) => (
         <div key={o.object} className="found">
           {o.kind} {o.net && o.kind !== "Pad" ? "" : o.name} {o.net && `(${o.net})`}

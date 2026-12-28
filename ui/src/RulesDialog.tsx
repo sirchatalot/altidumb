@@ -1,7 +1,7 @@
 // The PCB Rules and Constraints Editor.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type DesignRule, type RuleField, type RuleKind, type Value } from "./api";
+import { api, type DesignRule, type ObjectClass, type RuleField, type RuleKind, type Value } from "./api";
 import { change, dialog } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
@@ -11,8 +11,10 @@ const close = () => {
   dialog.value = null;
 };
 
+type Part = "net" | "class" | "layer";
+
 /** The ways to say what a rule is about, in Altium's words. The last can be anything. */
-const SCOPES: { label: string; parts: string[]; read: RegExp; write: (...parts: string[]) => string }[] = [
+const SCOPES: { label: string; parts: Part[]; read: RegExp; write: (...parts: string[]) => string }[] = [
   { label: "All", parts: [], read: /^(All)?$/i, write: () => "All" },
   { label: "Net", parts: ["net"], read: /^InNet\('([^']*)'\)$/i, write: (net) => `InNet('${net}')` },
   {
@@ -345,10 +347,16 @@ function Scope({ space, text, set }: { space: Space; text: string; set: (text: s
   const found = SCOPES.find((s) => s.read.test(text.trim()));
   const [custom, setCustom] = useState(!found);
   const [matches, setMatches] = useState("");
+  const [classes, setClasses] = useState<string[]>([]);
   const simple = custom ? undefined : found;
   const parts = simple ? (simple.read.exec(text.trim())?.slice(1) ?? []) : [];
   const nets = space.info.nets.map((n) => n.name).sort((a, b) => a.localeCompare(b));
   const layers = space.info.layers.filter((l) => l.group === "signal").map((l) => l.name);
+  const choices: Record<Part, string[]> = { net: nets, class: classes, layer: layers };
+  useEffect(() => {
+    const ofNets = (all: ObjectClass[]) => all.filter((c) => c.kind === 0).map((c) => c.name);
+    void api.classes(space.place.path).then((all) => setClasses(ofNets(all).sort((a, b) => a.localeCompare(b))));
+  }, [space]);
   useEffect(() => {
     let current = true;
     // Not at every key.
@@ -366,7 +374,7 @@ function Scope({ space, text, set }: { space: Space; text: string; set: (text: s
   const choose = (label: string) => {
     const next = SCOPES.find((s) => s.label === label);
     setCustom(!next);
-    if (next) set(next.write(...next.parts.map((part) => (part === "layer" ? layers[0] : part === "net" ? nets[0] : "All Nets") ?? "")));
+    if (next) set(next.write(...next.parts.map((part) => choices[part][0] ?? "")));
   };
   return (
     <div className="scope">
@@ -377,14 +385,10 @@ function Scope({ space, text, set }: { space: Space; text: string; set: (text: s
       </select>
       {simple?.parts.map((part, i) => {
         const put = (value: string) => set(simple.write(...parts.map((old, at) => (at === i ? value : old))));
-        const choices = part === "net" ? nets : part === "layer" ? layers : null;
-        if (!choices) {
-          return <input key={part} aria-label={part} value={parts[i]} onChange={(event) => put(event.target.value)} />;
-        }
         return (
           <select key={part} aria-label={part} value={parts[i]} onChange={(event) => put(event.target.value)}>
-            {!choices.includes(parts[i]) && <option>{parts[i]}</option>}
-            {choices.map((name) => (
+            {!choices[part].includes(parts[i]) && <option>{parts[i]}</option>}
+            {choices[part].map((name) => (
               <option key={name}>{name}</option>
             ))}
           </select>

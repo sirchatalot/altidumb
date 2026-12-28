@@ -20,6 +20,7 @@ import {
 } from "./api";
 import { Signal } from "./signal";
 import { Space } from "./space";
+import { inUnits } from "./units";
 import { areaOf, forgetViolations, showFound, watch } from "./violations";
 
 export interface Message {
@@ -487,7 +488,9 @@ export async function checkRules(space: Space) {
     ? "No rule violations were found."
     : "This board has no design rules, so nothing was checked.";
   const found = await api.checkRules(path, "batch");
-  showViolations(found, path, "Design Rule Checker", none);
+  const units = space.units.value;
+  const said = found.map((v) => ({ ...v, text: inUnits(v.text, units) }));
+  showViolations(said, path, "Design Rule Checker", none);
   showFound(space, found);
   showPanel("messages");
 }

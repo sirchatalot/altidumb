@@ -7,13 +7,48 @@
 //! [`crate::parameter::ParameterMap::insert`] auto-promotes such values to
 //! the `%UTF8%`-prefixed UTF-8 path.
 
-use encoding_rs::WINDOWS_1252;
+use encoding_rs::{GBK, WINDOWS_1252};
 
 /// Decode a Windows-1252 byte slice into an owned `String`. Always succeeds —
 /// the WHATWG mapping is total over all 256 byte values.
 pub fn decode(bytes: &[u8]) -> String {
     let (cow, _, _) = WINDOWS_1252.decode(bytes);
     cow.into_owned()
+}
+
+/// Decode text in the 8-bit encoding of the machine that wrote it, which files don't name: Chinese
+/// if it can hardly be anything else, and otherwise Windows-1252.
+///
+/// All bytes above ASCII have to form pairs, and at least two of the pairs have to be common
+/// characters (the first level of GB 2312, which is in the order of pronunciation). In Windows-1252
+/// that would be four accented letters or signs in pairs, all from a small range.
+pub fn decode_local(bytes: &[u8]) -> String {
+    if is_chinese(bytes) {
+        return GBK.decode_without_bom_handling(bytes).0.into_owned();
+    }
+    decode(bytes)
+}
+
+fn is_chinese(bytes: &[u8]) -> bool {
+    let mut common = 0;
+    let mut rest = bytes;
+    while let Some((&first, after)) = rest.split_first() {
+        rest = after;
+        if first.is_ascii() {
+            continue;
+        }
+        let Some((&second, after)) = rest.split_first() else {
+            return false;
+        };
+        rest = after;
+        match (first, second) {
+            (0xB0..=0xD7, 0xA1..=0xFE) => common += 1,
+            // Punctuation, full-width letters, and less common characters.
+            (0xA1..=0xA3 | 0xD8..=0xF7, 0xA1..=0xFE) => {}
+            _ => return false,
+        }
+    }
+    common >= 2
 }
 
 /// Decode a legacy 8-bit field that Altium may have written as UTF-8.
@@ -29,7 +64,7 @@ pub fn decode_utf8_or_1252(bytes: &[u8]) -> String {
             return s.to_owned();
         }
     }
-    decode(bytes)
+    decode_local(bytes)
 }
 
 /// Encode `s` as Windows-1252, falling back to numeric character references
@@ -101,6 +136,18 @@ mod tests {
     fn round_trip_latin1() {
         let s = "Café résumé naïve";
         assert_eq!(decode(&encode(s)), s);
+    }
+
+    #[test]
+    fn chinese_without_a_mark() {
+        for text in ["长宽高", "4脚无源晶振", "2*2.5mm(长宽高)", "贴片电容，10uF"] {
+            let bytes = GBK.encode(text).0;
+            assert_eq!(decode_utf8_or_1252(&bytes), text);
+        }
+        // What European machines write stays, also where bytes come in pairs.
+        for text in ["±10%", "130 µA", "créée", "Größe", "-55°C ~ 125°C", "ÄÖ", "¦&¦", "10µ±5%"] {
+            assert_eq!(decode_utf8_or_1252(&encode(text)), text);
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 // The commands of src-tauri/src/commands.rs. Positions are in mils.
 
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
+import type { Corner } from "./geometry";
 
 export type Kind =
   | "schematic"
@@ -482,6 +483,22 @@ export interface ViaSize {
   hole: number;
 }
 
+/** What a new track would start from. */
+export interface RouteStart {
+  net: string | null;
+  layers: number[];
+  /** The width of the track there. Null at pads and vias. */
+  width: number | null;
+}
+
+/** What the rules say about new tracks and vias. */
+export interface RouteSizes {
+  width: number;
+  /** The least and the most that a width may be. */
+  limits: [number | null, number | null];
+  via: ViaSize;
+}
+
 /** A track to find: see crates/engine/src/board/route.rs. */
 export interface RouteRequest {
   from: Point;
@@ -491,9 +508,9 @@ export interface RouteRequest {
   width: number;
   conflicts: Conflicts;
   slantedFirst: boolean;
+  corners: Corner;
   via: ViaSize | null;
-  /** The corners this route has already, except for its start. Tracks it makes needless go. */
-  /** The corners of the route before, or null to leave the old tracks. */
+  /** The corners this route has already, or null to leave the old tracks. */
   replaces: Point[] | null;
 }
 
@@ -665,9 +682,9 @@ export const api = {
     invoke<PlanePart | null>("plane_at", { place, layer, at }),
   netLengths: (place: Place) => invoke<NetLength[]>("net_lengths", { place }),
   routeStart: (place: Place, at: Point) =>
-    invoke<{ net: string | null; layers: number[] }>("route_start", { place, at }),
+    invoke<RouteStart>("route_start", { place, at }),
   routeSizes: (place: Place, net: string | null, layer: number) =>
-    invoke<{ width: number; via: ViaSize } | null>("route_sizes", { place, net, layer }),
+    invoke<RouteSizes | null>("route_sizes", { place, net, layer }),
   checkRules: (path: string, which: "batch" | "any") =>
     invoke<Violation[]>("check_rules", { path, which }),
   stack: (path: string) => invoke<StackLayer[]>("stack", { path }),

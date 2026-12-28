@@ -401,7 +401,12 @@ async function showBill() {
 
 const align = (horizontal: Along | null, vertical: Along | null): Command => ({
   edits: true,
-  run: (space) => tools.arrange(space, { horizontal, vertical }),
+  run: (space) => {
+    // Pins that are off the grid of a sheet can't be wired.
+    const isEven = [horizontal, vertical].includes("distribute");
+    const grid = space.editor === "sch" && isEven ? { grid: space.snapPitch.value } : {};
+    return tools.arrange(space, { horizontal, vertical, ...grid });
+  },
 });
 
 /** The layer of connection lines: see crates/engine/src/layers.rs. */

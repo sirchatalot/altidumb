@@ -1,5 +1,6 @@
 //! `|KEY=value|KEY=value` text, as used by most Altium records.
 
+use altium::encoding::decode_utf8_or_1252;
 use encoding_rs::WINDOWS_1252;
 
 /// Marks a UTF-8 copy of a field whose plain copy is in the old Windows encoding.
@@ -46,10 +47,7 @@ impl Field {
     pub fn text(&self) -> String {
         match self.is_copy {
             true => String::from_utf8_lossy(&self.value).into_owned(),
-            false => WINDOWS_1252
-                .decode_without_bom_handling(&self.value)
-                .0
-                .into_owned(),
+            false => decode_utf8_or_1252(&self.value),
         }
     }
 }
@@ -91,13 +89,7 @@ impl Params {
         if let Some(value) = self.raw(&marked(key)) {
             return Some(String::from_utf8_lossy(value).into_owned());
         }
-        let value = self.raw(key.as_bytes())?;
-        Some(
-            WINDOWS_1252
-                .decode_without_bom_handling(value)
-                .0
-                .into_owned(),
-        )
+        Some(decode_utf8_or_1252(self.raw(key.as_bytes())?))
     }
 
     /// Sets `key`, in place if it exists and at the end if not.

@@ -42,7 +42,7 @@ pub use length::{NetLength, TuneRequest, Tuned};
 pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use planes::PlanePart;
 pub use push::Pushed;
-pub use route::{Conflicts, Dragged, Request, Route, Sizes, ViaSize};
+pub use route::{Conflicts, Corners, Dragged, Request, Route, Sizes, ViaSize};
 pub use teardrops::{Failed, Size, TeardropOptions, Teardrops};
 
 use drc::Design;

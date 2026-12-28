@@ -31,6 +31,19 @@ pub enum Conflicts {
     HugAndPush,
 }
 
+/// How a track turns, as `Shift+Space` chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Corners {
+    #[default]
+    #[serde(rename = "45")]
+    Slanted,
+    #[serde(rename = "90")]
+    Square,
+    /// Straight to where it goes.
+    #[serde(rename = "any")]
+    Any,
+}
+
 /// A track to find, from one point to another.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,9 +55,12 @@ pub struct Request {
     pub width: f64,
     #[serde(default)]
     pub conflicts: Conflicts,
-    /// Whether the slanted piece comes first.
+    /// Whether the slanted piece comes first, or the vertical one if there is none.
     #[serde(default)]
     pub slanted_first: bool,
+    /// If there is no way with these corners around what is in the way, it has slanted ones.
+    #[serde(default)]
+    pub corners: Corners,
     /// A via to end with, through the whole board.
     #[serde(default)]
     pub via: Option<ViaSize>,
@@ -64,6 +80,8 @@ pub struct ViaSize {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Sizes {
     pub width: f64,
+    /// The least and the most that a width may be, if a rule says so.
+    pub limits: [Option<f64>; 2],
     pub via: ViaSize,
 }
 
@@ -115,6 +133,18 @@ pub(super) fn corner(from: At, to: At, slanted_first: bool) -> At {
         [from[0] + step[0], from[1] + step[1]]
     } else {
         [to[0] - step[0], to[1] - step[1]]
+    }
+}
+
+impl Corners {
+    /// The way between two points if nothing is in it.
+    fn direct(self, from: At, to: At, other_way: bool) -> Vec<At> {
+        match (self, other_way) {
+            (Self::Slanted, _) => vec![from, corner(from, to, other_way), to],
+            (Self::Square, false) => vec![from, [to[0], from[1]], to],
+            (Self::Square, true) => vec![from, [from[0], to[1]], to],
+            (Self::Any, _) => vec![from, to],
+        }
     }
 }
 
@@ -484,8 +514,16 @@ fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
         patience: PATIENCE,
     };
     let (from, to) = (request.from, request.to);
-    let direct = vec![from, corner(from, to, request.slanted_first), to];
-    let walk = |obstacles: &Obstacles| match obstacles.simple(from, to, request.slanted_first) {
+    let first = request.slanted_first;
+    let direct = request.corners.direct(from, to, first);
+    let simple = |obstacles: &Obstacles| {
+        let is_free = |way: &Vec<At>| way.windows(2).all(|s| !obstacles.is_blocked(s[0], s[1]));
+        let ways = [first, !first].map(|w| request.corners.direct(from, to, w));
+        ways.into_iter()
+            .find(is_free)
+            .or_else(|| obstacles.simple(from, to, first))
+    };
+    let walk = |obstacles: &Obstacles| match simple(obstacles) {
         Some(points) => (straighten(points), true),
         None => {
             let (points, reached) = search(obstacles, from, to);
@@ -519,8 +557,7 @@ fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
             let (points, reached) = if request.conflicts == Conflicts::HugAndPush {
                 walk(&fixed)
             } else {
-                let simple = fixed.simple(from, to, request.slanted_first);
-                simple.map_or_else(|| stop(&fixed, &direct), |way| (straighten(way), true))
+                simple(&fixed).map_or_else(|| stop(&fixed, &direct), |way| (straighten(way), true))
             };
             let pushing = Pushing {
                 layout,

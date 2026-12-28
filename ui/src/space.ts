@@ -51,6 +51,8 @@ interface Pick {
   snap?: boolean;
   /** Whether pins and wires nearby attract the pointer, as Altium's electrical grid does. */
   electrical?: boolean;
+  /** What to do when the user goes to another layer meanwhile. */
+  layerChanged?: () => void;
   /** What pressing a key does meanwhile, by the key's name. */
   keys?: Record<string, () => void>;
   /** What moves along with the pointer, and where the pointer holds it. */
@@ -104,6 +106,8 @@ export class Space {
   readonly highlight = new Signal<Highlight | null>(null);
   readonly units: Signal<Units>;
   readonly prompt = new Signal<string | null>(null);
+  /** How the tool in use does its work, for the heads-up display. */
+  readonly mode = new Signal<string | null>(null);
   readonly hover = new Signal<Summary[]>([]);
   readonly pending = new Signal<Pending | null>(null);
   /** Mils between the points of the snap grid. */
@@ -127,7 +131,9 @@ export class Space {
   private pick: Pick | null = null;
   private band: { from: Point; to: Point } | null = null;
   private overlayDrawn = false;
+  /** Whether something is being looked for: what to connect to, and what is under the pointer. */
   private hovering = false;
+  private looking = false;
   /** What a wire would connect to, near the pointer. */
   private hot: Point | null = null;
 
@@ -330,6 +336,12 @@ export class Space {
     }
     if (this.editable && !pick) {
       const { handles = [], sides = 0 } = this.selection.value ?? {};
+      // Its copper may be somewhere else, or there may be none, so the border of a polygon is shown.
+      for (let i = 0; i < sides; i++) {
+        const [corner, middle] = [handles[i], handles[sides + i]];
+        lines.line(corner, middle, pixel, WHITE);
+        lines.line(middle, handles[(i + 1) % sides], pixel, WHITE);
+      }
       handles.forEach(([x, y], i) => {
         const half = 3.5 * pixel;
         // As in Altium, those of corners are filled, and those of sides are empty.
@@ -527,6 +539,7 @@ export class Space {
     if (!layer) return;
     layer.shown = true;
     this.currentLayer = id;
+    this.pick?.layerChanged?.();
     this.redraw();
     this.bump();
   }
@@ -696,6 +709,7 @@ export class Space {
       const { early } = this;
       this.working = false;
       this.isTool = false;
+      this.mode.value = null;
       this.early = [];
       for (const next of early) {
         if (!("key" in next)) {
@@ -712,6 +726,7 @@ export class Space {
     this.early = [];
     this.cancelPick();
     this.pending.value = null;
+    this.mode.value = null;
   }
 
   /** Lets the tool in use handle a key. Returns whether it did. */
@@ -735,6 +750,8 @@ export class Space {
     const { pick } = this;
     if (!pick) return;
     const aimed = at && this.aimed(at);
+    // The next distances are from here, as after any other click.
+    if (aimed) this.mark = aimed;
     this.pick = null;
     this.hot = null;
     this.prompt.value = null;
@@ -782,7 +799,7 @@ export class Space {
       if (!down) {
         if (this.pick?.electrical) void this.lookForConnection(at);
         if (this.pick) this.redraw();
-        else void this.lookUnder(at);
+        void this.lookUnder(at);
         return;
       }
       const far = Math.hypot(event.offsetX - down.x, event.offsetY - down.y) > CLICK_SLACK;
@@ -912,14 +929,14 @@ export class Space {
 
   /** Finds what the heads-up display should say about the pointer's position. */
   private async lookUnder(at: Point) {
-    if (this.editor !== "pcb" || this.hovering) return;
-    this.hovering = true;
+    if (this.editor !== "pcb" || this.looking) return;
+    this.looking = true;
     try {
       this.hover.value = await this.hit(at);
       // Give the pointer time to move on before asking again.
       await new Promise((resolve) => setTimeout(resolve, 60));
     } finally {
-      this.hovering = false;
+      this.looking = false;
     }
   }
 

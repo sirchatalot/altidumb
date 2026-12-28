@@ -5,7 +5,7 @@ import type { Item } from "./menus";
 import type { Lines } from "./renderer";
 import { settings } from "./settings";
 import type { Space } from "./space";
-import { length, type Units } from "./units";
+import { inUnits, length, type Units } from "./units";
 
 /** What files say in general, for those that don't say anything. */
 const DEFAULT: RuleSets = {
@@ -97,7 +97,7 @@ export function violationsHere(space: Space): Item[] {
     return inside || (COVERED.has(v.rule) && v.objects.some((o) => under.has(o)));
   };
   const found = space.violations.value.filter(isHere).slice(0, 20);
-  return found.map((v) => ({ label: v.text.replaceAll("&", ""), act: () => showViolation(space, v) }));
+  return found.map((v) => ({ label: inUnits(v.text, space.units.value).replaceAll("&", ""), act: () => showViolation(space, v) }));
 }
 
 // Strokes on a grid of 4 by 6, for the few characters that markers need.

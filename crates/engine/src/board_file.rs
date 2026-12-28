@@ -370,6 +370,7 @@ impl BoardFile {
                         width: route.width,
                         conflicts: request.conflicts,
                         slanted_first: request.slanted_first,
+                        corners: Default::default(),
                         via: route.via,
                         replaces: None,
                     };

@@ -141,6 +141,7 @@ fn a_new_polygon_makes_way_for_tracks() {
         width: 10.0,
         conflicts: Conflicts::Ignore,
         slanted_first: false,
+        corners: Default::default(),
         via: None,
         replaces: None,
     };

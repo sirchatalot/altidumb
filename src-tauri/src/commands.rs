@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use engine::copper::Outline;
+use engine::copper::{Copper, Outline};
 use engine::{
     Annotation, BackChange, BomLine, Change, Checks, Clipboard, Condition, Copied, DesignRule,
     Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo, NetLength, Netlist,
@@ -448,6 +448,8 @@ pub struct RouteStart {
     net: Option<String>,
     /// The copper layers of what is there, or none if nothing is.
     layers: Vec<i32>,
+    /// The width of the track there, which the new one goes on with. None at pads and vias.
+    width: Option<f64>,
 }
 
 #[tauri::command(async)]
@@ -466,11 +468,18 @@ pub fn route_start(workspace: State<Workspace>, place: Place, at: [f64; 2]) -> R
     let same = here
         .iter()
         .filter(|p| !p.anchors.is_empty() && Some(p.net) == found.map(|f| f.net));
+    let is_track = |p: &&&Copper| matches!(page.objects[p.object as usize].kind, "Track" | "Arc");
+    let tracks = same.clone().filter(is_track);
+    let width = match same.clone().all(|p| is_track(&p)) {
+        true => tracks.map(|p| 2.0 * p.outline.radius).reduce(f64::max),
+        false => None,
+    };
     let layers = same.fold(found.map_or(0, |p| p.layers), |all, p| all | p.layers);
     let on = (0..32).filter(|bit| layers >> bit & 1 == 1);
     Ok(RouteStart {
         net: found.and_then(|p| Some(page.nets.get(p.net? as usize)?.name.clone())),
         layers: on.map(|bit| bit + 1).collect(),
+        width,
     })
 }
 
