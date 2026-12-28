@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use altium_io::{Layout, Params, Record, Records};
 
-pub(crate) use new::{build, guid_text};
+pub(crate) use new::{build, guid, guid_text};
 pub(crate) use shape::{Shape, mil, region_layer_name, scientific};
 
 use crate::edit::{Fault, FieldValue};

@@ -512,7 +512,10 @@ impl Board<'_> {
         );
         let mut fields = Params::parse(fields.as_bytes());
         fields.set("NAME", name);
-        self.list(NETS)?.items.push(Record::from_params(&fields));
+        let list = self.list(NETS)?;
+        let at = list.items.len();
+        list.items.push(Record::from_params(&fields));
+        self.add_guid(super::NET_KIND, at);
         Ok(())
     }
 
@@ -700,6 +703,7 @@ impl Board<'_> {
         let list = self.list(COMPONENTS)?;
         let component = list.items.len();
         list.items.push(Record::from_params(&fields));
+        self.add_guid(COMPONENT, component);
 
         let [left, bottom, _, top] = bounds(&footprint.things);
         let name = self.label(true, &wanted.designator, [x + left, y + top + 10.0])?;

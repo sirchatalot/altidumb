@@ -103,6 +103,10 @@ pub(crate) trait Editable: Send {
     fn followers(&self, _: &Package, _: &[u32]) -> Vec<u32> {
         Vec::new()
     }
+    /// Design rules, which only boards have.
+    fn rules(&self, _: &Package) -> Outcomes<Vec<crate::DesignRule>> {
+        Err(Fault::ReadOnly)
+    }
     /// Makes a change. Returns where to look afterwards, and the records to select there.
     fn apply(
         &self,

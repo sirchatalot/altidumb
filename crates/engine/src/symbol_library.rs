@@ -308,6 +308,7 @@ impl Format for Symbols {
             | Edit::Synchronize { .. }
             | Edit::Route { .. }
             | Edit::Drag { .. }
+            | Edit::Rules { .. }
             | Edit::Repour { .. } => {
                 return Err(Fault::ReadOnly);
             }

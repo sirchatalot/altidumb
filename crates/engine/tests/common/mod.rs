@@ -171,3 +171,93 @@ pub fn handles_hold(path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// What every board of Altium's fulfils about streams that name records by their positions.
+pub fn check_lists(streams: &Streams) -> Result<(), String> {
+    let list = |storage: &str| {
+        let path = format!("/{storage}/Data");
+        let layout = altium_io::Layout::of(&path, false).unwrap();
+        let bytes = streams.get(&path).map_or(&[][..], Vec::as_slice);
+        altium_io::Records::parse(layout, bytes).unwrap().items
+    };
+    let kinds = [
+        (1, "Arcs6"),
+        (2, "Pads6"),
+        (3, "Vias6"),
+        (4, "Tracks6"),
+        (5, "Texts6"),
+        (6, "Fills6"),
+        (8, "Nets6"),
+        (9, "Components6"),
+        (10, "Polygons6"),
+    ];
+    let guids = streams
+        .get("/PrimitiveGuids/Data")
+        .filter(|g| !g.is_empty());
+    if let Some(guids) = guids {
+        let entries = guids.as_chunks::<24>().0;
+        let count = &streams["/PrimitiveGuids/Header"];
+        if count[..4] != (entries.len() as u32).to_le_bytes() {
+            return Err("the count of guids is wrong".to_owned());
+        }
+        let at = |e: &[u8; 24]| u32::from_le_bytes([e[4], e[5], e[6], e[7]]);
+        for (number, storage) in kinds {
+            let mut own: Vec<_> = entries.iter().filter(|e| e[0] == number).map(at).collect();
+            own.sort_unstable();
+            if !own.iter().copied().eq(0..list(storage).len() as u32) {
+                return Err(format!("{storage}: not every record has one guid"));
+            }
+        }
+    }
+    let components = list("Components6");
+    let parameters = streams.get("/PrimitiveParameters/Data");
+    let parameters = parameters.map_or(&[][..], Vec::as_slice);
+    let parameters = altium_io::Records::parse(altium_io::Layout::Blocks, parameters).unwrap();
+    let mut rest = parameters
+        .items
+        .iter()
+        .filter_map(altium_io::Record::params);
+    let mut groups = 0u32;
+    while let Some(first) = rest.next() {
+        let id = first.get("PRIMITIVEID");
+        let of = |c: &altium_io::Record| c.params()?.get("UNIQUEID");
+        // Older files name components by their ids only.
+        let is_known = match first.get("ID") {
+            Some(at) => {
+                let at: usize = at.trim_start_matches("Component#").parse().unwrap();
+                components.get(at).and_then(of) == id
+            }
+            None => components.iter().any(|c| of(c) == id),
+        };
+        if !is_known {
+            return Err(format!(
+                "the component with the parameters of {id:?} isn't there"
+            ));
+        }
+        let count: usize = first.get("COUNT").unwrap().trim().parse().unwrap();
+        rest.by_ref().take(count).for_each(drop);
+        groups += 1;
+    }
+    if let Some(header) = streams.get("/PrimitiveParameters/Header")
+        && header[..4] != groups.to_le_bytes()
+    {
+        return Err("the count of parameters is wrong".to_owned());
+    }
+    // Violations of one kind are about rules of one kind.
+    let rules = list("Rules6");
+    let stored = streams.iter().filter(|(p, b)| {
+        p.starts_with("/T") && p.contains("Viola") && p.ends_with("/Data") && !b.is_empty()
+    });
+    for (path, bytes) in stored {
+        let records = altium_io::Records::parse(altium_io::Layout::Blocks, bytes).unwrap();
+        let mut kinds = std::collections::BTreeSet::new();
+        for fields in records.items.iter().filter_map(altium_io::Record::params) {
+            let at: usize = fields.get("RULEINDEX").unwrap().trim().parse().unwrap();
+            kinds.insert(rules.get(at).and_then(|r| r.params()?.get("RULEKIND")));
+        }
+        if kinds.len() > 1 || kinds.contains(&None) {
+            return Err(format!("{path} is about rules {kinds:?}"));
+        }
+    }
+    Ok(())
+}

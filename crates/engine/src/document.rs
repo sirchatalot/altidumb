@@ -109,6 +109,11 @@ pub(crate) trait PageContent: Send + Sync {
         None
     }
 
+    /// The objects a rule's scope applies to, or the part of it that isn't understood.
+    fn matching(&self, _: &Page, _: &str) -> std::result::Result<Vec<u32>, String> {
+        Ok(Vec::new())
+    }
+
     /// What the rules prefer for new tracks and vias.
     fn sizes_for(&self, _: &Page, _: &str, _: i32) -> Option<crate::Sizes> {
         None
@@ -351,6 +356,12 @@ impl Page {
     /// place.
     pub fn drag(&self, dragged: &crate::Dragged) -> Option<Vec<crate::Pushed>> {
         self.content.drag(self, dragged)
+    }
+
+    /// The objects on a board that a rule's scope applies to, or the part of the scope that isn't
+    /// understood.
+    pub fn matching(&self, scope: &str) -> std::result::Result<Vec<u32>, String> {
+        self.content.matching(self, scope)
     }
 
     /// What a board's rules prefer for new tracks and vias of a net.

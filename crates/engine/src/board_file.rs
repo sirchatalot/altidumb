@@ -162,6 +162,10 @@ impl BoardFile {
                 let things = self.moved(board, &lines, trial)?;
                 board.add(things)?
             }
+            Edit::Rules { rules } => {
+                board.set_rules(rules)?;
+                Vec::new()
+            }
             Edit::Synchronize { changes } => board.synchronize(changes, &clipboard.footprints)?,
             _ => return Err(Fault::ReadOnly),
         })
@@ -347,6 +351,10 @@ impl Editable for BoardFile {
         let thing = id.and_then(|id| board.thing(id).ok()).filter(free);
         let handles = thing.map(|t| Shape::handles(&t.shape));
         in_mils(handles.unwrap_or_default())
+    }
+
+    fn rules(&self, package: &Package) -> Outcomes<Vec<crate::DesignRule>> {
+        Board::new(package).rules()
     }
 
     fn apply(

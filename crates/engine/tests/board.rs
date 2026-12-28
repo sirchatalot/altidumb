@@ -77,6 +77,7 @@ fn link(record: &Record, at: usize) -> Option<usize> {
 
 /// Checks the rules that every sample keeps.
 fn check_rules(streams: &Streams) -> Result<(), String> {
+    common::check_lists(streams)?;
     let count = |storage: &str| list(streams, storage).len();
     let groups = [
         (3, count("Nets6")),

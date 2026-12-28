@@ -81,6 +81,7 @@ impl Board<'_> {
         );
         let record = Record::from_params(&Params::parse(text.as_bytes()));
         self.list(POLYGONS)?.items.push(record);
+        self.add_guid(POLYGON, others.len());
         Ok(Id(POLYGON, others.len()))
     }
 

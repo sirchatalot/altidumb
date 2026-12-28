@@ -7,3 +7,6 @@ dist/
 /corpus/
 /testdata
 /src-tauri/gen/
+
+# Worktrees of agents
+/.claude/worktrees/

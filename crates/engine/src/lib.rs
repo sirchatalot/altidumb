@@ -35,7 +35,9 @@ pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance,
 pub use cross_probe::counterpart;
 pub use document::{Condition, Document, Kind, LayerGroup, LayerInfo, Net, Object, Page, Zone};
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
-pub use pcb::{Change, FootprintLibraries, Target, Wanted, wanted};
+pub use pcb::{
+    Change, DesignRule, FootprintLibraries, RuleField, RuleKind, Target, Wanted, rule_kinds, wanted,
+};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use properties::{Field, Row, Section, Value};
 pub use schematic::Sheet;

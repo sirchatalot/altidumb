@@ -6,9 +6,11 @@
 
 #[cfg(test)]
 mod compare;
+mod lists;
 mod outline;
 mod place;
 mod polygon;
+mod rule;
 mod source;
 mod sync;
 
@@ -22,6 +24,7 @@ use crate::layers;
 use crate::library::Outcomes;
 use crate::symbol::{Motion, unique_id};
 
+pub use rule::{DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
 pub use sync::{Change, Target, Wanted, wanted};
 
@@ -53,7 +56,6 @@ const POLYGONS: &str = "Polygons6";
 const NETS: &str = "Nets6";
 const IDS: &str = "UniqueIDPrimitiveInformation";
 const EXTENDED: &str = "ExtendedPrimitiveInformation";
-const GUIDS: &str = "PrimitiveGuids";
 const TEXTS: &str = "/WideStrings6/Data";
 
 /// One record of a board: its kind and its position among those.
@@ -613,6 +615,7 @@ impl<'a> Board<'a> {
                 self.list(storage)?.items.push(own.0);
             }
             self.add_id(id)?;
+            self.add_guid(kind, id.1);
             added.push(id);
         }
         Ok(added)
@@ -762,34 +765,10 @@ impl<'a> Board<'a> {
             }
         }
         self.follow_guids(kind, gone);
-        Ok(())
-    }
-
-    /// Entries of a kind, a number we don't know, a position and an id.
-    fn follow_guids(&mut self, kind: u8, gone: &BTreeSet<usize>) {
-        let path = data(GUIDS);
-        let streams = &self.package.contents().streams;
-        let Some(bytes) = self.streams.get(&path).or_else(|| streams.get(&path)) else {
-            return;
-        };
-        let (entries, rest) = bytes.as_chunks::<24>();
-        let mut out = Vec::new();
-        for entry in entries {
-            let mut entry = *entry;
-            if entry[0] == kind {
-                let at = u32::from_le_bytes([4, 5, 6, 7].map(|i| entry[i])) as usize;
-                let Some(at) = position_after(gone, at) else {
-                    continue;
-                };
-                entry[4..8].copy_from_slice(&(at as u32).to_le_bytes());
-            }
-            out.extend(entry);
+        if kind == COMPONENT {
+            self.follow_parameters(gone)?;
         }
-        out.extend(rest);
-        let count = (out.len() / 24) as u32;
-        self.streams.insert(path, out);
-        self.streams
-            .insert(format!("/{GUIDS}/Header"), count.to_le_bytes().to_vec());
+        Ok(())
     }
 
     fn violations(&self) -> Vec<String> {

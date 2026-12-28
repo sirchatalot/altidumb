@@ -1549,6 +1549,10 @@ impl PageContent for Board {
         route::route(&drc::Check::new(self, page), self.layout(page), request)
     }
 
+    fn matching(&self, page: &Page, scope: &str) -> Result<Vec<u32>, String> {
+        drc::Check::new(self, page).matching(scope)
+    }
+
     fn drag(&self, page: &Page, dragged: &Dragged) -> Option<Vec<Pushed>> {
         route::drag(&drc::Check::new(self, page), self.layout(page), dragged)
     }

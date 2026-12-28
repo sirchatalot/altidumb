@@ -6,7 +6,7 @@ use altium::pcb::Document;
 use altium::{Coord, PadHoleType};
 
 use super::route::{Sizes, ViaSize};
-use super::rules::{Classes, Rule, Subject};
+use super::rules::{Classes, Query, Rule, Subject};
 use super::{Board, Item};
 use crate::check::Violation;
 use crate::copper::{self, At, Copper, Index, Outline};
@@ -140,6 +140,20 @@ impl<'a> Check<'a> {
             subjects: HashMap::new(),
             found: Vec::new(),
         }
+    }
+
+    /// The objects a scope applies to, or the part of it that isn't understood.
+    pub fn matching(&self, scope: &str) -> Result<Vec<u32>, String> {
+        let query = Query::parse(scope);
+        if let Some(text) = query.unknown() {
+            return Err(text.to_owned());
+        }
+        let own = |o: &u32| self.page.objects[*o as usize].record.is_some();
+        let numbers = (0..self.page.objects.len() as u32).filter(own);
+        let classes = &self.board.design.classes;
+        Ok(numbers
+            .filter(|o| query.fits(&self.describe(*o), classes))
+            .collect())
     }
 
     pub fn layer_name(&self, layer: i32) -> String {

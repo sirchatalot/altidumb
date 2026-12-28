@@ -11,7 +11,7 @@ use crate::library::Outcomes;
 use crate::symbol::{ItemKind, NewItem, raw};
 
 /// A random id.
-pub(super) fn guid() -> [u8; 16] {
+pub(crate) fn guid() -> [u8; 16] {
     let half = |i: u8| RandomState::new().hash_one((i, std::time::SystemTime::now()));
     let mut guid = [0; 16];
     guid[..8].copy_from_slice(&half(0).to_le_bytes());

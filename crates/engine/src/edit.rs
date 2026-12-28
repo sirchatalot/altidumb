@@ -33,6 +33,8 @@ pub enum Fault {
     NameTaken(String),
     #[error("this needs a name")]
     NoName,
+    #[error("there is more than one rule called {0}")]
+    RuleName(String),
     #[error("a library needs at least one component")]
     LastComponent,
     #[error("this kind of file can't be edited yet")]
@@ -75,6 +77,10 @@ pub enum Edit {
     /// Fills polygons with copper again: those that some objects belong to, or all.
     Repour {
         objects: Option<Vec<u32>>,
+    },
+    /// Makes a board's design rules what they are here. Those that aren't are removed.
+    Rules {
+        rules: Vec<crate::DesignRule>,
     },
     /// Gives parts on a sheet other designators.
     Annotate {
@@ -152,6 +158,7 @@ impl Edit {
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
             Self::Drag { .. } => "Drag Track",
+            Self::Rules { .. } => "Change Rules",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Reshape { .. } => "Reshape",
@@ -420,6 +427,11 @@ impl Editor {
     /// Shows what a change would do.
     pub fn preview(&self, page: usize, edit: &Edit, clipboard: &Clipboard) -> Result<Preview> {
         self.library.preview(&self.package, page, edit, clipboard)
+    }
+
+    /// The design rules of a board.
+    pub fn rules(&self) -> Result<Vec<crate::DesignRule>> {
+        Ok(self.library.rules(&self.package)?)
     }
 
     /// Makes a change, or changes nothing at all if it can't be made.
