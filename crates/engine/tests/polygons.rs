@@ -1,0 +1,403 @@
+//! Changing polygons of real boards: their outlines, their order, putting them away, and hatching.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use common::{check_lists, streams};
+use engine::copper::{Copper, Outline, gap, inside};
+use engine::{Clipboard, Edit, Editor, Page, PolygonEntry, Value};
+
+type At = [f64; 2];
+
+fn boards() -> Vec<PathBuf> {
+    common::libraries("PcbDoc")
+}
+
+fn board(name: &str) -> Editor {
+    let path = boards().into_iter().find(|p| p.ends_with(name)).unwrap();
+    common::open(&path).1
+}
+
+fn apply(editor: &mut Editor, edit: &Edit) -> Vec<u32> {
+    let none = Clipboard::default();
+    editor.apply(0, edit, &none).unwrap().objects
+}
+
+/// How many violations there are of poured copper that is too near to other copper, and how many
+/// connections are missing.
+fn problems(page: &Page) -> (usize, usize) {
+    let found = page.check_rules();
+    let count = |kinds: &[&str]| {
+        let own = found.iter().filter(|v| kinds.contains(&v.rule.as_str()));
+        own.count()
+    };
+    (
+        count(&["Clearance", "ShortCircuit"]),
+        count(&["UnRoutedNet"]),
+    )
+}
+
+/// Copper that was poured, by the objects that are part of a polygon.
+fn poured(page: &Page) -> Vec<Copper> {
+    let pieces = page.copper().into_iter();
+    pieces.filter(|c| c.anchors.is_empty()).collect()
+}
+
+/// One object of a polygon that has copper, by the layer and net of the polygon.
+fn object_of(page: &Page, entry: &PolygonEntry) -> Option<u32> {
+    let is_own = |o: &u32| {
+        let sections = page.properties(*o);
+        let rows = sections.iter().flat_map(|s| &s.rows);
+        let names = rows.filter(|r| r.field.as_ref().is_some_and(|f| f.key == "PolygonName"));
+        names
+            .into_iter()
+            .any(|r| r.value == Value::Text(entry.name.clone()))
+            && page.net_name(*o) == entry.net.as_deref()
+    };
+    (0..page.objects.len() as u32).find(is_own)
+}
+
+fn area(ring: &[At]) -> f64 {
+    let next = ring.iter().cycle().skip(1);
+    let sum = ring
+        .iter()
+        .zip(next)
+        .map(|(a, b)| a[0] * b[1] - b[0] * a[1]);
+    (sum.sum::<f64>() / 2.0).abs()
+}
+
+/// The largest polygon with copper and straight sides.
+fn largest(page: &Page) -> Option<(PolygonEntry, u32)> {
+    let mut all = page.polygons();
+    all.retain(|p| !p.shelved && !p.modified);
+    all.sort_by(|a, b| b.area.total_cmp(&a.area));
+    all.into_iter()
+        .find_map(|p| object_of(page, &p).map(|object| (p, object)))
+}
+
+#[test]
+fn outlines_are_reshaped_and_poured_again() {
+    let counts = Mutex::new((0, 0));
+    common::check_all(&boards(), |path: &Path| {
+        let (bytes, mut editor) = common::open(path);
+        let original = streams(bytes);
+        if editor.pages()[0].polygons().is_empty() {
+            return Ok(());
+        }
+        // What the pour itself would change isn't what this is about.
+        apply(&mut editor, &Edit::Repour { objects: None });
+        let page = editor.pages()[0].clone();
+        let Some((polygon, object)) = largest(&page) else {
+            editor.undo().ok();
+            return Ok(());
+        };
+        let before = problems(&page);
+        let handles = editor.handles(0, object);
+        let count = handles.len() / 2;
+        assert!(count >= 3 && handles.len() == 2 * count, "{path:?}");
+        let corners = &handles[..count];
+        // Toward the middle, so that it doesn't leave the board.
+        let sum = corners
+            .iter()
+            .fold([0.0; 2], |s, c| [s[0] + c[0], s[1] + c[1]]);
+        let middle = sum.map(|v| v / count as f64);
+        let toward = |p: At| [0, 1].map(|i| p[i] + (middle[i] - p[i]) * 0.1);
+        let edits = [
+            Edit::Reshape {
+                object,
+                handle: 0,
+                to: toward(handles[0]),
+            },
+            Edit::Reshape {
+                object,
+                handle: count,
+                to: toward(handles[count]),
+            },
+            Edit::SplitSide {
+                object,
+                handle: count,
+                to: toward(handles[count]),
+            },
+        ];
+        for edit in &edits {
+            let selected = apply(&mut editor, edit);
+            let after = editor.pages()[0].clone();
+            let of = |page: &Page| {
+                let all = page.polygons();
+                all.into_iter().find(|p| p.index == polygon.index).unwrap()
+            };
+            let new = editor.handles(0, selected[0]);
+            let is_split = matches!(edit, Edit::SplitSide { .. });
+            assert_eq!(new.len() / 2, count + usize::from(is_split));
+            if (of(&after).area - polygon.area).abs() < 1.0 {
+                return Err(format!("{edit:?} changed nothing"));
+            }
+            // All copper is inside the outline, which has no arcs that matter on these boards.
+            let ring = &new[..new.len() / 2];
+            let slack = 2.0 + (of(&after).area - area(ring)).abs().sqrt();
+            for &piece in &selected {
+                let copper = after.copper();
+                let own = copper.iter().filter(|c| c.object == piece);
+                for point in own.flat_map(|c| &c.outline.points) {
+                    let edge = Outline::area(ring.to_vec(), Vec::new());
+                    let at = Outline::line(vec![*point], 0.0);
+                    if !inside(ring, *point) && edge.distance(&at, slack) >= slack {
+                        return Err(format!("{point:?} is outside after {edit:?}"));
+                    }
+                }
+            }
+            let now = problems(&after);
+            if now.0 > before.0 {
+                return Err(format!("{edit:?}: {now:?} instead of {before:?}"));
+            }
+            check_lists(&streams(editor.to_bytes().unwrap()))?;
+            editor.undo().unwrap();
+        }
+        editor.undo().unwrap();
+        if streams(editor.to_bytes().unwrap()) != original {
+            return Err("undo left something".to_owned());
+        }
+        let mut counts = counts.lock().unwrap();
+        *counts = (counts.0 + 1, counts.1 + edits.len());
+        Ok(())
+    });
+    let (polygons, edits) = *counts.lock().unwrap();
+    assert!(
+        polygons >= 14 && edits == 3 * polygons,
+        "{polygons} {edits}"
+    );
+}
+
+/// Every polygon of every sample: putting a corner where it is changes nothing in the file.
+#[test]
+fn outlines_are_understood() {
+    let mut count = 0;
+    for path in boards() {
+        let (bytes, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        let package = altium_io::Package::open(bytes).unwrap();
+        let Some(records) = package.records("/Polygons6/Data") else {
+            continue;
+        };
+        let all = page.polygons();
+        let is_alone = |p: &&PolygonEntry| {
+            let same = all.iter().filter(|o| o.name == p.name && o.net == p.net);
+            same.count() == 1
+        };
+        for entry in all.iter().filter(is_alone) {
+            let fields = records.items[entry.index].params().unwrap();
+            let number = |key: String| -> f64 {
+                let text = fields.get(&key).unwrap();
+                text.trim().trim_end_matches("mil").parse().unwrap()
+            };
+            let Some(object) = object_of(&page, entry) else {
+                continue;
+            };
+            let handles = editor.handles(0, object);
+            let corners = handles.len() / 2;
+            for (n, at) in handles[..corners].iter().enumerate() {
+                let stored = [number(format!("VX{n}")), number(format!("VY{n}"))];
+                assert!(gap(*at, stored) < 1e-6);
+                // The middle of an arc is as far from its center as its ends.
+                if number(format!("KIND{n}")) != 0.0 {
+                    let center = [number(format!("CX{n}")), number(format!("CY{n}"))];
+                    let radius = number(format!("R{n}"));
+                    let away = gap(handles[corners + n], center);
+                    assert!((away - radius).abs() < 0.01, "{away} instead of {radius}");
+                }
+            }
+            count += 1;
+        }
+    }
+    assert!(count > 100, "{count}");
+}
+
+#[test]
+fn shelved_polygons_stay_away_until_they_are_restored() {
+    let mut editor = board("odrive/v3/PCB.PcbDoc");
+    apply(&mut editor, &Edit::Repour { objects: None });
+    let page = editor.pages()[0].clone();
+    let bytes = streams(editor.to_bytes().unwrap());
+    let size = |page: &Page| -> f64 {
+        let outline = |c: &Copper| {
+            let holes = c.outline.holes.iter().map(|h| area(h)).sum::<f64>();
+            area(&c.outline.points) - holes
+        };
+        poured(page).iter().map(outline).sum()
+    };
+    let set = |shelved: bool, page: &Page| {
+        let mut polygons = page.polygons();
+        polygons.iter_mut().for_each(|p| p.shelved = shelved);
+        Edit::Polygons { polygons }
+    };
+    let copper = poured(&page).len();
+    assert!(copper > 20);
+    apply(&mut editor, &set(true, &page));
+    let away = editor.pages()[0].clone();
+    let own_regions = poured(&away).len();
+    assert!(own_regions < copper / 2, "{own_regions} of {copper}");
+    assert!(away.polygons().iter().all(|p| p.shelved && !p.modified));
+    assert!(!away.objects.iter().any(|o| o.kind == "Polygon"));
+    // Repouring everything leaves them alone.
+    let none = Clipboard::default();
+    assert!(
+        editor
+            .apply(0, &Edit::Repour { objects: None }, &none)
+            .is_err()
+    );
+    let all = page.polygons().len();
+    apply(&mut editor, &set(false, &away));
+    let back = editor.pages()[0].clone();
+    assert_eq!(back.polygons().iter().filter(|p| !p.shelved).count(), all);
+    let (old, new) = (size(&page), size(&back));
+    assert!((old - new).abs() < 1.0, "{new} instead of {old}");
+    editor.undo().unwrap();
+    editor.undo().unwrap();
+    assert!(streams(editor.to_bytes().unwrap()) == bytes);
+}
+
+/// A small polygon inside a large one gets its room only if it is poured first.
+#[test]
+fn the_order_decides_who_makes_way() {
+    let mut editor = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let square = |x: f64, side: f64| {
+        let points = [[x, x], [x + side, x], [x + side, x + side], [x, x + side]];
+        Edit::Place {
+            item: engine::NewItem {
+                kind: engine::ItemKind::PolygonPour,
+                points: points.to_vec(),
+                motions: Vec::new(),
+                fields: vec![("Layer".to_owned(), Value::Choice(1))],
+            },
+        }
+    };
+    apply(&mut editor, &square(0.0, 1000.0));
+    apply(&mut editor, &square(400.0, 200.0));
+    // The second one finds no room, because the first covers all of its place.
+    let page = editor.pages()[0].clone();
+    assert_eq!(poured(&page).len(), 1);
+    let mut polygons = page.polygons();
+    assert_eq!(polygons.len(), 2);
+    let (first, second) = (polygons[0].order, polygons[1].order);
+    (polygons[0].order, polygons[1].order) = (second, first);
+    apply(&mut editor, &Edit::Polygons { polygons });
+    let page = editor.pages()[0].clone();
+    let copper = poured(&page);
+    assert_eq!(copper.len(), 2);
+    let hole = copper.iter().find_map(|c| c.outline.holes.first()).unwrap();
+    // 10 mil on each side, with round corners.
+    let expected = 220.0 * 220.0 - (4.0 - std::f64::consts::PI) * 100.0;
+    assert!((area(hole) - expected).abs() < 20.0, "{}", area(hole));
+    // Moving the small one takes the hole along.
+    let small = page
+        .polygons()
+        .into_iter()
+        .find(|p| p.area < 50_000.0)
+        .unwrap();
+    let object = object_of(&page, &small).unwrap();
+    let by = [100.0, 50.0];
+    let motions = vec![engine::Motion::Move { by }];
+    apply(
+        &mut editor,
+        &Edit::Transform {
+            objects: vec![object],
+            motions,
+            keep: false,
+            side: false,
+        },
+    );
+    let moved = poured(&editor.pages()[0]);
+    let hole = moved.iter().find_map(|c| c.outline.holes.first()).unwrap();
+    let low = hole
+        .iter()
+        .fold([f64::MAX; 2], |l, p| [l[0].min(p[0]), l[1].min(p[1])]);
+    assert!(gap(low, [390.0 + by[0], 390.0 + by[1]]) < 0.5, "{low:?}");
+}
+
+#[test]
+fn hatched_polygons_keep_the_rules() {
+    let set = |objects: Vec<u32>, key: &str, value: Value| Edit::Set {
+        objects,
+        record: None,
+        key: key.to_owned(),
+        value,
+    };
+    let mut lines = 0;
+    for name in [
+        "USB2CAN.PcbDoc",
+        "lorabug/PCBFireflyCaseV4.PcbDoc",
+        "TestData/SPI Isolator.PcbDoc",
+    ] {
+        let mut editor = board(name);
+        apply(&mut editor, &Edit::Repour { objects: None });
+        let page = editor.pages()[0].clone();
+        let before = problems(&page);
+        let (polygon, object) = largest(&page).unwrap();
+        let solid_bytes = streams(editor.to_bytes().unwrap());
+        for mode in 0..4 {
+            let selected = apply(
+                &mut editor,
+                &set(vec![object], "FillMode", Value::Choice(1)),
+            );
+            // As fine as solid copper gets, so that tracks fit wherever that does.
+            let width = set(selected, "HatchWidth", Value::Length(5.0));
+            let selected = apply(&mut editor, &width);
+            apply(
+                &mut editor,
+                &set(vec![selected[0]], "HatchMode", Value::Choice(mode)),
+            );
+            let after = editor.pages()[0].clone();
+            let copper = poured(&after);
+            let is_poured = |o: u32| copper.iter().any(|c| c.object == o);
+            let own: Vec<_> = after
+                .objects
+                .iter()
+                .enumerate()
+                .filter(|(i, o)| o.kind == "Track" && is_poured(*i as u32))
+                .map(|(i, _)| i as u32)
+                .collect();
+            assert!(own.len() > 100, "{name}: {}", own.len());
+            lines += own.len();
+            let nets: Vec<_> = own.iter().map(|o| after.net_name(*o)).collect();
+            assert!(nets.iter().all(|n| *n == polygon.net.as_deref()));
+            // No rule is broken that wasn't, and everything stays connected.
+            let now = problems(&after);
+            assert!(
+                now.0 <= before.0 && now.1 <= before.1,
+                "{name}: {now:?} {before:?}"
+            );
+            check_lists(&streams(editor.to_bytes().unwrap())).unwrap();
+            // The first mode is the one it starts with, which may be no change.
+            let mut steps = 0;
+            while streams(editor.to_bytes().unwrap()) != solid_bytes && steps < 3 {
+                editor.undo().unwrap();
+                steps += 1;
+            }
+            assert!(steps >= 2);
+            assert!(streams(editor.to_bytes().unwrap()) == solid_bytes);
+        }
+        // Only its edges.
+        let selected = apply(
+            &mut editor,
+            &set(vec![object], "FillMode", Value::Choice(2)),
+        );
+        let edges = editor.pages()[0].clone();
+        assert!(
+            selected
+                .iter()
+                .all(|o| edges.objects[*o as usize].kind == "Track")
+        );
+        let object = selected[0];
+        // And back to what it was.
+        apply(
+            &mut editor,
+            &set(vec![object], "FillMode", Value::Choice(0)),
+        );
+        let solid = editor.pages()[0].clone();
+        assert_eq!(poured(&solid).len(), poured(&page).len());
+        assert_eq!(problems(&solid), before);
+    }
+    assert!(lines > 10_000, "{lines}");
+}

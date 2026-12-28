@@ -63,6 +63,10 @@ impl Check<'_> {
         let mut lengths: BTreeMap<u32, Measure> = BTreeMap::new();
         for piece in pieces {
             let Some(net) = piece.net else { continue };
+            // Tracks of a hatched polygon.
+            if piece.anchors.is_empty() {
+                continue;
+            }
             let (length, layer) = match self.board.items.get(piece.object as usize) {
                 // Planes are no objects.
                 Some(&Item::Track(i)) => {

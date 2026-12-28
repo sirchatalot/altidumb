@@ -358,16 +358,18 @@ impl<'a> Check<'a> {
             own.filter(|o| o.kind == "Pad").count()
         });
         let name = |layer: i32| self.board.info.name(layer);
+        let is_poured = parts
+            .polygon_of(&self.board.items[number as usize])
+            .is_some();
         let (layer, poured, stitching) = match self.board.items[number as usize] {
-            Item::Track(i) => (name(parts.tracks[i].layer), false, false),
-            Item::Arc(i) => (name(parts.arcs[i].layer), false, false),
+            Item::Track(i) => (name(parts.tracks[i].layer), is_poured, false),
+            Item::Arc(i) => (name(parts.arcs[i].layer), is_poured, false),
             Item::Pad(i) => (name(parts.pads[i].layer), false, false),
             Item::Fill(i) => (name(parts.fills[i].layer), false, false),
             Item::Component(i) => (name(parts.components[i].layer), false, false),
             Item::Region(i) => {
                 let region = &parts.regions[i];
-                let poured = super::Link::of(region).polygon.is_some();
-                (name(region.layer), poured, false)
+                (name(region.layer), is_poured, false)
             }
             Item::Via(i) => {
                 let union = parts.vias[i].union_index;

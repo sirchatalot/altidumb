@@ -35,6 +35,77 @@ pub(crate) enum PourOver {
     Polygons,
 }
 
+/// Which way the lines of a hatched polygon go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hatch {
+    /// Up and across.
+    Right,
+    /// Both diagonals.
+    Slanted,
+    Horizontal,
+    Vertical,
+}
+
+/// What a polygon is filled with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Style {
+    Solid,
+    /// Only tracks along its edges.
+    None,
+    Hatched(Hatch),
+}
+
+/// The copper of a polygon: areas if it is solid, and otherwise tracks with their widths.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Fill {
+    pub areas: Vec<Area>,
+    pub lines: Vec<([At; 2], f64)>,
+}
+
+impl Hatch {
+    pub const ALL: [Self; 4] = [Self::Right, Self::Slanted, Self::Horizontal, Self::Vertical];
+
+    /// The directions of its lines, in degrees.
+    fn directions(self) -> &'static [f64] {
+        match self {
+            Self::Right => &[0.0, 90.0],
+            Self::Slanted => &[45.0, -45.0],
+            Self::Horizontal => &[0.0],
+            Self::Vertical => &[90.0],
+        }
+    }
+}
+
+impl Style {
+    /// As a record says it.
+    pub fn read(fields: &Params) -> Self {
+        let style = fields.get("HATCHSTYLE").unwrap_or_default();
+        match style.trim() {
+            "None" => Self::None,
+            "90Degree" => Self::Hatched(Hatch::Right),
+            "45Degree" => Self::Hatched(Hatch::Slanted),
+            "Horizontal" => Self::Hatched(Hatch::Horizontal),
+            "Vertical" => Self::Hatched(Hatch::Vertical),
+            _ => Self::Solid,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Solid => "Solid",
+            Self::None => "None",
+            Self::Hatched(Hatch::Right) => "90Degree",
+            Self::Hatched(Hatch::Slanted) => "45Degree",
+            Self::Hatched(Hatch::Horizontal) => "Horizontal",
+            Self::Hatched(Hatch::Vertical) => "Vertical",
+        }
+    }
+
+    pub fn is_hatched(self) -> bool {
+        matches!(self, Self::Hatched(_))
+    }
+}
+
 /// How a polygon is poured.
 #[derive(Debug, Clone)]
 pub(crate) struct Settings {
@@ -43,6 +114,14 @@ pub(crate) struct Settings {
     pub outline: Ring,
     pub layer: i32,
     pub net: Option<u32>,
+    pub style: Style,
+    /// The width of tracks and how far apart they are, if it isn't solid.
+    pub width: f64,
+    pub grid: f64,
+    /// Tracks shorter than this are left out.
+    pub shortest: f64,
+    /// Whether tracks go around pads in octagons instead of circles.
+    pub octagons: bool,
     pub over: PourOver,
     /// Copper narrower than this goes.
     pub neck: f64,
@@ -74,6 +153,28 @@ impl Settings {
         }
         let flag = |on: bool| if on { "TRUE" } else { "FALSE" };
         fields.set("REMOVEDEAD", flag(polygon.remove_dead));
+        // The decoder has these for itself.
+        let names = [
+            Style::None,
+            Style::Solid,
+            Style::Hatched(Hatch::Slanted),
+            Style::Hatched(Hatch::Right),
+            Style::Hatched(Hatch::Horizontal),
+            Style::Hatched(Hatch::Vertical),
+        ];
+        let style = usize::try_from(polygon.poly_hatch_style).ok();
+        let style = style.and_then(|s| names.get(s)).unwrap_or(&Style::Solid);
+        for (key, value) in [
+            ("HATCHSTYLE", style.name().to_owned()),
+            ("TRACKWIDTH", polygon.track_size.to_mils().to_string()),
+            ("GRIDSIZE", polygon.grid.to_mils().to_string()),
+            ("MINPRIMLENGTH", polygon.min_track.to_mils().to_string()),
+            ("USEOCTAGONS", flag(polygon.use_octagons).to_owned()),
+        ] {
+            if !fields.has(key) {
+                fields.set(key, &value);
+            }
+        }
         for (key, on) in [
             ("REMOVENECKS", polygon.remove_narrow_necks),
             ("REMOVEISLANDSBYAREA", polygon.remove_islands_by_area),
@@ -126,6 +227,11 @@ impl Settings {
             outline,
             layer,
             net: get("NET").and_then(|n| n.parse().ok()),
+            style: Style::read(fields),
+            width: number("TRACKWIDTH").unwrap_or(8.0).max(0.1),
+            grid: number("GRIDSIZE").unwrap_or(20.0).max(1.0),
+            shortest: number("MINPRIMLENGTH").unwrap_or(3.0),
+            octagons: flag("USEOCTAGONS"),
             over,
             neck: if flag("REMOVENECKS") { neck } else { 0.0 },
             island: if flag("REMOVEISLANDSBYAREA") {
@@ -139,6 +245,17 @@ impl Settings {
         }
     }
 
+    /// Whether the bounds of two outlines overlap, or nearly do.
+    pub fn may_touch(&self, other: &Self) -> bool {
+        const NEAR: f64 = 50.0;
+        let own = Outline::area(self.outline.clone(), Vec::new()).bounds();
+        let its = Outline::area(other.outline.clone(), Vec::new()).bounds();
+        own[0] <= its[2] + NEAR
+            && its[0] <= own[2] + NEAR
+            && own[1] <= its[3] + NEAR
+            && its[1] <= own[3] + NEAR
+    }
+
     fn subject(&self, check: &Check) -> Subject {
         let net = self.net.and_then(|n| check.page.nets.get(n as usize));
         Subject {
@@ -148,6 +265,11 @@ impl Settings {
             poured: true,
             ..Subject::default()
         }
+    }
+
+    /// Internal planes aren't poured.
+    fn is_on_signal(&self) -> bool {
+        (1..=32).contains(&self.layer)
     }
 
     fn layer_bit(&self) -> u32 {
@@ -166,9 +288,18 @@ pub(super) struct Obstacle {
     pub rotation: f64,
 }
 
+impl Fill {
+    /// Its copper, piece by piece.
+    pub fn outlines(&self) -> impl Iterator<Item = Outline> + '_ {
+        let areas = self.areas.iter();
+        let areas = areas.map(|a| Outline::area(a[0].clone(), a[1..].to_vec()));
+        let lines = self.lines.iter();
+        areas.chain(lines.map(|(ends, width)| Outline::line(ends.to_vec(), *width)))
+    }
+}
+
 impl Obstacle {
-    pub fn poured(check: &Check, settings: &Settings, area: &Area) -> Self {
-        let outline = Outline::area(area[0].clone(), area[1..].to_vec());
+    pub fn poured(check: &Check, settings: &Settings, outline: Outline) -> Self {
         let layer = settings.layer_bit();
         Self {
             copper: Copper::new(u32::MAX, settings.net, layer, outline, Vec::new()),
@@ -192,7 +323,8 @@ enum Connection {
     None,
 }
 
-fn area_of(ring: &[At]) -> f64 {
+/// More than 0 if it goes around counterclockwise.
+pub(super) fn area_of(ring: &[At]) -> f64 {
     let next = ring.iter().cycle().skip(1);
     ring.iter()
         .zip(next)
@@ -228,6 +360,9 @@ fn around_side(a: At, b: At, radius: f64, precision: f64) -> Ring {
 
 /// How many sides a circle needs, always a multiple of 4.
 fn arc_sides(radius: f64, precision: f64) -> usize {
+    if precision.is_infinite() {
+        return 8;
+    }
     let ratio = (1.0 - precision / radius.max(precision * 1.01)).clamp(-1.0, 1.0);
     let sides = (PI / ratio.acos().max(0.01)).ceil() as usize;
     sides.div_ceil(4).clamp(3, 64) * 4
@@ -365,15 +500,102 @@ pub(super) fn pour(
     obstacles: &[Obstacle],
     cutouts: &[Ring],
     edges: &[Ring],
+) -> Fill {
+    let areas = filled(check, settings, obstacles, cutouts, edges);
+    if settings.style == Style::Solid {
+        return Fill {
+            areas,
+            lines: Vec::new(),
+        };
+    }
+    // Everything kept half a track more away, so the edges are where tracks can go.
+    let rings = areas.iter().flatten();
+    let sides = rings.flat_map(|r| (0..r.len()).map(|i| [r[i], r[(i + 1) % r.len()]]));
+    let mut lines: Vec<[At; 2]> = sides.collect();
+    if let Style::Hatched(hatch) = settings.style {
+        for direction in hatch.directions() {
+            let hatch = hatch_lines(&areas, *direction, settings.grid);
+            let is_long = |l: &[At; 2]| {
+                let size = (l[1][0] - l[0][0]).hypot(l[1][1] - l[0][1]);
+                size >= settings.shortest.max(0.01)
+            };
+            lines.extend(hatch.into_iter().filter(is_long));
+        }
+    }
+    let lines = lines.into_iter().map(|ends| (ends, settings.width));
+    Fill {
+        areas: Vec::new(),
+        lines: lines.collect(),
+    }
+}
+
+/// Lines in one direction across areas, at multiples of a distance from the board's origin, so that
+/// those of polygons beside each other meet.
+fn hatch_lines(areas: &[Area], degrees: f64, grid: f64) -> Vec<[At; 2]> {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let turn = |p: &At| [p[0] * cos + p[1] * sin, p[1] * cos - p[0] * sin];
+    let back = |p: At| [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos];
+    let mut lines = Vec::new();
+    for area in areas {
+        let rings: Vec<Ring> = area.iter().map(|r| r.iter().map(turn).collect()).collect();
+        let heights = || rings.iter().flatten().map(|p| p[1]);
+        let low = heights().fold(f64::MAX, f64::min);
+        let high = heights().fold(f64::MIN, f64::max);
+        // Where the lines cross the sides, by the number of the line.
+        let first = (low / grid).ceil() as i64;
+        let last = (high / grid).floor() as i64;
+        let mut crossed = vec![Vec::new(); usize::try_from(last - first + 1).unwrap_or(0)];
+        for ring in &rings {
+            for (i, a) in ring.iter().enumerate() {
+                let b = ring[(i + 1) % ring.len()];
+                let (below, above) = (a[1].min(b[1]), a[1].max(b[1]));
+                let mut n = ((below / grid).ceil() as i64).max(first);
+                while n <= last && (n as f64 * grid) < above {
+                    let y = n as f64 * grid;
+                    let x = a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]);
+                    crossed[(n - first) as usize].push(x);
+                    n += 1;
+                }
+            }
+        }
+        for (i, mut xs) in crossed.into_iter().enumerate() {
+            let y = (first + i as i64) as f64 * grid;
+            xs.sort_by(f64::total_cmp);
+            for [from, to] in xs.as_chunks::<2>().0 {
+                lines.push([back([*from, y]), back([*to, y])]);
+            }
+        }
+    }
+    lines
+}
+
+/// The area that copper can cover, or where the middle of tracks can go.
+fn filled(
+    check: &Check,
+    settings: &Settings,
+    obstacles: &[Obstacle],
+    cutouts: &[Ring],
+    edges: &[Ring],
 ) -> Vec<Area> {
-    if settings.outline.len() < 3 {
+    if settings.outline.len() < 3 || !settings.is_on_signal() {
         return Vec::new();
     }
+    // Tracks are as wide as they are on both sides of their middle.
+    let more = match settings.style {
+        Style::Solid => 0.0,
+        _ => settings.width / 2.0,
+    };
+    // How round copper goes around other copper.
+    let precision = match settings.style {
+        Style::Solid => settings.precision,
+        _ if settings.octagons => f64::INFINITY,
+        _ => settings.precision.max(settings.shortest / 4.0),
+    };
     let layer = settings.layer_bit();
     let subject = settings.subject(check);
     let whole = Outline::area(settings.outline.clone(), Vec::new());
     let bounds = whole.bounds();
-    let reach = check.largest_clearance();
+    let reach = check.largest_clearance() + more;
     let clearance = |other: &Subject| {
         let rule = check.rule_among("Clearance", &subject, other);
         rule.and_then(|r| r.clearance(&subject, other))
@@ -410,12 +632,14 @@ pub(super) fn pour(
                     spokes: count,
                     angle,
                 } => {
-                    grown(&copper.outline, gap, settings.precision, &mut gaps);
-                    bars.extend(spokes(obstacle, gap, width, count, angle));
+                    grown(&copper.outline, gap + more, precision, &mut gaps);
+                    // In between tracks, a spoke is an area for tracks to go around.
+                    let width = (width - 2.0 * more).max(0.2);
+                    bars.extend(spokes(obstacle, gap + more, width, count, angle));
                 }
                 Connection::None => {
-                    let gap = clearance(&obstacle.subject);
-                    grown(&copper.outline, gap, settings.precision, &mut away);
+                    let gap = clearance(&obstacle.subject) + more;
+                    grown(&copper.outline, gap, precision, &mut away);
                 }
             }
             continue;
@@ -426,26 +650,21 @@ pub(super) fn pour(
                 continue;
             }
         }
-        let gap = clearance(&obstacle.subject);
-        grown(&copper.outline, gap, settings.precision, &mut away);
+        let gap = clearance(&obstacle.subject) + more;
+        grown(&copper.outline, gap, precision, &mut away);
     }
     away.extend(cutouts.iter().map(|c| turned(c.clone(), true)));
     if let Some(gap) = check.edge_clearance(&subject) {
         for edge in edges {
             let mut line = edge.clone();
             line.extend(edge.first());
-            grown(
-                &Outline::line(line, 0.0),
-                gap,
-                settings.precision,
-                &mut away,
-            );
+            grown(&Outline::line(line, 0.0), gap + more, precision, &mut away);
         }
     }
     let base = vec![vec![turned(settings.outline.clone(), true)]];
     let free = combined(&base, &merged(&away), OverlayRule::Difference);
     let mut areas = combined(&free, &merged(&gaps), OverlayRule::Difference);
-    if settings.neck > 0.0 {
+    if settings.neck > 0.0 && settings.style == Style::Solid {
         areas = without_necks(&areas, settings.neck);
     }
     areas.retain(|area| {

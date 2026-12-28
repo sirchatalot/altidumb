@@ -97,6 +97,21 @@ pub enum Edit {
     Repour {
         objects: Option<Vec<u32>>,
     },
+    /// Changes polygons to what a list of them says, which may have only some. What has to be
+    /// poured again is.
+    Polygons {
+        polygons: Vec<crate::PolygonEntry>,
+    },
+    /// Puts a corner into the side of a polygon that a handle is on.
+    SplitSide {
+        object: u32,
+        handle: usize,
+        to: [f64; 2],
+    },
+    RemoveCorner {
+        object: u32,
+        handle: usize,
+    },
     /// Sets which kinds of rule are checked.
     Checks {
         checks: crate::Checks,
@@ -210,6 +225,8 @@ impl Edit {
             Self::Annotate { .. } => "Annotate",
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
+            Self::Polygons { .. } => "Polygon Pour Manager",
+            Self::SplitSide { .. } | Self::RemoveCorner { .. } => "Reshape",
             Self::Drag { .. } => "Drag Track",
             Self::Pairs { .. } => "Differential Pairs",
             Self::Tune { .. } => "Interactive Length Tuning",

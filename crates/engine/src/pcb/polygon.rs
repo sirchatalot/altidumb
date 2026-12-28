@@ -3,8 +3,11 @@
 use std::collections::BTreeSet;
 
 use altium_io::{Params, Record};
+use serde::{Deserialize, Serialize};
 
+use super::contour::Contour;
 use super::{Board, Id, POLYGON, POLYGONS, Thing, build, set_link};
+use crate::board::pour::{Fill, Hatch, Settings, Style};
 use crate::edit::{Fault, FieldValue};
 use crate::footprint::{kind, mil, region_layer_name, scientific};
 use crate::library::Outcomes;
@@ -13,6 +16,33 @@ use crate::{ItemKind, NewItem};
 
 /// An outline and its holes, in mils.
 type Area = Vec<Vec<[f64; 2]>>;
+
+/// What the list of polygons says about one, and what of it can be changed there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PolygonEntry {
+    /// Its position among the polygons.
+    pub index: usize,
+    pub name: String,
+    pub layer: i32,
+    pub net: Option<String>,
+    /// Lower numbers are poured first.
+    pub order: i32,
+    /// Put away: without copper, and not drawn.
+    pub shelved: bool,
+    pub locked: bool,
+    /// Whether the rule check leaves it out while editing.
+    pub ignore_violations: bool,
+    /// Whether its copper isn't that of its outline any more.
+    #[serde(default)]
+    pub modified: bool,
+    /// The area of its outline, in square mils.
+    #[serde(default)]
+    pub area: f64,
+}
+
+/// What the type of a polygon says if it is a part of an internal plane.
+pub(crate) const SPLIT_PLANE: &str = "Split Plane";
 
 /// Where the number of holes is in a region.
 const HOLES: usize = 14;
@@ -39,7 +69,7 @@ impl Board<'_> {
 
     /// The polygon itself, for its copper.
     pub fn polygon_of(&mut self, id: Id) -> Outcomes<Id> {
-        if id.0 != kind::REGION {
+        if !matches!(id.0, kind::REGION | kind::TRACK | kind::ARC) {
             return Ok(id);
         }
         let polygon = self.thing(id)?.polygon();
@@ -120,6 +150,29 @@ impl Board<'_> {
             ("NeckWidth", FieldValue::Length(mils)) if *mils >= 0.0 => {
                 fields.set("NECKWIDTHTHRESHOLD", &mil(*mils));
             }
+            ("FillMode", FieldValue::Choice(mode @ 0..=2)) => {
+                let old = Style::read(fields);
+                let new = match mode {
+                    0 => Style::Solid,
+                    1 if old.is_hatched() => old,
+                    1 => Style::Hatched(Hatch::Right),
+                    _ => Style::None,
+                };
+                fields.set("HATCHSTYLE", new.name());
+            }
+            ("HatchMode", FieldValue::Choice(mode)) => match Hatch::ALL.get(*mode as usize) {
+                Some(hatch) => fields.set("HATCHSTYLE", Style::Hatched(*hatch).name()),
+                None => known = false,
+            },
+            ("HatchWidth", FieldValue::Length(mils)) if *mils >= 0.1 => {
+                fields.set("TRACKWIDTH", &mil(*mils));
+            }
+            ("HatchGrid", FieldValue::Length(mils)) if *mils >= 1.0 => {
+                fields.set("GRIDSIZE", &mil(*mils));
+            }
+            ("HatchLength", FieldValue::Length(mils)) if *mils >= 0.0 => {
+                fields.set("MINPRIMLENGTH", &mil(*mils));
+            }
             _ => known = false,
         })?;
         known
@@ -127,23 +180,117 @@ impl Board<'_> {
             .ok_or_else(|| Fault::Field(key.to_owned()))
     }
 
-    /// Replaces the copper of polygons. Returns what to select.
-    pub fn replace_pours(&mut self, pours: &[(usize, i32, Vec<Area>)]) -> Outcomes<Vec<Id>> {
-        let polygons: BTreeSet<_> = pours.iter().map(|(polygon, ..)| *polygon).collect();
+    /// Whether it is a polygon, and not the part of an internal plane.
+    pub fn is_pour(fields: &Params) -> bool {
+        !fields
+            .get("POLYGONTYPE")
+            .is_some_and(|t| t.trim() == SPLIT_PLANE)
+    }
+
+    pub fn contour(&mut self, polygon: usize) -> Outcomes<Contour> {
+        Ok(Contour::read(&self.fields(POLYGONS, polygon)?))
+    }
+
+    pub fn change_contour(
+        &mut self,
+        polygon: usize,
+        change: impl FnOnce(&mut Contour) -> Outcomes<()>,
+    ) -> Outcomes<()> {
+        let mut contour = self.contour(polygon)?;
+        change(&mut contour)?;
+        self.change_fields(POLYGONS, polygon, |fields| contour.write(fields))
+    }
+
+    /// Changes polygons to what a list says. Returns those that need to be poured again.
+    pub fn set_polygons(&mut self, wanted: &[PolygonEntry]) -> Outcomes<BTreeSet<usize>> {
+        let now = self.polygons()?;
+        let mut stale = BTreeSet::new();
+        let mut away = Vec::new();
+        for entry in wanted {
+            let old = now.get(entry.index).ok_or(Fault::Missing)?;
+            let is_on = |key: &str| {
+                let value = old.get(key);
+                value.is_some_and(|v| v.trim().eq_ignore_ascii_case("TRUE"))
+            };
+            let order = old.get("POURINDEX").and_then(|o| o.trim().parse().ok());
+            if is_on("SHELVED") != entry.shelved {
+                if entry.shelved {
+                    away.push(entry.index);
+                } else {
+                    stale.insert(entry.index);
+                }
+            }
+            let is_moved = order != Some(entry.order);
+            if is_moved && !entry.shelved {
+                stale.insert(entry.index);
+            }
+            let name = super::polygon_name(old.get("NAME").as_deref());
+            let flags = [
+                ("SHELVED", entry.shelved),
+                ("LOCKED", entry.locked),
+                ("IGNOREVIOLATIONS", entry.ignore_violations),
+            ];
+            let changed: Vec<_> = flags
+                .into_iter()
+                .filter(|(k, on)| is_on(k) != *on)
+                .collect();
+            let is_renamed = name.as_deref().unwrap_or_default() != entry.name;
+            if changed.is_empty() && !is_moved && !is_renamed {
+                continue;
+            }
+            self.change_fields(POLYGONS, entry.index, |fields| {
+                for (key, on) in changed {
+                    fields.set(key, flag(on));
+                }
+                if is_moved {
+                    fields.set("POURINDEX", &entry.order.to_string());
+                }
+                if is_renamed {
+                    fields.set("NAME", &spelled(&entry.name));
+                    fields.set("AUTONAME", "FALSE");
+                }
+            })?;
+        }
+        let mut copper = Vec::new();
+        for polygon in away {
+            copper.extend(self.members(super::IN_POLYGON, polygon)?);
+        }
+        self.remove(&copper)?;
+        Ok(stale)
+    }
+
+    /// Replaces the copper of polygons. Returns that of the `wanted` ones, or themselves if they
+    /// have none.
+    pub fn replace_pours(
+        &mut self,
+        pours: &[(Settings, Fill)],
+        wanted: &BTreeSet<usize>,
+    ) -> Outcomes<Vec<Id>> {
+        let nets = self.list(super::NETS)?.items.len();
+        let own = |settings: &Settings| settings.polygon.ok_or(Fault::NoPolygon);
+        let polygons = pours.iter().map(|(settings, _)| own(settings));
+        let polygons = polygons.collect::<Result<BTreeSet<_>, _>>()?;
         let mut old = Vec::new();
         for polygon in &polygons {
             old.extend(self.members(super::IN_POLYGON, *polygon)?);
         }
         self.remove(&old)?;
         let (mut copper, mut select) = (Vec::new(), Vec::new());
-        for (polygon, layer, areas) in pours {
-            for (number, area) in areas.iter().enumerate() {
-                copper.push(poured(*polygon, *layer, number, area)?);
+        let mut owners = Vec::new();
+        for (settings, fill) in pours {
+            let polygon = own(settings)?;
+            for (number, area) in fill.areas.iter().enumerate() {
+                copper.push(poured(polygon, settings.layer, number, area)?);
             }
-            if areas.is_empty() {
-                select.push(Id(POLYGON, *polygon));
+            for (ends, width) in &fill.lines {
+                let net = settings.net.map(|n| n as usize).filter(|n| *n < nets);
+                copper.push(hatched(polygon, settings.layer, net, *ends, *width)?);
             }
-            self.change_fields(POLYGONS, *polygon, |fields| {
+            owners.resize(copper.len(), polygon);
+            if fill.areas.is_empty() && fill.lines.is_empty() && wanted.contains(&polygon) {
+                select.push(Id(POLYGON, polygon));
+            }
+            self.change_fields(POLYGONS, polygon, |fields| {
                 let states = [
                     ("SHELVED", "FALSE"),
                     ("POURED", "TRUE"),
@@ -158,9 +305,32 @@ impl Board<'_> {
                 }
             })?;
         }
-        select.extend(self.add(copper)?);
+        let added = self.add(copper)?.into_iter().zip(owners);
+        select.extend(added.filter(|(_, o)| wanted.contains(o)).map(|(id, _)| id));
         Ok(select)
     }
+}
+
+/// A track of a hatched polygon.
+fn hatched(
+    polygon: usize,
+    layer: i32,
+    net: Option<usize>,
+    ends: [[f64; 2]; 2],
+    width: f64,
+) -> Outcomes<Thing> {
+    let item = NewItem {
+        kind: ItemKind::Track,
+        points: ends.to_vec(),
+        motions: Vec::new(),
+        fields: vec![
+            ("Layer".to_owned(), FieldValue::Choice(layer)),
+            ("Width".to_owned(), FieldValue::Length(width)),
+        ],
+    };
+    let mut thing = build(&item)?;
+    thing.set_links(net, Some(polygon), None);
+    Ok(thing)
 }
 
 /// A region of poured copper.

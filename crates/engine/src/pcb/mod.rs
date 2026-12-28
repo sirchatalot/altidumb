@@ -6,6 +6,7 @@
 
 #[cfg(test)]
 mod compare;
+mod contour;
 mod lists;
 mod outline;
 mod pair;
@@ -30,7 +31,9 @@ use crate::layers;
 use crate::library::Outcomes;
 use crate::symbol::{Motion, unique_id};
 
+pub(crate) use contour::Contour;
 pub use pair::Pair;
+pub use polygon::PolygonEntry;
 pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
 pub use stack::{LayerKind, StackLayer, old_number, read_all};
@@ -601,6 +604,9 @@ impl<'a> Board<'a> {
                 })?,
                 Id(POLYGON, at) => self.change_fields(POLYGONS, at, |fields| {
                     motions.iter().for_each(|m| place::move_polygon(fields, *m));
+                    if side {
+                        place::flip_polygon(fields);
+                    }
                 })?,
                 _ => {}
             }
@@ -924,6 +930,16 @@ fn follow_in(list: &mut Records, pairs: &[(&str, &str)], kind: u8, gone: &BTreeS
 }
 
 /// A length in the fields of a record, in mils.
+/// Newer files write a polygon's name as the numbers of its letters: `71,78,68` for `GND`.
+pub(crate) fn polygon_name(name: Option<&str>) -> Option<String> {
+    let name = name?;
+    let letters = name
+        .split(',')
+        .map(|n| n.trim().parse().ok().and_then(char::from_u32));
+    let letters: Option<String> = letters.collect();
+    Some(letters.unwrap_or_else(|| name.to_owned()))
+}
+
 pub(crate) fn mils_of(fields: &Params, key: &str) -> f64 {
     let text = fields.get(key).unwrap_or_default();
     text.trim().trim_end_matches("mil").parse().unwrap_or(0.0)

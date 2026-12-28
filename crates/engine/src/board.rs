@@ -70,6 +70,9 @@ enum Item {
     Polygon(usize),
 }
 
+/// What the decoder calls a part of an internal plane.
+const SPLIT_PLANE: i32 = 3;
+
 /// The objects of a board or footprint.
 #[derive(Default)]
 struct Parts {
@@ -83,6 +86,21 @@ struct Parts {
     regions: Vec<Region>,
     bodies: Vec<ComponentBody>,
     polygons: Vec<Polygon>,
+}
+
+impl Parts {
+    /// The polygon that some copper was poured for.
+    fn polygon_of(&self, item: &Item) -> Option<usize> {
+        let raw = match *item {
+            Item::Region(i) => self.regions[i].raw_record.as_deref(),
+            Item::Track(i) => self.tracks[i].raw_record.as_deref(),
+            Item::Arc(i) => self.arcs[i].raw_record.as_deref(),
+            _ => None,
+        };
+        Link::read(raw?)
+            .polygon
+            .filter(|p| *p < self.polygons.len())
+    }
 }
 
 /// How far masks reach past their pads, unless a pad says otherwise.
@@ -423,13 +441,13 @@ impl Builder {
             let object = self.add(Item::Region(i), object);
             self.draw_region(region, object);
         }
-        let poured: std::collections::HashSet<_> = parts
-            .regions
-            .iter()
-            .filter_map(|r| Link::of(r).polygon)
-            .collect();
+        let regions = (0..parts.regions.len()).map(Item::Region);
+        let tracks = (0..parts.tracks.len()).map(Item::Track);
+        let copper = regions.chain(tracks);
+        let poured: std::collections::HashSet<_> =
+            copper.filter_map(|item| parts.polygon_of(&item)).collect();
         for (i, polygon) in parts.polygons.iter().enumerate() {
-            if poured.contains(&i) {
+            if poured.contains(&i) || polygon.is_hidden || polygon.polygon_type == SPLIT_PLANE {
                 continue;
             }
             let net = polygon.net.as_deref().and_then(|n| n.trim().parse().ok());
@@ -1104,6 +1122,7 @@ impl Builder {
                 design: self.design,
                 stack: self.stack,
                 own_nets: self.own_nets,
+                own_polygons: self.own.get(&pcb::POLYGON).copied().unwrap_or(0),
                 edges: edges(&self.outline, &parts),
                 connections: connections(&parts),
                 parts,
@@ -1132,9 +1151,12 @@ fn all_copper(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> 
     };
     let mut pieces = Vec::new();
     for (number, (item, object)) in items.iter().zip(objects).enumerate() {
+        let is_poured = parts.polygon_of(item).is_some();
         let mut add = |layers: u32, outline: Outline, anchors: Vec<copper::At>| {
             if layers != 0 && !outline.points.is_empty() {
                 let number = number as u32;
+                // Copper that a pour leaves by itself needs no connection.
+                let anchors = if is_poured { Vec::new() } else { anchors };
                 pieces.push(Copper::new(number, object.net, layers, outline, anchors));
             }
         };
@@ -1272,7 +1294,11 @@ fn connections(parts: &Parts) -> Vec<(Vec<[f64; 2]>, bool)> {
     let is_copper = |layer: i32| (layers::TOP..=layers::BOTTOM).contains(&layer);
     let pads = parts.pads.iter().map(|p| (vec![at(p.location)], false));
     let vias = parts.vias.iter().map(|v| (vec![at(v.location)], false));
-    let tracks = parts.tracks.iter().filter(|t| is_copper(t.layer));
+    let is_drawn = |i: &usize| parts.polygon_of(&Item::Track(*i)).is_none();
+    let tracks = (0..parts.tracks.len())
+        .filter(is_drawn)
+        .map(|i| &parts.tracks[i]);
+    let tracks = tracks.filter(|t| is_copper(t.layer));
     let tracks = tracks.map(|t| (vec![at(t.start), at(t.end)], true));
     pads.chain(vias).chain(tracks).collect()
 }
@@ -1488,7 +1514,10 @@ impl Link {
     /// Every board object starts with its layer (1 byte), flags (2), net (2) and polygon (2).
     /// 0xFFFF stands for none.
     fn of(region: &Region) -> Self {
-        let raw = region.raw_record.as_deref().unwrap_or_default();
+        Self::read(region.raw_record.as_deref().unwrap_or_default())
+    }
+
+    fn read(raw: &[u8]) -> Self {
         let number = |at: usize| {
             let value = u16::from_le_bytes(raw.get(at..at + 2)?.try_into().ok()?);
             (value != u16::MAX).then_some(usize::from(value))
@@ -1500,17 +1529,8 @@ impl Link {
     }
 }
 
-/// Newer files write a polygon's name as the numbers of its letters: `71,78,68` for `GND`.
 fn polygon_name(polygon: &Polygon) -> Option<String> {
-    let name = polygon.name.as_deref()?;
-    let letters = name
-        .split(',')
-        .map(|n| n.trim().parse().ok().and_then(char::from_u32));
-    Some(
-        letters
-            .collect::<Option<String>>()
-            .unwrap_or_else(|| name.to_owned()),
-    )
+    pcb::polygon_name(polygon.name.as_deref())
 }
 
 fn region_kind(region: &Region) -> &'static str {
@@ -1570,6 +1590,7 @@ struct Board {
     design: Design,
     stack: length::Stack,
     own_nets: usize,
+    own_polygons: usize,
     /// The outline of the board and of holes in it.
     edges: Vec<Vec<[f64; 2]>>,
     /// Where tracks can connect: the middle of pads and vias, and along tracks.
@@ -1584,8 +1605,8 @@ impl PageContent for Board {
     fn is_group(&self, object: u32) -> bool {
         match self.items.get(object as usize) {
             Some(Item::Component(_) | Item::Polygon(_)) => true,
-            Some(Item::Region(i)) => Link::of(&self.parts.regions[*i]).polygon.is_some(),
-            _ => false,
+            Some(item) => self.parts.polygon_of(item).is_some(),
+            None => false,
         }
     }
 
@@ -1601,17 +1622,17 @@ impl PageContent for Board {
             Some(&Item::Component(i)) => {
                 on(parts.components[i].additional_parameters.get("LOCKED"))
             }
+            // Copper goes by its polygon.
+            Some(item) if parts.polygon_of(item).is_some() => {
+                parts.polygon_of(item).is_some_and(polygon)
+            }
             Some(&Item::Track(i)) => parts.tracks[i].is_locked,
             Some(&Item::Arc(i)) => parts.arcs[i].is_locked,
             Some(&Item::Pad(i)) => parts.pads[i].is_locked,
             Some(&Item::Via(i)) => parts.vias[i].is_locked,
             Some(&Item::Text(i)) => parts.texts[i].is_locked,
             Some(&Item::Fill(i)) => parts.fills[i].is_locked,
-            // Copper goes by its polygon.
-            Some(&Item::Region(i)) => match Link::of(&parts.regions[i]).polygon {
-                Some(i) => polygon(i),
-                None => parts.regions[i].is_locked,
-            },
+            Some(&Item::Region(i)) => parts.regions[i].is_locked,
             Some(&Item::Body(i)) => parts.bodies[i].is_locked,
             Some(&Item::Polygon(i)) => polygon(i),
             None => false,
@@ -1642,6 +1663,45 @@ impl PageContent for Board {
         drc::Check::new(self, page).net_lengths(&page.copper())
     }
 
+    fn polygons(&self, page: &Page) -> Vec<crate::PolygonEntry> {
+        let polygons = self.parts.polygons.iter().enumerate();
+        // Those of other boards in a panel can't be changed.
+        let polygons = polygons.take(self.own_polygons);
+        let polygons = polygons.filter(|(_, p)| p.polygon_type != SPLIT_PLANE);
+        let poured: std::collections::HashSet<_> = self
+            .items
+            .iter()
+            .filter_map(|i| self.parts.polygon_of(i))
+            .collect();
+        let entry = |(index, polygon): (usize, &Polygon)| {
+            let more = polygon.additional_parameters.as_ref();
+            let is_on = |key: &str| {
+                let value = more.and_then(|m| m.get(key));
+                value.is_some_and(|v| v.trim().eq_ignore_ascii_case("TRUE"))
+            };
+            let corners: Vec<_> = polygon.vertices.iter().map(Corner::from).collect();
+            let outline: Vec<_> = trace(&corners).iter().map(|p| p.map(f64::from)).collect();
+            let net = polygon.net.as_deref().and_then(|n| n.trim().parse().ok());
+            let net = net.and_then(|n: usize| page.nets.get(n));
+            crate::PolygonEntry {
+                index,
+                name: polygon_name(polygon).unwrap_or_default(),
+                layer: polygon.layer,
+                net: net.map(|n| n.name.clone()),
+                order: pour::order_of(polygon),
+                shelved: polygon.is_hidden,
+                locked: is_on("LOCKED"),
+                ignore_violations: is_on("IGNOREVIOLATIONS") || polygon.ignore_violations,
+                modified: !polygon.is_hidden
+                    && (is_on("COPPERINVALID")
+                        || is_on("COPPERINVALIDATE")
+                        || !poured.contains(&index)),
+                area: pour::area_of(&outline).abs(),
+            }
+        };
+        polygons.map(entry).collect()
+    }
+
     fn pairs(&self) -> &[crate::Pair] {
         &self.design.pairs
     }
@@ -1659,6 +1719,7 @@ impl PageContent for Board {
         let tracks = layout.pieces.iter().filter(|p| {
             let item = self.items.get(p.object as usize);
             let is_free = page.object(p.object).is_some_and(|o| o.owner.is_none());
+            let is_free = is_free && item.is_some_and(|i| self.parts.polygon_of(i).is_none());
             matches!(item, Some(Item::Track(_)))
                 && is_free
                 && !is_moved(&p.object)
@@ -1706,16 +1767,17 @@ impl PageContent for Board {
         route::drag(&drc::Check::new(self, page), self.layout(page), dragged)
     }
 
-    fn pour(&self, page: &Page, wanted: &[pour::Settings]) -> Vec<Vec<pour::Area>> {
+    fn pour(&self, page: &Page, wanted: &[pour::Settings]) -> Vec<pour::Fill> {
         let check = drc::Check::new(self, page);
         let mut copper = copper_of(&self.parts, &self.items, &page.objects);
         copper.extend(keepouts(&self.parts, &self.items, &page.objects));
         let obstacles = copper.into_iter().filter_map(|copper| {
-            let (is_pad, polygon, rotation) = match self.items[copper.object as usize] {
-                Item::Pad(i) => (copper.net.is_some(), None, self.parts.pads[i].rotation),
-                Item::Via(_) => (true, None, 0.0),
-                Item::Region(i) => (false, Link::of(&self.parts.regions[i]).polygon, 0.0),
-                _ => (false, None, 0.0),
+            let item = &self.items[copper.object as usize];
+            let polygon = self.parts.polygon_of(item);
+            let (is_pad, rotation) = match *item {
+                Item::Pad(i) => (copper.net.is_some(), self.parts.pads[i].rotation),
+                Item::Via(_) => (true, 0.0),
+                _ => (false, 0.0),
             };
             // What is poured now replaces what was.
             if polygon.is_some_and(|p| wanted.iter().any(|w| w.polygon == Some(p))) {
@@ -1734,7 +1796,7 @@ impl PageContent for Board {
         let at = |p: &CoordPoint| [p.x.to_mils(), p.y.to_mils()];
         let mut in_order: Vec<_> = (0..wanted.len()).collect();
         in_order.sort_by_key(|i| wanted[*i].order);
-        let mut pours = vec![Vec::new(); wanted.len()];
+        let mut pours = vec![pour::Fill::default(); wanted.len()];
         for i in in_order {
             let settings = &wanted[i];
             let is_cutout = |r: &&Region| {
@@ -1745,14 +1807,11 @@ impl PageContent for Board {
             let cutouts: Vec<_> = cutouts
                 .map(|r| r.outline.iter().map(at).collect())
                 .collect();
-            let areas = pour::pour(&check, settings, &obstacles, &cutouts, &self.edges);
+            let fill = pour::pour(&check, settings, &obstacles, &cutouts, &self.edges);
             // The next ones have to keep away from this one.
-            obstacles.extend(
-                areas
-                    .iter()
-                    .map(|area| pour::Obstacle::poured(&check, settings, area)),
-            );
-            pours[i] = areas;
+            let new = fill.outlines();
+            obstacles.extend(new.map(|o| pour::Obstacle::poured(&check, settings, o)));
+            pours[i] = fill;
         }
         pours
     }
@@ -1826,6 +1885,10 @@ impl PageContent for Board {
         let general = Section::new("Properties").some_text("Component", owner);
         match self.items[object as usize] {
             Item::Component(i) => self.component_sections(page, object, &parts.components[i]),
+            ref item @ (Item::Track(_) | Item::Arc(_)) if parts.polygon_of(item).is_some() => {
+                let polygon = parts.polygon_of(item).map(|p| &parts.polygons[p]);
+                polygon.map_or_else(Vec::new, |p| self.polygon_sections(&net, p))
+            }
             Item::Track(i) => {
                 let track = &parts.tracks[i];
                 let (dx, dy) = (
@@ -1972,6 +2035,7 @@ impl Board {
     fn part_of_route(&self, page: &Page, object: u32) -> Option<attached::Part> {
         let is_alone = page.object(object).is_some_and(|o| o.owner.is_none());
         match self.items.get(object as usize)? {
+            item if self.parts.polygon_of(item).is_some() => None,
             Item::Track(i) if is_alone => {
                 let is_free = !self.parts.tracks[*i].is_locked;
                 is_free.then_some(attached::Part::Track)
@@ -1988,6 +2052,7 @@ impl Board {
         self.layout.get_or_init(|| {
             let mut pieces = copper_of(&self.parts, &self.items, &page.objects);
             let role = |copper: &Copper| match self.items[copper.object as usize] {
+                ref item if self.parts.polygon_of(item).is_some() => push::Role::Poured,
                 Item::Track(i) => {
                     let track = &self.parts.tracks[i];
                     let owner = page.objects[copper.object as usize].owner;
@@ -1995,9 +2060,6 @@ impl Board {
                         true => push::Role::Fixed,
                         false => push::Role::Free,
                     }
-                }
-                Item::Region(i) if Link::of(&self.parts.regions[i]).polygon.is_some() => {
-                    push::Role::Poured
                 }
                 _ => push::Role::Fixed,
             };
@@ -2017,11 +2079,7 @@ impl Board {
 
     fn polygon_sections(&self, net: &Nets, polygon: &Polygon) -> Vec<Section> {
         let settings = pour::Settings::of(polygon);
-        let copper = self
-            .parts
-            .regions
-            .iter()
-            .filter_map(|r| Link::of(r).polygon);
+        let copper = self.items.iter().filter_map(|i| self.parts.polygon_of(i));
         let pieces = copper.filter(|p| std::ptr::eq(&self.parts.polygons[*p], polygon));
         let styles = [
             (0, "Don't Pour Over Same Net Objects"),
@@ -2033,8 +2091,41 @@ impl Board {
             .with(|s| self.layer(s, polygon.layer))
             .text("Name", polygon_name(polygon).unwrap_or_default())
             .key("PolygonName");
+        let modes = [
+            (0, "Solid (Copper Regions)"),
+            (1, "Hatched (Tracks/Arcs)"),
+            (2, "None (Outlines Only)"),
+        ];
+        let mode = match settings.style {
+            pour::Style::Solid => 0,
+            pour::Style::Hatched(_) => 1,
+            pour::Style::None => 2,
+        };
+        let hatches = [
+            (0, "90 Degree"),
+            (1, "45 Degree"),
+            (2, "Horizontal"),
+            (3, "Vertical"),
+        ];
         let fill = Section::new("Fill Mode")
-            .text("Fill", "Solid (Copper Regions)")
+            .choice("Fill", "FillMode", mode, &modes)
+            .with(|s| match settings.style {
+                pour::Style::Solid => s,
+                _ => s
+                    .length("Track Width", Coord::from_mils(settings.width))
+                    .key("HatchWidth")
+                    .length("Min Prim Length", Coord::from_mils(settings.shortest))
+                    .key("HatchLength"),
+            })
+            .with(|s| match settings.style {
+                pour::Style::Hatched(hatch) => {
+                    let at = pour::Hatch::ALL.iter().position(|h| *h == hatch);
+                    s.length("Grid Size", Coord::from_mils(settings.grid))
+                        .key("HatchGrid")
+                        .choice("Hatch Mode", "HatchMode", at.unwrap_or(0) as i32, &hatches)
+                }
+                _ => s,
+            })
             .choice("Pour Over", "PourOver", settings.over as i32, &styles)
             .flag("Remove Dead Copper", settings.remove_dead)
             .key("RemoveDead")

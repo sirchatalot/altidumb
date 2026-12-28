@@ -41,6 +41,16 @@ pub(super) fn move_component(fields: &mut Params, motion: Motion) {
     fields.set("ROTATION", &scientific(new.rem_euclid(360.0)));
 }
 
+/// Puts a polygon on the other side, unless it is on an inner layer.
+pub(super) fn flip_polygon(fields: &mut Params) {
+    let layer = fields.get("LAYER").unwrap_or_default();
+    match layer.trim() {
+        "TOP" => fields.set("LAYER", "BOTTOM"),
+        "BOTTOM" => fields.set("LAYER", "TOP"),
+        _ => {}
+    }
+}
+
 pub(super) fn flip_component(fields: &mut Params) {
     let is_top = fields
         .get("LAYER")

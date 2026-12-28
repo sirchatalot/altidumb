@@ -12,7 +12,7 @@ use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::footprint::{Shape, kind};
 use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
-use crate::pcb::{Board, COMPONENT, Id, POLYGON, Thing, build};
+use crate::pcb::{Board, COMPONENT, Contour, Id, POLYGON, Thing, build};
 use crate::symbol::{ItemKind, Motion, NewItem, raw};
 use crate::{Kind, Page, Pushed, Result, Value, board};
 
@@ -100,8 +100,12 @@ impl BoardFile {
                     None => ids.clone(),
                 };
                 let mut polygons = BTreeSet::new();
-                for id in changed {
-                    let id = board.polygon_of(id)?;
+                let mut others = Vec::new();
+                for own in changed {
+                    let id = board.polygon_of(own)?;
+                    if id.0 != POLYGON {
+                        others.push(own);
+                    }
                     // Several pieces can belong to one polygon.
                     if id.0 != POLYGON || polygons.insert(id.1) {
                         board.set_field(id, key, value)?;
@@ -110,8 +114,8 @@ impl BoardFile {
                 if polygons.is_empty() || is_trial {
                     return Ok(ids);
                 }
-                let mut select = self.pour(board, &polygons)?;
-                select.extend(ids.into_iter().filter(|id| id.0 != kind::REGION));
+                let mut select = self.pour(board, &polygons, &polygons)?;
+                select.extend(others);
                 select
             }
             Edit::Transform {
@@ -122,7 +126,19 @@ impl BoardFile {
             } => {
                 let ids = board.grouped(&ids)?;
                 let moved = self.objects(&board.spread(&ids)?);
+                // Polygons that move alone are among other copper then.
+                let polygons = ids.iter().map(|id| (id.0 == POLYGON).then_some(id.1));
+                let polygons: Option<BTreeSet<usize>> = polygons.collect();
+                let polygons = polygons.filter(|p| !p.is_empty() && !is_trial);
+                let mut stale = BTreeSet::new();
+                if let Some(polygons) = &polygons {
+                    stale = self.dependents(board, polygons)?;
+                }
                 board.transform(&ids, motions, *side)?;
+                if let Some(polygons) = &polygons {
+                    stale.extend(self.dependents(board, polygons)?);
+                    return self.pour(board, &stale, polygons);
+                }
                 // On the other side, tracks would be on the wrong layer.
                 if !keep || *side {
                     return Ok(ids);
@@ -156,10 +172,28 @@ impl BoardFile {
                 ids
             }
             Edit::Reshape { handle, to, .. } => {
+                if let Some(polygon) = self.polygon_among(board, &ids)? {
+                    let change = |c: &mut Contour| c.reshape(*handle, *to);
+                    return self.reshape_polygon(board, polygon, trial, change);
+                }
                 for &id in &ids {
                     board.reshape(id, *handle, (raw(to[0]), raw(to[1])))?;
                 }
                 ids
+            }
+            Edit::SplitSide { handle, to, .. } => {
+                let polygon = self.polygon_among(board, &ids)?.ok_or(Fault::NoPolygon)?;
+                self.reshape_polygon(board, polygon, trial, |c| c.split(*handle, *to))?
+            }
+            Edit::RemoveCorner { handle, .. } => {
+                let polygon = self.polygon_among(board, &ids)?.ok_or(Fault::NoPolygon)?;
+                self.reshape_polygon(board, polygon, trial, |c| c.remove(*handle))?
+            }
+            Edit::Polygons { polygons } => {
+                let stale = board.set_polygons(polygons)?;
+                let stale = self.dependents(board, &stale)?;
+                self.pour(board, &stale, &BTreeSet::new())?;
+                Vec::new()
             }
             Edit::Delete { .. } => {
                 let ids = board.grouped(&ids)?;
@@ -174,11 +208,22 @@ impl BoardFile {
                 if is_trial {
                     return Ok(vec![polygon]);
                 }
-                self.pour(board, &BTreeSet::from([polygon.1]))?
+                let polygon = BTreeSet::from([polygon.1]);
+                self.pour(board, &polygon, &polygon)?
             }
             Edit::Repour { objects } => {
                 let polygons = match objects {
-                    None => (0..board.polygons()?.len()).collect(),
+                    // What is shelved stays away until it is restored.
+                    None => {
+                        let all = board.polygons()?.into_iter().enumerate();
+                        let is_shelved = |p: &altium_io::Params| {
+                            let value = p.get("SHELVED");
+                            value.is_some_and(|v| v.trim().eq_ignore_ascii_case("TRUE"))
+                        };
+                        all.filter(|(_, p)| !is_shelved(p))
+                            .map(|(i, _)| i)
+                            .collect()
+                    }
                     Some(_) => {
                         let mut polygons = BTreeSet::new();
                         for id in ids {
@@ -191,7 +236,7 @@ impl BoardFile {
                 if polygons.is_empty() {
                     return Err(Fault::NoPolygon);
                 }
-                self.pour(board, &polygons)?
+                self.pour(board, &polygons, &polygons)?
             }
             Edit::Place { item } => {
                 let things = place(board, item)?;
@@ -385,23 +430,99 @@ impl BoardFile {
         Ok(things)
     }
 
-    /// Fills polygons with copper.
-    fn pour(&self, board: &mut Board, polygons: &BTreeSet<usize>) -> Outcomes<Vec<Id>> {
+    /// The polygon that some objects are, or are the copper of.
+    fn polygon_among(&self, board: &mut Board, ids: &[Id]) -> Outcomes<Option<usize>> {
+        for &id in ids {
+            let id = board.polygon_of(id)?;
+            if id.0 == POLYGON {
+                return Ok(Some(id.1));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Changes the outline of a polygon, and pours it and those that depend on it again.
+    fn reshape_polygon(
+        &self,
+        board: &mut Board,
+        polygon: usize,
+        trial: Option<&mut Vec<u32>>,
+        change: impl FnOnce(&mut Contour) -> Outcomes<()>,
+    ) -> Outcomes<Vec<Id>> {
+        let only = BTreeSet::from([polygon]);
+        let before = self.dependents(board, &only)?;
+        board.change_contour(polygon, change)?;
+        if trial.is_some() {
+            return Ok(vec![Id(POLYGON, polygon)]);
+        }
+        let mut stale = self.dependents(board, &only)?;
+        stale.extend(before);
+        self.pour(board, &stale, &only)
+    }
+
+    /// Polygons, and the poured ones on their layers that are poured later and may lie on them.
+    fn dependents(
+        &self,
+        board: &mut Board,
+        polygons: &BTreeSet<usize>,
+    ) -> Outcomes<BTreeSet<usize>> {
+        let all = self.settings(board)?;
+        let mut stale = polygons.clone();
+        let mut waiting: Vec<usize> = polygons.iter().copied().collect();
+        while let Some(polygon) = waiting.pop() {
+            let Some(own) = all.iter().find(|s| s.polygon == Some(polygon)) else {
+                continue;
+            };
+            for other in all
+                .iter()
+                .filter(|o| o.layer == own.layer && o.order > own.order)
+            {
+                let Some(number) = other.polygon else {
+                    continue;
+                };
+                if other.may_touch(own) && stale.insert(number) {
+                    waiting.push(number);
+                }
+            }
+        }
+        let shelved = board.polygons()?;
+        stale.retain(|p| {
+            let value = shelved.get(*p).and_then(|f| f.get("SHELVED"));
+            polygons.contains(p) || !value.is_some_and(|v| v.trim() == "TRUE")
+        });
+        Ok(stale)
+    }
+
+    /// How each polygon is poured.
+    fn settings(&self, board: &mut Board) -> Outcomes<Vec<Settings>> {
+        let fields = board.polygons()?;
+        let settings = fields.iter().enumerate().filter_map(|(polygon, fields)| {
+            let layer = altium::pcb::binary::layer_name_to_byte(&fields.get("LAYER")?);
+            let is_pour = Board::is_pour(fields);
+            is_pour.then(|| Settings::read(Some(polygon), i32::from(layer), fields))
+        });
+        Ok(settings.collect())
+    }
+
+    /// Fills polygons with copper. Returns that of some, to select it.
+    fn pour(
+        &self,
+        board: &mut Board,
+        polygons: &BTreeSet<usize>,
+        select: &BTreeSet<usize>,
+    ) -> Outcomes<Vec<Id>> {
+        if polygons.is_empty() {
+            return Ok(Vec::new());
+        }
         let rules = board.rules()?;
         if !rules.iter().any(|r| r.enabled && r.kind == "Clearance") {
             return Err(Fault::NoClearance);
         }
-        let fields = board.polygons()?;
-        let settings = polygons.iter().filter_map(|&polygon| {
-            let fields = fields.get(polygon)?;
-            let layer = altium::pcb::binary::layer_name_to_byte(&fields.get("LAYER")?);
-            Some(Settings::read(Some(polygon), i32::from(layer), fields))
-        });
-        let settings: Vec<_> = settings.collect();
+        let mut settings = self.settings(board)?;
+        settings.retain(|s| s.polygon.is_some_and(|p| polygons.contains(&p)));
         let pours = self.page.pour(&settings);
-        let pours = settings.iter().zip(pours);
-        let pours = pours.filter_map(|(s, areas)| Some((s.polygon?, s.layer, areas)));
-        board.replace_pours(&pours.collect::<Vec<_>>())
+        let pours: Vec<_> = settings.into_iter().zip(pours).collect();
+        board.replace_pours(&pours, select)
     }
 }
 
@@ -536,7 +657,12 @@ impl Editable for BoardFile {
 
     fn handles(&self, package: &Package, _: usize, object: u32) -> Vec<[f64; 2]> {
         let mut board = Board::new(package);
-        let id = self.ids(&[object]).into_iter().find(|i| i.0 < COMPONENT);
+        let own = self.ids(&[object]);
+        if let Ok(Some(polygon)) = self.polygon_among(&mut board, &own) {
+            let contour = board.contour(polygon).ok();
+            return contour.map(|c| c.handles()).unwrap_or_default();
+        }
+        let id = own.into_iter().find(|i| i.0 < COMPONENT);
         let free = |thing: &Thing| thing.component().is_none() && thing.polygon().is_none();
         let thing = id.and_then(|id| board.thing(id).ok()).filter(free);
         let handles = thing.map(|t| Shape::handles(&t.shape));

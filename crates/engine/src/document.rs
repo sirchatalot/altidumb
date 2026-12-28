@@ -1,6 +1,6 @@
 //! Open files and the pages they show.
 
-use crate::board::pour::{Area, Settings};
+use crate::board::pour::{Fill, Settings};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -131,7 +131,7 @@ pub(crate) trait PageContent: Send + Sync {
     }
 
     /// The copper of polygons, as outlines with their holes.
-    fn pour(&self, _: &Page, _: &[Settings]) -> Vec<Vec<Area>> {
+    fn pour(&self, _: &Page, _: &[Settings]) -> Vec<Fill> {
         Vec::new()
     }
 
@@ -174,6 +174,11 @@ pub(crate) trait PageContent: Send + Sync {
     }
 
     fn net_lengths(&self, _: &Page) -> Vec<crate::NetLength> {
+        Vec::new()
+    }
+
+    /// The polygons of a board, by their positions.
+    fn polygons(&self, _: &Page) -> Vec<crate::PolygonEntry> {
         Vec::new()
     }
 
@@ -427,7 +432,7 @@ impl Page {
     }
 
     /// Computes the copper of polygons on a board.
-    pub(crate) fn pour(&self, polygons: &[Settings]) -> Vec<Vec<Area>> {
+    pub(crate) fn pour(&self, polygons: &[Settings]) -> Vec<Fill> {
         self.content.pour(self, polygons)
     }
 
@@ -488,6 +493,11 @@ impl Page {
     /// How long the tracks of each net are, and what the rules ask for.
     pub fn net_lengths(&self) -> Vec<crate::NetLength> {
         self.content.net_lengths(self)
+    }
+
+    /// The polygons of a board, by their positions.
+    pub fn polygons(&self) -> Vec<crate::PolygonEntry> {
+        self.content.polygons(self)
     }
 
     /// The differential pairs of a board.
