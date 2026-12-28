@@ -80,7 +80,8 @@ fn a_pad_takes_the_tracks_of_its_whole_component() {
     let none = Clipboard::default();
     let mut tried = 0;
     for path in boards() {
-        let (_, mut editor) = common::open(&path);
+        let (bytes, mut editor) = common::open(&path);
+        let original = streams(bytes);
         let page = editor.pages()[0].clone();
         let mut moved = |object: u32| {
             let edit = Edit::Transform {
@@ -107,6 +108,10 @@ fn a_pad_takes_the_tracks_of_its_whole_component() {
             let by_pad = moved(pad as u32);
             // Components can be set to let their primitives go one by one.
             if by_pad.0.is_empty() {
+                continue;
+            }
+            let components = "/Components6/Data";
+            if by_pad.1.get(components) == original.get(components) {
                 continue;
             }
             assert!(by_pad == moved(component), "{}", path.display());
@@ -202,11 +207,12 @@ fn route_again(path: &std::path::Path) -> Counts {
                 let at_start = |at: &[f64; 2]| a.outline.distance(&point(*at), 1.0) <= 0.0;
                 !t.anchors.iter().any(at_start)
             };
-            if tracks
-                .iter()
-                .filter(|t| leaves(t))
-                .all(|t| t.outline.distance(&way, 1.0) > 0.0)
-            {
+            // Nor may it run over another pad or a via, which connects it.
+            let is_other =
+                |p: &&&engine::copper::Copper| p.object != a.object && kind(p.object) != "Track";
+            let others = own.iter().filter(is_other);
+            let mut touched = tracks.iter().filter(|t| leaves(t)).copied().chain(others);
+            if touched.all(|t| t.outline.distance(&way, 1.0) > 0.0) {
                 // The first piece leads nowhere yet, so nothing goes.
                 assert!(
                     old.iter().all(|t| now.contains(t)),

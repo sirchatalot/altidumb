@@ -409,6 +409,10 @@ pub fn groups(pieces: &[Copper], index: &Index) -> Vec<usize> {
         if piece.net.is_none() {
             continue;
         }
+        // A pad that differs between layers is several pieces, with its hole through all of them.
+        if i > 0 && pieces[i - 1].object == piece.object {
+            groups.join(i, i - 1);
+        }
         index.near(piece.bounds, TOUCH, &mut close);
         for &j in close.iter().take_while(|j| (**j as usize) < i) {
             let other = &pieces[j as usize];
@@ -498,9 +502,9 @@ fn tree(anchors: &[(At, usize)]) -> Option<Vec<(At, At)>> {
 mod tests {
     use super::*;
 
-    fn track(net: u32, from: At, to: At) -> Copper {
+    fn track(object: u32, net: u32, from: At, to: At) -> Copper {
         Copper::new(
-            0,
+            object,
             Some(net),
             1,
             Outline::line(vec![from, to], 10.0),
@@ -535,11 +539,11 @@ mod tests {
     #[test]
     fn missing_lines_are_the_shortest() {
         let pieces = [
-            track(0, [0.0, 0.0], [100.0, 0.0]),
-            track(0, [100.0, 0.0], [100.0, 100.0]),
-            track(0, [300.0, 100.0], [400.0, 100.0]),
-            track(0, [350.0, 400.0], [400.0, 400.0]),
-            track(1, [0.0, 50.0], [50.0, 50.0]),
+            track(0, 0, [0.0, 0.0], [100.0, 0.0]),
+            track(1, 0, [100.0, 0.0], [100.0, 100.0]),
+            track(2, 0, [300.0, 100.0], [400.0, 100.0]),
+            track(3, 0, [350.0, 400.0], [400.0, 400.0]),
+            track(4, 1, [0.0, 50.0], [50.0, 50.0]),
         ];
         let groups = groups(&pieces, &Index::new(&pieces));
         assert_eq!(groups[0], groups[1]);
@@ -552,5 +556,23 @@ mod tests {
                 ([400.0, 100.0], [400.0, 400.0])
             ]
         );
+    }
+
+    /// A pad with another shape on each layer is in several pieces, but it is one thing.
+    #[test]
+    fn a_pad_joins_what_is_on_its_layers() {
+        let on = |object, layers, from, to| Copper {
+            layers,
+            ..track(object, 0, from, to)
+        };
+        let pad = |layers| on(1, layers, [100.0, 0.0], [100.0, 0.0]);
+        let pieces = [
+            on(0, 1, [0.0, 0.0], [100.0, 0.0]),
+            pad(1),
+            pad(2),
+            on(2, 2, [100.0, 0.0], [200.0, 0.0]),
+        ];
+        let groups = groups(&pieces, &Index::new(&pieces));
+        assert_eq!(groups, [groups[0]; 4]);
     }
 }

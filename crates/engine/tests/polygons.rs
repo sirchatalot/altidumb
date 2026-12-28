@@ -45,18 +45,9 @@ fn poured(page: &Page) -> Vec<Copper> {
     pieces.filter(|c| c.anchors.is_empty()).collect()
 }
 
-/// One object of a polygon that has copper, by the layer and net of the polygon.
+/// One object of a polygon that has copper.
 fn object_of(page: &Page, entry: &PolygonEntry) -> Option<u32> {
-    let is_own = |o: &u32| {
-        let sections = page.properties(*o);
-        let rows = sections.iter().flat_map(|s| &s.rows);
-        let names = rows.filter(|r| r.field.as_ref().is_some_and(|f| f.key == "PolygonName"));
-        names
-            .into_iter()
-            .any(|r| r.value == Value::Text(entry.name.clone()))
-            && page.net_name(*o) == entry.net.as_deref()
-    };
-    (0..page.objects.len() as u32).find(is_own)
+    (0..page.objects.len() as u32).find(|o| page.polygon_of(*o) == Some(entry.index))
 }
 
 fn area(ring: &[At]) -> f64 {
@@ -182,11 +173,7 @@ fn outlines_are_understood() {
             continue;
         };
         let all = page.polygons();
-        let is_alone = |p: &&PolygonEntry| {
-            let same = all.iter().filter(|o| o.name == p.name && o.net == p.net);
-            same.count() == 1
-        };
-        for entry in all.iter().filter(is_alone) {
+        for entry in &all {
             let fields = records.items[entry.index].params().unwrap();
             let number = |key: String| -> f64 {
                 let text = fields.get(&key).unwrap();

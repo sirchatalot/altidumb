@@ -210,6 +210,20 @@ fn property(layer: &str, name: &str) -> Option<(std::ops::Range<usize>, std::ops
     Some((value..end, start..end + "</Property>".len()))
 }
 
+/// What copper of a thickness in mils weighs. An ounce on a square foot is 1.378 mil.
+fn weight(thickness: f64) -> String {
+    let ounces = thickness / 1.378;
+    let usual = (ounces * 4.0).round() / 4.0;
+    // The usual weights are said to be 1.4 mil for an ounce, or 35 um.
+    let is_usual = usual > 0.0 && (ounces / usual - 1.0).abs() < 0.03;
+    let ounces = if is_usual {
+        usual
+    } else {
+        (ounces * 100.0).round() / 100.0
+    };
+    format!("{ounces}oz")
+}
+
 /// A layer that was there already.
 fn changed(own: &str, layer: &StackLayer) -> Outcomes<String> {
     let mut text = own.to_owned();
@@ -232,8 +246,16 @@ fn changed(own: &str, layer: &StackLayer) -> Outcomes<String> {
         }
     };
     let plain_number = |text: &str| text.trim().parse().ok();
+    let old = property(&text, "Thickness").map(|(place, _)| text[place].to_owned());
     let thickness = layer.thickness.map(mil).unwrap_or_default();
     set(&mut text, "Thickness", layer.thickness, mils, thickness);
+    let new = property(&text, "Thickness").map(|(place, _)| &text[place]);
+    if new != old.as_deref()
+        && let Some(thickness) = layer.thickness
+        && let Some((place, _)) = property(&text, "Weight")
+    {
+        text.replace_range(place, &weight(thickness));
+    }
     let pullback = layer.pullback.map(mil).unwrap_or_default();
     set(
         &mut text,

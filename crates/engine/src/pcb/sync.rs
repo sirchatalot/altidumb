@@ -824,7 +824,7 @@ impl Board<'_> {
             old.push(id);
         }
         self.remove(&old)?;
-        let pairs = Self::layer_pairs();
+        let pairs = self.layer_pairs()?;
         let mut things = footprint.things.clone();
         for thing in &mut things {
             if is_bottom {

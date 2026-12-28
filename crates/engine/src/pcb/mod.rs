@@ -11,6 +11,7 @@ mod lists;
 mod outline;
 mod pair;
 mod place;
+mod planes;
 mod polygon;
 mod rule;
 mod shape;
@@ -33,6 +34,7 @@ use crate::symbol::{Motion, unique_id};
 
 pub(crate) use contour::Contour;
 pub use pair::Pair;
+pub(crate) use planes::EDGE;
 pub use polygon::PolygonEntry;
 pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
@@ -67,6 +69,8 @@ const POLYGONS: &str = "Polygons6";
 const NETS: &str = "Nets6";
 const IDS: &str = "UniqueIDPrimitiveInformation";
 const EXTENDED: &str = "ExtendedPrimitiveInformation";
+/// Violations that someone accepted.
+pub(crate) const WAIVED: &str = "WaivedViolations";
 const TEXTS: &str = "/WideStrings6/Data";
 
 /// One record of a board: its kind and its position among those.
@@ -99,7 +103,7 @@ fn twin(kind: u8) -> Option<&'static str> {
 }
 
 /// The kind that lists of ids and violations call by a name.
-fn kind_named(name: &str) -> Option<u8> {
+pub(crate) fn kind_named(name: &str) -> Option<u8> {
     Some(match name.to_ascii_uppercase().as_str() {
         "ARC" => kind::ARC,
         "PAD" => kind::PAD,
@@ -108,7 +112,7 @@ fn kind_named(name: &str) -> Option<u8> {
         "TEXT" => kind::TEXT,
         "FILL" => kind::FILL,
         "REGION" | "POLYREGION" => kind::REGION,
-        "COMPONENTBODY" => kind::BODY,
+        "BODY" | "COMPONENTBODY" => kind::BODY,
         "COMPONENT" => COMPONENT,
         "NET" => NET_KIND,
         _ => return None,
@@ -118,7 +122,8 @@ fn kind_named(name: &str) -> Option<u8> {
 fn link(shape: &Shape, at: usize) -> Option<usize> {
     let bytes = shape.main().get(at..at + 2)?;
     let number = u16::from_le_bytes([bytes[0], bytes[1]]);
-    (number != NONE).then_some(usize::from(number))
+    // Another number stands for the edges of planes.
+    (number < planes::EDGE).then_some(usize::from(number))
 }
 
 fn set_link(shape: &mut Shape, at: usize, to: Option<usize>) {
@@ -227,6 +232,16 @@ impl<'a> Board<'a> {
     }
 
     /// The streams that are different now, with the counts that go with them.
+    /// The streams that are different now, without being done.
+    pub fn changed(&self) -> BTreeMap<String, Vec<u8>> {
+        let now = Self {
+            package: self.package,
+            lists: self.lists.clone(),
+            streams: self.streams.clone(),
+        };
+        now.changes()
+    }
+
     pub fn changes(self) -> BTreeMap<String, Vec<u8>> {
         let before = &self.package.contents().streams;
         let mut changes = self.streams;
@@ -579,7 +594,7 @@ impl<'a> Board<'a> {
     /// Moves things, and turns them over to the other side of the board if asked to.
     pub fn transform(&mut self, ids: &[Id], motions: &[Motion], side: bool) -> Outcomes<()> {
         let pairs = if side {
-            Self::layer_pairs()
+            self.layer_pairs()?
         } else {
             HashMap::new()
         };
@@ -615,17 +630,37 @@ impl<'a> Board<'a> {
     }
 
     /// Which layers swap when something goes to the other side.
-    fn layer_pairs() -> HashMap<i32, i32> {
-        let mut pairs = HashMap::new();
-        let mut add = |a: i32, b: i32| {
-            pairs.insert(a, b);
-            pairs.insert(b, a);
-        };
-        add(layers::TOP, layers::BOTTOM);
-        add(layers::TOP_OVERLAY, layers::BOTTOM_OVERLAY);
-        add(layers::TOP_PASTE, layers::BOTTOM_PASTE);
-        add(layers::TOP_SOLDER, layers::BOTTOM_SOLDER);
-        pairs
+    fn layer_pairs(&mut self) -> Outcomes<HashMap<i32, i32>> {
+        let mut found = vec![
+            (layers::TOP, layers::BOTTOM),
+            (layers::TOP_OVERLAY, layers::BOTTOM_OVERLAY),
+            (layers::TOP_PASTE, layers::BOTTOM_PASTE),
+            (layers::TOP_SOLDER, layers::BOTTOM_SOLDER),
+        ];
+        // Mechanical layers are pairs if both have the same purpose, such as `AssemblyTop` and
+        // `AssemblyBottom`.
+        let fields = self.fields("Board6", 0)?;
+        let mut kinds: BTreeMap<String, i32> = BTreeMap::new();
+        for key in fields.keys().filter(|key| key.ends_with("MECHKIND")) {
+            let start = key.trim_end_matches("MECHKIND");
+            let id = fields.get(&format!("{start}LAYERID"));
+            let layer = match id.and_then(|id| id.trim().parse().ok()) {
+                Some(id) => layers::from_v7(id),
+                // The oldest list has the number of the layer in the name of the field.
+                None => start.strip_prefix("LAYER").and_then(|n| n.parse().ok()),
+            };
+            if let (Some(layer), Some(kind)) = (layer, fields.get(&key)) {
+                kinds.insert(kind.trim().to_owned(), layer);
+            }
+        }
+        for (kind, top) in &kinds {
+            let other = kind.strip_suffix("Top").map(|k| format!("{k}Bottom"));
+            if let Some(bottom) = other.and_then(|k| kinds.get(&k)) {
+                found.push((*top, *bottom));
+            }
+        }
+        let both = found.into_iter().flat_map(|(a, b)| [(a, b), (b, a)]);
+        Ok(both.collect())
     }
 
     pub fn reshape(&mut self, id: Id, handle: usize, to: (i32, i32)) -> Outcomes<()> {
@@ -801,6 +836,10 @@ impl<'a> Board<'a> {
         for storage in self.violations() {
             let fields = [("PRIM1ID", "PRIM1INDEX"), ("PRIM2ID", "PRIM2INDEX")];
             follow_in(self.list(&storage)?, &fields, kind, gone);
+        }
+        if self.has(WAIVED) {
+            let fields = [("PRIM1KIND", "PRIM1INDEX"), ("PRIM2KIND", "PRIM2INDEX")];
+            follow_in(self.list(WAIVED)?, &fields, kind, gone);
         }
         if kind == kind::PAD {
             for storage in ["Regions6", "ShapeBasedRegions6"] {

@@ -23,6 +23,40 @@ pub(super) struct Design {
     stitching: HashSet<i32>,
     pub checks: Option<crate::Checks>,
     pub pairs: Vec<crate::Pair>,
+    waived: Vec<Waived>,
+}
+
+/// A violation that someone accepted: the kind of rule, and the records it is about.
+#[derive(Debug)]
+struct Waived {
+    kind: String,
+    records: Vec<u32>,
+}
+
+impl Waived {
+    fn read(document: &Document) -> Vec<Self> {
+        let streams = &document.additional_streams;
+        let records = streams.get(&format!("{}/Data", crate::pcb::WAIVED));
+        let records = records.and_then(|w| altium_io::Records::parse(altium_io::Layout::Blocks, w));
+        let records = records.map(|r| r.items).unwrap_or_default();
+        let read = |record: &altium_io::Record| {
+            let fields = record.params()?;
+            let number = |key: &str| fields.get(key)?.trim().parse::<usize>().ok();
+            let one = |n: u8| {
+                // The board itself, which is one too, is no record.
+                let kind = crate::pcb::kind_named(&fields.get(&format!("PRIM{n}KIND"))?)?;
+                let index = number(&format!("PRIM{n}INDEX"))?;
+                Some(crate::pcb::Id(kind, index).number())
+            };
+            let mut records: Vec<_> = [1, 2].into_iter().filter_map(one).collect();
+            records.sort_unstable();
+            Some(Self {
+                kind: document.rules.get(number("RULEINDEX")?)?.rule_kind.clone(),
+                records,
+            })
+        };
+        records.iter().filter_map(read).collect()
+    }
 }
 
 /// Components that join nets on purpose.
@@ -102,6 +136,7 @@ impl Design {
             stitching: stitching.collect(),
             checks,
             pairs: pairs.collect(),
+            waived: Waived::read(document),
         }
     }
 }
@@ -141,6 +176,14 @@ pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> V
     check.matched_lengths(&pieces);
     check.connections(&pieces, &index);
     let mut found = std::mem::take(&mut check.found);
+    // What someone looked at and accepted isn't shown again.
+    found.retain(|violation| {
+        let record = |o: &u32| page.objects.get(*o as usize)?.record;
+        let mut records: Vec<_> = violation.objects.iter().filter_map(record).collect();
+        records.sort_unstable();
+        let is_same = |w: &Waived| w.kind == violation.rule && w.records == records;
+        records.is_empty() || !board.design.waived.iter().any(is_same)
+    });
     let checked = |r: &&Rule| CHECKED.contains(&r.kind.as_str());
     let rules = board.design.rules.iter().filter(checked);
     for rule in rules.filter(|r| check.kinds.as_ref().is_none_or(|k| k.contains(&r.kind))) {
@@ -274,11 +317,22 @@ impl<'a> Check<'a> {
         let design = &self.board.design;
         let classes = &design.classes;
         let mut rules = design.rules.iter().filter(|r| r.kind == kind);
-        rules.find(|r| {
-            let [first, second] = &r.scopes;
-            first.fits(new, classes) && second.fits(own, classes)
-                || first.fits(own, classes) && second.fits(new, classes)
-        })
+        rules.find(|r| r.applies(new, own, classes))
+    }
+
+    /// How far poured copper stays from something else. Altium also keeps the distance of rules that
+    /// are only for different pairs, whatever is poured, so the larger of the two counts.
+    pub fn pour_clearance(&self, poured: &Subject, other: &Subject) -> Option<f64> {
+        let design = &self.board.design;
+        let mut rules = design.rules.iter().filter(|r| r.kind == "Clearance");
+        let first = rules.find(|r| {
+            r.applies(poured, other, &design.classes)
+                || r.is_among_pairs() && r.has_in_scope(poured, other, &design.classes)
+        });
+        let checked = self.rule_among("Clearance", poured, other);
+        let gaps = [first, checked].into_iter().flatten();
+        gaps.filter_map(|r| r.clearance(poured, other))
+            .reduce(f64::max)
     }
 
     /// The sizes that rules prefer for new tracks and vias of a net.
@@ -356,9 +410,9 @@ impl<'a> Check<'a> {
             own.filter(|o| o.kind == "Pad").count()
         });
         let name = |layer: i32| self.board.info.name(layer);
-        let is_poured = parts
-            .polygon_of(&self.board.items[number as usize])
-            .is_some();
+        let polygon = parts.polygon_of(&self.board.items[number as usize]);
+        let is_poured = polygon.is_some();
+        let polygon = polygon.and_then(|p| super::polygon_name(&parts.polygons[p]));
         let (layer, poured, stitching) = match self.board.items[number as usize] {
             Item::Track(i) => (name(parts.tracks[i].layer), is_poured, false),
             Item::Arc(i) => (name(parts.arcs[i].layer), is_poured, false),
@@ -388,6 +442,11 @@ impl<'a> Check<'a> {
             pins: pads.unwrap_or(0),
             layer,
             poured,
+            polygon: polygon.unwrap_or_default(),
+            pad: match object.kind {
+                "Pad" => object.name.clone(),
+                _ => String::new(),
+            },
             stitching,
         }
     }
@@ -409,11 +468,7 @@ impl<'a> Check<'a> {
         let (a, b) = (&self.subjects[&a], &self.subjects[&b]);
         let classes = &design.classes;
         let mut rules = design.rules.iter().filter(|r| r.kind == kind);
-        rules.find(|r| {
-            let [first, second] = &r.scopes;
-            first.fits(a, classes) && second.fits(b, classes)
-                || first.fits(b, classes) && second.fits(a, classes)
-        })
+        rules.find(|r| r.applies(a, b, classes))
     }
 
     /// The largest clearance there is, to know how far to look.
@@ -503,6 +558,7 @@ impl<'a> Check<'a> {
             index.near(piece.bounds, limit, &mut close);
             for &j in close.iter().take_while(|j| (**j as usize) < i) {
                 let other = &pieces[j as usize];
+                // Altium reports things without a net that touch each other.
                 let same_net = piece.net.is_some() && piece.net == other.net;
                 if same_net || piece.object == other.object {
                     continue;

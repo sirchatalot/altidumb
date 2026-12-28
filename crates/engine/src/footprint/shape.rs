@@ -148,7 +148,7 @@ impl Shape {
     pub(crate) fn link_of(record: &Record, at: usize) -> Option<u16> {
         let bytes = Self::main_of(record)?.get(at..at + 2)?;
         let number = u16::from_le_bytes([bytes[0], bytes[1]]);
-        (number != u16::MAX).then_some(number)
+        (number < crate::pcb::EDGE).then_some(number)
     }
 
     pub(crate) fn set_link_of(record: &mut Record, at: usize, to: Option<usize>) {
@@ -294,7 +294,7 @@ impl Shape {
     /// Swaps the layers of an object that went to the other side of the board. Its shape has to be
     /// mirrored separately.
     pub(crate) fn flip_side(&mut self, pairs: &HashMap<i32, i32>) {
-        let layer = self.layer();
+        let layer = self.whole_layer();
         if self.kind() == kind::VIA {
             return; // Through both sides already.
         }
@@ -378,22 +378,48 @@ impl Shape {
         i32::from(self.main().first().copied().unwrap_or(0))
     }
 
+    /// Where the newer id of the layer is, in records that have it.
+    fn newer_layer(&self) -> Option<usize> {
+        let at = match self.kind() {
+            kind::TRACK => 41,
+            kind::ARC => 52,
+            kind::FILL => 42,
+            kind::TEXT => 226,
+            _ => return None,
+        };
+        (self.main().len() >= at + 4).then_some(at)
+    }
+
+    /// The layer, also if it is a mechanical one above 16, which the old number can't say.
+    pub fn whole_layer(&self) -> i32 {
+        let old = self.layer();
+        match self.kind() {
+            kind::REGION | kind::BODY => {
+                let name = self.params().and_then(|(p, _)| p.get("V7_LAYER"));
+                name.map_or(old, |name| layers::by_name(&name, old))
+            }
+            _ => match self.newer_layer() {
+                Some(at) => layers::of_object(old, self.int(at) as u32),
+                None => old,
+            },
+        }
+    }
+
     pub fn set_layer(&mut self, layer: i32) -> Outcomes<()> {
         let old = self.layer();
-        let number = u8::try_from(layer).map_err(|_| Fault::Field("Layer".to_owned()))?;
+        // Those above 16 have the old number of the last one.
+        let high = layer
+            .checked_sub(layers::HIGH_MECHANICAL)
+            .filter(|n| *n > 16);
+        let number = high.map_or(layer, |_| 72);
+        let number = u8::try_from(number).map_err(|_| Fault::Field("Layer".to_owned()))?;
         if self.main().is_empty() || self.kind() == kind::VIA {
             return Err(Fault::Field("Layer".to_owned()));
         }
         self.put(0, &[number]);
-        let newer = match self.kind() {
-            kind::TRACK => Some(41),
-            kind::ARC => Some(52),
-            kind::FILL => Some(42),
-            kind::TEXT => Some(226),
-            _ => None,
-        };
-        if let Some(at) = newer {
-            self.put(at, &newer_id(layer).to_le_bytes());
+        if let Some(at) = self.newer_layer() {
+            let id = high.map_or(newer_id(layer), |n| 0x0102_0000 + n as u32);
+            self.put(at, &id.to_le_bytes());
         }
         match self.kind() {
             kind::PAD => {
@@ -411,7 +437,10 @@ impl Shape {
                 }
             }
             kind::REGION | kind::BODY => {
-                let name = region_layer_name(number);
+                let name = match high {
+                    Some(n) => format!("MECHANICAL{n}"),
+                    None => region_layer_name(number),
+                };
                 self.change_params(|p| p.set("V7_LAYER", &name));
             }
             _ => {}

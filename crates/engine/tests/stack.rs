@@ -208,6 +208,8 @@ fn details_of_newer_files_follow() {
         own.contains(">0.7mil</Property>") && own.contains("Copper Foil"),
         "{own}"
     );
+    let weight = |text: &str| text.contains("Name=\"Weight\"");
+    assert!(weight(own) && own.contains(">0.5oz<"), "{own}");
     // All that isn't about layers is the same.
     let rest = |t: &str| t.split("<Layers>").next().unwrap().to_owned();
     assert_eq!(rest(&before), rest(&after));

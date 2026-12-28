@@ -238,3 +238,12 @@ fn a_cutout_stays_free_once_the_polygon_is_repoured() {
         );
     }
 }
+
+/// Their rules have settings of their own for pads through the board, pads on one side, and vias.
+#[test]
+fn newer_boards_match() {
+    compare("EL6905.PcbDoc", 0.99);
+    compare("BG0250TG.PcbDoc", 0.985);
+    // Three of its polygons touch their pads all over, though no rule asks for it any more.
+    compare("DD2090_4CAM_FFC.PcbDoc", 0.98);
+}

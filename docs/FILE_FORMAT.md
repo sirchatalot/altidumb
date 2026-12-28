@@ -94,12 +94,18 @@ copies the ending of an existing one (`Shape::match_version`), so that it fits t
 - Every component has a designator and a comment text (flags at bytes 41 and 40 of the record). The
   comment comes first in older files, and second in newer ones.
 
+### Layers that belong together
+
+A component that goes to the other side takes its mechanical layers along if they are a pair. The pairs
+are in the kinds of the layers in `Board6`: `V9_CACHE_LAYER70_MECHKIND=AssemblyTop` goes with the one that
+is `AssemblyBottom`. Older files don't have kinds, and their mechanical layers stay as they are.
+
 ### Positions are the only identity
 
 These all name a record by its kind and position, and have to follow when others are added or
 removed: net, polygon and component links, `UniqueIDPrimitiveInformation`,
 `ExtendedPrimitiveInformation`, `PrimitiveGuids`, `PrimitiveParameters`, the streams with stored
-violations, and `PADINDEX` in regions. `Board::follow` and `pcb/lists.rs` handle them, and
+violations, `WaivedViolations`, and `PADINDEX` in regions. `Board::follow` and `pcb/lists.rs` handle them, and
 `check_lists` in `tests/common` checks them after every edit.
 
 - **`PrimitiveGuids`** (newer files) has 24 bytes for each record, in no order: `u32` kind, `u32`
@@ -112,6 +118,9 @@ violations, and `PADINDEX` in regions. `Board::follow` and `pcb/lists.rs` handle
   header counts groups.
 - **Violations** (`TClearanceViolation` and so on, names cut to 31 letters) have `PRIM1ID`,
   `PRIM1INDEX`, `PRIM2ID`, `PRIM2INDEX`, and `RULEINDEX`, the position in `Rules6`.
+- `WaivedViolations` has the violations that someone accepted: `RULEINDEX`, `PRIM1KIND`, `PRIM1INDEX` and
+  the same for the second, with who, when and why. `Board` is the board itself, and `PolyRegion` is a
+  record in `Regions6`. Altium keeps them in the lists above as well. We don't report them.
 
 ### Regions and bodies
 
@@ -167,6 +176,14 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
   **crashes** if they belong to another kind. `pcb/rule.rs` has all numbers we know.
 - `Width` rules repeat their widths for each layer (`TOPLAYER_MINWIDTH`, `MIDLAYER1_PREFWIDTH`), and
   those win.
+- `NETSCOPE` limits a rule to objects of `DifferentNets`, `SameNetOnly`, `DifferentPairs` or `AnyNet`. When
+  Altium pours, it keeps the distance of rules for `DifferentPairs` from everything, though it isn't a
+  violation to be closer. All pours of `EL6905.PcbDoc` show it. See `Check::pour_clearance`.
+- Newer `PolygonConnect` rules may have fields for each kind of object, `THPAD.CONNECTSTYLE`,
+  `SMDPAD.CONNECTSTYLE` and `VIA.CONNECTSTYLE`, instead of `CONNECTSTYLE`. `PlaneConnect` has `PAD.` and
+  `VIA.`. Read them with `Rule::text_of` and `Rule::length_of`.
+- Classes in `Classes6` have a `KIND`: 0 nets, 1 components, 2 from-tos, 3 pads (`U1-3`), 4 layers, 5
+  design channels, 6 differential pairs, 7 polygons.
 - `Clearance` rules have `GAP`, and may have `OBJECTCLEARANCES` for pairs of kinds:
   `ClearanceObj_Arc-ClearanceObj_THPad:78740`, in 1/10000 mil. Kinds include `Track`, `Arc`,
   `SMDPad`, `THPad`, `Via`, `Fill`, `Poly`, `Region`, `Text` and `Hole`.
@@ -175,17 +192,22 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
 
 ### Internal planes
 
-No sample has any. What follows is from documentation and names, and nobody has compared it with a file
-that Altium wrote:
+Three boards from Luxonis have them (`corpus/oak`). What we store looks like theirs, and our plots cover
+the same area as Altium's to 0.0002 %.
 
-- Copper is everything up to `PULLBACKDISTANCE` from the edge. What is drawn on the layer (39 to 54) is
-  a gap. Holes get room by the rules `PlaneClearance` and `PlaneConnect`, both measured from the hole.
-- `PLANE1NETNAME` in `Board6` is the net of a plane.
-- A part that lines split off has a record in `Polygons6` with `POLYGONTYPE=Split Plane`,
-  `LAYER=PLANE1`, its outline and its net. We write one when a part gets a net of its own, and find parts
-  by how much they overlap. These records must never be poured.
+- Nothing in the file is the copper itself. It is everything up to `PLANE1PULLBACK` from the edge, less
+  what is drawn on the layer (39 to 54), which is a gap. Holes get room by the rules `PlaneClearance` and
+  `PlaneConnect`, both measured from the hole. Spokes are at 45 degrees.
+- The edge is there as tracks and arcs, twice as wide as the pullback, along the edge of the board. Their
+  polygon link is `0xFFFE`, and they have no net. `pcb/planes.rs` makes them again if the board's shape,
+  the stack or the pullback changes.
+- `PLANE1NETNAME` in `Board6` is the net of a plane, `(No Net)`, or `(Multiple Nets)` if it is split.
+- Each part of a plane has a record in `Polygons6` with `POLYGONTYPE=Split Plane`, `LAYER=PLANE1`, its
+  outline and its net, also if there is only one. These records must never be poured.
 - In `V9_STACKCUSTOMDATA`, a plane has the type `f59fab94-c5ed-467d-94cd-f60a323c5d5b` and a property
-  `PullbackDistance`, going by the notes in [altium_js](https://github.com/gsuberland/altium_js) (MIT).
+  `PullbackDistance`. Copper may have a `Weight`, in `oz` or `g`.
+- Altium plots planes as negatives (`.GP1`, with `TF.FilePolarity,Negative`). We plot them as positives,
+  like all other copper, and say so in the same attribute.
 
 ### Polygons
 

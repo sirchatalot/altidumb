@@ -12,7 +12,7 @@ cargo test -p engine --test route -- --nocapture   # one file, with its measurem
 `cargo test --lib NAME --test FILE` runs nothing in FILE unless NAME fits there too: NAME filters both.
 
 The Rust tests need sample files in `corpus/`: run `scripts/fetch-corpus.sh` once. They come from
-AltiumSharp and four real projects, all MIT licensed and pinned to a commit.
+AltiumSharp and five real projects, all MIT licensed and pinned to a commit.
 
 The slow test files are `board`, `sheet` and `route`, at 30 to 60 seconds each. Run them at the same
 time rather than one after another, but at most three at once on a machine with 8 GB.
@@ -30,7 +30,7 @@ itself wrote into the samples:
 | Are nets right? | Compile the sheets, compare with the nets in the board Altium made from them | `nets.rs`, `sync.rs` |
 | Is the rule check right? | Compare with the violations Altium stored | `drc.rs` |
 | Are pours right? | Pour again, compare the area with Altium's copper | `pour.rs` |
-| Are planes right? | Put some into real boards, plot them, and compare each point with what the rules say about it. No sample has a plane, so this isn't Altium's word | `planes.rs` |
+| Are planes right? | Plot those of real boards and compare the area with Altium's plots; compare the records that belong to them. Put new ones into other boards, and compare each point with what the rules say | `planes.rs` |
 | Can a board be made from our files? | Draw our Gerbers and Altium's with a reader that shares no code with ours, and compare the pictures. Compare holes and positions as numbers | `fabrication.rs` |
 | Are routes legal? | Check against every piece of copper without the router's index, then with the rule check | `route.rs` |
 

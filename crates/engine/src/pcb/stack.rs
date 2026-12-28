@@ -14,8 +14,10 @@ use crate::footprint::{guid_text, mil};
 use crate::layers;
 use crate::library::Outcomes;
 
-const BOARD: &str = "Board6";
-const NO_NET: &str = "(No Net)";
+pub(super) const BOARD: &str = "Board6";
+pub(super) const NO_NET: &str = "(No Net)";
+/// What it says instead of a net if the parts of a plane have different ones.
+pub(super) const MULTIPLE: &str = "(Multiple Nets)";
 const DETAILS: &str = "V9_STACKCUSTOMDATA";
 
 /// What a layer of a board is.
@@ -404,6 +406,13 @@ impl Board<'_> {
             let net = layer.net.as_deref().unwrap_or(NO_NET);
             let key = format!("PLANE{}NETNAME", id & 0xFFFF);
             put(&mut fields, &key, net);
+            if let Some(pullback) = layer.pullback {
+                put(
+                    &mut fields,
+                    &format!("PLANE{}PULLBACK", id & 0xFFFF),
+                    &mil(pullback),
+                );
+            }
         }
         self.list(BOARD)?.items[0].set_params(&fields);
         Ok(())

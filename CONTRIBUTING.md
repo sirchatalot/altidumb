@@ -29,7 +29,7 @@ Altidumb there yet, and that is a fine first contribution.
 
 ```sh
 npm install
-scripts/fetch-corpus.sh   # sample files for the tests, about 220 MB
+scripts/fetch-corpus.sh   # sample files for the tests, about 265 MB
 npm run tauri dev         # run the app
 scripts/check.sh quick    # format, lint, types and the fast tests
 scripts/check.sh          # everything

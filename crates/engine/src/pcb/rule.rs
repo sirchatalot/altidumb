@@ -25,7 +25,8 @@ enum Form {
     Choice(&'static [(&'static str, &'static str)]),
 }
 
-/// A field: its key, Altium's words for it, what it holds and what a new rule has.
+/// A field: its key, Altium's words for it, what it holds and what a new rule has. Keys with a dot are
+/// for one kind of object. Newer files have them instead of the plain ones, if they were set apart.
 type Field = (&'static str, &'static str, Form, &'static str);
 
 /// A kind of rule.
@@ -146,6 +147,16 @@ const KINDS: &[Kind] = kinds![
         ("RELIEFCONDUCTORWIDTH", "Conductor Width", Length, "10mil"),
         ("RELIEFAIRGAP", "Air-Gap", Length, "10mil"),
         ("RELIEFEXPANSION", "Expansion", Length, "20mil"),
+        ("PAD.PLANECONNECTSTYLE", "Pad Connect Style", Choice(RELIEF), "Relief"),
+        ("PAD.RELIEFENTRIES", "Pad Conductors", Choice(ENTRIES), "4"),
+        ("PAD.RELIEFCONDUCTORWIDTH", "Pad Conductor Width", Length, "10mil"),
+        ("PAD.RELIEFAIRGAP", "Pad Air-Gap", Length, "10mil"),
+        ("PAD.RELIEFEXPANSION", "Pad Expansion", Length, "20mil"),
+        ("VIA.PLANECONNECTSTYLE", "Via Connect Style", Choice(RELIEF), "Relief"),
+        ("VIA.RELIEFENTRIES", "Via Conductors", Choice(ENTRIES), "4"),
+        ("VIA.RELIEFCONDUCTORWIDTH", "Via Conductor Width", Length, "10mil"),
+        ("VIA.RELIEFAIRGAP", "Via Air-Gap", Length, "10mil"),
+        ("VIA.RELIEFEXPANSION", "Via Expansion", Length, "20mil"),
     ];
     "PlaneClearance" 12 35 "Plane" "Power Plane Clearance" false &[
         ("CLEARANCE", "Clearance", Length, "20mil"),
@@ -156,6 +167,21 @@ const KINDS: &[Kind] = kinds![
         ("POLYGONRELIEFANGLE", "Rotation", Choice(ANGLES), "90 Angle"),
         ("AIRGAPWIDTH", "Air Gap Width", Length, "10mil"),
         ("RELIEFCONDUCTORWIDTH", "Conductor Width", Length, "10mil"),
+        ("THPAD.CONNECTSTYLE", "Thru-Hole Pad Connect Style", Choice(RELIEF), "Relief"),
+        ("THPAD.RELIEFENTRIES", "Thru-Hole Pad Conductors", Choice(ENTRIES), "4"),
+        ("THPAD.POLYGONRELIEFANGLE", "Thru-Hole Pad Rotation", Choice(ANGLES), "90 Angle"),
+        ("THPAD.AIRGAPWIDTH", "Thru-Hole Pad Air Gap Width", Length, "10mil"),
+        ("THPAD.RELIEFCONDUCTORWIDTH", "Thru-Hole Pad Conductor Width", Length, "10mil"),
+        ("SMDPAD.CONNECTSTYLE", "SMD Pad Connect Style", Choice(RELIEF), "Relief"),
+        ("SMDPAD.RELIEFENTRIES", "SMD Pad Conductors", Choice(ENTRIES), "4"),
+        ("SMDPAD.POLYGONRELIEFANGLE", "SMD Pad Rotation", Choice(ANGLES), "90 Angle"),
+        ("SMDPAD.AIRGAPWIDTH", "SMD Pad Air Gap Width", Length, "10mil"),
+        ("SMDPAD.RELIEFCONDUCTORWIDTH", "SMD Pad Conductor Width", Length, "10mil"),
+        ("VIA.CONNECTSTYLE", "Via Connect Style", Choice(RELIEF), "Relief"),
+        ("VIA.RELIEFENTRIES", "Via Conductors", Choice(ENTRIES), "4"),
+        ("VIA.POLYGONRELIEFANGLE", "Via Rotation", Choice(ANGLES), "90 Angle"),
+        ("VIA.AIRGAPWIDTH", "Via Air Gap Width", Length, "10mil"),
+        ("VIA.RELIEFCONDUCTORWIDTH", "Via Conductor Width", Length, "10mil"),
     ];
     "FabricationTestpoint" 43 66 "Testpoint" "Fabrication Testpoint Style" false TESTPOINT;
     "FabricationTestPointUsage" 44 67 "Testpoint" "Fabrication Testpoint Usage" false &[];
@@ -250,6 +276,7 @@ fn kind_of(name: &str) -> Option<&'static Kind> {
 
 /// What the rule editor has to know about a field.
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RuleField {
     pub key: &'static str,
     pub label: &'static str,
@@ -257,6 +284,8 @@ pub struct RuleField {
     pub choices: Vec<(&'static str, &'static str)>,
     /// What a new rule has.
     pub value: FieldValue,
+    /// For one kind of object. Only some rules have it, and new ones don't.
+    pub is_special: bool,
 }
 
 /// A kind of rule that the rule editor knows.
@@ -281,6 +310,7 @@ pub fn rule_kinds() -> Vec<RuleKind> {
             _ => Vec::new(),
         },
         value: read(*form, default),
+        is_special: key.contains('.'),
     };
     let kind = |k: &Kind| RuleKind {
         name: k.name,
@@ -476,7 +506,12 @@ impl Board<'_> {
             if texts.iter().any(|t| t.contains(['|', '\0'])) {
                 return Err(Fault::Field(one.name.clone()));
             }
-            if let Some(problem) = problem(one).filter(|_| is_new(one)) {
+            // What was wrong already doesn't keep anyone from changing something else.
+            let old = now
+                .iter()
+                .find(|n| n.position == one.position && n.position.is_some());
+            let was_wrong = old.is_some_and(|o| problem(o).is_some());
+            if let Some(problem) = problem(one).filter(|_| is_new(one) && !was_wrong) {
                 return Err(Fault::RuleValue(one.name.clone(), problem));
             }
         }

@@ -25,7 +25,22 @@ fn record(kind: &str, at: &str) -> Option<u32> {
     Some(kind << 24 | at.trim().parse::<u32>().ok()?)
 }
 
+/// Violations that someone waived. Altium keeps them among the others, and here they aren't reported.
+fn waived(package: &Package) -> BTreeSet<Pair> {
+    let records = package.records("/WaivedViolations/Data");
+    let records = records.map(|r| r.items).unwrap_or_default();
+    let pairs = records.iter().filter_map(|r| {
+        let fields = r.params()?;
+        let get = |key: &str| fields.get(key).unwrap_or_default();
+        let a = record(&get("PRIM1KIND"), &get("PRIM1INDEX"))?;
+        let b = record(&get("PRIM2KIND"), &get("PRIM2INDEX"))?;
+        Some((a.max(b), a.min(b)))
+    });
+    pairs.collect()
+}
+
 fn stored(package: &Package, storage: &str) -> BTreeSet<Pair> {
+    let waived = waived(package);
     let records = package.records(&format!("/{storage}/Data"));
     let records = records.map(|r| r.items).unwrap_or_default();
     let pairs = records.iter().filter_map(|r| {
@@ -36,7 +51,18 @@ fn stored(package: &Package, storage: &str) -> BTreeSet<Pair> {
         let (a, b) = (first.or(second)?, first.and(second).unwrap_or(0));
         Some((a.max(b), a.min(b)))
     });
-    pairs.collect()
+    pairs.filter(|p| !waived.contains(p)).collect()
+}
+
+/// A board that was changed after it was checked: its violations are of things that have moved since.
+const OUTDATED: &str = "DD2090_4CAM_FFC.PcbDoc";
+
+fn checked_boards() -> Vec<std::path::PathBuf> {
+    let mut all = common::libraries("PcbDoc");
+    let count = all.len();
+    all.retain(|path| !path.ends_with(OUTDATED));
+    assert_eq!(all.len() + 1, count);
+    all
 }
 
 /// The pairs of objects that violate a rule, by their records.
@@ -74,7 +100,7 @@ fn violations_are_those_that_altium_found() {
         ("MinimumSolderMaskSliver", "TMinSolderMaskSliverViolation"),
     ];
     let mut count = 0;
-    for path in common::libraries("PcbDoc") {
+    for path in checked_boards() {
         let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
         for (kind, storage) in kinds {
             let theirs = stored(&package, storage);
@@ -110,7 +136,7 @@ fn silkscreen_is_checked_as_altium_does() {
         ),
     ];
     let (mut same, mut different, mut exact) = (0, 0, 0);
-    for path in common::libraries("PcbDoc") {
+    for path in checked_boards() {
         let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
         for (kind, storage) in kinds {
             let theirs = stored(&package, storage);
@@ -166,7 +192,7 @@ fn components_need_room_unless_a_rule_says_otherwise() {
 #[test]
 fn marks_are_where_altium_has_them() {
     let (mut count, mut odd) = (0, 0);
-    for path in common::libraries("PcbDoc") {
+    for path in checked_boards() {
         let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
         let found = Document::open(&path).unwrap().pages[0].check_rules();
         let kinds = [
@@ -222,4 +248,96 @@ fn places(package: &Package, storage: &str) -> Vec<[[f64; 2]; 2]> {
 fn away(mark: engine::Mark, [a, b]: [[f64; 2]; 2]) -> f64 {
     let off = |a, b| gap(mark.from, a).max(gap(mark.to, b));
     off(a, b).min(off(b, a))
+}
+
+/// What someone accepted isn't reported, and comes back if the list of that is gone.
+#[test]
+fn waived_violations_are_left_out() {
+    let mut count = 0;
+    for path in common::libraries("PcbDoc") {
+        let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
+        let waived = waived(&package);
+        if waived.is_empty() {
+            continue;
+        }
+        let kinds = ["SilkToSolderMaskClearance", "BoardOutlineClearance"];
+        for kind in kinds {
+            assert!(
+                found(&path, kind).is_disjoint(&waived),
+                "{}",
+                path.display()
+            );
+        }
+        count += waived.len();
+    }
+    assert!(count >= 8, "{count}");
+}
+
+/// Records of objects and rules move when others are removed. What was accepted has to move along.
+#[test]
+fn waivers_follow_what_they_are_about() {
+    let waived = |editor: &engine::Editor| {
+        let package = Package::open(editor.to_bytes().unwrap()).unwrap();
+        let rules = package.records("/Rules6/Data").unwrap().items;
+        let records = package.records("/WaivedViolations/Data").unwrap().items;
+        let fields = records.iter().map(|r| r.params().unwrap());
+        // By what the records say, which doesn't depend on where they are.
+        let about = |kind: &str, at: &str| {
+            let storage = match kind {
+                "Board" => return None,
+                "PolyRegion" => "Regions6".to_owned(),
+                _ => format!("{kind}s6"),
+            };
+            let records = package.records(&format!("/{storage}/Data")).unwrap();
+            let record = &records.items[at.trim().parse::<usize>().unwrap()];
+            Some(
+                record
+                    .blocks
+                    .iter()
+                    .map(|b| b.data.clone())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let all = fields.map(|f| {
+            let get = |key: &str| f.get(key).unwrap_or_default();
+            let rule: usize = get("RULEINDEX").trim().parse().unwrap();
+            let rule = rules[rule].params().unwrap().get("NAME").unwrap();
+            let a = about(&get("PRIM1KIND"), &get("PRIM1INDEX"));
+            (rule, a, about(&get("PRIM2KIND"), &get("PRIM2INDEX")))
+        });
+        all.collect::<Vec<_>>()
+    };
+    let mut moved = 0;
+    for path in common::libraries("PcbDoc") {
+        let (bytes, mut editor) = common::open(&path);
+        if self::waived(&Package::open(bytes).unwrap()).is_empty() {
+            continue;
+        }
+        let before = waived(&editor);
+        let page = editor.pages()[0].clone();
+        // The first free object of each kind, and the first rule that nothing was accepted of.
+        let kinds = ["Track", "Arc", "Via", "Pad"];
+        let first = |kind: &&str| {
+            let mut all = page.objects.iter();
+            let free = all.position(|o| o.kind == *kind && o.owner.is_none() && o.record.is_some());
+            free.map(|at| at as u32)
+        };
+        let objects: Vec<_> = kinds.iter().filter_map(first).collect();
+        assert!(objects.len() > 1);
+        let none = engine::Clipboard::default();
+        editor
+            .apply(0, &engine::Edit::Delete { objects }, &none)
+            .unwrap();
+        assert_eq!(waived(&editor), before, "{}", path.display());
+        let mut rules = editor.rules().unwrap();
+        let unused = |r: &engine::DesignRule| before.iter().all(|b| b.0 != r.name);
+        let first = rules.iter().position(unused).unwrap();
+        rules.remove(first);
+        editor
+            .apply(0, &engine::Edit::Rules { rules }, &none)
+            .unwrap();
+        assert_eq!(waived(&editor), before, "{}", path.display());
+        moved += before.len();
+    }
+    assert!(moved >= 13, "{moved}");
 }

@@ -53,6 +53,211 @@ fn add_plane(editor: &mut Editor, net: &str, pullback: f64) {
     apply(editor, &Edit::LayerStack { layers });
 }
 
+/// A board's edge, with arcs as short lines.
+fn outline(editor: &mut Editor) -> Vec<At> {
+    let package = altium_io::Package::open(editor.to_bytes().unwrap()).unwrap();
+    let fields = package.records("/Board6/Data").unwrap().items[0]
+        .params()
+        .unwrap();
+    let number = |key: &str, n: usize| -> Option<f64> {
+        let text = fields.get(&format!("{key}{n}"))?;
+        text.trim().trim_end_matches("mil").parse().ok()
+    };
+    let mut ring = Vec::new();
+    for n in 0.. {
+        let (Some(x), Some(y)) = (number("VX", n), number("VY", n)) else {
+            return ring;
+        };
+        ring.push([x, y]);
+        if number("KIND", n) == Some(0.0) {
+            continue;
+        }
+        let get = |key: &str| number(key, n).unwrap();
+        let (center, radius, start) = ([get("CX"), get("CY")], get("R"), get("SA"));
+        let sweep = (get("EA") - start).rem_euclid(360.0);
+        let point = |i: usize| {
+            let (sin, cos) = (start + sweep * i as f64 / 32.0).to_radians().sin_cos();
+            [center[0] + radius * cos, center[1] + radius * sin]
+        };
+        let mut arc: Vec<At> = (0..=32).map(point).collect();
+        if gap(arc[32], [x, y]) < gap(arc[0], [x, y]) {
+            arc.reverse();
+        }
+        ring.extend(arc);
+    }
+    ring
+}
+
+/// Boards with planes, and the folders of what Altium plotted for them.
+const OAK: [(&str, usize); 3] = [
+    ("BG0250TG_DepthAI_Mono_Camera/PCB/BG0250TG.PcbDoc", 1),
+    (
+        "DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc",
+        2,
+    ),
+    ("OAK-T/EL6905_OAK-T_Power-board/PCB/EL6905.PcbDoc", 1),
+];
+
+/// Altium plots planes in the negative: what is dark has no copper.
+#[test]
+fn planes_are_plotted_as_altium_does() {
+    const STEP: f64 = 1.0;
+    let mut compared = 0;
+    for (name, planes) in OAK {
+        let mut editor = open(name);
+        let page = editor.pages()[0].clone();
+        let output = page.output(OutputKind::Gerbers);
+        let edge = outline(&mut editor);
+        let [ox, oy] = page.datum;
+        let edge: Vec<At> = edge.iter().map(|p| [p[0] - ox, p[1] - oy]).collect();
+        let low = [0, 1].map(|i| edge.iter().map(|p| p[i]).fold(f64::MAX, f64::min));
+        let high = [0, 1].map(|i| edge.iter().map(|p| p[i]).fold(f64::MIN, f64::max));
+        let area = [low[0], low[1], high[0], high[1]];
+        let path = common::libraries("PcbDoc")
+            .into_iter()
+            .find(|p| p.ends_with(name))
+            .unwrap();
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let folder = path.parent().unwrap().parent().unwrap();
+        let folder = folder.join("Docs/Fabrication Outputs/Gerber");
+        for plane in 1..=planes {
+            let file = folder.join(format!("{stem}.GP{plane}"));
+            let theirs = String::from_utf8_lossy(&std::fs::read(file).unwrap()).into_owned();
+            let mut theirs = gerber::read(&theirs).draw(area, STEP);
+            let ending = format!("_Copper_Plane_{plane}.gbr");
+            let ours = output.files.iter().find(|f| f.ending == ending).unwrap();
+            let mut ours = gerber::read(&ours.contents).draw(area, STEP);
+            for y in 0..theirs.height {
+                for x in 0..theirs.width {
+                    let at = [x, y].map(|v| (v as f64 + 0.5) * STEP);
+                    let at = [area[0] + at[0], area[1] + at[1]];
+                    let i = y * theirs.width + x;
+                    let is_on_board = engine::copper::inside(&edge, at);
+                    theirs.points[i] = is_on_board && !theirs.points[i];
+                    ours.points[i] &= is_on_board;
+                }
+            }
+            let [more, less] = ours.differs(&theirs, 1);
+            let share = |v: &Vec<(usize, usize)>| 100.0 * v.len() as f64 / theirs.count() as f64;
+            println!(
+                "{stem} {plane}: {:.4}% more, {:.4}% less",
+                share(&more),
+                share(&less)
+            );
+            if let Ok(folder) = std::env::var("PICTURES") {
+                let file = std::path::PathBuf::from(folder).join(format!("{stem}-{plane}.ppm"));
+                ours.save_with(&theirs, &file);
+            }
+            assert!(
+                share(&more) < 0.001 && share(&less) < 0.001,
+                "{stem} {plane}"
+            );
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 4);
+}
+
+/// Altium has a record for each part of a plane, and tracks and arcs along the edge. An edit that
+/// brings a plane back to what it was has to leave all of them as they were.
+#[test]
+fn records_of_planes_are_like_altiums() {
+    for (name, planes) in OAK {
+        let mut editor = open(name);
+        let page = editor.pages()[0].clone();
+        let parts = page.planes();
+        assert_eq!(
+            parts.iter().map(|p| p.layer).collect::<BTreeSet<_>>().len(),
+            planes
+        );
+        // Every part has one, and its net is that of the part.
+        assert!(parts.iter().all(|p| p.polygon.is_some()), "{name}");
+        let records = |editor: &mut Editor| {
+            let package = altium_io::Package::open(editor.to_bytes().unwrap()).unwrap();
+            let read = |storage: &str| package.records(&format!("/{storage}/Data")).unwrap().items;
+            let on_plane = |storage: &str| {
+                let own = read(storage)
+                    .into_iter()
+                    .filter(|r| (39..=54).contains(&r.blocks[0].data[0]));
+                own.map(|r| r.blocks[0].data.clone()).collect::<Vec<_>>()
+            };
+            let polygons = read("Polygons6").into_iter().map(|r| r.params().unwrap());
+            let split = polygons.filter(|p| p.get("POLYGONTYPE").as_deref() == Some("Split Plane"));
+            let board = read("Board6")[0].params().unwrap();
+            let net = board.get("PLANE1NETNAME").unwrap();
+            (
+                on_plane("Tracks6"),
+                on_plane("Arcs6"),
+                split.collect::<Vec<_>>(),
+                net,
+            )
+        };
+        let before = records(&mut editor);
+        assert_eq!(before.2.len(), parts.len());
+        assert_eq!(
+            before.3 == "(Multiple Nets)",
+            parts.iter().any(|p| p.is_split)
+        );
+
+        // A change of the pullback changes the edge, and changing it back gives the same edge.
+        let stack = editor.stack().unwrap();
+        let mut wider = stack.clone();
+        let planes = wider.iter_mut().filter(|l| l.kind == LayerKind::Plane);
+        planes.for_each(|l| l.pullback = Some(l.pullback.unwrap() + 10.0));
+        apply(&mut editor, &Edit::LayerStack { layers: wider });
+        let changed = records(&mut editor);
+        let width = |record: &[u8]| i32::from_le_bytes(record[29..33].try_into().unwrap());
+        let edges = |tracks: &[Vec<u8>]| -> Vec<Vec<u8>> {
+            let own = tracks.iter().filter(|t| t[5..7] == [0xFE, 0xFF]);
+            own.cloned().collect()
+        };
+        let (old, new) = (edges(&before.0), edges(&changed.0));
+        assert!(!old.is_empty() && !new.is_empty(), "{name}");
+        let first = width(&old[0]);
+        assert!(new.iter().all(|t| width(t) == first + 200_000), "{name}");
+        assert_eq!(changed.2.len(), before.2.len());
+        check_lists(&streams(editor.to_bytes().unwrap())).unwrap();
+
+        apply(&mut editor, &Edit::LayerStack { layers: stack });
+        let back = records(&mut editor);
+        // But for sides of no length, which Altium has too.
+        let sizes = |tracks: &[Vec<u8>]| {
+            let number =
+                |t: &[u8], at: usize| i32::from_le_bytes(t[at..at + 4].try_into().unwrap());
+            let key = |t: &Vec<u8>| {
+                let ends = [
+                    [number(t, 13), number(t, 17)],
+                    [number(t, 21), number(t, 25)],
+                ];
+                let round = |p: [i32; 2]| p.map(|v| (f64::from(v) / 100.0).round() as i32);
+                let mut ends = ends.map(round);
+                ends.sort_unstable();
+                (ends, width(t))
+            };
+            let mut all: Vec<_> = tracks.iter().map(key).collect();
+            all.retain(|(ends, _)| {
+                (ends[0][0] - ends[1][0])
+                    .abs()
+                    .max((ends[0][1] - ends[1][1]).abs())
+                    > 10
+            });
+            all.sort_unstable();
+            all
+        };
+        assert_eq!(sizes(&back.0), sizes(&before.0), "{name}");
+        assert_eq!(back.1.len(), before.1.len());
+        let shapes = |page: &Page| -> Vec<_> {
+            let parts = page.planes().into_iter();
+            parts.map(|p| (p.layer, p.net, p.objects.len())).collect()
+        };
+        assert_eq!(shapes(&editor.pages()[0]), shapes(&page), "{name}");
+        assert_eq!(back.3, before.3);
+        editor.undo().unwrap();
+        editor.undo().unwrap();
+        assert_eq!(records(&mut editor), before);
+    }
+}
+
 /// The corners of a board's edge, if it has only straight sides.
 fn edge(editor: &mut Editor) -> Option<Vec<At>> {
     let package = altium_io::Package::open(editor.to_bytes().unwrap()).unwrap();
@@ -172,8 +377,9 @@ impl Expected {
             }
             let inner = hole.radius + self.expansion;
             let in_ring = (away - inner).min(inner + self.air - away);
-            // Four spokes, up and across.
-            let [x, y] = [p[0] - hole.at[0], p[1] - hole.at[1]];
+            // Four spokes, all slanted.
+            let [dx, dy] = [p[0] - hole.at[0], p[1] - hole.at[1]];
+            let [x, y] = [dx + dy, dx - dy].map(|v| v / 2f64.sqrt());
             let beside = x.abs().min(y.abs()) - self.width / 2.0;
             limit(-in_ring.min(beside));
         }
@@ -395,7 +601,7 @@ fn lines_split_a_plane() {
             (own.net.as_deref(), other.net.as_deref()),
             (Some("+3.3"), Some("GND"))
         );
-        assert!(own.polygon.is_some() && other.polygon.is_none());
+        assert!(own.polygon.is_some() && other.polygon.is_some());
         let nets: BTreeSet<_> = own
             .objects
             .iter()

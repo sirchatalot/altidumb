@@ -19,6 +19,13 @@ pub struct Corner {
     pub sweep: f64,
 }
 
+/// A side, with an arc going counterclockwise from its first end to its second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Side {
+    Line(At, At),
+    Arc { center: At, from: At, to: At },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Contour {
     pub corners: Vec<Corner>,
@@ -155,6 +162,23 @@ impl Contour {
                 }
             }
         }
+    }
+
+    pub fn sides(&self) -> Vec<Side> {
+        let count = self.corners.len();
+        let side = |n: usize| {
+            let (corner, to) = (self.corners[n], self.corners[(n + 1) % count].at);
+            if corner.sweep == 0.0 {
+                return Side::Line(corner.at, to);
+            }
+            let (center, ..) = arc(corner.at, to, corner.sweep);
+            let (from, to) = match corner.sweep > 0.0 {
+                true => (corner.at, to),
+                false => (to, corner.at),
+            };
+            Side::Arc { center, from, to }
+        };
+        (0..count).map(side).collect()
     }
 
     /// The corners, and then the middle of each side.

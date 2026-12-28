@@ -72,7 +72,8 @@ fn main_block(record: &Record) -> &[u8] {
 fn link(record: &Record, at: usize) -> Option<usize> {
     let data = main_block(record);
     let number = u16::from_le_bytes([data[at], data[at + 1]]);
-    (number != u16::MAX).then_some(number.into())
+    // The one below stands for the edges of planes.
+    (number < u16::MAX - 1).then_some(number.into())
 }
 
 /// Checks the rules that every sample keeps.

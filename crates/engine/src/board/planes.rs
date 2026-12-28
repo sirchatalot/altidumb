@@ -131,9 +131,7 @@ fn split(board: &Board, page: &Page, layer: i32) -> Vec<Part> {
     // Slivers between lines that cross are nothing.
     parts.retain(|p| p.size() > 1.0);
     parts.sort_by(|a, b| b.size().total_cmp(&a.size()));
-    if parts.len() > 1 {
-        parts.iter_mut().for_each(|part| find_net(board, part));
-    }
+    find_nets(board, layer, &mut parts);
     parts
 }
 
@@ -177,32 +175,45 @@ fn voids(board: &Board, layer: i32) -> Vec<Outline> {
     board.items.iter().filter_map(void).collect()
 }
 
-/// The net of a part is that of the smallest stored one that covers most of it, so that it keeps
-/// its net while the lines around it move a little.
-fn find_net(board: &Board, part: &mut Part) {
-    let mut best = f64::MAX;
-    for (i, polygon) in board.parts.polygons.iter().enumerate() {
-        if polygon.polygon_type != SPLIT_PLANE || polygon.layer != part.layer {
-            continue;
-        }
-        let corners: Vec<_> = polygon.vertices.iter().map(Corner::from).collect();
-        let ring: Ring = trace(&corners).iter().map(|p| p.map(f64::from)).collect();
-        let size = area_of(&ring).abs();
-        if size >= best {
-            continue;
-        }
-        let stored = vec![vec![turned(ring, true)]];
-        let both = combined(
-            &stored,
-            std::slice::from_ref(&part.area),
-            OverlayRule::Intersect,
-        );
-        let both: f64 = both.iter().flatten().map(|r| area_of(r)).sum();
-        if both.abs() > part.size() / 2.0 {
-            best = size;
-            part.polygon = Some(i);
+/// Finds the stored record of each part, and with it the net. A part has the net of the smallest record
+/// that covers most of it, or else of the one that covers most, so that it keeps its net while the
+/// lines around it move. Of several parts that one record covers, the largest keeps the record.
+fn find_nets(board: &Board, layer: i32, parts: &mut [Part]) {
+    let polygons = board.parts.polygons.iter().enumerate();
+    let own = polygons.filter(|(_, p)| p.polygon_type == SPLIT_PLANE && p.layer == layer);
+    let stored: Vec<_> = own
+        .map(|(i, polygon)| {
+            let corners: Vec<_> = polygon.vertices.iter().map(Corner::from).collect();
+            let ring: Ring = trace(&corners).iter().map(|p| p.map(f64::from)).collect();
             let net = polygon.net.as_deref().and_then(|n| n.trim().parse().ok());
+            (i, net, area_of(&ring).abs(), vec![vec![turned(ring, true)]])
+        })
+        .collect();
+    let is_split = parts.len() > 1;
+    let mut taken = Vec::new();
+    // The largest come first.
+    for part in parts {
+        let half = part.size() / 2.0;
+        let shared = stored.iter().map(|(i, net, size, area)| {
+            let own = std::slice::from_ref(&part.area);
+            let both = combined(area, own, OverlayRule::Intersect);
+            let both: f64 = both.iter().flatten().map(|r| area_of(r)).sum();
+            (*i, *net, *size, both.abs())
+        });
+        let shared: Vec<_> = shared.filter(|s| s.3 > 0.0).collect();
+        let most = shared.iter().filter(|s| s.3 > half);
+        let best = most.min_by(|a, b| a.2.total_cmp(&b.2));
+        let best = best.or_else(|| shared.iter().max_by(|a, b| a.3.total_cmp(&b.3)));
+        let Some(&(polygon, net, ..)) = best else {
+            continue;
+        };
+        // The board says itself which net all of a plane is on.
+        if is_split || part.net.is_none() {
             part.net = net;
+        }
+        if !taken.contains(&polygon) {
+            taken.push(polygon);
+            part.polygon = Some(polygon);
         }
     }
 }
@@ -278,7 +289,12 @@ fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole]) {
         let rule = check
             .rule_for("PlaneConnect", hole.object)
             .filter(|_| is_own);
-        let style = rule.map_or("Direct", |r| r.text("PLANECONNECTSTYLE"));
+        // Newer rules have settings of their own for pads and for vias.
+        let of = match board.items[hole.object as usize] {
+            Item::Via(_) => "VIA",
+            _ => "PAD",
+        };
+        let style = rule.map_or("Direct", |r| r.text_of(&[of], "PLANECONNECTSTYLE"));
         if !is_own || style.starts_with("No") {
             let rule = check.rule_for("PlaneClearance", hole.object);
             let clearance = rule.and_then(|r| r.length("CLEARANCE")).unwrap_or(20.0);
@@ -289,7 +305,7 @@ fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole]) {
         let Some(rule) = rule.filter(|_| style != "Direct") else {
             continue;
         };
-        let length = |key: &str, usual: f64| rule.length(key).unwrap_or(usual);
+        let length = |key: &str, usual: f64| rule.length_of(&[of], key).unwrap_or(usual);
         let expansion = length("RELIEFEXPANSION", 20.0);
         let air = length("RELIEFAIRGAP", 10.0);
         let width = length("RELIEFCONDUCTORWIDTH", 10.0);
@@ -302,16 +318,22 @@ fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole]) {
         let (mut ring, mut kept) = (Vec::new(), Vec::new());
         grown(&hole.outline, expansion + air, PRECISION, &mut ring);
         grown(&hole.outline, expansion, PRECISION, &mut kept);
-        let [left, bottom, right, top] = hole.outline.bounds();
-        let far = gap([left, bottom], [right, top]) / 2.0 + expansion + air + 1.0;
+        // Spokes go away at 45 degrees from the middle, or from both ends of a slot.
+        let (from, to) = match hole.outline.points[..] {
+            [from, to] => (from, to),
+            _ => (middle, middle),
+        };
+        let slant = (to[1] - from[1]).atan2(to[0] - from[0]) + std::f64::consts::FRAC_PI_4;
+        let far = hole.outline.radius + gap(from, middle) + expansion + air + 20.0;
         for i in 0..count {
-            let (sin, cos) = (i as f64 * std::f64::consts::TAU / count as f64).sin_cos();
-            let end = [middle[0] + far * cos, middle[1] + far * sin];
-            let line = Outline::line(vec![middle, end], width);
-            // Without its round end.
+            let angle = slant + i as f64 * std::f64::consts::TAU / count as f64;
+            let (sin, cos) = angle.sin_cos();
+            // The two that point toward an end start there.
+            let along = cos * (to[0] - from[0]) + sin * (to[1] - from[1]);
+            let a = if along >= 0.0 { to } else { from };
+            let b = [a[0] + far * cos, a[1] + far * sin];
             let side = [-sin * width / 2.0, cos * width / 2.0];
             let corner = |p: At, by: f64| [p[0] + side[0] * by, p[1] + side[1] * by];
-            let [a, b] = [line.points[0], line.points[1]];
             let bar = vec![
                 corner(a, 1.0),
                 corner(a, -1.0),

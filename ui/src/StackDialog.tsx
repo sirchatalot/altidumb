@@ -1,7 +1,7 @@
 // Design, Layer Stack Manager.
 
 import { useEffect, useMemo, useState } from "react";
-import type { StackLayer } from "./api";
+import { MULTIPLE_NETS, type StackLayer } from "./api";
 import { change, dialog } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
@@ -246,6 +246,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                         onChange={(event) => set(at, { net: event.target.value || null })}
                       >
                         <option value="">No Net</option>
+                        {layer.net === MULTIPLE_NETS && <option>{MULTIPLE_NETS}</option>}
                         {nets.map((net) => (
                           <option key={net}>{net}</option>
                         ))}

@@ -337,6 +337,9 @@ export interface DesignRule {
   fields: [key: string, value: Value][];
 }
 
+/** What files say instead of a plane's net if its parts have different ones. */
+export const MULTIPLE_NETS = "(Multiple Nets)";
+
 export interface RuleField {
   key: string;
   label: string;
@@ -344,6 +347,8 @@ export interface RuleField {
   choices: [string, string][];
   /** What a new rule has. */
   value: Value;
+  /** For one kind of object. Only some rules have it, and new ones don't. */
+  isSpecial: boolean;
 }
 
 export interface RuleKind {

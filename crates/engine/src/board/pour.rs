@@ -114,6 +114,8 @@ pub(crate) struct Settings {
     pub outline: Ring,
     pub layer: i32,
     pub net: Option<u32>,
+    /// Its name, which rules can ask for.
+    pub name: String,
     pub style: Style,
     /// The width of tracks and how far apart they are, if it isn't solid.
     pub width: f64,
@@ -227,6 +229,7 @@ impl Settings {
             outline,
             layer,
             net: get("NET").and_then(|n| n.parse().ok()),
+            name: crate::pcb::polygon_name(fields.get("NAME").as_deref()).unwrap_or_default(),
             style: Style::read(fields),
             width: number("TRACKWIDTH").unwrap_or(8.0).max(0.1),
             grid: number("GRIDSIZE").unwrap_or(20.0).max(1.0),
@@ -263,6 +266,7 @@ impl Settings {
             net: net.map(|n| n.name.clone()).unwrap_or_default(),
             layer: check.layer_name(self.layer),
             poured: true,
+            polygon: self.name.clone(),
             ..Subject::default()
         }
     }
@@ -433,16 +437,26 @@ fn connection(check: &Check, own: &Subject, obstacle: &Obstacle) -> Connection {
     let Some(rule) = check.rule_among("PolygonConnect", own, &obstacle.subject) else {
         return Connection::Direct;
     };
-    match rule.text("CONNECTSTYLE") {
+    // Newer rules have settings of their own for each of these.
+    let part = match obstacle.subject.kind {
+        "Via" => "VIA",
+        _ if obstacle.copper.layers.count_ones() > 1 => "THPAD",
+        _ => "SMDPAD",
+    };
+    let length = |key: &str, usual: f64| rule.length_of(&[part], key).unwrap_or(usual);
+    match rule.text_of(&[part], "CONNECTSTYLE") {
         "Direct" => Connection::Direct,
         "NoConnect" | "None" => Connection::None,
         _ => {
-            let angle = rule.text("POLYGONRELIEFANGLE");
-            let spokes = rule.length("RELIEFENTRIES").unwrap_or(4.0);
+            let angle = rule.text_of(&[part], "POLYGONRELIEFANGLE");
             Connection::Relief {
-                gap: rule.length("AIRGAPWIDTH").unwrap_or(10.0),
-                width: rule.length("RELIEFCONDUCTORWIDTH").unwrap_or(10.0),
-                spokes: if spokes < 3.0 { 2 } else { 4 },
+                gap: length("AIRGAPWIDTH", 10.0),
+                width: length("RELIEFCONDUCTORWIDTH", 10.0),
+                spokes: if length("RELIEFENTRIES", 4.0) < 3.0 {
+                    2
+                } else {
+                    4
+                },
                 angle: if angle.starts_with("45") { 45.0 } else { 0.0 },
             }
         }
@@ -596,11 +610,7 @@ fn filled(
     let whole = Outline::area(settings.outline.clone(), Vec::new());
     let bounds = whole.bounds();
     let reach = check.largest_clearance() + more;
-    let clearance = |other: &Subject| {
-        let rule = check.rule_among("Clearance", &subject, other);
-        rule.and_then(|r| r.clearance(&subject, other))
-            .unwrap_or(0.0)
-    };
+    let clearance = |other: &Subject| check.pour_clearance(&subject, other).unwrap_or(0.0);
     let near = |o: &&Obstacle| {
         let b = o.copper.bounds;
         o.copper.layers & layer != 0

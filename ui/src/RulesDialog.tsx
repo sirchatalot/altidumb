@@ -83,7 +83,9 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
       enabled: true,
       priority: 1,
       scopes: ["All", "All"],
-      fields: about.fields.map((f): [string, Value] => [f.key, f.value]),
+      fields: about.fields
+        .filter((f) => !f.isSpecial)
+        .map((f): [string, Value] => [f.key, f.value]),
     };
     // A new rule comes first, as in Altium.
     setRules([...numbered(rules, kind, [added, ...own]), added]);

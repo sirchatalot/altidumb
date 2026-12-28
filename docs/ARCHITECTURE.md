@@ -99,6 +99,10 @@ changed. Some files have corners twice, 0.0001 mil apart, so never take a direct
 **The layer stack.** `pcb/stack.rs` and `pcb/stack_xml.rs` read and write it in all of the ways that files
 have it at the same time. [FILE_FORMAT.md](FILE_FORMAT.md) describes them.
 
+**What belongs to internal planes.** `pcb/planes.rs` keeps the record of each part, the pullback lines and
+the name of the net in step. `BoardFile::change` calls it after an edit that changes the planes
+themselves, so edits don't have to.
+
 **Lists that name records by position.** `pcb/lists.rs` keeps them in step. If you add a kind of record
 that can come and go, look there first.
 

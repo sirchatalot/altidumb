@@ -38,7 +38,10 @@ fn finished_boards_are_connected_and_have_no_shorts() {
             assert!(missing.len() > 300);
             continue;
         }
-        assert_eq!(missing.len(), 0, "{name}");
+        // What planes connect isn't in the copper. The lines below know about it.
+        if page.planes().is_empty() {
+            assert_eq!(missing.len(), 0, "{name}");
+        }
         // Net ties and antennas join nets on purpose, and a few boards have mistakes.
         assert!(shorts.len() < 60, "{name}: {}", shorts.len());
         let lines = page.scene.layers.iter().filter(|l| l.id == 85);

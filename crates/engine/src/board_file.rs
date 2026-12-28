@@ -701,7 +701,23 @@ impl Editable for BoardFile {
         clipboard: &Clipboard,
     ) -> Outcomes<(Place, Vec<usize>)> {
         let mut board = Board::new(transaction.package);
-        let select = self.change(&mut board, edit, clipboard, None)?;
+        let before = board.plane_state()?;
+        let mut select = self.change(&mut board, edit, clipboard, None)?;
+        let after = board.plane_state()?;
+        if before != after {
+            // Which parts planes have now is worked out from the board as it is after the change.
+            let mut streams = transaction.package.contents().streams.clone();
+            streams.extend(board.changed());
+            let page = page(&self.name, &self.folder, streams, true);
+            let page = page.map_err(|_| Fault::Unreadable)?;
+            let gone = board.sync_planes(&page.planes())?;
+            let place = |id: Id| {
+                let before = gone.iter().filter(|g| g.0 == id.0 && g.1 < id.1);
+                Id(id.0, id.1 - before.count())
+            };
+            select.retain(|id| !gone.contains(id));
+            select = select.into_iter().map(place).collect();
+        }
         for (path, bytes) in board.changes() {
             transaction.put(&path, Some(bytes));
         }

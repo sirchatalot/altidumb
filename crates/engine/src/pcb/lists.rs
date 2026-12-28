@@ -144,7 +144,13 @@ impl Board<'_> {
         gone: &BTreeSet<usize>,
         changed: &BTreeSet<usize>,
     ) -> Outcomes<()> {
-        for storage in self.violations() {
+        // Marks of violations go when their rule changes. What someone accepted stays accepted.
+        let marks = self.violations().into_iter().map(|s| (s, changed));
+        let none = BTreeSet::new();
+        let waived = self
+            .has(super::WAIVED)
+            .then(|| (super::WAIVED.to_owned(), &none));
+        for (storage, changed) in marks.chain(waived).collect::<Vec<_>>() {
             self.list(&storage)?.items.retain_mut(|record| {
                 let Some(mut fields) = record.params() else {
                     return true;

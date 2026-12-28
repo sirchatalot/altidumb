@@ -3,6 +3,9 @@
 
 use std::collections::HashMap;
 
+use i_overlay::core::{fill_rule::FillRule, overlay_rule::OverlayRule};
+use i_overlay::float::single::SingleFloatOverlay;
+
 pub type At = [f64; 2];
 
 /// Something plotted, as outlines in mils that may overlap.
@@ -62,9 +65,12 @@ fn turned(points: Vec<At>, degrees: f64) -> Vec<At> {
         .collect()
 }
 
-/// The outlines of a macro, which has numbers separated by commas for each part.
+/// The outlines of a macro, which has numbers separated by commas for each part. Parts can clear what
+/// those before them have drawn.
 fn made_of(parts: &str) -> Vec<Vec<At>> {
+    let mut areas: Vec<Vec<Vec<At>>> = Vec::new();
     let mut out = Vec::new();
+    let mut is_cut = false;
     for part in parts
         .split('*')
         .map(str::trim)
@@ -72,16 +78,26 @@ fn made_of(parts: &str) -> Vec<Vec<At>> {
     {
         let n: Vec<f64> = part.split(',').map(|v| v.trim().parse().unwrap()).collect();
         let rotation = |i: usize| n.get(i).copied().unwrap_or(0.0);
-        assert!(
-            n[1] != 0.0 || n[0] == 0.0,
-            "clear parts of macros aren't read: {part}"
-        );
         let shapes = match n[0] as i32 {
             1 => vec![turned(circle([n[3], n[4]], n[2] / 2.0), rotation(5))],
             4 => {
                 let count = n[2] as usize;
                 let points = (0..count).map(|i| [n[3 + 2 * i], n[4 + 2 * i]]).collect();
                 vec![turned(points, n[5 + 2 * count])]
+            }
+            // A ring in four pieces.
+            7 => {
+                let ring = vec![vec![circle([n[1], n[2]], n[3] / 2.0)]];
+                let hole = vec![vec![circle([n[1], n[2]], n[4] / 2.0)]];
+                let bars = [
+                    bar([n[1], n[2]], n[5], 2.0 * n[3]),
+                    bar([n[1], n[2]], 2.0 * n[3], n[5]),
+                ];
+                let bars = bars.map(|b| vec![turned(b, n[6])]).to_vec();
+                let ring = ring.overlay(&hole, OverlayRule::Difference, FillRule::NonZero);
+                areas.extend(ring.overlay(&bars, OverlayRule::Difference, FillRule::NonZero));
+                is_cut = true;
+                continue;
             }
             20 => {
                 let (from, to) = ([n[3], n[4]], [n[5], n[6]]);
@@ -99,7 +115,21 @@ fn made_of(parts: &str) -> Vec<Vec<At>> {
             21 => vec![turned(bar([n[4], n[5]], n[2], n[3]), rotation(6))],
             other => panic!("part {other} of a macro isn't read"),
         };
+        let own: Vec<_> = shapes.iter().map(|s| vec![s.clone()]).collect();
+        let rule = match n[1] == 0.0 {
+            true => OverlayRule::Difference,
+            false => OverlayRule::Union,
+        };
+        is_cut |= n[1] == 0.0;
+        areas = areas.overlay(&own, rule, FillRule::NonZero);
         out.extend(shapes);
+    }
+    if is_cut {
+        assert!(
+            areas.iter().all(|a| a.len() == 1),
+            "holes in macros aren't read"
+        );
+        return areas.into_iter().flatten().collect();
     }
     out
 }
@@ -210,7 +240,7 @@ pub fn read(text: &str) -> Gerber {
                         });
                     }
                 }
-                54 | 70 | 74 | 75 | 90 => {}
+                54 | 70 | 71 | 74 | 75 | 90 => {}
                 other => panic!("G{other} isn't read"),
             }
             command = &code[2..];

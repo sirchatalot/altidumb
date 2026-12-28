@@ -40,6 +40,10 @@ pub(super) struct Subject {
     pub pins: usize,
     pub layer: String,
     pub poured: bool,
+    /// The name of the polygon it was poured for.
+    pub polygon: String,
+    /// A pad's component and number, such as `U1-3`.
+    pub pad: String,
     pub stitching: bool,
 }
 
@@ -55,13 +59,15 @@ impl Subject {
     }
 }
 
-/// The members of classes, by kind (`0` for nets, `1` for components) and name.
+/// The members of classes, by kind (`0` for nets, `1` for components, and so on) and name.
 #[derive(Debug, Default)]
 pub(super) struct Classes(pub HashMap<(i32, String), HashSet<String>>);
 
 const NETS: i32 = 0;
 const COMPONENTS: i32 = 1;
+const PADS: i32 = 3;
 const PAIRS: i32 = 6;
+const POLYGONS: i32 = 7;
 
 impl Classes {
     fn has(&self, kind: i32, class: &str, member: &str) -> bool {
@@ -71,7 +77,9 @@ impl Classes {
 }
 
 /// Queries without a name in brackets, by their lower case spelling.
-const FLAGS: [(&str, &str); 15] = [
+const FLAGS: [(&str, &str); 16] = [
+    // Asks for pairs themselves, not for what is on their nets.
+    ("isdifferentialpair", "DifferentialPairItself"),
     ("indifferentialpair", "DifferentialPair"),
     ("isvia", "Via"),
     ("ispad", "Pad"),
@@ -89,7 +97,10 @@ const FLAGS: [(&str, &str); 15] = [
     ("iscomponent", "Component"),
 ];
 
-const NAMED: [(&str, &str); 8] = [
+const NAMED: [(&str, &str); 11] = [
+    ("inpadclass", "PadClass"),
+    ("inpolygonclass", "PolygonClass"),
+    ("innamedpolygon", "NamedPolygon"),
     ("indifferentialpair", "DifferentialPair"),
     ("indifferentialpairclass", "DifferentialPairClass"),
     ("innet", "Net"),
@@ -141,6 +152,15 @@ impl Query {
                 all || classes.has(PAIRS, class, &subject.pair)
             }
             Self::In("Component", name) => same(&subject.component, name),
+            Self::In("NamedPolygon", name) => same(&subject.polygon, name),
+            Self::In("PadClass", class) => {
+                let all = same(class, "All Pads") && subject.kind == "Pad";
+                all || classes.has(PADS, class, &subject.pad)
+            }
+            Self::In("PolygonClass", class) => {
+                let all = same(class, "All Polygons") && subject.poured;
+                all || classes.has(POLYGONS, class, &subject.polygon)
+            }
             Self::In("Footprint", name) => same(&subject.footprint, name),
             Self::In("Layer", name) => same(&subject.layer, name),
             Self::In("NetClass", class) => {
@@ -249,10 +269,6 @@ fn one(rest: &mut &[String]) -> Option<Query> {
     {
         *rest = after;
         let known = NAMED.iter().find(|(query, _)| *query == word);
-        // Classes of pads aren't read, but this one has all of them.
-        if word == "inpadclass" && name.eq_ignore_ascii_case("All Pads") {
-            return Some(Query::Is("Pad"));
-        }
         return Some(match known {
             Some((_, about)) => Query::In(about, name.to_owned()),
             None => Query::Unknown(format!("{first}('{name}')")),
@@ -276,6 +292,30 @@ impl Rule {
             scopes: ["SCOPE1EXPRESSION", "SCOPE2EXPRESSION"].map(|k| Query::parse(get(k))),
             fields,
         }
+    }
+
+    /// Whether it applies between two objects, either way around.
+    pub fn applies(&self, a: &Subject, b: &Subject, classes: &Classes) -> bool {
+        let is_related = match self.text("NETSCOPE") {
+            "DifferentPairs" => {
+                !a.pair.is_empty() && !b.pair.is_empty() && !a.pair.eq_ignore_ascii_case(&b.pair)
+            }
+            "SameNetOnly" => !a.net.is_empty() && a.net.eq_ignore_ascii_case(&b.net),
+            _ => true,
+        };
+        is_related && self.has_in_scope(a, b, classes)
+    }
+
+    /// Whether its scopes have two objects, either way around, whatever nets it is limited to.
+    pub fn has_in_scope(&self, a: &Subject, b: &Subject, classes: &Classes) -> bool {
+        let [first, second] = &self.scopes;
+        first.fits(a, classes) && second.fits(b, classes)
+            || first.fits(b, classes) && second.fits(a, classes)
+    }
+
+    /// Whether it is only for objects of two different pairs.
+    pub fn is_among_pairs(&self) -> bool {
+        self.text("NETSCOPE") == "DifferentPairs"
     }
 
     /// A length in mils.
@@ -314,6 +354,21 @@ impl Rule {
 
     pub fn text(&self, key: &str) -> &str {
         self.fields.get(key).map_or("", |v| v.trim())
+    }
+
+    /// The value of a field that newer rules can have several times, for kinds of objects, such as
+    /// `VIA.CONNECTSTYLE` beside `SMDPAD.CONNECTSTYLE`.
+    pub fn text_of(&self, parts: &[&str], key: &str) -> &str {
+        let mut own = parts.iter().map(|part| self.text(&format!("{part}.{key}")));
+        own.find(|text| !text.is_empty())
+            .unwrap_or_else(|| self.text(key))
+    }
+
+    pub fn length_of(&self, parts: &[&str], key: &str) -> Option<f64> {
+        self.text_of(parts, key)
+            .trim_end_matches("mil")
+            .parse()
+            .ok()
     }
 
     pub fn has(&self, key: &str) -> bool {

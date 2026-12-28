@@ -90,6 +90,12 @@ struct Parts {
     polygons: Vec<Polygon>,
 }
 
+/// Whether a track or an arc keeps a plane away from the board's edge. Altium makes those by itself,
+/// and nobody can change them.
+fn is_plane_edge(raw: Option<&[u8]>) -> bool {
+    raw.is_some_and(|r| r.get(5..7) == Some(&pcb::EDGE.to_le_bytes()))
+}
+
 impl Parts {
     /// The polygon that some copper was poured for.
     fn polygon_of(&self, item: &Item) -> Option<usize> {
@@ -498,6 +504,9 @@ impl Builder {
                 ..Object::default()
             };
             let object = self.add(Item::Track(i), object);
+            if is_plane_edge(track.raw_record.as_deref()) {
+                continue;
+            }
             let layer = layers::of_object(track.layer, track.layer_v7);
             let color = opaque(layers::color(layer));
             let width = track.width.to_mils() as f32;
@@ -513,6 +522,9 @@ impl Builder {
                 ..Object::default()
             };
             let object = self.add(Item::Arc(i), object);
+            if is_plane_edge(arc.raw_record.as_deref()) {
+                continue;
+            }
             let layer = layers::of_object(arc.layer, arc.layer_v7);
             let color = opaque(layers::color(layer));
             let points = arc_points(

@@ -180,36 +180,6 @@ impl Board<'_> {
             .ok_or_else(|| Fault::Field(key.to_owned()))
     }
 
-    /// Connects a part of an internal plane to a net.
-    pub fn set_plane_net(&mut self, part: &crate::PlanePart, net: Option<&str>) -> Outcomes<()> {
-        let index = match net {
-            Some(name) => {
-                let unknown = || Fault::Field("Net".to_owned());
-                Some(self.net_named(name)?.ok_or_else(unknown)?)
-            }
-            None => None,
-        };
-        let number = part.layer - 38;
-        if !part.is_split {
-            return self.set_plane(number, net);
-        }
-        let set = |fields: &mut Params| match index {
-            Some(net) => fields.set("NET", &net.to_string()),
-            None => {
-                fields.remove("NET");
-            }
-        };
-        if let Some(polygon) = part.polygon {
-            return self.change_fields(POLYGONS, polygon, set);
-        }
-        let Id(_, new) = self.add_polygon(&part.outline)?;
-        self.change_fields(POLYGONS, new, |fields| {
-            fields.set("POLYGONTYPE", SPLIT_PLANE);
-            fields.set("LAYER", &format!("PLANE{number}"));
-            set(fields);
-        })
-    }
-
     /// Whether it is a polygon, and not the part of an internal plane.
     pub fn is_pour(fields: &Params) -> bool {
         !fields

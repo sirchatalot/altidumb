@@ -15,7 +15,9 @@ fn boards() -> Vec<std::path::PathBuf> {
 /// The area of the board as it is drawn, by filling a raster of points.
 fn size(editor: &Editor) -> [f64; 2] {
     let page = &editor.pages()[0];
-    let board = page.scene.layers.iter().flat_map(|l| &l.shapes);
+    // Not the lines for connections, which reach parts that are outside now.
+    let board = page.scene.layers.iter().filter(|l| l.id == 0);
+    let board = board.flat_map(|l| &l.shapes);
     let areas = board
         .filter(|s| s.object == scene::NO_OBJECT)
         .map(|s| s.bounds());
@@ -58,7 +60,15 @@ fn a_board_gets_a_drawn_shape() {
         );
         let after = streams(editor.to_bytes().unwrap());
         check_lists(&after).unwrap();
-        let differ = changed(&original, &after);
+        let mut differ = changed(&original, &after);
+        if !editor.pages()[0].planes().is_empty() {
+            // Planes follow the edge: the tracks and arcs along it, and the outlines of their parts.
+            let own = ["Arcs6", "Tracks6", "Polygons6", "PrimitiveGuids"];
+            differ.retain(|path| !own.iter().any(|o| path.starts_with(&format!("/{o}/"))));
+            let far = |at: &[f64; 2]| at[0] > 3500.0 || at[1] > 2800.0;
+            let parts = editor.pages()[0].planes();
+            assert!(!parts.iter().any(|p| p.outline.iter().any(far)));
+        }
         assert_eq!(
             differ,
             ["/Board6/Data", "/BoardRegions/Data"],
