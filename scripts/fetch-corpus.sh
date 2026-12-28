@@ -13,6 +13,8 @@ fetch() {
     shift 3
     dest="$corpus/$name"
     if [ "$(git -C "$dest" rev-parse HEAD 2>/dev/null || true)" = "$commit" ]; then
+        # In case this script asks for more files than it did last time.
+        git -C "$dest" sparse-checkout set --no-cone "$@"
         echo "$name: up to date"
         return
     fi
@@ -34,13 +36,18 @@ fetch altiumsharp https://github.com/issus/AltiumSharp.git \
     /TestData/ /src/OriginalCircuit.Altium/Templates/ /LICENSE
 
 # Real projects, all MIT licensed. Only the Altium files and the licence.
+# project NAME REPOSITORY COMMIT PATTERN...
 project() {
-    fetch "$1" "https://github.com/$2.git" "$3" \
-        '*.PrjPcb' '*.SchDoc' '*.PcbDoc' '*.SchLib' '*.PcbLib' '*.IntLib' '/LICENSE*'
+    name=$1 repository=$2 commit=$3
+    shift 3
+    fetch "$name" "https://github.com/$repository.git" "$commit" \
+        '*.PrjPcb' '*.SchDoc' '*.PcbDoc' '*.SchLib' '*.PcbLib' '*.IntLib' '/LICENSE*' "$@"
 }
 project odrive odriverobotics/ODriveHardware 079f30ac58f193226fcc552e4d6ba24553027ee1
 project usb2can rm-controls/rm_usb2can d1b1335065ebdc5208f7ab43b1d73c406fbe0e91
-project lorabug OpenChirp/LoRaBug a6c35323bd2f560d3068d2bbe08ab8e84bf242f0
+# With what Altium exported for making the boards: Gerbers, drill files, pick and place.
+project lorabug OpenChirp/LoRaBug a6c35323bd2f560d3068d2bbe08ab8e84bf242f0 \
+    '/Project Outputs for LoRaBugBoard/' '!*.zip'
 project snes-tap defparam/snes-tap 077a5c6763dcb347dad2b30f85d84aebaf9b1488
 
 # The tests inherited from altiumrs look for a testdata/ directory.
