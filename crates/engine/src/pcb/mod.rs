@@ -27,7 +27,7 @@ use crate::layers;
 use crate::library::Outcomes;
 use crate::symbol::{Motion, unique_id};
 
-pub use rule::{DesignRule, RuleField, RuleKind, rule_kinds};
+pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
 pub use sync::{Change, Target, Wanted, wanted};
 

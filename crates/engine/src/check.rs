@@ -13,8 +13,20 @@ use crate::nets::{Contact, contacts, key, touches};
 use crate::project::{Level, Matrix, Options, Scope};
 use crate::schematic::{designator, electrical_type, io_type, sheet_file, sheet_symbol_name};
 
+/// Where on a board something is wrong, to be shown there.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Mark {
+    /// The two nearest points of what is too close, for example. The same point twice if there is
+    /// only one place.
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    pub layer: i32,
+    /// The length that the rule asks for, and whether it is the most instead of the least.
+    pub limit: Option<(f64, bool)>,
+}
+
 /// Something that a project's rules don't allow.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Violation {
     pub level: Level,
     pub text: String,
@@ -22,6 +34,9 @@ pub struct Violation {
     pub path: Option<PathBuf>,
     /// Object numbers on that sheet.
     pub objects: Vec<u32>,
+    /// The kind of design rule, for boards.
+    pub rule: String,
+    pub mark: Option<Mark>,
 }
 
 /// The kinds that are checked. Altium numbers them this way in project files.
@@ -242,6 +257,8 @@ impl Checker<'_> {
                 text,
                 path: sheet.map(|s| self.sheets[s].path.clone()),
                 objects,
+                rule: String::new(),
+                mark: None,
             });
         }
     }

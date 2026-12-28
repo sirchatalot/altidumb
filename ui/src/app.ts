@@ -13,10 +13,12 @@ import {
   type OutputKind,
   type Place,
   type Project,
+  type Rect,
   type Violation,
 } from "./api";
 import { Signal } from "./signal";
 import { Space } from "./space";
+import { areaOf, forgetViolations, showFound, watch } from "./violations";
 
 export interface Message {
   kind: "Fatal Error" | "Error" | "Warning" | "Info";
@@ -27,6 +29,8 @@ export interface Message {
   /** What double-clicking the message shows. */
   place?: Place;
   objects?: number[];
+  /** What to show of the document, if that isn't all of the objects. */
+  area?: Rect;
   /** Whether the document has changed since, so that the objects aren't known any more. */
   old?: boolean;
 }
@@ -161,7 +165,12 @@ async function showDocument(path: string): Promise<OpenDocument> {
   });
   if (info.kind !== "schematic" && info.kind !== "board") showPanel("library");
   // The tab can't tell, if a panel came to the front before the page was read.
-  if (info.pages.length > 0) active.value = await spaceFor({ path, page: 0 }, info);
+  if (info.pages.length > 0) {
+    const space = await spaceFor({ path, page: 0 }, info);
+    active.value = space;
+    // Later checks only show what wasn't wrong before.
+    void attempt(watch(space));
+  }
   return document;
 }
 
@@ -183,6 +192,7 @@ function forget(path: string, except?: string) {
 export function closed(path: string) {
   documents.value = documents.value.filter((d) => d.path !== path);
   forget(path);
+  forgetViolations(path);
   if (active.value?.place.path === path) active.value = null;
   void api.closeDocument(path);
 }
@@ -291,6 +301,7 @@ async function showChange({ document: info, page, objects }: Changed) {
   await space.reload(objects);
   document.page.value = page;
   if (active.value?.place.path === info.path) active.value = space;
+  void attempt(watch(space));
 }
 
 /** Saves a document, asking where if it has to. Returns whether it was saved. */
@@ -359,7 +370,12 @@ export function setAskToSave(ask: typeof askToSave) {
 }
 
 /** Shows a page, and selects and zooms to some objects on it. */
-export async function goTo(place: Place, objects: number[] = [], highlight?: string) {
+export async function goTo(
+  place: Place,
+  objects: number[] = [],
+  highlight?: string,
+  area?: Rect,
+) {
   const document = await openDocument(place.path);
   document.page.value = place.page;
   const space = await spaceFor(place, document.info);
@@ -371,7 +387,8 @@ export async function goTo(place: Place, objects: number[] = [], highlight?: str
     if (bounds) space.show(bounds);
   } else {
     const description = await space.select(objects);
-    if (description?.bounds) space.show(description.bounds);
+    const shown = area ?? description?.bounds;
+    if (shown) space.show(shown);
   }
 }
 
@@ -396,7 +413,8 @@ function showViolations(found: Violation[], path: string, source: string, none: 
   const about = found.map((v): Message => {
     const place = v.path ? { path: v.path, page: 0 } : undefined;
     const document = fileName(v.path ?? path);
-    return { kind: v.level, text: v.text, source, document, place, objects: v.objects };
+    const area = areaOf(v) ?? undefined;
+    return { kind: v.level, text: v.text, source, document, place, objects: v.objects, area };
   });
   const isError = about.some((message) => /Error/.test(message.kind));
   const done: Message = { kind: "Info", text: none, source, document: fileName(path) };
@@ -420,7 +438,9 @@ export async function checkRules(space: Space) {
   const none = rules.some((rule) => rule.enabled)
     ? "No rule violations were found."
     : "This board has no design rules, so nothing was checked.";
-  showViolations(await api.checkRules(path), path, "Design Rule Checker", none);
+  const found = await api.checkRules(path, "batch");
+  showViolations(found, path, "Design Rule Checker", none);
+  showFound(space, found);
   showPanel("messages");
 }
 

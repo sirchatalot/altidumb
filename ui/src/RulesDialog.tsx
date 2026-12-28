@@ -60,7 +60,7 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
   const all = useMemo(() => {
     const known = new Set(kinds.map((k) => k.name));
     const names = [...new Set(props.rules.map((r) => r.kind))].filter((name) => !known.has(name));
-    const other = names.map((name): RuleKind => ({ name, group: "Other", label: name, isPair: true, fields: [] }));
+    const other = names.map((name): RuleKind => ({ name, group: "Other", label: name, isPair: true, isChecked: false, fields: [] }));
     return [...kinds, ...other];
   }, [kinds, props.rules]);
   const groups = [...new Set(all.map((k) => k.group))];

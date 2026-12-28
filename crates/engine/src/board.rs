@@ -19,7 +19,7 @@ use crate::copper::{self, Copper, Outline};
 use crate::document::{PageContent, Zone};
 use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
-use crate::{LayerInfo, Net, Object, OutputKind, Page, Section, pcb, stroke_font};
+use crate::{LayerInfo, Net, Object, OutputKind, Page, RuleSet, Section, pcb, stroke_font};
 
 mod attached;
 mod drc;
@@ -35,6 +35,7 @@ pub use push::Pushed;
 pub use route::{Conflicts, Dragged, Request, Route, Sizes, ViaSize};
 
 use drc::Design;
+pub(crate) use drc::{CHECKED, shorten};
 
 /// The gray around the board, which also shows through its cutouts.
 const OUTSIDE: [u8; 3] = [51; 3];
@@ -263,6 +264,17 @@ fn trace(corners: &[Corner]) -> Vec<Point> {
         points.extend(arc);
     }
     points
+}
+
+fn place(p: CoordPoint) -> [f64; 2] {
+    [p.x.to_mils(), p.y.to_mils()]
+}
+
+/// An arc as a line through points on it.
+fn arc_line(arc: &Arc) -> Vec<[f64; 2]> {
+    let radius = arc.radius.to_mils();
+    let points = arc_points(mils(arc.center), radius, arc.start_angle, arc.end_angle);
+    points.into_iter().map(|p| p.map(f64::from)).collect()
 }
 
 /// Points along an arc. Angles are in degrees.
@@ -1739,8 +1751,18 @@ impl PageContent for Board {
         &self.connections
     }
 
-    fn check_rules(&self, page: &Page) -> Vec<Violation> {
-        drc::shorten(drc::check(self, page))
+    fn check_rules(&self, page: &Page, which: RuleSet) -> Vec<Violation> {
+        let checks = &self.design.checks;
+        let kinds = match (which, checks) {
+            (RuleSet::All, _) | (_, None) => None,
+            (RuleSet::Batch, Some(checks)) => Some(checks.batch.clone()),
+            (RuleSet::Any, Some(checks)) => Some([&checks.online[..], &checks.batch].concat()),
+        };
+        drc::check(self, page, kinds)
+    }
+
+    fn checks(&self) -> Option<crate::Checks> {
+        self.design.checks.clone()
     }
 
     fn copper(&self, page: &Page) -> Vec<Copper> {

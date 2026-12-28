@@ -17,10 +17,13 @@ interface DialogProps {
   onClose?: () => void;
   /** The main button's name, and any others before Cancel. */
   buttons?: [string, ...ReactNode[]];
+  /** What the button is called that closes it. */
+  cancel?: string;
   children: ReactNode;
 }
 
-export function Dialog({ title, wide, accept, onClose = close, buttons = ["OK"], children }: DialogProps) {
+export function Dialog(props: DialogProps) {
+  const { title, wide, accept, onClose = close, buttons = ["OK"], cancel = "Cancel", children } = props;
   const element = useRef<HTMLDialogElement>(null);
   useEffect(() => element.current!.showModal(), []);
   const submit = (event: FormEvent) => {
@@ -40,7 +43,7 @@ export function Dialog({ title, wide, accept, onClose = close, buttons = ["OK"],
           {buttons.slice(1)}
           {accept && (
             <button type="button" onClick={onClose}>
-              Cancel
+              {cancel}
             </button>
           )}
         </footer>

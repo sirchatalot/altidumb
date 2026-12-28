@@ -16,10 +16,12 @@ import {
   type Section,
   type Summary,
   type Value,
+  type Violation,
 } from "./api";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { Signal } from "./signal";
 import type { Units } from "./units";
+import { covered, drawMarks } from "./violations";
 
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
 
@@ -94,6 +96,8 @@ export class Space {
   readonly editor: "sch" | "pcb";
   /** Changes when anything the panels show has changed. */
   readonly version = new Signal(0);
+  /** Violations of design rules that are marked. */
+  readonly violations = new Signal<Violation[]>([]);
   readonly selection = new Signal<Description | null>(null);
   readonly highlight = new Signal<Highlight | null>(null);
   readonly units: Signal<Units>;
@@ -160,6 +164,8 @@ export class Space {
     const shown = new Map(this.layers.map((l) => [l.id, l.shown]));
     this.layers = this.info.layers.map((l) => ({ ...l, shown: shown.get(l.id) ?? l.shown }));
     this.renderer?.load(this.scene);
+    // Objects have other numbers now. The next check knows them.
+    this.violations.value = this.violations.value.map((v) => ({ ...v, objects: [] }));
     this.under = [];
     this.selected = [...objects];
     this.highlight.value = null;
@@ -291,7 +297,13 @@ export class Space {
   private drawOverlay(renderer: Renderer) {
     const lines = new Lines();
     const pixel = devicePixelRatio / this.view.scale;
-    let any = false;
+    let any = drawMarks(lines, this.violations.value, {
+      pixel,
+      mirrored: this.view.mirrored,
+      units: this.units.value,
+      area: this.visible(),
+      isShown: (layer) => this.layers.some((l) => l.id === layer && l.shown),
+    });
     const { pick } = this;
     if (this.editor === "sch" && this.selection.value && !pick?.hide) {
       for (const [left, bottom, right, top] of this.selection.value.boxes) {
@@ -346,6 +358,18 @@ export class Space {
 
   private get size(): { width: number; height: number } {
     return this.renderer?.canvas ?? { width: 1400, height: 900 };
+  }
+
+  /** How many mils a pixel on the page takes. */
+  get pixel(): number {
+    return devicePixelRatio / this.view.scale;
+  }
+
+  private visible(): Rect {
+    const { width, height } = this.size;
+    const { x, y, scale } = this.view;
+    const [across, up] = [width / 2 / scale, height / 2 / scale];
+    return [x - across, y - up, x + across, y + up];
   }
 
   private toScene(x: number, y: number): Point {
@@ -584,7 +608,15 @@ export class Space {
   private updateStates() {
     const selected = this.selection.value?.members ?? [];
     const hidden = this.pick?.hide ?? [];
-    this.renderer?.setStates(selected, this.highlight.value?.objects ?? [], hidden);
+    const highlighted = this.highlight.value?.objects ?? [];
+    this.renderer?.setStates(selected, highlighted, hidden, covered(this.violations.value));
+  }
+
+  /** Shows violations of design rules, instead of those on show. */
+  showViolations(violations: Violation[]) {
+    this.violations.value = violations;
+    this.updateStates();
+    this.redraw();
   }
 
   // Asking for points.

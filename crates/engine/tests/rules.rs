@@ -259,3 +259,50 @@ fn values_have_to_make_sense() {
     assert!(set("ComponentClearance", "GAP", -100.0));
     assert!(streams(board.editor.to_bytes().unwrap()) == board.original);
 }
+
+#[test]
+fn kinds_to_check_can_be_chosen() {
+    let path = boards()
+        .into_iter()
+        .find(|p| p.ends_with("odrive/v3/PCB.PcbDoc"))
+        .unwrap();
+    let mut board = Tried::open(&path);
+    let page = board.editor.pages()[0].clone();
+    let checks = page.checks().unwrap();
+    // As Altium has them for new boards.
+    let has = |list: &[String], kind: &str| list.iter().any(|k| k == kind);
+    assert!(has(&checks.online, "Clearance") && has(&checks.batch, "Clearance"));
+    assert!(!has(&checks.online, "UnRoutedNet") && has(&checks.batch, "UnRoutedNet"));
+    let holes = |page: &engine::Page, which| {
+        let found = page.check_rule_set(which);
+        found
+            .iter()
+            .filter(|v| v.rule == "HoleToHoleClearance")
+            .count()
+    };
+    assert!(holes(&page, engine::RuleSet::Batch) > 200);
+
+    let mut wanted = checks.clone();
+    wanted.batch.retain(|k| k != "HoleToHoleClearance");
+    let edit = Edit::Checks {
+        checks: wanted.clone(),
+    };
+    board.editor.apply(0, &edit, &Clipboard::default()).unwrap();
+    let page = board.editor.pages()[0].clone();
+    assert_eq!(page.checks().unwrap(), wanted);
+    assert_eq!(holes(&page, engine::RuleSet::Batch), 0);
+    let changed = streams(board.editor.to_bytes().unwrap());
+    let names = common::changed(&board.original, &changed);
+    assert_eq!(names, ["/Design Rule Checker Options6/Data"]);
+    // Kinds we don't know stay.
+    let list = |streams: &common::Streams| {
+        let bytes = &streams["/Design Rule Checker Options6/Data"];
+        let text = String::from_utf8_lossy(bytes).into_owned();
+        let text = text.split("|RULESETTOCHECK=").nth(1).unwrap().to_owned();
+        text.split(['|', '\0']).next().unwrap().to_owned()
+    };
+    let (before, after) = (list(&board.original), list(&changed));
+    assert_eq!(after, before.replace(",52,", ","));
+    board.editor.undo().unwrap();
+    assert!(streams(board.editor.to_bytes().unwrap()) == board.original);
+}

@@ -3,7 +3,7 @@
 // Pressing P, W quickly has to work even before the P menu has been drawn, so this doesn't depend
 // on what is on the screen.
 
-import { active } from "./app";
+import { active, attempt } from "./app";
 import { isEnabled, run } from "./commands";
 import { keyName } from "./keys";
 import { shortcut } from "./keymap";
@@ -29,6 +29,9 @@ window.addEventListener("pointermove", (event) => {
   lastPointer.x = event.clientX;
   lastPointer.y = event.clientY;
 });
+
+/** Where the pointer was the last time it moved. */
+export const lastPlace = () => ({ ...lastPointer });
 
 export function menuSet(): MenuSet {
   const space = active.value;
@@ -76,11 +79,16 @@ function enter(menu: OpenMenu, level: number, index: number, items: Entry[], sti
   openMenu.value = { ...menu, path, still };
 }
 
+export function isUsable(item: Item): boolean {
+  return item.act !== undefined || isEnabled(item.command);
+}
+
 export function choose(item: Item) {
   if (item.items) return;
-  if (!isEnabled(item.command)) return;
+  if (!isUsable(item)) return;
   closeMenu();
-  run(item.command!);
+  if (item.act) attempt(Promise.resolve(item.act()));
+  else run(item.command!);
 }
 
 /** Handles a key while a menu is open. */
@@ -101,7 +109,7 @@ function menuKey(menu: OpenMenu, key: string) {
     const item = items[index];
     if (!item || item === "-") return;
     if (item.items?.length) enter(menu, level, index, items, { ...lastPointer });
-    else if (isEnabled(item.command)) choose(item);
+    else if (isUsable(item)) choose(item);
     else closeMenu();
   };
   switch (key) {

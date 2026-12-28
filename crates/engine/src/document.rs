@@ -161,8 +161,13 @@ pub(crate) trait PageContent: Send + Sync {
     }
 
     /// What a board's design rules don't allow.
-    fn check_rules(&self, _: &Page) -> Vec<crate::Violation> {
+    fn check_rules(&self, _: &Page, _: RuleSet) -> Vec<crate::Violation> {
         Vec::new()
+    }
+
+    /// Which kinds of design rule are checked, if the file says so.
+    fn checks(&self) -> Option<crate::Checks> {
+        None
     }
 
     /// The copper of a board, by what it is connected to.
@@ -206,6 +211,17 @@ pub struct Object {
 pub struct Net {
     pub name: String,
     pub objects: Vec<u32>,
+}
+
+/// Which kinds of design rule to check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuleSet {
+    All,
+    /// Those the board has for a check on demand.
+    Batch,
+    /// Those, and the ones for checking while the user works.
+    Any,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -425,7 +441,21 @@ impl Page {
 
     /// Checks a board against its design rules.
     pub fn check_rules(&self) -> Vec<crate::Violation> {
-        self.content.check_rules(self)
+        crate::board::shorten(self.content.check_rules(self, RuleSet::All))
+    }
+
+    /// The same for some kinds of rule. For `Any`, nothing is left out, however much there is.
+    pub fn check_rule_set(&self, which: RuleSet) -> Vec<crate::Violation> {
+        let found = self.content.check_rules(self, which);
+        match which {
+            RuleSet::Any => found,
+            _ => crate::board::shorten(found),
+        }
+    }
+
+    /// Which kinds of design rule are checked, if the file says so.
+    pub fn checks(&self) -> Option<crate::Checks> {
+        self.content.checks()
     }
 
     /// The copper of a board as geometry. Empty for anything else.

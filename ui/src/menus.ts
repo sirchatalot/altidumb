@@ -4,6 +4,8 @@
 export interface Item {
   label: string;
   command?: string;
+  /** What it does, if there is no command for that. */
+  act?: () => unknown;
   items?: Entry[];
 }
 
@@ -372,8 +374,8 @@ const toolsSheet = menu(
 const toolsBoard = menu(
   "&Tools",
   item("&Design Rule Check...", "tools.ruleCheck"),
-  item("Reset Error &Markers"),
-  item("&Browse Violations"),
+  item("Reset Error &Markers", "tools.resetMarkers"),
+  item("&Browse Violations", "tools.browseViolations"),
   "-",
   menu(
     "Poly&gon Pours",

@@ -8,7 +8,7 @@ use altium::{Coord, PadHoleType};
 use super::route::{Sizes, ViaSize};
 use super::rules::{Classes, Query, Rule, Subject};
 use super::{Board, Item};
-use crate::check::Violation;
+use crate::check::{Mark, Violation};
 use crate::copper::{self, At, Copper, Index, Outline};
 use crate::project::Level;
 use crate::{Page, layers};
@@ -22,6 +22,7 @@ pub(super) struct Design {
     /// Union numbers of stitching vias.
     stitching: HashSet<i32>,
     planes: Vec<u32>,
+    pub checks: Option<crate::Checks>,
 }
 
 /// Components that join nets on purpose.
@@ -33,7 +34,7 @@ pub(super) const SLACK: f64 = 0.002;
 const CURVE_SLACK: f64 = 0.05;
 
 /// The kinds of rule that are checked here.
-const CHECKED: [&str; 8] = [
+pub(crate) const CHECKED: [&str; 8] = [
     "Clearance",
     "ShortCircuit",
     "UnRoutedNet",
@@ -71,6 +72,10 @@ impl Design {
                     .insert((kind, class.name.to_uppercase()), members.collect());
             }
         }
+        let checks = document
+            .additional_streams
+            .get("Design Rule Checker Options6/Data");
+        let checks = checks.and_then(|c| crate::Checks::read_stream(c));
         let unions = document.additional_streams.get("SmartUnions/Data");
         let unions = unions.and_then(|u| altium_io::Records::parse(altium_io::Layout::Blocks, u));
         let unions = unions.map(|u| u.items).unwrap_or_default();
@@ -85,6 +90,7 @@ impl Design {
             classes,
             stitching: stitching.collect(),
             planes,
+            checks,
         }
     }
 }
@@ -102,30 +108,66 @@ pub(super) struct Check<'a> {
     board: &'a Board,
     pub page: &'a Page,
     subjects: HashMap<u32, Subject>,
+    /// The kinds of rule to check, or none for all.
+    kinds: Option<Vec<String>>,
     found: Vec<Violation>,
 }
 
-pub(super) fn check(board: &Board, page: &Page) -> Vec<Violation> {
+/// `kinds` are the kinds of rule to check, or none for all.
+pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> Vec<Violation> {
     let mut check = Check::new(board, page);
+    check.kinds = kinds;
     let pieces = page.copper();
     let index = Index::new(&pieces);
-    check.clearance(&pieces, &index);
+    if check.is_on("Clearance") || check.is_on("ShortCircuit") {
+        check.clearance(&pieces, &index);
+    }
     check.sizes();
     check.holes();
     check.connections(&pieces, &index);
+    let mut found = std::mem::take(&mut check.found);
     let checked = |r: &&Rule| CHECKED.contains(&r.kind.as_str());
-    for rule in board.design.rules.iter().filter(checked) {
+    let rules = board.design.rules.iter().filter(checked);
+    for rule in rules.filter(|r| check.kinds.as_ref().is_none_or(|k| k.contains(&r.kind))) {
         for query in &rule.scopes {
             if let Some(text) = query.unknown() {
                 let text = format!(
                     "Rule {} isn't checked, because of its scope: {text}",
                     rule.name
                 );
-                check.add(Level::Warning, text, Vec::new());
+                found.push(Violation {
+                    level: Level::Warning,
+                    text,
+                    path: None,
+                    objects: Vec::new(),
+                    rule: rule.kind.clone(),
+                    mark: None,
+                });
             }
         }
     }
-    check.found
+    found
+}
+
+impl Hole {
+    /// From the middle of the hole to its edge.
+    fn mark(&self, limit: Option<(f64, bool)>) -> Option<Mark> {
+        let from = self.outline.middle();
+        Some(Mark {
+            from,
+            to: [from[0] + self.size[0] / 2.0, from[1]],
+            layer: layers::MULTI,
+            limit,
+        })
+    }
+}
+
+/// The layer to show something on that is on several copper layers.
+fn layer_of(copper: u32) -> i32 {
+    match copper.count_ones() {
+        1 => copper.trailing_zeros() as i32 + layers::TOP,
+        _ => layers::MULTI,
+    }
 }
 
 fn mil(value: f64) -> String {
@@ -143,6 +185,7 @@ impl<'a> Check<'a> {
             board,
             page,
             subjects: HashMap::new(),
+            kinds: None,
             found: Vec::new(),
         }
     }
@@ -220,13 +263,24 @@ impl<'a> Check<'a> {
         }
     }
 
-    fn add(&mut self, level: Level, text: String, objects: Vec<u32>) {
-        self.found.push(Violation {
-            level,
-            text,
-            path: None,
-            objects,
-        });
+    /// Whether a kind of rule is to be checked.
+    fn is_on(&self, kind: &str) -> bool {
+        self.kinds
+            .as_ref()
+            .is_none_or(|k| k.iter().any(|k| k == kind))
+    }
+
+    fn add(&mut self, rule: &str, text: String, objects: Vec<u32>, mark: Option<Mark>) {
+        if self.is_on(rule) {
+            self.found.push(Violation {
+                level: Level::Error,
+                text,
+                path: None,
+                objects,
+                rule: rule.to_owned(),
+                mark,
+            });
+        }
     }
 
     fn subject(&mut self, object: u32) -> &Subject {
@@ -408,6 +462,17 @@ impl<'a> Check<'a> {
                 }
                 let owner = |o: u32| page.objects[o as usize].owner;
                 let is_own = owner(a).is_some() && owner(a) == owner(b);
+                // Only worked out for what is wrong.
+                let mark = |limit| {
+                    let (from, to) = other.outline.nearest_points(&piece.outline);
+                    let layer = layer_of(piece.layers & other.layers);
+                    Some(Mark {
+                        from,
+                        to,
+                        layer,
+                        limit,
+                    })
+                };
                 if distance <= SLACK {
                     let short = self.rule_between("ShortCircuit", a, b);
                     if short.is_some_and(|r| !r.flag("ALLOWED")) {
@@ -416,7 +481,7 @@ impl<'a> Check<'a> {
                             self.name(a),
                             self.name(b)
                         );
-                        self.add(Level::Error, text, vec![a, b]);
+                        self.add("ShortCircuit", text, vec![a, b], mark(None));
                     }
                     if short.is_some() {
                         continue;
@@ -447,7 +512,7 @@ impl<'a> Check<'a> {
                         self.name(a),
                         self.name(b)
                     );
-                    self.add(Level::Error, text, vec![a, b]);
+                    self.add("Clearance", text, vec![a, b], mark(Some((wanted, false))));
                 }
             }
         }
@@ -461,16 +526,25 @@ impl<'a> Check<'a> {
             }
             let parts = &self.board.parts;
             let width = match self.board.items[object as usize] {
-                Item::Track(i) => Some((&parts.tracks[i].width, parts.tracks[i].layer)),
-                Item::Arc(i) => Some((&parts.arcs[i].width, parts.arcs[i].layer)),
+                Item::Track(i) => {
+                    let track = &parts.tracks[i];
+                    let ends = [super::place(track.start), super::place(track.end)];
+                    let at = [0, 1].map(|n| (ends[0][n] + ends[1][n]) / 2.0);
+                    Some((&track.width, track.layer, at))
+                }
+                Item::Arc(i) => {
+                    let arc = &parts.arcs[i];
+                    let points = super::arc_line(arc);
+                    Some((&arc.width, arc.layer, points[points.len() / 2]))
+                }
                 _ => None,
             };
             let routed = self.page.objects[object as usize].net.is_some();
-            if let Some((width, layer)) = width
+            if let Some((width, layer, at)) = width
                 && routed
                 && (layers::TOP..=layers::BOTTOM).contains(&layer)
             {
-                self.width(object, width.to_mils(), layer);
+                self.width(object, width.to_mils(), layer, at);
             }
         }
         for hole in self.all_holes() {
@@ -479,7 +553,7 @@ impl<'a> Check<'a> {
         }
     }
 
-    fn width(&mut self, object: u32, width: f64, layer: i32) {
+    fn width(&mut self, object: u32, width: f64, layer: i32, at: At) {
         let Some(rule) = self.rule_for("Width", object) else {
             return;
         };
@@ -502,7 +576,15 @@ impl<'a> Check<'a> {
                 self.name(object),
                 mil(width)
             );
-            self.add(Level::Error, text, vec![object]);
+            let is_wide = width > most;
+            let limit = Some((if is_wide { most } else { least }, is_wide));
+            let mark = Mark {
+                from: at,
+                to: at,
+                layer,
+                limit,
+            };
+            self.add("Width", text, vec![object], Some(mark));
         }
     }
 
@@ -568,7 +650,8 @@ impl<'a> Check<'a> {
                 self.name(hole.object),
                 mil(size)
             );
-            self.add(Level::Error, text, vec![hole.object]);
+            let mark = hole.mark(Some((limit, size > most)));
+            self.add("HoleSize", text, vec![hole.object], mark);
         }
     }
 
@@ -600,7 +683,8 @@ impl<'a> Check<'a> {
                 self.name(hole.object),
                 mil(ring)
             );
-            self.add(Level::Error, text, vec![hole.object]);
+            let mark = hole.mark(Some((wanted, false)));
+            self.add("MinimumAnnularRing", text, vec![hole.object], mark);
         }
     }
 
@@ -637,7 +721,14 @@ impl<'a> Check<'a> {
                         self.name(first),
                         self.name(second)
                     );
-                    self.add(Level::Error, text, vec![first, second]);
+                    let (from, to) = a.outline.nearest_points(&b.outline);
+                    let mark = Mark {
+                        from,
+                        to,
+                        layer: layers::MULTI,
+                        limit: Some((wanted, false)),
+                    };
+                    self.add("HoleToHoleClearance", text, vec![first, second], Some(mark));
                 }
             }
         }
@@ -647,8 +738,11 @@ impl<'a> Check<'a> {
     fn connections(&mut self, pieces: &[Copper], index: &Index) {
         let mut groups = copper::groups(pieces, index);
         super::join_planes(pieces, &mut groups, &self.board.design.planes);
-        let has = |kind: &str| self.board.design.rules.iter().any(|r| r.kind == kind);
-        if has("UnRoutedNet") {
+        let [routed, antennas] = ["UnRoutedNet", "NetAntennae"].map(|kind| {
+            let mut rules = self.board.design.rules.iter();
+            self.is_on(kind) && rules.any(|r| r.kind == kind)
+        });
+        if routed {
             let missing = copper::missing(pieces, &groups);
             let mut nets: HashMap<u32, Vec<copper::Missing>> = HashMap::new();
             for line in missing {
@@ -673,11 +767,17 @@ impl<'a> Check<'a> {
                         "Un-Routed Net Constraint: Net {name} Between {}",
                         names.join(" And ")
                     );
-                    self.add(Level::Error, text, ends);
+                    let mark = Mark {
+                        from: line.from,
+                        to: line.to,
+                        layer: layers::MULTI,
+                        limit: None,
+                    };
+                    self.add("UnRoutedNet", text, ends, Some(mark));
                 }
             }
         }
-        if has("NetAntennae") {
+        if antennas {
             self.antennas(pieces, index);
         }
     }
@@ -706,16 +806,22 @@ impl<'a> Check<'a> {
                     .iter()
                     .any(|other| other.outline.distance(&tip, SLACK) <= 0.0)
             };
-            if is_loose(from) || is_loose(to) {
+            if let Some(end) = [from, to].into_iter().find(|end| is_loose(*end)) {
                 let text = format!("Net Antennae: {}", self.name(piece.object));
-                self.add(Level::Error, text, vec![piece.object]);
+                let mark = Mark {
+                    from: end,
+                    to: end,
+                    layer: layer_of(piece.layers),
+                    limit: None,
+                };
+                self.add("NetAntennae", text, vec![piece.object], Some(mark));
             }
         }
     }
 }
 
 /// Leaves out what is too much to list, and says so.
-pub(super) fn shorten(found: Vec<Violation>) -> Vec<Violation> {
+pub(crate) fn shorten(found: Vec<Violation>) -> Vec<Violation> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     let mut kept = Vec::new();
     for violation in found {
@@ -739,6 +845,8 @@ pub(super) fn shorten(found: Vec<Violation>) -> Vec<Violation> {
             text: format!("{kind}: {} more", count - MOST),
             path: None,
             objects: Vec::new(),
+            rule: String::new(),
+            mark: None,
         });
     }
     kept

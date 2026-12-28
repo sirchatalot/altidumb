@@ -202,6 +202,7 @@ export type Edit =
   | { type: "repour"; objects: number[] | null }
   /** Makes a board's design rules what they are here. */
   | { type: "rules"; rules: DesignRule[] }
+  | { type: "checks"; checks: RuleSets }
   /** Gives a board the shape of tracks and arcs, or one with corners at some points. */
   | { type: "boardShape"; objects: number[]; points: Point[] }
   | { type: "annotate"; designators: [number, string][] }
@@ -225,6 +226,24 @@ export interface Violation {
   text: string;
   path: string | null;
   objects: number[];
+  /** The kind of design rule, for boards. */
+  rule: string;
+  mark: Mark | null;
+}
+
+/** Where on a board something is wrong. */
+export interface Mark {
+  from: Point;
+  to: Point;
+  layer: number;
+  /** The length that the rule asks for, and whether it is the most instead of the least. */
+  limit: [number, boolean] | null;
+}
+
+/** The kinds of rule that are checked while the user works, and on demand. */
+export interface RuleSets {
+  online: string[];
+  batch: string[];
 }
 
 /** One difference between a schematic and its board: see crates/engine/src/pcb/sync.rs. */
@@ -281,6 +300,8 @@ export interface RuleKind {
   label: string;
   /** Whether it is about two objects. */
   isPair: boolean;
+  /** Whether the rule check knows it. */
+  isChecked: boolean;
   fields: RuleField[];
 }
 
@@ -385,7 +406,9 @@ export const api = {
     invoke<{ net: string | null; layers: number[] }>("route_start", { place, at }),
   routeSizes: (place: Place, net: string | null, layer: number) =>
     invoke<{ width: number; via: ViaSize } | null>("route_sizes", { place, net, layer }),
-  checkRules: (path: string) => invoke<Violation[]>("check_rules", { path }),
+  checkRules: (path: string, which: "batch" | "any") =>
+    invoke<Violation[]>("check_rules", { path, which }),
+  ruleSets: (path: string) => invoke<RuleSets | null>("rule_sets", { path }),
   annotate: (path: string, how: Annotation) =>
     invoke<{ path: string; designators: [number, string][] }[]>("annotate", { path, how }),
   billOfMaterials: (path: string) => invoke<BomLine[]>("bill_of_materials", { path }),

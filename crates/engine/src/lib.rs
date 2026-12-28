@@ -32,15 +32,17 @@ pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
 pub use board::{Conflicts, Dragged, Output, OutputFile, Pushed, Request, Route, Sizes, ViaSize};
 pub use bom::{BomLine, bill_of_materials};
-pub use check::{Violation, check};
+pub use check::{Mark, Violation, check};
 pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};
 pub use cross_probe::counterpart;
 pub use document::{
-    Condition, Document, Group, Kind, LayerGroup, LayerInfo, Net, Object, OutputKind, Page, Zone,
+    Condition, Document, Group, Kind, LayerGroup, LayerInfo, Net, Object, OutputKind, Page,
+    RuleSet, Zone,
 };
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{
-    Change, DesignRule, FootprintLibraries, RuleField, RuleKind, Target, Wanted, rule_kinds, wanted,
+    Change, Checks, DesignRule, FootprintLibraries, RuleField, RuleKind, Target, Wanted,
+    rule_kinds, wanted,
 };
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use properties::{Field, Row, Section, Value};

@@ -4,10 +4,11 @@ import type { LayerInfo } from "./api";
 import { ActiveBar } from "./ActiveBar";
 import { active, attempt, documents, showPanel, spaceFor } from "./app";
 import { openAt } from "./menu";
-import { contextMenu } from "./menus";
+import { contextMenu, type Entry } from "./menus";
 import type { Space } from "./space";
 import { moveObjects, reshape } from "./tools";
 import { length } from "./units";
+import { violationsHere } from "./violations";
 
 /** A document's tab: its design space, and for boards the layer tabs below it. */
 export function DocumentView({ path, panel }: { path: string; panel: DockviewPanelApi }) {
@@ -60,7 +61,11 @@ function Canvas({ space }: { space: Space }) {
     space.onOpen = () => showPanel("properties");
     space.onGrab = (objects, at, keep) => attempt(moveObjects(space, objects, at, keep, true));
     space.onHandle = (object, handle) => attempt(reshape(space, object, handle));
-    space.onMenu = (at) => openAt(contextMenu(space.editor), at);
+    space.onMenu = (at) => {
+      const found = violationsHere(space);
+      const violations: Entry[] = found.length > 0 ? [{ label: "V&iolations", items: found }, "-"] : [];
+      openAt([...violations, ...contextMenu(space.editor)], at);
+    };
     return space.attach(canvas.current!);
   }, [space]);
   const choosing = space.prompt.use() !== null;

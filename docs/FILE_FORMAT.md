@@ -128,6 +128,8 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
 
 ### Nets, classes and rules
 
+- `Design Rule Checker Options6`: `ONLINERULESETTOCHECK` and `RULESETTOCHECK` list the kinds of rule
+  that are checked while editing and on demand, by the number in front of the rules' records.
 - `Nets6`: `LOOPREMOVAL=FALSE` keeps old tracks when a connection of the net is routed again. All
   samples say `TRUE`.
 - `Classes6`: `KIND` 0 for nets, 1 for components. Members are `M0`, `M1` and so on.

@@ -131,6 +131,45 @@ impl Outline {
         self.distance_within(other, limit, self.bounds(), other.bounds())
     }
 
+    /// The nearest points of two shapes. If they touch, it is one point that both have.
+    pub fn nearest_points(&self, other: &Self) -> (At, At) {
+        let first = |o: &Self| o.points.first().copied();
+        for (one, two) in [(self, other), (other, self)] {
+            if let Some(at) = first(two).filter(|p| one.covers(*p)) {
+                return (at, at);
+            }
+        }
+        let mut best = (f64::MAX, [0.0; 2], [0.0; 2]);
+        for own in self.sides() {
+            for side in other.sides() {
+                let found = nearest_of(own, side);
+                if found.0 < best.0 {
+                    best = found;
+                }
+            }
+        }
+        let (distance, from, to) = best;
+        if distance <= self.radius + other.radius {
+            // Somewhere in both.
+            let part = if distance > 0.0 {
+                self.radius / (self.radius + other.radius)
+            } else {
+                0.0
+            };
+            let at = [
+                from[0] + (to[0] - from[0]) * part,
+                from[1] + (to[1] - from[1]) * part,
+            ];
+            return (at, at);
+        }
+        let along = [(to[0] - from[0]) / distance, (to[1] - from[1]) / distance];
+        let (r, s) = (self.radius, other.radius);
+        (
+            [from[0] + along[0] * r, from[1] + along[1] * r],
+            [to[0] - along[0] * s, to[1] - along[1] * s],
+        )
+    }
+
     /// The same, for shapes whose bounds are known.
     fn distance_within(
         &self,
@@ -227,6 +266,33 @@ pub fn between(a: (At, At), b: (At, At)) -> f64 {
         gap(a.1, nearest(b, a.1)),
     ];
     ends.into_iter().fold(f64::MAX, f64::min)
+}
+
+/// How far apart two sides are, and where.
+fn nearest_of(a: (At, At), b: (At, At)) -> (f64, At, At) {
+    let pairs = [
+        (nearest(a, b.0), b.0),
+        (nearest(a, b.1), b.1),
+        (a.0, nearest(b, a.0)),
+        (a.1, nearest(b, a.1)),
+    ];
+    let pairs = pairs.map(|(p, q)| (gap(p, q), p, q));
+    let best = pairs
+        .into_iter()
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .unwrap_or(pairs[0]);
+    if best.0 > 0.0 && between(a, b) == 0.0 {
+        // They cross.
+        let (d, f) = (
+            [a.1[0] - a.0[0], a.1[1] - a.0[1]],
+            [b.1[0] - b.0[0], b.1[1] - b.0[1]],
+        );
+        let turn = d[0] * f[1] - d[1] * f[0];
+        let t = ((b.0[0] - a.0[0]) * f[1] - (b.0[1] - a.0[1]) * f[0]) / turn;
+        let at = [a.0[0] + d[0] * t, a.0[1] + d[1] * t];
+        return (0.0, at, at);
+    }
+    best
 }
 
 impl Copper {

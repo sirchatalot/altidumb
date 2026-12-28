@@ -209,6 +209,41 @@ const KINDS: &[Kind] = kinds![
     ];
 ];
 
+/// The kinds of rule that are checked while the user works, and those that are checked on demand.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checks {
+    pub online: Vec<String>,
+    pub batch: Vec<String>,
+}
+
+const CHECKS: &str = "Design Rule Checker Options6";
+const ONLINE: &str = "ONLINERULESETTOCHECK";
+const BATCH: &str = "RULESETTOCHECK";
+
+impl Checks {
+    /// Files list the numbers of the kinds, the same that are in front of the rules' records.
+    pub fn read(fields: &Params) -> Self {
+        let read = |key: &str| {
+            let list = fields.get(key).unwrap_or_default();
+            let numbers: Vec<u8> = list
+                .split(',')
+                .filter_map(|n| n.trim().parse().ok())
+                .collect();
+            let kinds = KINDS.iter().filter(|k| numbers.contains(&k.head));
+            kinds.map(|k| k.name.to_owned()).collect()
+        };
+        Self {
+            online: read(ONLINE),
+            batch: read(BATCH),
+        }
+    }
+
+    pub fn read_stream(bytes: &[u8]) -> Option<Self> {
+        let records = altium_io::Records::parse(altium_io::Layout::Blocks, bytes)?;
+        Some(Self::read(&records.items.first()?.params()?))
+    }
+}
+
 fn kind_of(name: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.name == name)
 }
@@ -232,6 +267,8 @@ pub struct RuleKind {
     pub group: &'static str,
     pub label: &'static str,
     pub is_pair: bool,
+    /// Whether the rule check knows it.
+    pub is_checked: bool,
     pub fields: Vec<RuleField>,
 }
 
@@ -250,6 +287,7 @@ pub fn rule_kinds() -> Vec<RuleKind> {
         group: k.group,
         label: k.label,
         is_pair: k.is_pair,
+        is_checked: crate::board::CHECKED.contains(&k.name),
         fields: k.fields.iter().map(field).collect(),
     };
     KINDS.iter().map(kind).collect()
@@ -393,6 +431,30 @@ impl Board<'_> {
         let items = self.list(RULES)?.items.iter().enumerate();
         let rules = items.filter_map(|(at, r)| Some(rule(at, &r.params()?)));
         Ok(rules.collect())
+    }
+
+    /// Sets which kinds are checked. Numbers of other kinds stay in the lists.
+    pub fn set_checks(&mut self, checks: &Checks) -> Outcomes<()> {
+        self.change_fields(CHECKS, 0, |fields| {
+            for (key, wanted) in [(ONLINE, &checks.online), (BATCH, &checks.batch)] {
+                let list = fields.get(key).unwrap_or_default();
+                let old: BTreeSet<u8> = list
+                    .split(',')
+                    .filter_map(|n| n.trim().parse().ok())
+                    .collect();
+                let mut new = old.clone();
+                for kind in KINDS {
+                    match wanted.iter().any(|w| w == kind.name) {
+                        true => new.insert(kind.head),
+                        false => new.remove(&kind.head),
+                    };
+                }
+                if new != old {
+                    let numbers: Vec<_> = new.iter().map(u8::to_string).collect();
+                    fields.set(key, &numbers.join(","));
+                }
+            }
+        })
     }
 
     /// Makes the rules what they should be. Those that aren't listed are removed.

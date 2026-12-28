@@ -87,6 +87,10 @@ pub enum Edit {
     Repour {
         objects: Option<Vec<u32>>,
     },
+    /// Sets which kinds of rule are checked.
+    Checks {
+        checks: crate::Checks,
+    },
     /// Makes a board's design rules what they are here. Those that aren't are removed.
     Rules {
         rules: Vec<crate::DesignRule>,
@@ -181,6 +185,7 @@ impl Edit {
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
             Self::Drag { .. } => "Drag Track",
+            Self::Checks { .. } => "Rules To Check",
             Self::Rules { .. } => "Change Rules",
             Self::BoardShape { .. } => "Board Shape",
             Self::Synchronize { .. } => "Update PCB",

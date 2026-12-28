@@ -311,6 +311,7 @@ impl Format for Symbols {
             | Edit::Synchronize { .. }
             | Edit::Route { .. }
             | Edit::Drag { .. }
+            | Edit::Checks { .. }
             | Edit::Rules { .. }
             | Edit::BoardShape { .. }
             | Edit::Repour { .. } => {

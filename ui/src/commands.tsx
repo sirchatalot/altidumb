@@ -6,7 +6,6 @@ import {
   active,
   attempt,
   change,
-  checkRules,
   closeActive,
   compiledPath,
   crossProbe,
@@ -36,11 +35,14 @@ import { AlignDialog } from "./AlignDialog";
 import { BillDialog } from "./BillDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { PartDialog } from "./PartDialog";
+import { RuleCheckDialog } from "./RuleCheckDialog";
 import { RulesDialog } from "./RulesDialog";
 import { SimilarDialog } from "./SimilarDialog";
 import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
+import { lastPlace, openAt } from "./menu";
+import { violationsHere } from "./violations";
 
 export interface Command {
   /** Works only in this kind of editor. */
@@ -569,10 +571,24 @@ export const commands: Record<string, Command> = {
   "output.drills": { edits: "board", run: (space) => makeOutput(space, "drills") },
   "output.positions": { edits: "board", run: (space) => makeOutput(space, "positions") },
   "design.rules": { edits: "board", run: editRules },
-  "tools.ruleCheck": { edits: "board", run: checkRules },
+  "tools.ruleCheck": { edits: "board", run: chooseChecks },
+  "tools.resetMarkers": { edits: "board", run: (space) => space.showViolations([]) },
+  "tools.browseViolations": {
+    editor: "pcb",
+    run: (space) => {
+      const found = violationsHere(space);
+      if (found.length > 0) openAt(found, lastPlace());
+    },
+  },
   "tools.crossProbe": { run: probe },
   "reports.measure": { run: measure },
 };
+
+async function chooseChecks(space: Space) {
+  const { path } = space.place;
+  const [[, kinds], sets] = await Promise.all([api.rules(path), api.ruleSets(path)]);
+  dialog.value = <RuleCheckDialog space={space} kinds={kinds} sets={sets} />;
+}
 
 async function editRules(space: Space) {
   const [rules, kinds] = await api.rules(space.place.path);

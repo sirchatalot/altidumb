@@ -35,8 +35,8 @@ export function MessagesPanel() {
               // Keeps a double click from selecting a word.
               onMouseDown={(event) => event.detail > 1 && event.preventDefault()}
               onDoubleClick={() => {
-                const { place, objects } = message;
-                if (place) attempt(goTo(place, objects));
+                const { place, objects, area } = message;
+                if (place) attempt(goTo(place, objects, undefined, objects && area));
               }}
             >
               <td>[{message.kind}]</td>

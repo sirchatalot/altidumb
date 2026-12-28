@@ -238,6 +238,10 @@ impl BoardFile {
                 }
                 ids
             }
+            Edit::Checks { checks } => {
+                board.set_checks(checks)?;
+                Vec::new()
+            }
             Edit::Rules { rules } => {
                 board.set_rules(rules)?;
                 Vec::new()

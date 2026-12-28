@@ -107,6 +107,7 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 | `api.ts` | One typed function for each Rust command. Mirrors `commands.rs` and the engine's `Edit` |
 | `app.ts` | Open documents, the project, messages. `change()` makes an edit and shows the result |
 | `space.ts` | `Space`: one open page. Camera, layers, selection, highlighting, and asking the user for a point (`choose`). Keeps clicks and keys that come before a tool is ready |
+| `violations.ts` | Checks boards after every change, works out what is new, and draws markers |
 | `tools.ts` | What happens while something is placed, moved, routed or dragged |
 | `commands.tsx` | Everything menus and keys can do, by name, and in which documents |
 | `menus.ts` | The menus. `&` marks the letter that chooses an item |

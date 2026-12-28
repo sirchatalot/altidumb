@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use engine::copper::Outline;
 use engine::{
-    Annotation, BomLine, Change, Clipboard, Condition, DesignRule, Document, Edit, Editor,
+    Annotation, BomLine, Change, Checks, Clipboard, Condition, DesignRule, Document, Edit, Editor,
     FootprintLibraries, Group, Kind, LayerInfo, Netlist, Outcome, OutputKind, Page, Preview,
-    Project, Request, Route, RuleKind, Section, Sizes, Violation, check, compile, counterpart,
-    rule_kinds, wanted,
+    Project, Request, Route, RuleKind, RuleSet, Section, Sizes, Violation, check, compile,
+    counterpart, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -230,13 +230,24 @@ pub fn validate(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Violat
 
 /// Checks a board against its design rules.
 #[tauri::command(async)]
-pub fn check_rules(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Violation>> {
+pub fn check_rules(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    which: RuleSet,
+) -> Result<Vec<Violation>> {
     let document = workspace.open(&path).map_err(text)?;
-    let mut found = document.pages.first().map(|p| p.check_rules());
+    let mut found = document.pages.first().map(|p| p.check_rule_set(which));
     for violation in found.iter_mut().flatten() {
         violation.path = Some(path.clone());
     }
     Ok(found.unwrap_or_default())
+}
+
+/// Which kinds of design rule are checked, if the board says so.
+#[tauri::command(async)]
+pub fn rule_sets(workspace: State<Workspace>, path: PathBuf) -> Result<Option<Checks>> {
+    let document = workspace.open(&path).map_err(text)?;
+    Ok(document.pages.first().and_then(|p| p.checks()))
 }
 
 /// The design rules of a board, and the kinds of rule there are.

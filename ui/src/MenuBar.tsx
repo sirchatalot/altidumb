@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { active, documents } from "./app";
-import { commands, isEnabled } from "./commands";
+import { commands } from "./commands";
 import { keysFor } from "./keymap";
-import { choose, closeMenu, menuSet, openFromBar, openMenu, point, type OpenMenu } from "./menu";
+import { choose, closeMenu, isUsable, menuSet, openFromBar, openMenu, point, type OpenMenu } from "./menu";
 import { bars, splitLabel, type Entry } from "./menus";
 
 function Label({ text }: { text: string }) {
@@ -110,7 +110,7 @@ function MenuList({ open, level, items, at }: ListProps) {
       <div ref={list} className="menu" role="menu" style={{ left: place.x, top: place.y }}>
         {items.map((entry, index) => {
           if (entry === "-") return <hr key={index} />;
-          const enabled = entry.items ? entry.items.length > 0 : isEnabled(entry.command);
+          const enabled = entry.items ? entry.items.length > 0 : isUsable(entry);
           const command = entry.command ? commands[entry.command] : undefined;
           const keys = entry.command ? keysFor(entry.command, editor) : undefined;
           return (

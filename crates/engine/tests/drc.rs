@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use altium_io::Package;
 use engine::Document;
+use engine::copper::gap;
 
 /// The two objects a violation is about, by their records. The second is 0 if there is only one.
 type Pair = (u32, u32);
@@ -82,4 +83,58 @@ fn violations_are_those_that_altium_found() {
         }
     }
     assert!(count > 300, "{count}");
+}
+
+/// Where Altium drew its markers.
+#[test]
+fn marks_are_where_altium_has_them() {
+    let mut count = 0;
+    for path in common::libraries("PcbDoc") {
+        let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
+        let found = Document::open(&path).unwrap().pages[0].check_rules();
+        let kinds = [
+            ("Clearance", "TClearanceViolation"),
+            ("HoleToHoleClearance", "THoleToHoleViolation"),
+        ];
+        for (kind, storage) in kinds {
+            for theirs in places(&package, storage) {
+                let mut marks = found
+                    .iter()
+                    .filter(|v| v.rule == kind)
+                    .filter_map(|v| v.mark);
+                let is_there = marks.any(|m| away(m, theirs) < 0.5);
+                // What overlaps has many places to choose from.
+                let overlaps = gap(theirs[0], theirs[1]) == 0.0;
+                assert!(
+                    is_there || overlaps,
+                    "{kind} {theirs:?} on {}",
+                    path.display()
+                );
+                count += usize::from(is_there);
+            }
+        }
+    }
+    assert!(count > 270, "{count}");
+}
+
+/// The two ends of each marker that Altium stored.
+fn places(package: &Package, storage: &str) -> Vec<[[f64; 2]; 2]> {
+    let records = package.records(&format!("/{storage}/Data"));
+    let records = records.map(|r| r.items).unwrap_or_default();
+    let places = records.iter().map(|record| {
+        let fields = record.params().unwrap();
+        [1, 2].map(|n| {
+            ["X", "Y"].map(|axis| {
+                let text = fields.get(&format!("LOCATION{n}.{axis}")).unwrap();
+                text.trim_end_matches("mil").parse().unwrap()
+            })
+        })
+    });
+    places.collect()
+}
+
+/// How far a mark is from where it should be, whichever end comes first.
+fn away(mark: engine::Mark, [a, b]: [[f64; 2]; 2]) -> f64 {
+    let off = |a, b| gap(mark.from, a).max(gap(mark.to, b));
+    off(a, b).min(off(b, a))
 }

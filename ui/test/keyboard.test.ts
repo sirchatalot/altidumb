@@ -121,7 +121,7 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcb", "FTX"), "output.gerbers");
   assert.equal(follow("pcb", "DSD"), "board.shapeFromSelection");
   assert.equal(follow("pcb", "TD"), "tools.ruleCheck");
-  assert.equal(follow("pcb", "TM"), "Reset Error &Markers");
+  assert.equal(follow("pcb", "TM"), "tools.resetMarkers");
   assert.equal(follow("pcb", "MM"), "edit.move");
   assert.equal(follow("pcb", "TP"), "&Preferences...");
 });

@@ -66,6 +66,7 @@ const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+Home", "jump.absoluteOrigin"],
   ["Ctrl+End", "jump.origin"],
   ["Ctrl+M", "reports.measure"],
+  ["Shift+V", "tools.browseViolations", "pcb"],
   ["F11", "panel.properties"],
 ];
 

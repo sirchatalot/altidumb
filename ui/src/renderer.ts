@@ -10,6 +10,8 @@ export const SELECTED = 1;
 export const HIGHLIGHTED = 2;
 /** Not drawn, because it is being moved. */
 export const HIDDEN = 16;
+/** Covered with a pattern, because it breaks a design rule. */
+export const VIOLATING = 32;
 
 const SHAPE_VERTEX = `#version 300 es
 layout(location = 0) in vec2 a; // center of a box, or first point of a triangle
@@ -64,6 +66,7 @@ uniform float opacity;
 uniform float dim;       // how far to fade what isn't highlighted
 uniform int tint;        // 0: own color, 1: gray, 2: one dark color
 uniform bool whiten;     // whether selected objects turn white
+uniform float pixels;    // how many of the device's make one on the page
 out vec4 result;
 void main() {
   if ((state & ${HIDDEN}u) != 0u) discard;
@@ -78,8 +81,15 @@ void main() {
   if (tint == 1) color = vec3(dot(color, vec3(0.3, 0.5, 0.2)) * 0.45 + 0.08);
   if (tint == 2) color = vec3(0.22);
   if (whiten && (state & ${SELECTED}u) != 0u) color = mix(color, vec3(1.0), 0.65);
-  // Scenery has neither bit, but isn't faded.
-  if (state < 4u && (state & ${HIGHLIGHTED}u) == 0u) alpha *= 1.0 - dim;
+  if ((state & ${VIOLATING}u) != 0u) {
+    // Circles with a cross in them, of the same size however far away they are.
+    vec2 at = mod(gl_FragCoord.xy / pixels, 14.0) - 7.0;
+    float ring = abs(length(at) - 4.5);
+    float cross = length(at) < 4.5 ? min(abs(at.x - at.y), abs(at.x + at.y)) * 0.7 : 9.0;
+    color = mix(vec3(0.0, 1.0, 0.0), color * 0.6, clamp(min(ring, cross) - 0.2, 0.0, 1.0));
+  }
+  // Scenery isn't faded.
+  if ((state & 12u) == 0u && (state & ${HIGHLIGHTED}u) == 0u) alpha *= 1.0 - dim;
   if (alpha <= 0.0) discard;
   result = vec4(color * alpha, alpha);
 }`;
@@ -265,9 +275,10 @@ export class Renderer {
     selected: readonly number[],
     highlighted: readonly number[],
     hidden: readonly number[] = [],
+    violating: readonly number[] = [],
   ) {
     const last = (list: readonly number[]) => list.reduce((a, b) => Math.max(a, b), 0);
-    const size = Math.max(last(selected), last(highlighted), last(hidden)) + 1;
+    const size = Math.max(...[selected, highlighted, hidden, violating].map(last)) + 1;
     const rows = Math.ceil(size / STATE_WIDTH);
     if (this.stateData.length < rows * STATE_WIDTH) {
       this.stateData = new Uint8Array(rows * STATE_WIDTH);
@@ -277,6 +288,7 @@ export class Renderer {
     for (const object of selected) this.stateData[object] |= SELECTED;
     for (const object of highlighted) this.stateData[object] |= HIGHLIGHTED;
     for (const object of hidden) this.stateData[object] |= HIDDEN;
+    for (const object of violating) this.stateData[object] |= VIOLATING;
     this.uploadStates();
   }
 
@@ -333,6 +345,7 @@ export class Renderer {
     gl.uniform1i(shapes.at("tint"), style.tint);
     gl.uniform1f(shapes.at("dim"), look.dim);
     gl.uniform1i(shapes.at("whiten"), look.whiten ? 1 : 0);
+    gl.uniform1f(shapes.at("pixels"), devicePixelRatio);
     gl.bindTexture(gl.TEXTURE_2D, this.states);
     gl.bindVertexArray(batch.vertices);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
