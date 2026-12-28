@@ -128,6 +128,13 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
 
 ### Nets, classes and rules
 
+- Violations are in storages such as `TClearanceViolation`, with both objects, their distance and the
+  nearest points. Names of storages are cut off after 31 characters, so look for
+  `TSilkToSolderMaskClearanceViola`.
+- The rule `ComponentClearance` has `VERTICALGAP=100000mil` for infinite, and negative values to turn it
+  off for some components.
+- Openings in the solder mask of rectangular pads have sharp corners. Texts on the silkscreen are
+  measured by their strokes, not by a box.
 - `Design Rule Checker Options6`: `ONLINERULESETTOCHECK` and `RULESETTOCHECK` list the kinds of rule
   that are checked while editing and on demand, by the number in front of the rules' records.
 - `Nets6`: `LOOPREMOVAL=FALSE` keeps old tracks when a connection of the net is routed again. All

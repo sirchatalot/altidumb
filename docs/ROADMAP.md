@@ -29,7 +29,7 @@ Add yourself when you start, and take yourself out when it is merged.
 |---|---|---|---|
 | **Board shape, the rest:** cutouts, moving its corners, boards with flexible parts | M | `pcb/shape.rs` | How Altium stores board cutouts isn't known: no sample has one |
 | **Layer stack manager** (`D, K`): add, remove, order and name layers | L | `layers.rs`, `pcb/`, new dialog | In `Board6`, in up to three versions of numbering in one file. Read them all before writing any |
-| **More rules in the check:** silkscreen, solder mask sliver, component spacing, height, routing layers, hole clearances of pads | M | `board/drc.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
+| **More rules in the check:** height, routing layers, hole clearances of pads, silkscreen to the board's edge, acute angles, modified polygons, courtyards and real 3D shapes for component clearance | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
 | **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |
 | **Violations, the rest:** waiving them, the panel PCB Rules and Violations, choosing how they are shown | M | `violations.ts` | Boards are checked after every change, which takes 80 ms at most for the samples |
 | **Following tracks, the rest:** they should go around obstacles, and arcs should follow too. Pushing vias | M | `board/attached.rs`, `board/push.rs` | Tracks follow a dragged via, and a component with `M, D`, but can end up on other copper. The rule check finds that |

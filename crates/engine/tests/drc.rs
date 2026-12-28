@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use altium_io::Package;
 use engine::Document;
@@ -17,6 +17,7 @@ fn record(kind: &str, at: &str) -> Option<u32> {
         "Pad" => 2,
         "Via" => 3,
         "Track" => 4,
+        "Text" => 5,
         "Fill" => 6,
         "Region" | "PolyRegion" => 11,
         _ => return None,
@@ -38,63 +39,142 @@ fn stored(package: &Package, storage: &str) -> BTreeSet<Pair> {
     pairs.collect()
 }
 
+/// The pairs of objects that violate a rule, by their records.
+fn found(path: &std::path::Path, rule: &str) -> BTreeSet<Pair> {
+    let document = Document::open(path).unwrap();
+    let page = &document.pages[0];
+    let record = |v: &engine::Violation, i: usize| {
+        let object = v.objects.get(i).and_then(|o| page.object(*o));
+        object.and_then(|o| o.record).unwrap_or(0)
+    };
+    let violations = page.check_rules().into_iter().filter(|v| v.rule == rule);
+    let pairs = violations.map(|v| (record(&v, 0), record(&v, 1)));
+    pairs.map(|(a, b)| (a.max(b), a.min(b))).collect()
+}
+
+/// Boards whose lists of slivers aren't complete: they leave out pads that newer versions of the same
+/// board have in theirs, or pads just like others that are listed.
+const INCOMPLETE: [&str; 3] = [
+    "PCBFireflyCase.PcbDoc",
+    "v2/Inverter.PcbDoc",
+    "maxout_conn.PcbDoc",
+];
+
 #[test]
 fn violations_are_those_that_altium_found() {
     let kinds = [
-        ("Clearance Constraint", "TClearanceViolation"),
-        ("Short-Circuit Constraint", "TShortCircuitViolation"),
-        ("Hole To Hole Clearance Constraint", "THoleToHoleViolation"),
-        ("Hole Size Constraint", "TMaxMinPadSlotWidthViolation"),
-        ("Minimum Annular Ring", "TMinimumAnnularRingViolation"),
-        ("Net Antennae", "TNetAntennaeViolation"),
+        ("Clearance", "TClearanceViolation"),
+        ("ShortCircuit", "TShortCircuitViolation"),
+        ("HoleToHoleClearance", "THoleToHoleViolation"),
+        ("HoleSize", "TMaxMinPadSlotWidthViolation"),
+        ("MinimumAnnularRing", "TMinimumAnnularRingViolation"),
+        ("NetAntennae", "TNetAntennaeViolation"),
+        ("MinimumSolderMaskSliver", "TMinSolderMaskSliverViolation"),
     ];
     let mut count = 0;
     for path in common::libraries("PcbDoc") {
         let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
-        let document = Document::open(&path).unwrap();
-        let page = &document.pages[0];
-        let found = page.check_rules();
-        let mut ours: BTreeMap<&str, BTreeMap<Pair, &str>> = BTreeMap::new();
-        for violation in &found {
-            let kind = violation.text.split(':').next().unwrap();
-            let of = |i: usize| {
-                let object = violation.objects.get(i).and_then(|o| page.object(*o));
-                object.and_then(|o| o.record).unwrap_or(0)
-            };
-            let (a, b) = (of(0), of(1));
-            ours.entry(kind)
-                .or_default()
-                .insert((a.max(b), a.min(b)), &violation.text);
-        }
         for (kind, storage) in kinds {
             let theirs = stored(&package, storage);
-            let mut own = ours.remove(kind).unwrap_or_default();
             if theirs.is_empty() {
                 continue; // It may not have been checked.
             }
-            if kind == "Clearance Constraint" {
+            let mut own = found(&path, kind);
+            if kind == "Clearance" {
                 // What touches is only reported as a short here.
                 let shorts = stored(&package, "TShortCircuitViolation");
-                own.extend(theirs.intersection(&shorts).map(|p| (*p, "")));
+                own.extend(theirs.intersection(&shorts));
             }
-            let own: BTreeSet<_> = own.into_keys().collect();
-            assert_eq!(own, theirs, "{kind} on {}", path.display());
+            if kind == "MinimumSolderMaskSliver" && INCOMPLETE.iter().any(|b| path.ends_with(b)) {
+                assert!(own.is_superset(&theirs), "{kind} on {}", path.display());
+            } else {
+                assert_eq!(own, theirs, "{kind} on {}", path.display());
+            }
             count += theirs.len();
         }
     }
-    assert!(count > 300, "{count}");
+    assert!(count > 1100, "{count}");
+}
+
+/// Our letters differ from Altium's, so only what has no text has to be the same.
+#[test]
+fn silkscreen_is_checked_as_altium_does() {
+    let kinds = [
+        ("SilkToSilkClearance", "TSilkToSilkClearanceViolation"),
+        // Longer names are cut off.
+        (
+            "SilkToSolderMaskClearance",
+            "TSilkToSolderMaskClearanceViola",
+        ),
+    ];
+    let (mut same, mut different, mut exact) = (0, 0, 0);
+    for path in common::libraries("PcbDoc") {
+        let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
+        for (kind, storage) in kinds {
+            let theirs = stored(&package, storage);
+            // The oldest board has a list without some of its texts.
+            if theirs.is_empty() || path.ends_with("PCBFireflyCase.PcbDoc") {
+                continue;
+            }
+            let own = found(&path, kind);
+            let has_text = |p: &&Pair| p.0 >> 24 == 5 || p.1 >> 24 == 5;
+            for pair in own.symmetric_difference(&theirs) {
+                assert!(has_text(&pair), "{kind} {pair:?} on {}", path.display());
+                different += 1;
+            }
+            same += own.intersection(&theirs).count();
+            exact += own.iter().filter(|p| !has_text(p)).count();
+        }
+    }
+    assert!(exact > 250, "{exact}");
+    assert!(same > 800 && different * 20 < same, "{same} {different}");
+}
+
+/// ODrive's rules make exceptions for parts that belong together, which would be reported otherwise.
+#[test]
+fn components_need_room_unless_a_rule_says_otherwise() {
+    let paths = common::libraries("PcbDoc");
+    let path = paths
+        .iter()
+        .find(|p| p.ends_with("odrive/v2/Inverter.PcbDoc"));
+    let (_, mut editor) = common::open(path.unwrap());
+    let count = |editor: &engine::Editor| {
+        let page = editor.pages()[0].clone();
+        let found = page.check_rules().into_iter();
+        let found = found.filter(|v| v.rule == "ComponentClearance");
+        let texts = found.map(|v| v.text);
+        texts.collect::<BTreeSet<_>>()
+    };
+    let before = count(&editor);
+    assert!(before.is_empty(), "{before:?}");
+    let mut rules = editor.rules().unwrap();
+    for rule in &mut rules {
+        rule.enabled &= rule.name != "ScrewTerminals";
+    }
+    let edit = engine::Edit::Rules { rules };
+    editor
+        .apply(0, &edit, &engine::Clipboard::default())
+        .unwrap();
+    let after = count(&editor);
+    // A hole inside the frame of each of three screw terminals.
+    assert_eq!(after.len(), 3, "{after:?}");
 }
 
 /// Where Altium drew its markers.
 #[test]
 fn marks_are_where_altium_has_them() {
-    let mut count = 0;
+    let (mut count, mut odd) = (0, 0);
     for path in common::libraries("PcbDoc") {
         let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
         let found = Document::open(&path).unwrap().pages[0].check_rules();
         let kinds = [
             ("Clearance", "TClearanceViolation"),
             ("HoleToHoleClearance", "THoleToHoleViolation"),
+            ("MinimumSolderMaskSliver", "TMinSolderMaskSliverViolation"),
+            (
+                "SilkToSolderMaskClearance",
+                "TSilkToSolderMaskClearanceViola",
+            ),
         ];
         for (kind, storage) in kinds {
             for theirs in places(&package, storage) {
@@ -102,19 +182,22 @@ fn marks_are_where_altium_has_them() {
                     .iter()
                     .filter(|v| v.rule == kind)
                     .filter_map(|v| v.mark);
-                let is_there = marks.any(|m| away(m, theirs) < 0.5);
-                // What overlaps has many places to choose from.
-                let overlaps = gap(theirs[0], theirs[1]) == 0.0;
-                assert!(
-                    is_there || overlaps,
-                    "{kind} {theirs:?} on {}",
-                    path.display()
-                );
+                let size = gap(theirs[0], theirs[1]);
+                let is_there = marks.any(|m| {
+                    // Sides that are parallel are as close in many places.
+                    let is_as_long = (gap(m.from, m.to) - size).abs() < 0.05;
+                    away(m, theirs) < 0.5 || is_as_long && away(m, theirs) < 150.0
+                });
+                // What overlaps has many places to choose from, and texts have other letters.
+                let is_vague = size == 0.0 || kind.starts_with("Silk");
+                odd += usize::from(!is_there && !is_vague);
                 count += usize::from(is_there);
             }
         }
     }
-    assert!(count > 270, "{count}");
+    // A via and a pad of version 4, for which version 3 has the same distance as we do.
+    assert_eq!(odd, 1);
+    assert!(count > 1000, "{count}");
 }
 
 /// The two ends of each marker that Altium stored.

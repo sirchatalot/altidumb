@@ -398,12 +398,14 @@ fn problems(page: &Page) -> [usize; 2] {
         let mil = |t: &str| t.trim_end_matches("mil").parse::<f64>().unwrap();
         numbers.is_none_or(|(is, wanted)| mil(wanted) - mil(is) > 0.005)
     };
-    let is_clearance = |text: &str| {
-        text.contains("Short") || text.contains("Clearance Constraint") && is_real(text)
+    let is_clearance = |v: &engine::Violation| match v.rule.as_str() {
+        "ShortCircuit" => true,
+        "Clearance" | "HoleToHoleClearance" => is_real(&v.text),
+        _ => false,
     };
     let clearances = found
         .iter()
-        .filter(|v| is_clearance(&v.text) && !v.objects.iter().any(is_poured));
+        .filter(|v| is_clearance(v) && !v.objects.iter().any(is_poured));
     let missing = found.iter().filter(|v| v.text.contains("Un-Routed"));
     [clearances.count(), missing.count()]
 }

@@ -34,7 +34,7 @@ pub(super) const SLACK: f64 = 0.002;
 const CURVE_SLACK: f64 = 0.05;
 
 /// The kinds of rule that are checked here.
-pub(crate) const CHECKED: [&str; 8] = [
+pub(crate) const CHECKED: [&str; 12] = [
     "Clearance",
     "ShortCircuit",
     "UnRoutedNet",
@@ -43,6 +43,10 @@ pub(crate) const CHECKED: [&str; 8] = [
     "MinimumAnnularRing",
     "HoleToHoleClearance",
     "NetAntennae",
+    "MinimumSolderMaskSliver",
+    "SilkToSolderMaskClearance",
+    "SilkToSilkClearance",
+    "ComponentClearance",
 ];
 
 /// More of one kind than this helps nobody.
@@ -105,7 +109,7 @@ struct Hole {
 }
 
 pub(super) struct Check<'a> {
-    board: &'a Board,
+    pub board: &'a Board,
     pub page: &'a Page,
     subjects: HashMap<u32, Subject>,
     /// The kinds of rule to check, or none for all.
@@ -124,6 +128,9 @@ pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> V
     }
     check.sizes();
     check.holes();
+    check.slivers(&pieces);
+    check.silkscreen(&pieces);
+    check.component_clearance(&pieces);
     check.connections(&pieces, &index);
     let mut found = std::mem::take(&mut check.found);
     let checked = |r: &&Rule| CHECKED.contains(&r.kind.as_str());
@@ -170,7 +177,7 @@ fn layer_of(copper: u32) -> i32 {
     }
 }
 
-fn mil(value: f64) -> String {
+pub(super) fn mil(value: f64) -> String {
     format!("{}mil", (value * 10_000.0).round() / 10_000.0)
 }
 
@@ -264,13 +271,13 @@ impl<'a> Check<'a> {
     }
 
     /// Whether a kind of rule is to be checked.
-    fn is_on(&self, kind: &str) -> bool {
+    pub fn is_on(&self, kind: &str) -> bool {
         self.kinds
             .as_ref()
             .is_none_or(|k| k.iter().any(|k| k == kind))
     }
 
-    fn add(&mut self, rule: &str, text: String, objects: Vec<u32>, mark: Option<Mark>) {
+    pub fn add(&mut self, rule: &str, text: String, objects: Vec<u32>, mark: Option<Mark>) {
         if self.is_on(rule) {
             self.found.push(Violation {
                 level: Level::Error,
@@ -294,14 +301,15 @@ impl<'a> Check<'a> {
     pub fn describe(&self, number: u32) -> Subject {
         let parts = &self.board.parts;
         let object = &self.page.objects[number as usize];
-        let owner = object.owner.and_then(|o| self.page.object(o));
-        let component = object
-            .owner
-            .and_then(|o| match self.board.items[o as usize] {
-                Item::Component(i) => parts.components.get(i),
-                _ => None,
-            });
-        let pads = object.owner.map(|owner| {
+        // A component is part of itself, for what queries ask.
+        let is_component = matches!(self.board.items[number as usize], Item::Component(_));
+        let owner_number = object.owner.or(is_component.then_some(number));
+        let owner = owner_number.and_then(|o| self.page.object(o));
+        let component = owner_number.and_then(|o| match self.board.items[o as usize] {
+            Item::Component(i) => parts.components.get(i),
+            _ => None,
+        });
+        let pads = owner_number.map(|owner| {
             let own = self.page.objects.iter().filter(|o| o.owner == Some(owner));
             own.filter(|o| o.kind == "Pad").count()
         });
@@ -311,6 +319,7 @@ impl<'a> Check<'a> {
             Item::Arc(i) => (name(parts.arcs[i].layer), false, false),
             Item::Pad(i) => (name(parts.pads[i].layer), false, false),
             Item::Fill(i) => (name(parts.fills[i].layer), false, false),
+            Item::Component(i) => (name(parts.components[i].layer), false, false),
             Item::Region(i) => {
                 let region = &parts.regions[i];
                 let poured = super::Link::of(region).polygon.is_some();
@@ -338,7 +347,7 @@ impl<'a> Check<'a> {
     }
 
     /// The first rule of a kind that applies to an object.
-    fn rule_for(&mut self, kind: &str, object: u32) -> Option<&'a Rule> {
+    pub fn rule_for(&mut self, kind: &str, object: u32) -> Option<&'a Rule> {
         let design = &self.board.design;
         self.subject(object);
         let subject = &self.subjects[&object];
@@ -346,15 +355,8 @@ impl<'a> Check<'a> {
         rules.find(|r| r.scopes[0].fits(subject, &design.classes))
     }
 
-    /// The first rule of a kind that applies to something.
-    pub fn rule_of(&self, kind: &str, subject: &Subject) -> Option<&'a Rule> {
-        let design = &self.board.design;
-        let mut rules = design.rules.iter().filter(|r| r.kind == kind);
-        rules.find(|r| r.scopes[0].fits(subject, &design.classes))
-    }
-
     /// The first rule of a kind that applies between two objects, either way around.
-    fn rule_between(&mut self, kind: &str, a: u32, b: u32) -> Option<&'a Rule> {
+    pub fn rule_between(&mut self, kind: &str, a: u32, b: u32) -> Option<&'a Rule> {
         let design = &self.board.design;
         self.subject(a);
         self.subject(b);
@@ -376,13 +378,13 @@ impl<'a> Check<'a> {
     }
 
     /// The largest value that rules of a kind have, to know how far to look.
-    fn largest(&self, kind: &str, field: &str) -> f64 {
+    pub fn largest(&self, kind: &str, field: &str) -> f64 {
         let rules = self.board.design.rules.iter().filter(|r| r.kind == kind);
         rules.filter_map(|r| r.length(field)).fold(0.0, f64::max)
     }
 
     /// An object with its place, the way Altium's messages have it.
-    fn name(&self, object: u32) -> String {
+    pub fn name(&self, object: u32) -> String {
         let parts = &self.board.parts;
         let layer = |id| self.board.info.name(id);
         let at = |p: altium::CoordPoint| {
@@ -426,6 +428,12 @@ impl<'a> Check<'a> {
                     region.holes.len(),
                     layer(region.layer)
                 )
+            }
+            Item::Component(i) => {
+                let c = &parts.components[i];
+                let place = at(altium::CoordPoint::new(c.x, c.y));
+                let name = &self.page.objects[object as usize].name;
+                format!("Component {name}{place} on {}", layer(c.layer))
             }
             _ => self.page.objects[object as usize].name.clone(),
         }

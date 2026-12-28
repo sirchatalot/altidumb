@@ -25,10 +25,12 @@ mod attached;
 mod drc;
 mod fabrication;
 mod gerber;
+mod mask;
 pub(crate) mod pour;
 mod push;
 mod route;
 mod rules;
+mod spacing;
 
 pub use fabrication::{Output, OutputFile};
 pub use push::Pushed;
@@ -1672,11 +1674,7 @@ impl PageContent for Board {
     }
 
     fn output(&self, page: &Page, kind: OutputKind) -> Output {
-        let plotter = fabrication::Plotter {
-            board: self,
-            page,
-            check: drc::Check::new(self, page),
-        };
+        let plotter = fabrication::Plotter { board: self, page };
         match kind {
             OutputKind::Gerbers => plotter.gerbers(),
             OutputKind::Drills => plotter.drills(),

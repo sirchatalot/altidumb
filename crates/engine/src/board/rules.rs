@@ -237,6 +237,10 @@ fn one(rest: &mut &[String]) -> Option<Query> {
     {
         *rest = after;
         let known = NAMED.iter().find(|(query, _)| *query == word);
+        // Classes of pads aren't read, but this one has all of them.
+        if word == "inpadclass" && name.eq_ignore_ascii_case("All Pads") {
+            return Some(Query::Is("Pad"));
+        }
         return Some(match known {
             Some((_, about)) => Query::In(about, name.to_owned()),
             None => Query::Unknown(format!("{first}('{name}')")),
@@ -351,8 +355,9 @@ mod tests {
             (
                 "InPadClass('All Pads') And Not InComponent('J1')",
                 false,
-                false,
+                true,
             ),
+            ("InPadClass('Large')", false, false),
         ] {
             let query = Query::parse(text);
             assert_eq!(query.fits(&via, &classes), on_via, "{text}: {query:?}");

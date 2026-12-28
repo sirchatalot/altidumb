@@ -78,6 +78,8 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 |---|---|
 | `rules.rs` | Design rules, their priorities, and the scope language (`InNet('GND') And IsVia`) |
 | `drc.rs` | The batch rule check. `Check` also answers "which rule applies between these two?" |
+| `mask.rs` | Openings in solder and paste masks, and the checks of mask and silkscreen |
+| `spacing.rs` | Checks that components have room |
 | `route.rs` | Finds a path for a track: straight, stopped, or around things by a grid search |
 | `push.rs` | Moves other tracks away, and drags tracks. `Layout` knows which tracks go together |
 | `attached.rs` | Tracks that follow what is dragged, and old tracks that a new route makes needless |

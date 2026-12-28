@@ -3,14 +3,13 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use altium::pcb::Pad;
-use altium::{Coord, CoordPoint, MaskExpansionMode, PadHoleType};
+use altium::{Coord, CoordPoint, PadHoleType};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::float::simplify::SimplifyShape;
 
 use super::drc::Check;
 use super::gerber::{self, Form, Function, Mark};
-use super::{Board, Item, Link};
+use super::{Board, Item};
 use crate::copper::{At, Outline};
 use crate::{Page, layers};
 
@@ -33,47 +32,9 @@ fn at(p: CoordPoint) -> At {
     [p.x.to_mils(), p.y.to_mils()]
 }
 
-fn grown(mut outline: Outline, by: f64) -> Option<Outline> {
-    outline.radius += by;
-    if outline.radius >= 0.0 {
-        return Some(outline);
-    }
-    // Smaller than what is left when the corners are gone: move the sides inwards.
-    let inset = -outline.radius;
-    outline.radius = 0.0;
-    let [a, b, c, d] = outline.points[..] else {
-        return None;
-    };
-    let side = |from: At, to: At| {
-        let length = (to[0] - from[0]).hypot(to[1] - from[1]);
-        (
-            [(to[0] - from[0]) / length, (to[1] - from[1]) / length],
-            length,
-        )
-    };
-    let ((along, width), (up, height)) = (side(a, b), side(b, c));
-    if width <= 2.0 * inset || height <= 2.0 * inset {
-        return None;
-    }
-    let shift = |p: At, x: f64, y: f64| {
-        [
-            p[0] + inset * (along[0] * x + up[0] * y),
-            p[1] + inset * (along[1] * x + up[1] * y),
-        ]
-    };
-    outline.points = vec![
-        shift(a, 1.0, 1.0),
-        shift(b, -1.0, 1.0),
-        shift(c, -1.0, -1.0),
-        shift(d, 1.0, -1.0),
-    ];
-    Some(outline)
-}
-
 pub(super) struct Plotter<'a> {
     pub board: &'a Board,
     pub page: &'a Page,
-    pub check: Check<'a>,
 }
 
 impl Plotter<'_> {
@@ -329,120 +290,17 @@ impl Plotter<'_> {
 
     /// Openings in a solder or paste mask for pads and vias.
     fn openings(&self, layer: i32) -> Vec<Mark> {
-        let is_solder = matches!(layer, layers::TOP_SOLDER | layers::BOTTOM_SOLDER);
-        let is_top = matches!(layer, layers::TOP_SOLDER | layers::TOP_PASTE);
-        let side = if is_top { layers::TOP } else { layers::BOTTOM };
-        let bit = 1u32 << (side - layers::TOP);
-        let kind = if is_solder {
-            "SolderMaskExpansion"
-        } else {
-            "PasteMaskExpansion"
-        };
         let pieces = super::all_copper(&self.board.parts, &self.board.items, &self.page.objects);
-        let mut marks = Vec::new();
-        for piece in pieces.into_iter().filter(|p| p.layers & bit != 0) {
-            let subject = || self.check.describe(piece.object);
-            let rule = |key: &str| {
-                self.check
-                    .rule_of(kind, &subject())
-                    .map(|r| (r.length(key), r.flag(key)))
-            };
-            let by_rule = || {
-                rule("EXPANSION")
-                    .and_then(|(length, _)| length)
-                    .unwrap_or(0.0)
-            };
-            let is_tented = |own: bool| {
-                let key = if is_top {
-                    "ISTENTINGTOP"
-                } else {
-                    "ISTENTINGBOTTOM"
-                };
-                own || rule(key).is_some_and(|(_, on)| on)
-            };
-            let by = match self.board.items[piece.object as usize] {
-                Item::Pad(i) => {
-                    let Some(by) =
-                        self.pad_opening(&self.board.parts.pads[i], is_solder, is_top, by_rule)
-                    else {
-                        continue;
-                    };
-                    by
-                }
-                Item::Via(i) if is_solder => {
-                    let via = &self.board.parts.vias[i];
-                    let own = if is_top {
-                        via.is_tenting_top
-                    } else {
-                        via.is_tenting_bottom
-                    };
-                    if via.solder_mask_expansion_manual {
-                        if own || via.is_tented {
-                            continue;
-                        }
-                        via.solder_mask_expansion.to_mils()
-                    } else if is_tented(own || via.is_tented) {
-                        continue;
-                    } else {
-                        by_rule()
-                    }
-                }
-                // The shape of a pad that has one of its own.
-                Item::Region(i) => {
-                    let region = &self.board.parts.regions[i];
-                    let fields = region.additional_parameters.as_ref();
-                    let pad = fields.and_then(|p| p.get("PADINDEX")?.trim().parse::<usize>().ok());
-                    let pad = pad.and_then(|n| self.board.parts.pads.get(n.checked_sub(1)?));
-                    let is_poured = Link::of(region).polygon.is_some();
-                    let by = pad
-                        .filter(|_| !is_poured)
-                        .and_then(|pad| self.pad_opening(pad, is_solder, is_top, by_rule));
-                    let Some(by) = by else { continue };
-                    by
-                }
-                _ => continue,
-            };
-            let Some(outline) = grown(piece.outline, by) else {
-                continue;
-            };
+        let mut check = Check::new(self.board, self.page);
+        let openings = check.openings(&pieces, layer).into_iter();
+        let openings = openings.map(|(_, outline)| {
             let form = match outline.holes.is_empty() && outline.points.len() <= 8 {
                 true => Form::Flash(outline.middle(), outline),
                 false => Form::Drawn(outline),
             };
-            marks.push(mark(form, ""));
-        }
-        marks
-    }
-
-    /// How far an opening reaches past its pad. `None` if there is none.
-    fn pad_opening(
-        &self,
-        pad: &Pad,
-        is_solder: bool,
-        is_top: bool,
-        by_rule: impl Fn() -> f64,
-    ) -> Option<f64> {
-        let (mode, own) = if is_solder {
-            let covered = if is_top {
-                pad.is_tenting_top
-            } else {
-                pad.is_tenting_bottom
-            };
-            if covered {
-                return None;
-            }
-            (pad.solder_mask_expansion_mode, pad.solder_mask_expansion)
-        } else {
-            // Paste is only for pads that parts sit on.
-            if pad.layer == layers::MULTI {
-                return None;
-            }
-            (pad.paste_mask_expansion_mode, pad.paste_mask_expansion)
-        };
-        Some(match mode {
-            MaskExpansionMode::Manual => own.to_mils(),
-            _ => by_rule(),
-        })
+            mark(form, "")
+        });
+        openings.collect()
     }
 
     /// Drill files: one for plated holes through the board, one for those that aren't plated, and one
