@@ -7,6 +7,14 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 corpus="$root/corpus"
 mkdir -p "$corpus"
 
+# only FOLDER PATTERN...
+# Not as arguments, because Git's shell on Windows turns those with a slash in front into its own paths.
+only() {
+    folder=$1
+    shift
+    printf '%s\n' "$@" | git -C "$folder" sparse-checkout set --no-cone --stdin
+}
+
 # fetch NAME URL COMMIT PATTERN...   (patterns as in .gitignore)
 fetch() {
     name=$1 url=$2 commit=$3
@@ -14,7 +22,7 @@ fetch() {
     dest="$corpus/$name"
     if [ "$(git -C "$dest" rev-parse HEAD 2>/dev/null || true)" = "$commit" ]; then
         # In case this script asks for more files than it did last time.
-        git -C "$dest" sparse-checkout set --no-cone "$@"
+        only "$dest" "$@"
         echo "$name: up to date"
         return
     fi
@@ -25,7 +33,7 @@ fetch() {
     echo "$name: fetching $commit"
     git init -q "$dest"
     git -C "$dest" remote add origin "$url"
-    git -C "$dest" sparse-checkout set --no-cone "$@"
+    only "$dest" "$@"
     git -C "$dest" fetch -q --depth 1 --filter=blob:none origin "$commit"
     git -C "$dest" checkout -q --detach FETCH_HEAD
 }
@@ -62,3 +70,7 @@ fetch oak https://github.com/luxonis/oak-hardware.git \
 
 # The tests inherited from altiumrs look for a testdata/ directory.
 [ -e "$root/testdata" ] || ln -s corpus/altiumsharp/TestData "$root/testdata"
+if [ ! -e "$root/testdata/DAC.SchDoc" ]; then
+    echo "testdata/ doesn't lead to the samples in corpus/altiumsharp" >&2
+    exit 1
+fi
