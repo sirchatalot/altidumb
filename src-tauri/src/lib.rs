@@ -56,6 +56,8 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::hierarchy,
             commands::validate,
             commands::check_rules,
+            commands::rules,
+            commands::matching,
             commands::route,
             commands::route_start,
             commands::route_sizes,

@@ -108,7 +108,7 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcb", "PS"), "place.string");
   assert.equal(follow("pcb", "PG"), "place.polygonPour");
   assert.equal(follow("pcb", "TGA"), "polygons.repourAll");
-  assert.equal(follow("pcb", "DR"), "&Rules...");
+  assert.equal(follow("pcb", "DR"), "design.rules");
   assert.equal(follow("pcb", "TD"), "tools.ruleCheck");
   assert.equal(follow("pcb", "TM"), "Reset Error &Markers");
   assert.equal(follow("pcb", "MM"), "edit.move");

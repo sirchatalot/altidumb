@@ -24,7 +24,7 @@ Built with Rust and Tauri, for macOS first. Linux and Windows should follow.
 | **Viewing** | Projects, sheets, boards and libraries. Net highlighting, cross-probing, measuring, layers |
 | **Libraries** | Symbols and footprints: draw, edit, create, copy between libraries |
 | **Schematics** | Parts, wires, buses, labels, ports, sheet symbols. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, validation, annotation, bill of materials |
-| **Boards** | Placing, moving and flipping. Updating from the schematic with an Engineering Change Order. Interactive routing that walks around or pushes, dragging tracks, polygon pours, design rule check |
+| **Boards** | Placing, moving and flipping. Updating from the schematic with an Engineering Change Order. Interactive routing that walks around or pushes, dragging tracks, polygon pours, design rules and their check |
 
 ## What doesn't, yet
 

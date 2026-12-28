@@ -34,6 +34,7 @@ import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDi
 import { BillDialog } from "./BillDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { PartDialog } from "./PartDialog";
+import { RulesDialog } from "./RulesDialog";
 import { SimilarDialog } from "./SimilarDialog";
 import type { Space } from "./space";
 import * as tools from "./tools";
@@ -513,10 +514,16 @@ export const commands: Record<string, Command> = {
       dialog.value = <FindDialog />;
     },
   },
+  "design.rules": { edits: "board", run: editRules },
   "tools.ruleCheck": { edits: "board", run: checkRules },
   "tools.crossProbe": { run: probe },
   "reports.measure": { run: measure },
 };
+
+async function editRules(space: Space) {
+  const [rules, kinds] = await api.rules(space.place.path);
+  dialog.value = <RulesDialog space={space} rules={rules} kinds={kinds} />;
+}
 
 export function isEnabled(name: string | undefined): boolean {
   const command = name ? commands[name] : undefined;

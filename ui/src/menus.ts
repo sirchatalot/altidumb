@@ -331,7 +331,7 @@ const designBoard = menu(
   item("&Update Schematics"),
   item("&Import Changes...", "design.updateBoard"),
   "-",
-  item("&Rules..."),
+  item("&Rules...", "design.rules"),
   item("Rule &Wizard..."),
   menu("Board &Shape", item("&Redefine Board Shape"), item("Define from &selected objects")),
   menu("&Netlist", item("Edit &Nets..."), item("&Clean All Nets...")),

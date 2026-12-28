@@ -90,8 +90,20 @@ copies the ending of an existing one (`Shape::match_version`), so that it fits t
 
 These all name a record by its kind and position, and have to follow when others are added or
 removed: net, polygon and component links, `UniqueIDPrimitiveInformation`,
-`ExtendedPrimitiveInformation`, `PrimitiveGuids` (24 bytes each), the streams with stored
-violations, and `PADINDEX` in regions. `Board::follow` handles them.
+`ExtendedPrimitiveInformation`, `PrimitiveGuids`, `PrimitiveParameters`, the streams with stored
+violations, and `PADINDEX` in regions. `Board::follow` and `pcb/lists.rs` handle them, and
+`check_lists` in `tests/common` checks them after every edit.
+
+- **`PrimitiveGuids`** (newer files) has 24 bytes for each record, in no order: `u32` kind, `u32`
+  position, guid. Every record of these has exactly one: 1 to 6 as the types above, 8 nets,
+  9 components, 10 polygons. Rules have the number of their kind plus 23, up to `NetAntennae` (79).
+  After that, 91 and 92 are the assembly testpoints, 99 silk to board region, 104 modified polygon and
+  106 board outline clearance. What 22, 83, 84, 89, 90 and others are is unknown.
+- **`PrimitiveParameters`** has groups for components: a record with the component's `UNIQUEID` as
+  `PRIMITIVEID`, in newer files its position as `ID=Component#3`, and `COUNT` records after it. The
+  header counts groups.
+- **Violations** (`TClearanceViolation` and so on, names cut to 31 letters) have `PRIM1ID`,
+  `PRIM1INDEX`, `PRIM2ID`, `PRIM2INDEX`, and `RULEINDEX`, the position in `Rules6`.
 
 ### Regions and bodies
 
@@ -111,6 +123,10 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
 - `Classes6`: `KIND` 0 for nets, 1 for components. Members are `M0`, `M1` and so on.
 - Rules have a `PRIORITY`, with 1 first, and two scope expressions. The first rule of its kind that
   fits, either way around, decides.
+- The two bytes in front of a rule are the number of its kind. AltiumSharp's authors found that Altium
+  **crashes** if they belong to another kind. `pcb/rule.rs` has all numbers we know.
+- `Width` rules repeat their widths for each layer (`TOPLAYER_MINWIDTH`, `MIDLAYER1_PREFWIDTH`), and
+  those win.
 - `Clearance` rules have `GAP`, and may have `OBJECTCLEARANCES` for pairs of kinds:
   `ClearanceObj_Arc-ClearanceObj_THPad:78740`, in 1/10000 mil. Kinds include `Track`, `Arc`,
   `SMDPad`, `THPad`, `Via`, `Fill`, `Poly`, `Region`, `Text` and `Hole`.

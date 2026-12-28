@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use engine::copper::Outline;
 use engine::{
-    Annotation, BomLine, Change, Clipboard, Condition, Document, Edit, Editor, FootprintLibraries,
-    Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project, Request, Route, Section, Sizes,
-    Violation, check, compile, counterpart, wanted,
+    Annotation, BomLine, Change, Clipboard, Condition, DesignRule, Document, Edit, Editor,
+    FootprintLibraries, Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project, Request, Route,
+    RuleKind, Section, Sizes, Violation, check, compile, counterpart, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -192,6 +192,23 @@ pub fn check_rules(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Vio
         violation.path = Some(path.clone());
     }
     Ok(found.unwrap_or_default())
+}
+
+/// The design rules of a board, and the kinds of rule there are.
+#[tauri::command(async)]
+pub fn rules(
+    workspace: State<Workspace>,
+    path: PathBuf,
+) -> Result<(Vec<DesignRule>, Vec<RuleKind>)> {
+    let rules = workspace.ask(&path, Editor::rules).map_err(text)?;
+    Ok((rules.ok_or(READ_ONLY)?.map_err(text)?, rule_kinds()))
+}
+
+/// How many objects a rule's scope applies to. The error is the part that isn't understood.
+#[tauri::command(async)]
+pub fn matching(workspace: State<Workspace>, place: Place, scope: String) -> Result<usize> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].matching(&scope)?.len())
 }
 
 /// Finds a way for a track.

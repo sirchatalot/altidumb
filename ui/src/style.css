@@ -604,6 +604,80 @@ dialog th {
   color: var(--faint);
 }
 
+/* PCB Rules and Constraints Editor */
+
+.rules {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 12px;
+  height: 60vh;
+}
+.rule-tree,
+.rule-page {
+  overflow: auto;
+}
+.rule-tree {
+  padding: 4px 6px;
+  background: var(--field);
+  border: 1px solid #555;
+}
+.rule-tree,
+.rule-tree ul {
+  margin: 0;
+  list-style: none;
+}
+.rule-tree ul {
+  padding: 0;
+}
+.rule-tree ul ul {
+  padding-left: 14px;
+}
+.rule-tree button {
+  width: 100%;
+  padding: 1px 6px;
+  text-align: left;
+  background: none;
+  border: none;
+}
+.rule-tree button.chosen {
+  background: var(--accent);
+}
+.rule-tree button.off {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+.rule-page {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.rule-page > button {
+  align-self: flex-start;
+}
+.rule-page h3 {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.rule-page label {
+  grid-template-columns: 220px 1fr;
+}
+.rule-page input[type="checkbox"] {
+  justify-self: start;
+}
+.rule-page td.order {
+  white-space: nowrap;
+}
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.scope textarea,
+.scope .hint {
+  flex-basis: 100%;
+}
+
 /* Active Bar */
 
 .active-bar {

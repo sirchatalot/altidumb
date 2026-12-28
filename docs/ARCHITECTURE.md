@@ -85,6 +85,9 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
 netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
 
+**Lists that name records by position.** `pcb/lists.rs` keeps them in step. If you add a kind of record
+that can come and go, look there first.
+
 ### Units
 
 Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mil

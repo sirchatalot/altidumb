@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Rule editor | Claude, main session | `main` | 2026-12-27 | `board/rules.rs`, `pcb/`, new dialog |
+| *Nothing at the moment* | | | | |
 
 ## Good first tasks
 
@@ -32,6 +32,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Board shape:** define from selected objects, edit, cutouts | M | `pcb/`, `board_file.rs` | The outline is in `Board6`, with the same `KIND`, `VX`, `VY` fields as polygons. Pours and routes already keep clear of it |
 | **Layer stack manager** (`D, K`): add, remove, order and name layers | L | `layers.rs`, `pcb/`, new dialog | In `Board6`, in up to three versions of numbering in one file. Read them all before writing any |
 | **More rules in the check:** silkscreen, solder mask sliver, component spacing, height, routing layers, hole clearances of pads | M | `board/drc.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
+| **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |
 | **Checking while editing** | M | `drc.rs`, `app.ts` | Check only what changed, using the index. Show violations in the design space |
 | **Tracks and vias follow** a component or via that is dragged | M | `board/push.rs` | `Layout::line` finds what is attached. Pushing vias belongs here too |
 | **Loop removal** when a connection is routed again | M | `board/route.rs` | `copper::groups` tells whether the net stays connected without the old tracks |

@@ -184,6 +184,8 @@ export type Edit =
   | { type: "drag"; dragged: { object: number; from: Point; to: Point; conflicts: Conflicts } }
   /** Fills the polygons of some objects again, or all of them. */
   | { type: "repour"; objects: number[] | null }
+  /** Makes a board's design rules what they are here. */
+  | { type: "rules"; rules: DesignRule[] }
   | { type: "annotate"; designators: [number, string][] }
   | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }
@@ -226,6 +228,39 @@ export interface Difference {
   change: Change;
   /** Why it can't be made. */
   problem: string | null;
+}
+
+/** A design rule: see crates/engine/src/pcb/rule.rs. */
+export interface DesignRule {
+  /** Its place in the file. Null for a new one. */
+  position: number | null;
+  kind: string;
+  name: string;
+  comment: string;
+  uniqueId: string;
+  enabled: boolean;
+  /** 1 comes first among rules of the kind. */
+  priority: number;
+  scopes: [string, string];
+  fields: [key: string, value: Value][];
+}
+
+export interface RuleField {
+  key: string;
+  label: string;
+  /** What the file says and what the user sees, if it is a choice. */
+  choices: [string, string][];
+  /** What a new rule has. */
+  value: Value;
+}
+
+export interface RuleKind {
+  name: string;
+  group: string;
+  label: string;
+  /** Whether it is about two objects. */
+  isPair: boolean;
+  fields: RuleField[];
 }
 
 /** What to do about things in a track's way. */
@@ -313,6 +348,8 @@ export const api = {
   hierarchy: (paths: string[]) =>
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
   validate: (path: string) => invoke<Violation[]>("validate", { path }),
+  rules: (path: string) => invoke<[DesignRule[], RuleKind[]]>("rules", { path }),
+  matching: (place: Place, scope: string) => invoke<number>("matching", { place, scope }),
   route: (place: Place, request: RouteRequest) => invoke<Route>("route", { place, request }),
   routeStart: (place: Place, at: Point) =>
     invoke<{ net: string | null; layers: number[] }>("route_start", { place, at }),
