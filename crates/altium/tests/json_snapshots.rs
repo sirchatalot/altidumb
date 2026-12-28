@@ -125,9 +125,8 @@ fn snapshot_pcblib() {
     let Some(dir) = testdata_dir() else {
         return;
     };
-    let Some(path) = locate_first(&dir, "pcblib") else {
-        return;
-    };
+    // By name, because folders are listed in another order on every system.
+    let path = dir.join("PCB - LEADLESS - BGA - STM WLCSP-56 B0H4.PcbLib");
     let bytes = fs::read(&path).unwrap();
     let library = pcb::Library::from_bytes(bytes).unwrap();
     let mut settings = insta::Settings::clone_current();
