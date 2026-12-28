@@ -10,6 +10,7 @@ import {
   type DocumentInfo,
   type Edit,
   type Kind,
+  type OutputKind,
   type Place,
   type Project,
   type Violation,
@@ -68,6 +69,19 @@ export function kindOf(path: string): Kind | null {
 
 export function report(...added: Message[]) {
   messages.value = [...messages.value, ...added];
+}
+
+/** Makes files for manufacturers, and says where they are. */
+export async function makeOutput(space: Space, kind: OutputKind) {
+  const { path } = space.place;
+  const own = project.value?.documents.some((d) => d.path === path) ? project.value.path : null;
+  const { folder, files, warnings } = await api.makeOutput(path, own, kind);
+  const source = "Output";
+  report(
+    ...warnings.map((text): Message => ({ kind: "Warning", text, source })),
+    ...files.map((name): Message => ({ kind: "Info", text: `Generated ${folder}/${name}`, source })),
+  );
+  showPanel("messages");
 }
 
 /** Runs something the user asked for, and shows a message if it fails. */

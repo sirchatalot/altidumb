@@ -6,6 +6,7 @@
 import {
   api,
   type Description,
+  type Group,
   type Kind,
   type LayerInfo,
   type PageInfo,
@@ -523,6 +524,16 @@ export class Space {
     await this.select(add ? [...this.selected, ...found] : found);
   }
 
+  /** Selects everything that is completely in an area. */
+  selectInside(area: Rect) {
+    return this.selectIn(area, false, false);
+  }
+
+  /** Selects a group of objects, as far as they are on layers on show. */
+  async selectGroup(group: Group) {
+    await this.select(await api.selectGroup(this.place, group, this.clickable()));
+  }
+
   /** Selects the next object where the last click was. */
   selectNext() {
     if (this.under.length === 0) return;
@@ -798,7 +809,8 @@ export class Space {
   }
 }
 
-function rect(a: Point, b: Point): Rect {
+/** The area between two opposite corners. */
+export function rect(a: Point, b: Point): Rect {
   return [
     Math.min(a[0], b[0]),
     Math.min(a[1], b[1]),

@@ -58,6 +58,18 @@ pub struct Condition {
     pub same: bool,
 }
 
+/// Objects that the Select menu finds.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Group {
+    /// Everything of which no part is in an area: left, bottom, right and top.
+    Outside { area: [f32; 4] },
+    /// Drawn objects of a board that belong to no component or polygon.
+    Free,
+    /// Whatever has its Locked property on.
+    Locked,
+}
+
 /// Something shown in the design space.
 pub struct Page {
     pub name: String,
@@ -103,6 +115,15 @@ pub enum OutputKind {
 /// Answers questions that need the file's own data.
 pub(crate) trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
+
+    /// Whether an object is a component or polygon, or copper that was poured for one.
+    fn is_group(&self, _: u32) -> bool {
+        false
+    }
+
+    fn is_locked(&self, _: u32) -> bool {
+        false
+    }
 
     /// Finds a way for a track.
     fn route(&self, _: &Page, _: &crate::Request) -> crate::Route {
@@ -494,6 +515,37 @@ impl Page {
             }
         }));
         found.into_iter().collect()
+    }
+
+    /// The objects of a group, as far as they are on layers on show.
+    pub fn group(&self, group: &Group, visible: impl Fn(usize) -> bool) -> Vec<u32> {
+        const EVERYWHERE: [f32; 4] = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
+        let mut found = self.in_area(EVERYWHERE, true, &visible);
+        match group {
+            Group::Outside { area } => {
+                let mut touched = self.in_area(*area, true, &visible);
+                // An area in the middle of a component may touch nothing of it.
+                let around = self.zones.iter().filter(|z| {
+                    let [left, bottom, right, top] = z.bounds;
+                    left <= area[2] && right >= area[0] && bottom <= area[3] && top >= area[1]
+                });
+                touched.extend(around.map(|z| z.object));
+                touched.sort_unstable();
+                found.retain(|o| touched.binary_search(o).is_err());
+            }
+            Group::Free => {
+                let is_part = |o: &u32| self.object(*o).is_none_or(|o| o.owner.is_some());
+                found.retain(|o| !is_part(o) && !self.content.is_group(*o));
+            }
+            Group::Locked => {
+                // Pads can be locked one by one, although all of them stand for the component.
+                found.extend(self.scene.in_rect(EVERYWHERE, true, &visible));
+                found.sort_unstable();
+                found.dedup();
+                found.retain(|o| self.content.is_locked(*o));
+            }
+        }
+        found
     }
 
     /// The object and everything it is made of.

@@ -248,6 +248,9 @@ export interface Difference {
   problem: string | null;
 }
 
+/** What to make for manufacturers. */
+export type OutputKind = "gerbers" | "drills" | "positions";
+
 /** A design rule: see crates/engine/src/pcb/rule.rs. */
 export interface DesignRule {
   /** Its place in the file. Null for a new one. */
@@ -326,6 +329,9 @@ export interface Condition {
   same: boolean;
 }
 
+/** What the Select menu can find, besides what is in an area. */
+export type Group = { type: "outside"; area: Rect } | { type: "free" } | { type: "locked" };
+
 /** A document after a change, and where to look. */
 export interface Changed {
   document: DocumentInfo;
@@ -366,6 +372,8 @@ export const api = {
   hierarchy: (paths: string[]) =>
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
   validate: (path: string) => invoke<Violation[]>("validate", { path }),
+  makeOutput: (path: string, project: string | null, kind: OutputKind) =>
+    invoke<{ folder: string; files: string[]; warnings: string[] }>("make_output", { path, project, kind }),
   rules: (path: string) => invoke<[DesignRule[], RuleKind[]]>("rules", { path }),
   matching: (place: Place, scope: string) => invoke<number>("matching", { place, scope }),
   route: (place: Place, request: RouteRequest) => invoke<Route>("route", { place, request }),
@@ -412,6 +420,8 @@ export const api = {
     invoke<Summary[]>("hit", { place, at, reach, shown }),
   selectArea: (place: Place, area: Rect, touching: boolean, shown: number[]) =>
     invoke<number[]>("select_area", { place, area, touching, shown }),
+  selectGroup: (place: Place, group: Group, shown: number[]) =>
+    invoke<number[]>("select_group", { place, group, shown }),
   describe: (place: Place, objects: number[]) =>
     invoke<Description>("describe", { place, objects }),
   netObjects: (place: Place, net: string) => invoke<number[]>("net_objects", { place, net }),

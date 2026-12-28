@@ -82,6 +82,7 @@ this, a pad in its fifth block and the others in their first:
 | 3 | 2 | Net, as a position in `Nets6` |
 | 5 | 2 | Polygon it was poured for |
 | 7 | 2 | Component |
+| 9 | 4 | `0xFFFFFFFF` in every sample |
 | 13 | | What the kind needs: positions, sizes and so on. See `footprint/shape.rs` |
 
 `0xFFFF` stands for none. Records of the same kind get longer with newer versions. A new record
@@ -116,7 +117,7 @@ violations, and `PADINDEX` in regions. `Board::follow` and `pcb/lists.rs` handle
 
 Text fields start at byte 18, after their length. Then comes the outline: a count, and pairs of
 `f64`. Holes follow in the same form. Their number is at byte 14. `KIND` is 0 for copper, 1 for a
-polygon cutout. The twin in `ShapeBased...` has an outline with real arcs, 37 bytes a corner, and
+polygon cutout (`MAX5719 Breakout.PcbDoc` has real ones). The twin in `ShapeBased...` has an outline with real arcs, 37 bytes a corner, and
 repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLAYER`.
 
 ### Turning and flipping

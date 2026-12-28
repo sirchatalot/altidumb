@@ -36,11 +36,23 @@ scripts/fetch-corpus.sh   # sample files, once; nearly every test needs them
 scripts/check.sh quick    # should pass before you change anything
 ```
 
+`quick` builds the whole workspace. In a new worktree, or on a small machine, build only what you need
+while you work: `cargo test -p engine -j 4 --test NAME`.
+
 Then claim your task: see [Working in parallel](#working-in-parallel).
+
+### Where Altium's behaviour is described
+
+Start from these pages, because guessed addresses rarely exist. All are under
+`https://www.altium.com/documentation/altium-designer/`: `shortcut-keys`, `design-object-selection`,
+`pcb/placement-editing-techniques`, `schematic/placement-editing-techniques` and
+`pcb/defining-polygons-copper-regions`. If you find another useful one, add it here. If the
+documentation is silent, choose what seems most natural, and write the choice down in your commit.
 
 ## Before you say it's done
 
-- `scripts/check.sh` passes. It runs everything CI does, in about three minutes.
+- `scripts/check.sh` passes. It runs everything CI does: about four minutes once everything is built,
+  and eight or more in a new worktree. Run it in the background if your tools have a time limit.
 - New behaviour has a test that **fails without the change**. For anything geometric, break the
   code on purpose once and see the test catch it. A test here once passed while tracks were 3 mil
   too close, because it compared with the wrong limit.
@@ -69,6 +81,10 @@ These have all cost someone time.
   `Rule::clearance`.
 - **The router must be stricter than the rule check** (`route::SLACK` is half of `drc::SLACK`),
   because positions are rounded to 1/10000 mil when stored.
+- **Drawings are less exact than files.** Bounds from a scene are `f32`, and include line widths and
+  mask openings. Round before you move anything by them, or parts leave their grid.
+- **A test that prints isn't a test.** Count what was compared, and assert the count. Twice here, a
+  loop compared nothing, or its limits had never been put in.
 - **`crates/engine/examples/draw.rs` is a tool, not a leftover.** Name scratch examples
   `scratch_*.rs` and delete only those.
 - **Two menu items can't share a letter.** `ui/test/keyboard.test.ts` checks this, because

@@ -6,8 +6,9 @@ use std::sync::Arc;
 use engine::copper::Outline;
 use engine::{
     Annotation, BomLine, Change, Clipboard, Condition, DesignRule, Document, Edit, Editor,
-    FootprintLibraries, Kind, LayerInfo, Netlist, Outcome, Page, Preview, Project, Request, Route,
-    RuleKind, Section, Sizes, Violation, check, compile, counterpart, rule_kinds, wanted,
+    FootprintLibraries, Group, Kind, LayerInfo, Netlist, Outcome, OutputKind, Page, Preview,
+    Project, Request, Route, RuleKind, Section, Sizes, Violation, check, compile, counterpart,
+    rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -99,6 +100,50 @@ pub fn export_bill(workspace: State<Workspace>, path: PathBuf, to: PathBuf) -> R
     // Without the mark at the start, Excel would not read it as UTF-8.
     std::fs::write(&to, format!("\u{feff}{table}"))
         .map_err(|e| format!("Can't write the file: {e}"))
+}
+
+/// Files that were made for manufacturers.
+#[derive(Serialize)]
+pub struct Made {
+    folder: PathBuf,
+    files: Vec<String>,
+    warnings: Vec<String>,
+}
+
+/// Makes files for manufacturers. As in Altium, they go to a folder beside the project, or beside the
+/// board if it is open on its own.
+#[tauri::command(async)]
+pub fn make_output(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    project: Option<PathBuf>,
+    kind: OutputKind,
+) -> Result<Made> {
+    let document = workspace.open(&path).map_err(text)?;
+    let page = document.pages.first().ok_or("There is no board")?;
+    let output = page.output(kind);
+    if output.files.is_empty() {
+        return Err(output.warnings.join(". ") + "There is nothing to make files of");
+    }
+    let named = |path: &PathBuf| {
+        let stem = path.file_stem().unwrap_or_default();
+        stem.to_string_lossy().into_owned()
+    };
+    let beside = project.as_ref().unwrap_or(&path);
+    let folder = beside.with_file_name(format!("Project Outputs for {}", named(beside)));
+    let failed = |e: std::io::Error| format!("Can't write to {}: {e}", folder.display());
+    std::fs::create_dir_all(&folder).map_err(failed)?;
+    let mut files = Vec::new();
+    for file in output.files {
+        let name = named(&path) + &file.ending;
+        std::fs::write(folder.join(&name), file.contents).map_err(failed)?;
+        files.push(name);
+    }
+    Ok(Made {
+        folder,
+        files,
+        warnings: output.warnings,
+    })
 }
 
 /// Objects of the same kind as one, that have some properties in common with it.
@@ -677,6 +722,19 @@ pub fn select_area(
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
     Ok(page.in_area(area, touching, visible(page, &shown)))
+}
+
+/// Finds what one of the commands of the Select menu selects.
+#[tauri::command(async)]
+pub fn select_group(
+    workspace: State<Workspace>,
+    place: Place,
+    group: Group,
+    shown: Vec<i32>,
+) -> Result<Vec<u32>> {
+    let document = place.open(&workspace)?;
+    let page = &*document.pages[place.page];
+    Ok(page.group(&group, visible(page, &shown)))
 }
 
 #[derive(Serialize)]

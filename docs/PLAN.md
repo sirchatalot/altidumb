@@ -326,6 +326,9 @@ saved-file checks.
 - **Board shape:** drawn, or taken from selected tracks and arcs, which stay arcs. Written back unchanged,
   Altium's own shapes come out byte for byte.
 - **Aligning** and distributing, in every editor, as one undo step.
+- **Output for making boards:** Gerber X2, drill files, and pick and place. Altium's own exports of four
+  versions of a sample board are the reference. Copper, masks and paste are the same, drawn at one mil,
+  and so are all 1,347 holes and 296 part positions. Letters differ, because the font is our own.
 - **Rule editor:** `D, R` shows, changes, adds and removes 35 kinds of rule, with priorities and scopes.
   It says how many objects a scope matches, and which part of one it doesn't understand.
 - **Interactive routing:** `P, T` routes in 45 degree steps from pad to pad, with sizes from the

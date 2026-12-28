@@ -36,7 +36,7 @@ pub use check::{Violation, check};
 pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};
 pub use cross_probe::counterpart;
 pub use document::{
-    Condition, Document, Kind, LayerGroup, LayerInfo, Net, Object, OutputKind, Page, Zone,
+    Condition, Document, Group, Kind, LayerGroup, LayerInfo, Net, Object, OutputKind, Page, Zone,
 };
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{

@@ -1552,6 +1552,43 @@ struct Board {
 }
 
 impl PageContent for Board {
+    fn is_group(&self, object: u32) -> bool {
+        match self.items.get(object as usize) {
+            Some(Item::Component(_) | Item::Polygon(_)) => true,
+            Some(Item::Region(i)) => Link::of(&self.parts.regions[*i]).polygon.is_some(),
+            _ => false,
+        }
+    }
+
+    fn is_locked(&self, object: u32) -> bool {
+        let parts = &self.parts;
+        let on = |value: Option<&String>| value.is_some_and(|v| v.eq_ignore_ascii_case("TRUE"));
+        let polygon = |i: usize| {
+            let fields = parts.polygons.get(i);
+            let fields = fields.and_then(|p| p.additional_parameters.as_ref());
+            on(fields.and_then(|f| f.get("LOCKED")))
+        };
+        match self.items.get(object as usize) {
+            Some(&Item::Component(i)) => {
+                on(parts.components[i].additional_parameters.get("LOCKED"))
+            }
+            Some(&Item::Track(i)) => parts.tracks[i].is_locked,
+            Some(&Item::Arc(i)) => parts.arcs[i].is_locked,
+            Some(&Item::Pad(i)) => parts.pads[i].is_locked,
+            Some(&Item::Via(i)) => parts.vias[i].is_locked,
+            Some(&Item::Text(i)) => parts.texts[i].is_locked,
+            Some(&Item::Fill(i)) => parts.fills[i].is_locked,
+            // Copper goes by its polygon.
+            Some(&Item::Region(i)) => match Link::of(&parts.regions[i]).polygon {
+                Some(i) => polygon(i),
+                None => parts.regions[i].is_locked,
+            },
+            Some(&Item::Body(i)) => parts.bodies[i].is_locked,
+            Some(&Item::Polygon(i)) => polygon(i),
+            None => false,
+        }
+    }
+
     fn route(&self, page: &Page, request: &Request) -> Route {
         route::route(&drc::Check::new(self, page), self.layout(page), request)
     }

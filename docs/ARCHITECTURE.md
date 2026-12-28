@@ -81,6 +81,8 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 | `route.rs` | Finds a path for a track: straight, stopped, or around things by a grid search |
 | `push.rs` | Moves other tracks away, and drags tracks. `Layout` knows which tracks go together |
 | `pour.rs` | Fills polygons |
+| `fabrication.rs` | Decides what goes on each layer of the output, and writes drill files and part positions |
+| `gerber.rs` | Writes Gerber X2, and knows nothing about boards |
 
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
 netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
@@ -133,16 +135,23 @@ As an example, "Repour Selected" took these steps. `git show e46dc2a` has all of
 
 1. **`edit.rs`:** a variant `Edit::Repour { objects }` with a doc comment, and its name for the Undo
    menu in `label()`.
-2. **`board_file.rs`:** a match arm in `change` that does it. The other kinds of file refuse it.
-   If it names objects, add it to `objects_of` in `library.rs`.
+2. **`board_file.rs`:** a match arm in `change` that does it. `preview` runs the same code. Sheets
+   refuse edits they don't know, but `symbol_library.rs` has a list without a catch-all, so add it
+   there too. If it names objects, add it to `objects_of` in `library.rs`.
 3. **A test** in `crates/engine/tests/` that applies it to real boards, checks the result, and that
    undo gives the original bytes.
 4. **`api.ts`:** the same variant in the `Edit` type. Only something that isn't an edit needs a new
    command in `commands.rs`, `lib.rs` and `api.ts`.
-5. **`commands.tsx`:** `"polygons.repour": { edits: "board", run: ... }`.
+5. **`commands.tsx`:** `"polygons.repour": { edits: "board", run: ... }`. A test finds commands by this
+   pattern, `"name": {` or `"name": helper(`.
 6. **`menus.ts`:** the item where Altium has it, with Altium's letter. It was there already, greyed
    out, because it had no command.
 7. **`keyboard.test.ts`:** a line for the letters Altium documents.
+
+**A new kind of object to place** needs `ItemKind` in `symbol/new.rs`, how it is made in
+`footprint/new.rs`, `sheet/new.rs` or `symbol/new.rs`, `ItemKind` in `api.ts`, its name in `NAMES` and
+`placePath` or `STEPS` in `tools.ts`, and a line in the lists of kinds in the tests. `git show 0448d5a`
+is an example.
 
 ## Speed
 

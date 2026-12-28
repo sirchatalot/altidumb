@@ -11,13 +11,13 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Select commands | Claude, trying out the guides | `worktree-agent-a2612e85689b5b351` | 2026-12-27 | `document.rs`, `commands.tsx`, `menus.ts` |
+| *Nothing at the moment* | | | | |
 
 ## Good first tasks
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
-| Select commands: Inside Area, Outside Area, Free Objects, All Locked | S | `commands.tsx`, `space.ts` | The greyed-out items in the `S` menu work as documented |
+| The rest of the `S` menu, and `X`: Touching Rectangle, Board, Connected Copper, Physical Connection, Component Connections; deselecting inside and outside an area | S | `commands.tsx`, `space.ts`, `Page::group` in `document.rs` | The greyed-out items work as documented |
 | Keepout tracks, fills and regions from the menu | S | `tools.ts`, `menus.ts` | Placed with the keepout flag, and the router avoids them |
 | Jump to Pad, String and Error Marker | S | `commands.tsx` | As in the `J` menu |
 | Build on Linux or Windows | M | `src-tauri`, CI | It builds, runs and is checked by CI. Shortcuts follow the platform |
@@ -39,6 +39,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Planes:** split planes, clearances and reliefs drawn | M | `board/pour.rs` | Planes are negative: what is drawn is removed |
 | **Schematic from board:** Design » Update Schematics | M | `pcb/sync.rs`, `sheet/` | The other half of the change order. Designators and comments first |
 | **Placing a component by hand** on a board | S | `pcb/source.rs`, `tools.ts` | `Board::add_component_at` exists for updating boards |
+| **Locked objects** can still be moved, without a question. Texts, fills, regions, bodies and components have no Locked row in Properties, arcs no Keepout row, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
 | **Copying components**, rooms, component classes | M | `pcb/` | |
 | **Turning by any angle** | M | `footprint/shape.rs`, `pcb/outline.rs` | `Motion::Turn` has quarters only. Arcs, pads, texts and 3D bodies each keep angles differently |
 | **Teardrops** | M | new file in `board/` | |
@@ -59,12 +60,11 @@ Add yourself when you start, and take yourself out when it is merged.
 
 ## Output
 
-Without these, a board made here can't be sent to most manufacturers.
+Gerber X2, drill, and pick and place files work, except for boards with internal planes.
 
 | Task | Size | Hints |
 |---|---|---|
-| **Gerber X2 and drill files** | L | Start from `copper.rs`. Pads need masks and pastes, with expansions from the rules. Check by drawing them with another open program |
-| Pick and place | S | Component positions are on the page |
+| **Output, the rest:** internal planes, square and routed holes, a drill drawing, choosing layers and formats | M | `board/fabrication.rs`. No sample has a plane, so an openly licensed one is needed |
 | IPC-2581 or ODB++ | L | |
 | 3D view and STEP | L | Models are in the files. A STEP reader with a suitable licence is needed |
 

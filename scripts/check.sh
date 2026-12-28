@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks the project the way CI does.
 #
-#   scripts/check.sh         everything, about three minutes once built
+#   scripts/check.sh         everything, about four minutes once built
 #   scripts/check.sh quick   format, lint, types and the fast tests
 #   scripts/check.sh fmt     formats our own crates, and nothing else
 set -eu

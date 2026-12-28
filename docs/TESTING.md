@@ -4,10 +4,12 @@
 
 ```sh
 scripts/check.sh quick   # format, lint, types, fast tests: about a minute
-scripts/check.sh         # everything: about three minutes more
+scripts/check.sh         # everything: about four minutes once built, eight or more from nothing
 npm test                 # the interface's menus, keys and geometry
 cargo test -p engine --test route -- --nocapture   # one file, with its measurements
 ```
+
+`cargo test --lib NAME --test FILE` runs nothing in FILE unless NAME fits there too: NAME filters both.
 
 The Rust tests need sample files in `corpus/`: run `scripts/fetch-corpus.sh` once. They come from
 AltiumSharp and four real projects, all MIT licensed and pinned to a commit.
@@ -28,7 +30,11 @@ itself wrote into the samples:
 | Are nets right? | Compile the sheets, compare with the nets in the board Altium made from them | `nets.rs`, `sync.rs` |
 | Is the rule check right? | Compare with the violations Altium stored | `drc.rs` |
 | Are pours right? | Pour again, compare the area with Altium's copper | `pour.rs` |
+| Can a board be made from our files? | Draw our Gerbers and Altium's with a reader that shares no code with ours, and compare the pictures. Compare holes and positions as numbers | `fabrication.rs` |
 | Are routes legal? | Check against every piece of copper without the router's index, then with the rule check | `route.rs` |
+
+`PICTURES=/some/folder cargo test -p engine --test fabrication` writes the compared drawings: gray is in
+both, red only in ours, blue only in Altium's.
 
 ## Writing a good test
 
