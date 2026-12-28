@@ -11,6 +11,7 @@ use altium::pcb::{
 use altium::{
     Coord, CoordPoint, Diagnostic, MaskExpansionMode, PadHoleType, PadShape, PcbTextKind,
 };
+use altium_io::Params;
 use scene::{Color, Font, NO_OBJECT, Painter, Point, Scene, Shape};
 
 use crate::check::Violation;
@@ -34,6 +35,7 @@ mod push;
 mod route;
 mod rules;
 mod spacing;
+mod teardrops;
 
 pub use fabrication::{Output, OutputFile};
 pub use length::{NetLength, TuneRequest, Tuned};
@@ -41,6 +43,7 @@ pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use planes::PlanePart;
 pub use push::Pushed;
 pub use route::{Conflicts, Dragged, Request, Route, Sizes, ViaSize};
+pub use teardrops::{Failed, Size, TeardropOptions, Teardrops};
 
 use drc::Design;
 pub(crate) use drc::{CHECKED, shorten};
@@ -70,6 +73,41 @@ enum Item {
     Body(usize),
     /// A polygon without any copper, which is an outline only.
     Polygon(usize),
+    /// A room, by the position of its rule.
+    Room(usize),
+}
+
+/// An area for the components that a scope has.
+#[derive(Debug)]
+struct Room {
+    rule: usize,
+    name: String,
+    layer: i32,
+    fields: Params,
+}
+
+impl Room {
+    fn read(document: &Document) -> Vec<Self> {
+        let rules = document.rules.iter().enumerate();
+        let rules = rules.filter(|(_, r)| r.rule_kind == pcb::ROOM_RULE);
+        let read = |(rule, r): (usize, &altium::pcb::Rule)| {
+            let text = r.parameters.iter().map(|(k, v)| format!("|{k}={v}"));
+            let fields = Params::parse((text.collect::<String>() + "\0").as_bytes());
+            let layer = fields.get("LAYER").unwrap_or_default();
+            Self {
+                rule,
+                name: fields.get("NAME").unwrap_or_default(),
+                layer: layers::by_name(&layer, layers::TOP),
+                fields,
+            }
+        };
+        rules.map(read).collect()
+    }
+
+    fn is_on(&self, key: &str) -> bool {
+        let value = self.fields.get(key);
+        value.is_some_and(|v| v.trim().eq_ignore_ascii_case("TRUE"))
+    }
 }
 
 /// What the decoder calls a part of an internal plane.
@@ -139,6 +177,7 @@ pub(crate) fn board_page(
         (kind::BODY, document.component_bodies.len()),
         (pcb::COMPONENT, document.components.len()),
         (pcb::POLYGON, document.polygons.len()),
+        (pcb::ROOM, document.rules.len()),
     ];
     if !document.embedded_boards.is_empty() {
         // Panels refer to other files, whose contents are drawn in place.
@@ -163,6 +202,7 @@ pub(crate) fn board_page(
     let metric = document.display_unit() == Some(0);
     let nets: Vec<_> = document.nets.iter().map(|n| n.name.clone()).collect();
     let design = Design::read(&document);
+    let rooms = Room::read(&document);
     let stack = length::Stack { layers, delays };
     let parts = Parts {
         components: document.components,
@@ -181,6 +221,7 @@ pub(crate) fn board_page(
     builder.own_nets = own_nets;
     builder.whole = whole;
     builder.design = design;
+    builder.rooms = rooms;
     builder.stack = stack;
     let page = builder.page(info, &nets, datum, metric);
     (page, diagnostics)
@@ -353,6 +394,8 @@ struct Builder {
     items: Vec<Item>,
     objects: Vec<Object>,
     outline: Vec<Point>,
+    /// What the texts say, for printing.
+    words: Vec<scene::Word>,
     /// Object numbers of components.
     owners: Vec<u32>,
     /// In a library, the footprint without its objects.
@@ -363,6 +406,8 @@ struct Builder {
     /// Whether it is all of a board, and not some objects of one.
     whole: bool,
     design: Design,
+    rooms: Vec<Room>,
+    placed_rooms: Vec<Room>,
     stack: length::Stack,
 }
 
@@ -377,12 +422,15 @@ impl Builder {
             items: Vec::new(),
             objects: Vec::new(),
             outline: outline.to_vec(),
+            words: Vec::new(),
             owners: Vec::new(),
             footprint: None,
             own: HashMap::new(),
             own_nets: 0,
             whole: true,
             design: Design::default(),
+            rooms: Vec::new(),
+            placed_rooms: Vec::new(),
             stack: length::Stack::default(),
         }
     }
@@ -594,12 +642,77 @@ impl Builder {
                 self.draw_text(text, &content, object);
             }
         }
+        self.draw_rooms();
         self.number_records();
+        self.mark_keepouts(&parts);
         let has_planes = self.whole && info.planes().next().is_some();
         if !has_planes {
             self.draw_connections(&parts);
         }
         self.finish(parts, info, nets, datum, metric, has_planes)
+    }
+
+    /// Rooms are outlines. They come last, so that they don't change the numbers of what is there.
+    fn draw_rooms(&mut self) {
+        for room in std::mem::take(&mut self.rooms) {
+            let object = Object {
+                kind: "Room",
+                name: room.name.clone(),
+                ..Object::default()
+            };
+            let object = self.add(Item::Room(room.rule), object);
+            let points = pcb::Contour::read(&room.fields).points();
+            let points: Vec<Point> = points.iter().map(|p| p.map(|v| v as f32)).collect();
+            let color = opaque(layers::color(room.layer).map(|c| c / 2 + 64));
+            self.draw_outline(room.layer, object, &points, 2.0, color);
+            self.placed_rooms.push(room);
+        }
+    }
+
+    /// Draws keepouts on signal layers with a rim in the color of the Keep-Out Layer. They look like
+    /// copper otherwise.
+    fn mark_keepouts(&mut self, parts: &Parts) {
+        const RIM: f32 = 1.0;
+        let color = opaque(layers::color(KEEP_OUT));
+        for (object, item) in self.items.clone().iter().enumerate() {
+            let (layer, is_keepout, ring) = match *item {
+                Item::Track(i) => {
+                    let track = &parts.tracks[i];
+                    let ([ax, ay], [bx, by]) = (mils(track.start), mils(track.end));
+                    let way = f64::from((by - ay).atan2(bx - ax)).to_degrees();
+                    let radius = (track.width.to_mils() - f64::from(RIM)) / 2.0;
+                    let end = |at, from| arc_points(at, radius.max(0.0), from, from + 180.0);
+                    let ring = [end([bx, by], way - 90.0), end([ax, ay], way + 90.0)].concat();
+                    (track.layer, track.is_keepout, ring)
+                }
+                Item::Arc(i) => {
+                    let arc = &parts.arcs[i];
+                    let half = (arc.width.to_mils() - f64::from(RIM)) / 2.0;
+                    let side = |by: f64| {
+                        let radius = (arc.radius.to_mils() + by).max(0.0);
+                        arc_points(mils(arc.center), radius, arc.start_angle, arc.end_angle)
+                    };
+                    let mut ring = side(half);
+                    ring.extend(side(-half).into_iter().rev());
+                    (arc.layer, arc.is_keepout, ring)
+                }
+                Item::Fill(i) => {
+                    let fill = &parts.fills[i];
+                    let ring = area_of(fill).points.into_iter();
+                    let ring = ring.map(|p| p.map(|v| v as f32)).collect();
+                    (fill.layer, fill.is_keepout, ring)
+                }
+                Item::Region(i) => {
+                    let region = &parts.regions[i];
+                    let ring = region.outline.iter().map(|p| mils(*p)).collect();
+                    (region.layer, region.is_keepout, ring)
+                }
+                _ => continue,
+            };
+            if is_keepout && (layers::TOP..=layers::BOTTOM).contains(&layer) {
+                self.draw_outline(layer, object as u32, &ring, RIM, color);
+            }
+        }
     }
 
     /// Draws lines for the connections that aren't routed yet.
@@ -923,10 +1036,19 @@ impl Builder {
         if let Some(strokes) = strokes.flatten() {
             let width = text.stroke_width.to_mils() as f32;
             let painter = self.line(layer, object);
+            let mut long = 0.0f32;
             for line in strokes.lines {
+                long = line.iter().fold(long, |long, p| long.max(p[0]));
                 let points: Vec<_> = line.into_iter().map(place).collect();
                 painter.draw_lines(&points, width, color);
             }
+            self.words.push(word(
+                layer,
+                content,
+                place([0.0, 0.0]),
+                place([long, 0.0]),
+                height,
+            ));
             return;
         }
         // TrueType, and letters the stroke font lacks.
@@ -976,6 +1098,13 @@ impl Builder {
         for triangle in triangles {
             let points = triangle.map(|p| place([p[0] - bounds[0], p[1] - bounds[1]]));
             painter.push(Shape::triangle(points, ink_color, object));
+        }
+        for (i, row) in rows.iter().enumerate().filter(|(_, row)| !row.is_empty()) {
+            let y = (rows.len() - 1 - i) as f32 * height - bounds[1];
+            let long = scene::text_width(font, em, row) as f32;
+            let ends = [0.0, long].map(|x| place([x - bounds[0], y]));
+            self.words
+                .push(word(layer, row, ends[0], ends[1], em as f32));
         }
     }
 
@@ -1043,6 +1172,7 @@ impl Builder {
                 Item::Body(i) => (kind::BODY, i),
                 Item::Component(i) => (pcb::COMPONENT, i),
                 Item::Polygon(i) => (pcb::POLYGON, i),
+                Item::Room(i) => (pcb::ROOM, i),
             };
             object.record = match self.footprint {
                 Some(_) => records.get(&kind).and_then(|r| r.get(index)).copied(),
@@ -1055,7 +1185,7 @@ impl Builder {
     }
 
     fn finish(
-        self,
+        mut self,
         parts: Parts,
         info: BoardLayers,
         nets: &[String],
@@ -1085,6 +1215,7 @@ impl Builder {
             origin: [0.0; 2],
             layers: layers.collect(),
             pictures: Vec::new(),
+            words: std::mem::take(&mut self.words),
         };
 
         let area = if self.outline.len() >= 3 {
@@ -1130,6 +1261,7 @@ impl Builder {
         let mut board = Board {
             layout: OnceLock::new(),
             design: self.design,
+            rooms: self.placed_rooms,
             stack: self.stack,
             own_nets: self.own_nets,
             own_polygons: self.own.get(&pcb::POLYGON).copied().unwrap_or(0),
@@ -1329,11 +1461,9 @@ fn all_copper(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> 
             }
             Item::Fill(i) => {
                 let fill = &parts.fills[i];
-                let ([ax, ay], [bx, by]) = (at(fill.corner1), at(fill.corner2));
-                let middle = [(ax + bx) / 2.0, (ay + by) / 2.0];
-                let size = [(bx - ax).abs(), (by - ay).abs()];
                 if !fill.is_keepout {
-                    let outline = Outline::rounded(middle, size, fill.rotation, 0.0);
+                    let outline = area_of(fill);
+                    let middle = outline.middle();
                     add(on(fill.layer), outline, vec![middle]);
                 }
             }
@@ -1348,10 +1478,24 @@ fn all_copper(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> 
                     add(on(region.layer), Outline::area(outline, holes), Vec::new());
                 }
             }
-            Item::Component(_) | Item::Text(_) | Item::Body(_) | Item::Polygon(_) => {}
+            Item::Component(_)
+            | Item::Text(_)
+            | Item::Body(_)
+            | Item::Polygon(_)
+            | Item::Room(_) => {}
         }
     }
     pieces
+}
+
+fn word(layer: i32, text: &str, at: Point, end: Point, height: f32) -> scene::Word {
+    scene::Word {
+        layer,
+        text: text.to_owned(),
+        at,
+        along: [end[0] - at[0], end[1] - at[1]],
+        height,
+    }
 }
 
 fn edges(outline: &[Point], parts: &Parts) -> Vec<Vec<[f64; 2]>> {
@@ -1378,9 +1522,32 @@ fn connections(parts: &Parts) -> Vec<(Vec<[f64; 2]>, bool)> {
     pads.chain(vias).chain(tracks).collect()
 }
 
-/// Areas that no copper may enter, as copper without a net.
-fn keepouts(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
-    const KEEP_OUT: i32 = 56;
+const KEEP_OUT: i32 = 56;
+
+fn area_of(fill: &Fill) -> Outline {
+    let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let ([ax, ay], [bx, by]) = (at(fill.corner1), at(fill.corner2));
+    let middle = [(ax + bx) / 2.0, (ay + by) / 2.0];
+    let size = [(bx - ax).abs(), (by - ay).abs()];
+    Outline::rounded(middle, size, fill.rotation, 0.0)
+}
+
+/// What a keepout can keep out, as bits.
+mod keeps_out {
+    pub const VIAS: u8 = 1;
+    pub const TRACKS: u8 = 2;
+    /// Poured copper, regions and fills.
+    pub const COPPER: u8 = 4;
+    pub const EVERYTHING: u8 = 31;
+}
+
+/// Areas that something may not enter, as copper without a net. `what` has bits of `keeps_out`.
+fn keepouts(parts: &Parts, items: &[Item], objects: &[Object], what: u8) -> Vec<Copper> {
+    // Older records don't say, and keep out everything.
+    let of_record = |raw: &Option<Vec<u8>>, at: usize| {
+        let bits = raw.as_ref().and_then(|r| r.get(at).copied());
+        bits.unwrap_or(keeps_out::EVERYTHING)
+    };
     let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
     let on = |layer: i32, is_keepout: bool| match layer {
         KEEP_OUT => u32::MAX,
@@ -1389,12 +1556,13 @@ fn keepouts(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
     };
     let mut pieces = Vec::new();
     for (number, (item, object)) in items.iter().zip(objects).enumerate() {
-        let (layers, outline) = match *item {
+        let (layers, outline, bits) = match *item {
             Item::Track(i) => {
                 let track = &parts.tracks[i];
                 let ends = vec![at(track.start), at(track.end)];
                 let outline = Outline::line(ends, track.width.to_mils());
-                (on(track.layer, track.is_keepout), outline)
+                let bits = of_record(&track.raw_record, 45);
+                (on(track.layer, track.is_keepout), outline, bits)
             }
             Item::Arc(i) => {
                 let arc = &parts.arcs[i];
@@ -1402,13 +1570,23 @@ fn keepouts(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
                 let points = arc_points(center, radius, arc.start_angle, arc.end_angle);
                 let points = points.into_iter().map(|p| p.map(f64::from)).collect();
                 let outline = Outline::line(points, arc.width.to_mils());
-                (on(arc.layer, arc.is_keepout), outline)
+                let bits = of_record(&arc.raw_record, 56);
+                (on(arc.layer, arc.is_keepout), outline, bits)
             }
             Item::Region(i) => {
                 let region = &parts.regions[i];
                 let points = region.outline.iter().map(|p| at(*p)).collect();
                 let layers = on(region.layer, region.is_keepout);
-                (layers, Outline::area(points, Vec::new()))
+                let bits = region.additional_parameters.as_ref();
+                let bits = bits.and_then(|p| p.get("KEEPOUTRESTRICTIONS"));
+                let bits = bits.and_then(|b| b.trim().parse().ok());
+                let bits = bits.unwrap_or(keeps_out::EVERYTHING);
+                (layers, Outline::area(points, Vec::new()), bits)
+            }
+            Item::Fill(i) => {
+                let fill = &parts.fills[i];
+                let bits = of_record(&fill.raw_record, 46);
+                (on(fill.layer, fill.is_keepout), area_of(fill), bits)
             }
             // Holes that are larger than their pads.
             Item::Pad(i) => {
@@ -1425,11 +1603,12 @@ fn keepouts(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
                 let angle = pad.rotation + pad.hole_rotation;
                 let size = [long.max(hole), hole];
                 let outline = Outline::rounded(at(pad.location), size, angle, hole / 2.0);
-                (u32::MAX, outline)
+                (u32::MAX, outline, keeps_out::EVERYTHING)
             }
             _ => continue,
         };
-        if layers != 0 && object.record.is_some() && !outline.points.is_empty() {
+        if layers != 0 && bits & what != 0 && object.record.is_some() && !outline.points.is_empty()
+        {
             pieces.push(Copper::new(
                 number as u32,
                 None,
@@ -1597,6 +1776,7 @@ fn region_kind(region: &Region) -> &'static str {
         _ if region.is_board_cutout => "Board Cutout",
         RegionKind::PolygonCutout => "Polygon Pour Cutout",
         RegionKind::Cavity => "Cavity",
+        _ if region.is_teardrop => "Teardrop",
         _ => "Region",
     }
 }
@@ -1647,6 +1827,7 @@ struct Board {
     /// Everything a new track has to keep away from, once it was needed.
     layout: OnceLock<push::Layout>,
     design: Design,
+    rooms: Vec<Room>,
     stack: length::Stack,
     own_nets: usize,
     own_polygons: usize,
@@ -1664,7 +1845,7 @@ struct Board {
 impl PageContent for Board {
     fn is_group(&self, object: u32) -> bool {
         match self.items.get(object as usize) {
-            Some(Item::Component(_) | Item::Polygon(_)) => true,
+            Some(Item::Component(_) | Item::Polygon(_) | Item::Room(_)) => true,
             Some(item) => self.parts.polygon_of(item).is_some(),
             None => false,
         }
@@ -1695,6 +1876,7 @@ impl PageContent for Board {
             Some(&Item::Region(i)) => parts.regions[i].is_locked,
             Some(&Item::Body(i)) => parts.bodies[i].is_locked,
             Some(&Item::Polygon(i)) => polygon(i),
+            Some(&Item::Room(rule)) => self.room(rule).is_some_and(|r| r.is_on("LOCKED")),
             None => false,
         }
     }
@@ -1854,7 +2036,8 @@ impl PageContent for Board {
     fn pour(&self, page: &Page, wanted: &[pour::Settings]) -> Vec<pour::Fill> {
         let check = drc::Check::new(self, page);
         let mut copper = copper_of(&self.parts, &self.items, &page.objects);
-        copper.extend(keepouts(&self.parts, &self.items, &page.objects));
+        let own = keepouts(&self.parts, &self.items, &page.objects, keeps_out::COPPER);
+        copper.extend(own);
         let obstacles = copper.into_iter().filter_map(|copper| {
             let item = &self.items[copper.object as usize];
             let polygon = self.parts.polygon_of(item);
@@ -1929,13 +2112,44 @@ impl PageContent for Board {
             Item::Region(i) => parts.regions[i].layer == layer,
             Item::Polygon(i) => parts.polygons[i].layer == layer,
             Item::Via(i) => [parts.vias[i].start_layer, parts.vias[i].end_layer].contains(&layer),
-            Item::Component(_) | Item::Body(_) => false,
+            Item::Component(_) | Item::Body(_) | Item::Room(_) => false,
         };
         self.items.iter().any(is_on)
     }
 
     fn checks(&self) -> Option<crate::Checks> {
         self.design.checks.clone()
+    }
+
+    fn components_of_room(&self, page: &Page, object: u32) -> Vec<u32> {
+        let Some(&Item::Room(rule)) = self.items.get(object as usize) else {
+            return Vec::new();
+        };
+        let scope = self
+            .room(rule)
+            .and_then(|r| r.fields.get("SCOPE1EXPRESSION"));
+        let found = drc::Check::new(self, page).matching(&scope.unwrap_or_default());
+        let is_free =
+            |o: &u32| page.objects[*o as usize].kind == "Component" && !self.is_locked(*o);
+        let mut found = found.unwrap_or_default();
+        found.retain(is_free);
+        found
+    }
+
+    fn teardrops(&self, page: &Page, options: &TeardropOptions) -> Teardrops {
+        teardrops::find(&drc::Check::new(self, page), options)
+    }
+
+    fn is_teardrop(&self, object: u32) -> bool {
+        teardrops::is_teardrop(self, object)
+    }
+
+    fn stale_teardrops(&self, page: &Page, before: &Page) -> Vec<u32> {
+        teardrops::stale(self, page, before)
+    }
+
+    fn edges(&self) -> &[Vec<[f64; 2]>] {
+        &self.edges
     }
 
     fn copper(&self, page: &Page) -> Vec<Copper> {
@@ -2013,7 +2227,9 @@ impl PageContent for Board {
                         .angle("End Angle", arc.end_angle)
                         .key("EndAngle")
                         .flag("Locked", arc.is_locked)
-                        .key("Locked"),
+                        .key("Locked")
+                        .flag("Keepout", arc.is_keepout)
+                        .key("Keepout"),
                 ]
             }
             Item::Pad(i) => self.pad_sections(general, net, &parts.pads[i]),
@@ -2077,7 +2293,11 @@ impl PageContent for Board {
                         .point("Corner 2", fill.corner2)
                         .key("Corner2")
                         .angle("Rotation", fill.rotation)
-                        .key("Rotation"),
+                        .key("Rotation")
+                        .flag("Locked", fill.is_locked)
+                        .key("Locked")
+                        .flag("Keepout", fill.is_keepout)
+                        .key("Keepout"),
                 ]
             }
             Item::Region(i) => {
@@ -2094,10 +2314,15 @@ impl PageContent for Board {
                         .with(|s| self.layer(s, region.layer))
                         .some_text("Name", region.name.as_deref())
                         .text("Vertices", corners)
-                        .text("Holes", region.holes.len().to_string()),
+                        .text("Holes", region.holes.len().to_string())
+                        .flag("Locked", region.is_locked)
+                        .key("Locked")
+                        .flag("Keepout", region.is_keepout)
+                        .key("Keepout"),
                 ]
             }
             Item::Polygon(i) => self.polygon_sections(&net, &parts.polygons[i]),
+            Item::Room(rule) => self.room_sections(page, object, rule),
             Item::Body(i) => {
                 let body = &parts.bodies[i];
                 vec![
@@ -2148,7 +2373,9 @@ impl Board {
                 _ => push::Role::Fixed,
             };
             let mut roles: Vec<_> = pieces.iter().map(role).collect();
-            pieces.extend(keepouts(&self.parts, &self.items, &page.objects));
+            // Routes keep out if either their tracks or their vias have to.
+            let what = keeps_out::TRACKS | keeps_out::VIAS;
+            pieces.extend(keepouts(&self.parts, &self.items, &page.objects, what));
             for edge in &self.edges {
                 let sides = edge.iter().zip(edge.iter().cycle().skip(1));
                 pieces.extend(sides.map(|(a, b)| {
@@ -2159,6 +2386,43 @@ impl Board {
             roles.resize(pieces.len(), push::Role::Fixed);
             push::Layout::new(pieces, roles)
         })
+    }
+
+    fn room(&self, rule: usize) -> Option<&Room> {
+        self.rooms.iter().find(|r| r.rule == rule)
+    }
+
+    fn room_sections(&self, page: &Page, object: u32, rule: usize) -> Vec<Section> {
+        let Some(room) = self.room(rule) else {
+            return Vec::new();
+        };
+        let get = |key: &str| room.fields.get(key).unwrap_or_default();
+        let is_outside = get("CONFINEMENTSTYLE").trim() == "ConfineOut";
+        let count = self.components_of_room(page, object).len();
+        vec![
+            Section::new("Room")
+                .text("Name", &room.name)
+                .key("RoomName")
+                .text("Object Match", get("SCOPE1EXPRESSION"))
+                .key("Scope")
+                .choice(
+                    "Layer",
+                    "Layer",
+                    room.layer,
+                    &[(1, "Top Layer"), (32, "Bottom Layer")],
+                )
+                .choice(
+                    "Keep Objects",
+                    "Confinement",
+                    i32::from(is_outside),
+                    &[(0, "Inside"), (1, "Outside")],
+                )
+                .flag("Room Locked", room.is_on("LOCKED"))
+                .key("Locked")
+                .flag("Components Locked", room.is_on("LOCKCOMPONENTS"))
+                .key("ComponentsLocked")
+                .text("Components", count.to_string()),
+        ]
     }
 
     fn polygon_sections(&self, net: &Nets, polygon: &Polygon) -> Vec<Section> {

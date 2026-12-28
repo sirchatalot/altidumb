@@ -421,7 +421,7 @@ impl Board<'_> {
 
 /// Sets a field that is there. The record of a board has lines, whose ends are part of the last
 /// field in each.
-fn put(fields: &mut Params, key: &str, value: &str) {
+pub(super) fn put(fields: &mut Params, key: &str, value: &str) {
     let Some(old) = fields.get(key) else { return };
     let plain = old.trim_end_matches('\r');
     if plain != value {

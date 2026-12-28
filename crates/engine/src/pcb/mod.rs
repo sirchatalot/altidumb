@@ -13,6 +13,7 @@ mod pair;
 mod place;
 mod planes;
 mod polygon;
+mod room;
 mod rule;
 mod shape;
 mod source;
@@ -36,6 +37,8 @@ pub(crate) use contour::Contour;
 pub use pair::Pair;
 pub(crate) use planes::EDGE;
 pub use polygon::PolygonEntry;
+pub(crate) use room::KIND as ROOM_RULE;
+pub use room::ObjectClass;
 pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
 pub use stack::{LayerKind, StackLayer, old_number, read_all};
@@ -45,6 +48,8 @@ pub use sync::{Change, Target, Wanted, wanted};
 pub(crate) const COMPONENT: u8 = 100;
 pub(crate) const POLYGON: u8 = 101;
 const NET_KIND: u8 = 102;
+/// A room, by the position of its rule.
+pub(crate) const ROOM: u8 = 103;
 
 /// Where an object says what it belongs to.
 const NET: usize = 3;
@@ -103,6 +108,10 @@ fn twin(kind: u8) -> Option<&'static str> {
 }
 
 /// The kind that lists of ids and violations call by a name.
+fn teardrop_key(kind: &str, what: &str) -> String {
+    format!("TEARDROPPARAM_PERCENTFOR{kind}_{what}")
+}
+
 pub(crate) fn kind_named(name: &str) -> Option<u8> {
     Some(match name.to_ascii_uppercase().as_str() {
         "ARC" => kind::ARC,
@@ -330,7 +339,7 @@ impl<'a> Board<'a> {
     pub fn grouped(&mut self, ids: &[Id]) -> Outcomes<Vec<Id>> {
         let mut found = BTreeSet::new();
         for &id in ids {
-            if matches!(id.0, COMPONENT | POLYGON) {
+            if matches!(id.0, COMPONENT | POLYGON | ROOM) {
                 found.insert(id);
                 continue;
             }
@@ -354,7 +363,7 @@ impl<'a> Board<'a> {
             .collect();
         let mut kept = Vec::new();
         for id in found {
-            let drawn = !matches!(id.0, COMPONENT | POLYGON);
+            let drawn = !matches!(id.0, COMPONENT | POLYGON | ROOM);
             let owner = if drawn {
                 self.thing(id)?.component()
             } else {
@@ -381,6 +390,7 @@ impl<'a> Board<'a> {
             match id {
                 Id(COMPONENT, at) => all.extend(self.members(IN_COMPONENT, at)?),
                 Id(POLYGON, at) => all.extend(self.members(IN_POLYGON, at)?),
+                Id(ROOM, _) => {}
                 _ => all.push(id),
             }
         }
@@ -406,6 +416,62 @@ impl<'a> Board<'a> {
         change(&mut fields);
         self.list(storage)?.items[at].set_params(&fields);
         Ok(())
+    }
+
+    /// The sizes of teardrops that newer files keep, and Altium's defaults for others.
+    pub fn teardrop_options(&mut self) -> Outcomes<crate::TeardropOptions> {
+        let fields = self.fields("Board6", 0)?;
+        let mut options = crate::TeardropOptions::default();
+        let read = |kind: &str, what: &str, into: &mut f64| {
+            let value = fields.get(&teardrop_key(kind, what));
+            let value = value.and_then(|v| v.trim().parse::<f64>().ok());
+            *into = value.filter(|v| *v > 0.0).unwrap_or(*into);
+        };
+        let kinds = [
+            ("VIAS", &mut options.vias),
+            ("PADS", &mut options.pads),
+            ("TJUNCTIONS", &mut options.junctions),
+        ];
+        for (kind, size) in kinds {
+            if let Some(size) = size {
+                read(kind, "LENGTH", &mut size.length);
+                read(kind, "WIDTH", &mut size.width);
+            }
+        }
+        if let Some(length) = &mut options.tracks {
+            read("TRACKS", "LENGTH", length);
+        }
+        Ok(options)
+    }
+
+    /// Keeps the sizes in files that have them already.
+    pub fn keep_teardrop_options(&mut self, options: &crate::TeardropOptions) -> Outcomes<()> {
+        let sizes = [
+            ("VIAS", options.vias),
+            ("PADS", options.pads),
+            ("TJUNCTIONS", options.junctions),
+        ];
+        let sizes = sizes
+            .into_iter()
+            .filter_map(|(kind, size)| Some((kind, size?)));
+        let mut wanted: Vec<_> = sizes
+            .flat_map(|(k, s)| [(k, "LENGTH", s.length), (k, "WIDTH", s.width)])
+            .collect();
+        wanted.extend(options.tracks.map(|length| ("TRACKS", "LENGTH", length)));
+        let old = self.fields("Board6", 0)?;
+        wanted.retain(|(kind, what, value)| {
+            let key = teardrop_key(kind, what);
+            let old = old.get(&key).and_then(|v| v.trim().parse::<f64>().ok());
+            old.is_some_and(|old| (old - value).abs() > 1e-6)
+        });
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        self.change_fields("Board6", 0, |fields| {
+            for (kind, what, value) in wanted {
+                stack::put(fields, &teardrop_key(kind, what), &format!("{value:.6}"));
+            }
+        })
     }
 
     pub fn net_named(&mut self, name: &str) -> Outcomes<Option<usize>> {
@@ -505,6 +571,7 @@ impl<'a> Board<'a> {
         match (id, key, value) {
             (Id(COMPONENT, at), _, _) => return self.set_component_field(at, key, value),
             (Id(POLYGON, at), _, _) => self.set_polygon_field(at, key, value)?,
+            (Id(ROOM, at), _, _) => return self.set_room_field(at, key, value),
             (_, "Net", FieldValue::Choice(net)) => {
                 let net = usize::try_from(*net).ok();
                 let count = self.list(NETS)?.items.len();
@@ -529,9 +596,11 @@ impl<'a> Board<'a> {
             _ => {
                 let mut thing = self.thing(id)?;
                 thing.shape.set_field(key, value)?;
-                if let (Some(twin), "Layer" | "Kind" | "STANDOFFHEIGHT" | "OVERALLHEIGHT") =
-                    (&mut thing.twin, key)
-                {
+                let is_shared = matches!(
+                    key,
+                    "Layer" | "Kind" | "Locked" | "Keepout" | "STANDOFFHEIGHT" | "OVERALLHEIGHT"
+                );
+                if let Some(twin) = thing.twin.as_mut().filter(|_| is_shared) {
                     twin.set_field(key, value)?;
                 }
                 self.put_thing(id, thing)?;
@@ -569,6 +638,7 @@ impl<'a> Board<'a> {
         let storage = match id.0 {
             COMPONENT => COMPONENTS,
             POLYGON => POLYGONS,
+            ROOM => rule::RULES,
             _ => return Ok(self.thing_without_text(id)?.shape.unit()),
         };
         let fields = self.fields(storage, id.1)?;
@@ -618,6 +688,12 @@ impl<'a> Board<'a> {
                     }
                 })?,
                 Id(POLYGON, at) => self.change_fields(POLYGONS, at, |fields| {
+                    motions.iter().for_each(|m| place::move_polygon(fields, *m));
+                    if side {
+                        place::flip_polygon(fields);
+                    }
+                })?,
+                Id(ROOM, at) => self.change_fields(rule::RULES, at, |fields| {
                     motions.iter().for_each(|m| place::move_polygon(fields, *m));
                     if side {
                         place::flip_polygon(fields);
@@ -729,6 +805,10 @@ impl<'a> Board<'a> {
     /// Removes objects, and components and polygons with all that belongs to them.
     pub fn remove(&mut self, ids: &[Id]) -> Outcomes<()> {
         let all = self.spread(ids)?;
+        let rooms: BTreeSet<_> = ids.iter().filter(|i| i.0 == ROOM).map(|i| i.1).collect();
+        if !rooms.is_empty() {
+            self.remove_rules(&rooms, &BTreeSet::new())?;
+        }
         for (group, storage, link_at) in [
             (COMPONENT, COMPONENTS, IN_COMPONENT),
             (POLYGON, POLYGONS, IN_POLYGON),

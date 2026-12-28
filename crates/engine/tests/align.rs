@@ -59,7 +59,7 @@ fn some(all: &[u32], count: usize) -> Vec<u32> {
 }
 
 fn is_original(editor: &Editor, path: &Path) -> bool {
-    let original = common::streams(std::fs::read(path).unwrap());
+    let original = common::streams(common::open(path).0);
     common::streams(editor.to_bytes().unwrap()) == original
 }
 

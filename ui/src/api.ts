@@ -200,6 +200,13 @@ export type Edit =
   | { type: "drag"; dragged: { object: number; from: Point; to: Point; conflicts: Conflicts } }
   /** Fills the polygons of some objects again, or all of them. */
   | { type: "repour"; objects: number[] | null }
+  | { type: "teardrops"; options: TeardropOptions }
+  | { type: "classes"; classes: ObjectClass[] }
+  /** New texts for parts on a sheet. */
+  | { type: "updateParts"; parts: PartUpdate[] }
+  /** A room with an outline, and a class for its components if there are any. */
+  | { type: "room"; points: Point[]; objects: number[] }
+  | { type: "smartPaste"; how: SmartPaste; motions: Motion[] }
   /** Makes a board's design rules what they are here. */
   | { type: "rules"; rules: DesignRule[] }
   | { type: "checks"; checks: RuleSets }
@@ -340,6 +347,111 @@ export interface DesignRule {
 /** What files say instead of a plane's net if its parts have different ones. */
 export const MULTIPLE_NETS = "(Multiple Nets)";
 
+/** New texts for a part on a sheet: see crates/engine/src/back.rs. */
+export interface PartUpdate {
+  record: number;
+  designator: string | null;
+  comment: string | null;
+  footprint: string | null;
+}
+
+/** A difference that the schematic can take over from the board. */
+export interface BackChange {
+  kind: "designator" | "comment" | "footprint";
+  designator: string;
+  from: string;
+  to: string;
+  /** What to change on which sheets. */
+  parts: [string, PartUpdate][];
+  problem: string | null;
+}
+
+/** A class of objects: see crates/engine/src/pcb/room.rs. */
+export interface ObjectClass {
+  /** Its place in the file, or null for a new one. */
+  position: number | null;
+  kind: number;
+  name: string;
+  members: string[];
+  isSystem: boolean;
+}
+
+/** What was copied from a sheet. */
+export interface Copied {
+  kind: string;
+  name: string;
+  is_signal: boolean;
+}
+
+/** Copies in rows and columns. */
+export interface PasteArray {
+  columns: number;
+  rows: number;
+  spacing: Point;
+  increment: "none" | "horizontalFirst" | "verticalFirst";
+  step: number;
+  removeZeros: boolean;
+}
+
+/** The Smart Paste dialog: see crates/engine/src/sheet/smart.rs. */
+export interface SmartPaste {
+  kinds: string[];
+  lines: string[];
+  pasteAs: "themselves" | "netLabels" | "ports" | "portsAndLabels" | "textStrings" | "textFrame";
+  sort: "location" | "alphaNumeric";
+  names: "keep" | "expandBuses" | "groupLowerFirst" | "groupHigherFirst";
+  portWidth: "default" | "widest" | "fit";
+  wireLength: number;
+  array: PasteArray | null;
+}
+
+/** Files that were written. */
+export interface Made {
+  folder: string;
+  files: string[];
+  warnings: string[];
+}
+
+export type PdfColors = "color" | "greyscale" | "monochrome";
+
+/** The Smart PDF dialog: see crates/engine/src/print.rs. */
+export interface PdfOptions {
+  sheetColors: PdfColors;
+  boardColors: PdfColors;
+  composite: boolean;
+  eachLayer: boolean;
+  bookmarks: boolean;
+}
+
+/** Length and width in percent. */
+export interface TeardropSize {
+  length: number;
+  width: number;
+}
+
+/** What to do about teardrops: see `TeardropOptions` in crates/engine/src/board/teardrops.rs. */
+export interface TeardropOptions {
+  remove: boolean;
+  /** Only for these, or null for all. */
+  objects: number[] | null;
+  curved: boolean;
+  force: boolean;
+  adjust: boolean;
+  /** Kinds that are null get no teardrops. */
+  vias: TeardropSize | null;
+  pads: TeardropSize | null;
+  tracks: number | null;
+  junctions: TeardropSize | null;
+}
+
+/** A place where there can't be a teardrop. */
+export interface NoTeardrop {
+  object: number;
+  name: string;
+  at: Point;
+  reason: string;
+}
+
 export interface RuleField {
   key: string;
   label: string;
@@ -381,7 +493,8 @@ export interface RouteRequest {
   slantedFirst: boolean;
   via: ViaSize | null;
   /** The corners this route has already, except for its start. Tracks it makes needless go. */
-  replaces: Point[];
+  /** The corners of the route before, or null to leave the old tracks. */
+  replaces: Point[] | null;
 }
 
 /** A differential pair: two nets that belong together. */
@@ -410,7 +523,7 @@ export interface PairRequest {
   /** Where the last pieces ended. */
   goesOn: PairEnd | null;
   /** The corners both have already, except for their starts. */
-  replaces: [Point[], Point[]];
+  replaces: [Point[], Point[]] | null;
 }
 
 /** How long the tracks of a net are, in mils, and what the rules ask for. */
@@ -480,7 +593,15 @@ export interface Condition {
 }
 
 /** What the Select menu can find, besides what is in an area. */
-export type Group = { type: "outside"; area: Rect } | { type: "free" } | { type: "locked" };
+export type Group =
+  | { type: "outside"; area: Rect }
+  | { type: "free" }
+  | { type: "locked" }
+  | { type: "board" }
+  | { type: "connected"; objects: number[]; reach: Reach };
+
+/** How far to follow a connection: see `Reach` in crates/engine/src/copper.rs. */
+export type Reach = "copper" | "physical" | "physicalOnLayer" | "component" | "componentNets";
 
 /** A document after a change, and where to look. */
 export interface Changed {
@@ -525,7 +646,7 @@ export const api = {
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
   validate: (path: string) => invoke<Violation[]>("validate", { path }),
   makeOutput: (path: string, project: string | null, kind: OutputKind) =>
-    invoke<{ folder: string; files: string[]; warnings: string[] }>("make_output", { path, project, kind }),
+    invoke<Made>("make_output", { path, project, kind }),
   rules: (path: string) => invoke<[DesignRule[], RuleKind[]]>("rules", { path }),
   /** Which of some objects are locked. */
   locked: (place: Place, objects: number[]) => invoke<number[]>("locked", { place, objects }),
@@ -591,6 +712,21 @@ export const api = {
     invoke<number[]>("select_area", { place, area, touching, shown }),
   selectGroup: (place: Place, group: Group, shown: number[]) =>
     invoke<number[]>("select_group", { place, group, shown }),
+  /** What Smart Paste can choose from. */
+  copied: () => invoke<Copied[]>("copied"),
+  exportPdf: (paths: string[], project: string | null, options: PdfOptions) =>
+    invoke<Made>("export_pdf", { paths, project, options }),
+  compareSchematic: (path: string, board: string) =>
+    invoke<BackChange[]>("compare_schematic", { path, board }),
+  classes: (path: string) => invoke<ObjectClass[]>("classes", { path }),
+  teardropOptions: (path: string) => invoke<TeardropOptions>("teardrop_options", { path }),
+  planTeardrops: (place: Place, options: TeardropOptions) =>
+    invoke<[number, NoTeardrop[]]>("plan_teardrops", { place, options }),
+  selectAmong: (place: Place, objects: number[], area: Rect, touching: boolean, shown: number[]) =>
+    invoke<number[]>("select_among", { place, objects, area, touching, shown }),
+  /** Objects of some kinds, with their names. */
+  named: (place: Place, kinds: string[]) =>
+    invoke<[number, string][]>("named", { place, kinds }),
   describe: (place: Place, objects: number[]) =>
     invoke<Description>("describe", { place, objects }),
   netObjects: (place: Place, net: string) => invoke<number[]>("net_objects", { place, net }),

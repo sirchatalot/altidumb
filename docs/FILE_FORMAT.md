@@ -94,6 +94,33 @@ copies the ending of an existing one (`Shape::match_version`), so that it fits t
 - Every component has a designator and a comment text (flags at bytes 41 and 40 of the record). The
   comment comes first in older files, and second in newer ones.
 
+### Keepouts
+
+Tracks, arcs, fills and regions with the flag `0x200` keep something out: of their layer, or of all if
+they are on the Keep-Out Layer (56). They aren't copper. Newer records say what in the four bytes after
+the layer's newer id (45 in tracks, 56 in arcs, 46 in fills), and regions in `KEEPOUTRESTRICTIONS`: 1 vias,
+2 tracks, 4 copper, 8 pads on one side, 16 pads through the board. 31 is everything,
+and 0 nothing: Altium pours over the one such fill, in `DD2090_4CAM_FFC.PcbDoc`. Only 4, 24 and 31 are
+in the samples, so which of the other bits is which is from the order in Altium's dialog.
+
+### Rooms and classes
+
+A room is a rule in `Rules6` of the kind `RoomDefinition` (22 in front, 45 in the list of guids), with an
+outline like that of a polygon. Its components are those in its first scope, usually a class with the
+same name. `CONFINEMENTSTYLE` is `ConfineIn` or `ConfineOut`.
+
+`Classes6` has classes of nets, components and so on, with members `M0`, `M1` by name. `SUPERCLASS=TRUE` is
+for those that Altium keeps itself, such as all nets. Rules name classes in their scopes, so these have
+to change along with a class's name.
+
+### Teardrops
+
+A teardrop is a region of the track's net with the flag `0x10`. `USB2CAN.PcbDoc` has 201, and
+`board/teardrops.rs` says what they show about their shape. Nothing links it to its pad, so when something changes, `board/teardrops.rs` looks at what each one
+touches. Newer files keep the sizes in `Board6`, in percent: `TEARDROPPARAM_PERCENTFORVIAS_LENGTH`, and
+so on for `PADS`, `TRACKS` and `TJUNCTIONS`. `TEARDROPPARAM_FLAGSEX` is the other settings, and which bit
+is which isn't known, so it stays as it is.
+
 ### Layers that belong together
 
 A component that goes to the other side takes its mechanical layers along if they are a pair. The pairs

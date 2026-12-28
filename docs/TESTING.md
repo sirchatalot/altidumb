@@ -30,6 +30,8 @@ itself wrote into the samples:
 | Are nets right? | Compile the sheets, compare with the nets in the board Altium made from them | `nets.rs`, `sync.rs` |
 | Is the rule check right? | Compare with the violations Altium stored | `drc.rs` |
 | Are pours right? | Pour again, compare the area with Altium's copper | `pour.rs` |
+| Are teardrops right? | Compare with the 201 that Altium made on one sample. On other boards, check that no rule is broken and nothing else changes | `teardrops.rs` |
+| Is a PDF right? | Read it with a small reader that shares no code with the writer, draw its commands, and compare with the picture on the screen | `print.rs` |
 | Are planes right? | Plot those of real boards and compare the area with Altium's plots; compare the records that belong to them. Put new ones into other boards, and compare each point with what the rules say | `planes.rs` |
 | Can a board be made from our files? | Draw our Gerbers and Altium's with a reader that shares no code with ours, and compare the pictures. Compare holes and positions as numbers | `fabrication.rs` |
 | Are routes legal? | Check against every piece of copper without the router's index, then with the rule check | `route.rs` |

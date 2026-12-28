@@ -1,16 +1,23 @@
 # Altidumb
 
-**An open source schematic and PCB editor for Altium Designer files.** It opens your `.PrjPcb`,
-`.SchDoc`, `.PcbDoc`, `.SchLib`, `.PcbLib` and `.IntLib` files, edits them in place, and saves them in
-the same format. The menus, hotkeys and panels are the ones Altium users know, so `P, T` routes and
-`T, G, A` repours.
+**Altium for the modern age.** A clean-slate reproduction of the schematic and PCB editor, open source
+and made for more than one platform.
+
+When your $6k/year subscription software can be replaced by a $20 AI plan in a weekend, you had better
+reassess where your value lies.
+
+Altidumb opens your `.PrjPcb`, `.SchDoc`, `.PcbDoc`, `.SchLib`, `.PcbLib` and `.IntLib` files, edits them
+in place, and saves them in the same format. The menus, hotkeys and panels are the ones Altium users
+know, so `P, T` routes and `T, G, A` repours. It is written from public documentation, without any of
+Altium's code or artwork.
 
 ![The ODrive v3 board open in Altidumb](docs/images/board.jpg)
 
 *The [ODrive v3](https://github.com/odriverobotics/ODriveHardware) board, by ODrive Robotics, MIT
 licensed.*
 
-Built with Rust and Tauri, for macOS first. Linux and Windows should follow.
+Built with Rust and Tauri to run on macOS, Windows and Linux. So far, only macOS is built and tested.
+[Help with the others](docs/ROADMAP.md#good-first-tasks) is welcome.
 
 > [!WARNING]
 > **Altidumb is young. Keep backups.** It is developed without Altium's software, so nobody has
@@ -23,14 +30,14 @@ Built with Rust and Tauri, for macOS first. Linux and Windows should follow.
 |---|---|
 | **Viewing** | Projects, sheets, boards and libraries. Net highlighting, cross-probing, measuring, layers |
 | **Libraries** | Symbols and footprints: draw, edit, create, copy between libraries |
-| **Schematics** | Parts, wires, buses, labels, ports, sheet symbols. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, validation, annotation, bill of materials |
-| **Boards** | Placing, moving and flipping. Updating from the schematic with an Engineering Change Order. Interactive routing that walks around or pushes and replaces old routes, also of differential pairs, length tuning, dragging tracks, vias and components with their tracks, polygon pours, solid or hatched, internal planes that can be split, the layer stack, and design rules that are checked while editing |
-| **Output** | Gerber X2, drill, and pick and place files. [Compared with Altium's](docs/TESTING.md#what-the-tests-are-based-on) for the same boards, they match |
+| **Schematics** | Parts, wires, buses, labels, ports, sheet symbols. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, validation, annotation, bill of materials. Smart Paste |
+| **Boards** | Placing, moving and flipping. Updating from the schematic, and the schematic from the board, with an Engineering Change Order. Rooms and object classes. Interactive routing that walks around or pushes and replaces old routes, also of differential pairs, length tuning, dragging tracks, vias and components with their tracks, polygon pours, solid or hatched, keepouts, teardrops, internal planes that can be split, the layer stack, and design rules that are checked while editing |
+| **Output** | Gerber X2, drill, and pick and place files. PDFs that can be searched. [Compared with Altium's](docs/TESTING.md#what-the-tests-are-based-on) for the same boards, they match |
 
 ## What doesn't, yet
 
 - Pushing tracks aside with a differential pair, and tuning the length of both its tracks at once.
-- Placing harnesses and directives, PDF, variants, a 3D view.
+- Placing harnesses and directives, variants, a 3D view.
 
 The [roadmap](docs/ROADMAP.md) has the full list, sorted into tasks you can take.
 
@@ -79,5 +86,5 @@ for decoding files, and blank templates from [AltiumSharp](https://github.com/is
 under the [MIT license](crates/engine/templates/LICENSE.txt).
 
 Altidumb is an independent project. It is not affiliated with or endorsed by Altium. Altium and Altium
-Designer are trademarks of their owner, and are named here only to say which files Altidumb works
-with.
+Designer are trademarks of their owner, and are named here to say which files Altidumb works with, and
+what it is an alternative to.

@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use common::streams;
 use engine::{
-    Change, Clipboard, Document, Edit, Editor, FootprintLibraries, Project, Wanted, compile, wanted,
+    BackChange, Change, Clipboard, Document, Edit, Editor, FootprintLibraries, PartUpdate, Project,
+    Wanted, back_changes, compile, wanted,
 };
 
 fn corpus() -> PathBuf {
@@ -150,4 +151,152 @@ fn an_empty_board_is_filled_from_the_schematic() {
         assert!(missing.len() * 2 < wanted.len());
         board.to_bytes().unwrap();
     }
+}
+
+/// The sheets of a project, open for changes.
+type Sheets = BTreeMap<PathBuf, Editor>;
+
+fn open_sheets(project: &Project) -> Sheets {
+    let schematics = project.documents.iter();
+    let schematics = schematics.filter(|d| d.exists && d.kind == Some(engine::Kind::Schematic));
+    let open = |path: &PathBuf| {
+        let bytes = std::fs::read(path).unwrap();
+        (path.clone(), Editor::open(path, bytes).unwrap().unwrap())
+    };
+    schematics.map(|d| open(&d.path)).collect()
+}
+
+fn compiled(project: &Project, sheets: &Sheets) -> engine::Netlist {
+    compile(project, |path| {
+        let pages = sheets.get(path)?.pages();
+        let kind = engine::Kind::Schematic;
+        Some(Arc::new(Document::from_pages(path, kind, pages)))
+    })
+}
+
+/// Makes changes on the sheets, each of those in one step, and gives those that can't be made.
+fn take_over(sheets: &mut Sheets, changes: Vec<BackChange>) -> Vec<BackChange> {
+    let (left, possible): (Vec<_>, Vec<_>) = changes.into_iter().partition(|c| c.problem.is_some());
+    let mut parts: BTreeMap<PathBuf, Vec<PartUpdate>> = BTreeMap::new();
+    for (path, part) in possible.into_iter().flat_map(|c| c.parts) {
+        parts.entry(path).or_default().push(part);
+    }
+    for (path, parts) in parts {
+        let sheet = sheets.get_mut(&path).unwrap();
+        let edit = Edit::UpdateParts { parts };
+        sheet.apply(0, &edit, &Clipboard::default()).unwrap();
+    }
+    left
+}
+
+fn is_text(change: &&Change) -> bool {
+    matches!(
+        change,
+        Change::Designator { .. } | Change::Comment { .. } | Change::Footprint { .. }
+    )
+}
+
+/// What differs between a board and its sheets is gone once the sheets have taken it over, and so is
+/// what was changed on the sheets before.
+#[test]
+fn sheets_can_catch_up_with_their_board() {
+    let (mut taken, mut restored) = (0, 0);
+    for (project, name) in PROJECTS {
+        let project = Project::open(&corpus().join(project)).unwrap();
+        let mut sheets = open_sheets(&project);
+        let board = board(name);
+        // Those that only have their name in common with the board are lost when that changes.
+        let first = wanted(&project.options, &compiled(&project, &sheets));
+        let links = board.compare_with(&first).unwrap().into_iter();
+        let links: BTreeSet<String> = links
+            .filter_map(|c| match c {
+                Change::Link { target, .. } => Some(target.designator),
+                _ => None,
+            })
+            .collect();
+        let compare = |sheets: &Sheets| {
+            let netlist = compiled(&project, sheets);
+            let wanted = wanted(&project.options, &netlist);
+            let mut changes = board.compare_with(&wanted).unwrap();
+            changes.retain(|c| is_text(&c));
+            back_changes(&netlist, &changes)
+        };
+        let changes = compare(&sheets);
+        let count = changes.len();
+        let left = take_over(&mut sheets, changes);
+        taken += count - left.len();
+        let after = compare(&sheets);
+        assert!(
+            after.iter().all(|c| c.problem.is_some()),
+            "{name}: {after:?}"
+        );
+        assert_eq!(after.len(), left.len(), "{name}");
+
+        // Some parts of each sheet get other texts, which the board then takes back.
+        // Without case, because boards have some names of footprints in capitals.
+        let bytes = |sheets: &Sheets| -> Vec<Vec<u8>> {
+            let all = sheets.values().map(|s| streams(s.to_bytes().unwrap()));
+            all.flat_map(|s| s.into_values().map(|v| v.to_ascii_uppercase()))
+                .collect()
+        };
+        let before = bytes(&sheets);
+        let netlist = compiled(&project, &sheets);
+        let mut uses: BTreeMap<(usize, u32), usize> = BTreeMap::new();
+        for part in &netlist.parts {
+            let document = netlist.sheets[part.sheet].document;
+            *uses.entry((document, part.object)).or_default() += 1;
+        }
+        let wanted = wanted(&project.options, &netlist);
+        let mut changed = 0;
+        for (i, own) in wanted
+            .iter()
+            .filter(|w| !w.footprint.is_empty())
+            .enumerate()
+        {
+            let parts = netlist
+                .parts
+                .iter()
+                .filter(|p| p.designator == own.designator);
+            let parts: Vec<_> = parts.collect();
+            let place = |p: &engine::PartInstance| (netlist.sheets[p.sheet].document, p.object);
+            let is_loose = links.contains(&own.designator);
+            if i % 9 != 0
+                || is_loose
+                // Texts with other letters are in a record twice, which can change their order.
+                || !own.comment.is_ascii()
+                || own.comment.is_empty()
+                || parts.iter().any(|p| uses[&place(p)] > 1)
+            {
+                continue;
+            }
+            for part in parts {
+                let (document, object) = place(part);
+                let (path, file) = &netlist.documents[document];
+                let record = file.pages[0].objects[object as usize].record.unwrap();
+                let update = PartUpdate {
+                    record,
+                    designator: Some(format!("ZZ{i}")),
+                    comment: Some("Something else".to_owned()),
+                    footprint: Some("NOTHING".to_owned()),
+                };
+                let edit = Edit::UpdateParts {
+                    parts: vec![update],
+                };
+                let sheet = sheets.get_mut(path).unwrap();
+                sheet.apply(0, &edit, &Clipboard::default()).unwrap();
+            }
+            changed += 1;
+        }
+        let changes = compare(&sheets);
+        let possible = changes.iter().filter(|c| c.problem.is_none()).count();
+        assert_eq!(possible, 3 * changed, "{name}");
+        take_over(&mut sheets, changes);
+        assert!(
+            bytes(&sheets) == before,
+            "{name}: the sheets aren't as they were"
+        );
+        restored += changed;
+    }
+    println!("{taken} differences taken over, {restored} parts restored");
+    assert!(taken > 0 && restored > 20);
 }

@@ -11,7 +11,7 @@ use crate::footprint::mil;
 use crate::library::Outcomes;
 use crate::symbol::unique_id;
 
-const RULES: &str = "Rules6";
+pub(super) const RULES: &str = "Rules6";
 
 /// What a field of a rule holds.
 #[derive(Debug, Clone, Copy)]
@@ -533,11 +533,21 @@ impl Board<'_> {
         let kept: BTreeSet<_> = wanted.iter().filter_map(|r| r.position).collect();
         let gone: BTreeSet<_> = now.iter().filter_map(|r| r.position).collect();
         let gone: BTreeSet<_> = gone.difference(&kept).copied().collect();
-        super::retain(self.list(RULES)?, &gone);
+        self.remove_rules(&gone, &changed)
+    }
+
+    /// Removes rules, and lets what refers to the others follow. Marks of violations of those that
+    /// changed go as well.
+    pub(super) fn remove_rules(
+        &mut self,
+        gone: &BTreeSet<usize>,
+        changed: &BTreeSet<usize>,
+    ) -> Outcomes<()> {
+        super::retain(self.list(RULES)?, gone);
         if !gone.is_empty() {
-            self.follow_guids_as(&is_rule, &gone);
+            self.follow_guids_as(&is_rule, gone);
         }
-        self.follow_rules(&gone, &changed)
+        self.follow_rules(gone, changed)
     }
 
     fn change_rule(&mut self, at: usize, old: &DesignRule, new: &DesignRule) -> Outcomes<()> {
@@ -653,7 +663,13 @@ mod tests {
             for (at, record) in rules.iter().enumerate() {
                 let fields = record.params().unwrap();
                 let name = fields.get("RULEKIND").unwrap();
-                if name == "RoomDefinition" {
+                if name == super::super::room::KIND {
+                    let is_own = |g: &[u8; 24]| g[0] == 45 && usize::from(g[4]) == at;
+                    assert_eq!(record.head, [22, 0], "{file}: {name}");
+                    assert!(
+                        guids.is_empty() || guids.iter().any(is_own),
+                        "{file}: {name}"
+                    );
                     continue;
                 }
                 let kind = kind_of(&name).unwrap_or_else(|| panic!("{file} has {name}"));

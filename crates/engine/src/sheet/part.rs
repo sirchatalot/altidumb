@@ -234,6 +234,68 @@ fn part_record(params: &mut Params, library: &str, part: i32) {
     }
 }
 
+impl Sheet {
+    /// Gives a part what a board says about it.
+    pub fn update_part(&mut self, update: &crate::PartUpdate) -> Outcomes<()> {
+        const MODEL: i32 = 45;
+        let part = update.record as usize;
+        if self.items.get(part).map(Item::kind) != Some(kind::COMPONENT) {
+            return Err(Fault::Missing);
+        }
+        let own: Vec<usize> = self.group(part).collect();
+        let field = |sheet: &Self, record: usize, key: &str| {
+            sheet.items[record].params().and_then(|p| p.get(key))
+        };
+        if let Some(text) = &update.designator {
+            let of_kind = |r: &&usize| self.items[**r].kind() == kind::DESIGNATOR;
+            let record = *own.iter().find(of_kind).ok_or(Fault::Missing)?;
+            self.items[record].change(|p| fields::set(p, "Text", text));
+        }
+        if let Some(text) = &update.comment {
+            let named = |sheet: &Self, name: &str| {
+                own.iter().copied().find(|&r| {
+                    let is_parameter = sheet.items[r].kind() == kind::PARAMETER;
+                    let own = field(sheet, r, "Name");
+                    is_parameter && own.is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+            };
+            let mut record = named(self, "Comment").ok_or(Fault::Missing)?;
+            // A comment such as `=Value` shows another parameter, which is the one to change.
+            let shown = field(self, record, "Text").unwrap_or_default();
+            if let Some(name) = shown.strip_prefix('=') {
+                record = named(self, name.trim()).unwrap_or(record);
+            }
+            self.items[record].change(|p| fields::set(p, "Text", text));
+        }
+        if let Some(name) = &update.footprint {
+            let is_current = |r: &&usize| {
+                let is = |key: &str, value: &str| {
+                    let own = field(self, **r, key);
+                    own.is_some_and(|v| v.eq_ignore_ascii_case(value))
+                };
+                self.items[**r].kind() == MODEL && is("ModelType", "PCBLIB") && is("IsCurrent", "T")
+            };
+            let record = *own
+                .iter()
+                .find(is_current)
+                .ok_or_else(|| Fault::NoFootprint(name.clone()))?;
+            self.items[record].change(|p| {
+                let old = p.get("ModelName");
+                // The file it is in has the footprint's name as well.
+                let entities = (0..).map(|n| format!("ModelDatafileEntity{n}"));
+                let entities: Vec<_> = entities.take_while(|k| p.has(k)).collect();
+                for key in entities {
+                    if p.get(&key) == old {
+                        fields::set(p, &key, name);
+                    }
+                }
+                fields::set(p, "ModelName", name);
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Sheets name the file that a footprint is in, which libraries can leave out.
 fn model_record(params: &mut Params) {
     let footprint = params.get("ModelType");

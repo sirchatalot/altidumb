@@ -8,5 +8,6 @@ publish = false
 
 [dependencies]
 altium = { workspace = true, features = ["render"] }
+flate2 = { workspace = true }
 lyon_tessellation = { workspace = true }
 tiny-skia = { workspace = true }

@@ -1,7 +1,7 @@
 // Everything the menus and shortcuts can do, by name.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type Along, type Annotation, type Edit, type ItemKind, type Kind, type Point, type Rect } from "./api";
+import { api, type Along, type Annotation, type Edit, type ItemKind, type Kind, type Point, type Reach, type Rect } from "./api";
 import {
   active,
   attempt,
@@ -32,19 +32,25 @@ import {
 } from "./app";
 import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
 import { AlignDialog } from "./AlignDialog";
+import { BackChangeDialog } from "./BackChangeDialog";
 import { BillDialog } from "./BillDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
+import { candidates, ClassesDialog } from "./ClassesDialog";
 import { PartDialog } from "./PartDialog";
+import { PdfDialog } from "./PdfDialog";
 import { PolygonDialog } from "./PolygonDialog";
+import { PreferencesDialog } from "./PreferencesDialog";
 import { RuleCheckDialog } from "./RuleCheckDialog";
 import { RulesDialog } from "./RulesDialog";
 import { SimilarDialog } from "./SimilarDialog";
+import { SmartPasteDialog } from "./SmartPasteDialog";
 import { StackDialog } from "./StackDialog";
+import { TeardropsDialog } from "./TeardropsDialog";
 import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
 import { lastPlace, openAt } from "./menu";
-import { violationsHere } from "./violations";
+import { showViolation, violationsHere } from "./violations";
 
 export interface Command {
   /** Works only in this kind of editor. */
@@ -66,6 +72,8 @@ async function openFiles(extensions: string[], name: string) {
   for (const path of paths ?? []) await openPath(path);
 }
 
+const EVERYWHERE: Rect = [-1e9, -1e9, 1e9, 1e9];
+
 /** Asks for two opposite corners. Gives null if the user cancels. */
 async function chooseArea(space: Space): Promise<Rect | null> {
   const a = await space.choose("Choose First Corner");
@@ -81,7 +89,12 @@ async function zoomArea(space: Space) {
 
 async function selectInside(space: Space) {
   const area = await chooseArea(space);
-  if (area) await space.selectInside(area);
+  if (area) await space.selectIn(area, false);
+}
+
+async function selectTouching(space: Space) {
+  const area = await chooseArea(space);
+  if (area) await space.selectIn(area, true);
 }
 
 async function selectOutside(space: Space) {
@@ -169,15 +182,93 @@ function jumpToComponent(space: Space) {
   dialog.value = <JumpDialog title="Component Designator" items={items} choose={choose} />;
 }
 
+/** Lets the user choose among objects of some kinds by their names, and goes to it. */
+async function jumpToNamed(space: Space, title: string, kinds: string[]) {
+  const found = await api.named(space.place, kinds);
+  const choose = (name: string) =>
+    attempt(goTo(space.place, found.filter((f) => f[1] === name).map((f) => f[0])));
+  const items = [...new Set(found.map((f) => f[1]))];
+  dialog.value = <JumpDialog title={title} items={items} choose={choose} />;
+}
+
+/** Which error marker was shown last. */
+const lastMarkers = new WeakMap<Space, string>();
+
+/** Goes to an error marker, and to the next one each time. */
+async function jumpToMarker(space: Space) {
+  const marked = space.violations.value.filter((v) => v.objects.length > 0 || v.mark);
+  if (marked.length === 0) return tell("Jump to Error Marker", "There are no error markers.");
+  const last = marked.findIndex((v) => v.text === lastMarkers.get(space));
+  const next = marked[(last + 1) % marked.length];
+  lastMarkers.set(space, next.text);
+  await showViolation(space, next);
+}
+
 function jumpToOrigin(space: Space, absolute: boolean) {
   const { origin } = space.info;
   space.center(absolute ? [-origin[0], -origin[1]] : space.fromUser([0, 0]));
 }
 
+/** What the user is asked to click for each way to follow a connection. */
+const CONNECTED: Record<Reach, string> = {
+  copper: "Choose Connected Copper",
+  physical: "Choose Physical Connection",
+  physicalOnLayer: "Choose Physical Connection",
+  component: "Choose Component",
+  componentNets: "Choose Component",
+};
+
+/**
+ * Selects what is connected to the selected objects. If there are none, the user clicks one after
+ * the other, and all that is found stays selected.
+ */
+async function selectConnected(space: Space, reach: Reach) {
+  const find = (objects: number[]) => {
+    const group = { type: "connected", objects, reach } as const;
+    return api.selectGroup(space.place, group, space.clickable());
+  };
+  if (space.selectedObjects.length > 0) {
+    await space.select(await find([...space.selectedObjects]));
+    return;
+  }
+  for (;;) {
+    const at = await space.choose(CONNECTED[reach]);
+    if (!at) return;
+    const object = await space.objectAt(at);
+    if (object !== null) await space.select([...space.selectedObjects, ...(await find([object]))]);
+  }
+}
+
+/** Takes objects in an area out of the selection, or those outside it. */
+async function deselectArea(space: Space, touching: boolean, outside = false) {
+  const area = await chooseArea(space);
+  if (!area) return;
+  const objects = [...space.selectedObjects];
+  const found = await api.selectAmong(space.place, objects, area, touching, space.clickable());
+  await space.select(objects.filter((o) => found.includes(o) === outside));
+}
+
+async function deselectLayer(space: Space) {
+  const objects = [...space.selectedObjects];
+  const layers = [space.currentLayer];
+  const found = await api.selectAmong(space.place, objects, EVERYWHERE, true, layers);
+  await space.select(objects.filter((o) => !found.includes(o)));
+}
+
+async function deselectFree(space: Space) {
+  const free = await api.selectGroup(space.place, { type: "free" }, space.clickable());
+  await space.select(space.selectedObjects.filter((o) => !free.includes(o)));
+}
+
+/** Selects what isn't, and the other way around. */
+async function toggleSelection(space: Space) {
+  const all = await api.selectArea(space.place, EVERYWHERE, true, space.clickable());
+  await space.select(all.filter((o) => !space.selectedObjects.includes(o)));
+}
+
 /** Whole layers can't be selected by area alone, so this looks only at the current one. */
 async function selectLayer(space: Space) {
-  const all: [number, number, number, number] = [-1e9, -1e9, 1e9, 1e9];
-  await space.select(await api.selectArea(space.place, all, true, [space.currentLayer]));
+  await space.select(await api.selectArea(space.place, EVERYWHERE, true, [space.currentLayer]));
 }
 
 async function chooseSnap(space: Space) {
@@ -274,8 +365,8 @@ async function findSimilar(space: Space) {
   dialog.value = <SimilarDialog space={space} model={objects[0]} sections={sections} />;
 }
 
-/** Compares a board of the project with its schematic, and offers to update it. */
-async function compareBoard() {
+/** The open project, and its board that is in front, or open, or the first one. */
+function boardOfProject(): [project: string, board: string] {
   const open = project.value;
   if (!open) throw "Open the project first, so that the board and its sheets are known";
   const boards = open.documents.filter((d) => d.kind === "board" && d.exists).map((d) => d.path);
@@ -283,7 +374,21 @@ async function compareBoard() {
   const isOpen = (path: string) => documents.value.some((d) => d.path === path);
   const board = boards.find((path) => path === front) ?? boards.find(isOpen) ?? boards[0];
   if (!board) throw "The project has no PCB document";
-  const found = await api.compareBoard(open.path, board);
+  return [open.path, board];
+}
+
+/** Compares a board of the project with its schematic, and offers to update the schematic. */
+async function compareSchematic() {
+  const [path, board] = boardOfProject();
+  const found = await api.compareSchematic(path, board);
+  if (found.length === 0) return tell("Engineering Change Order", "No differences were detected.");
+  dialog.value = <BackChangeDialog found={found} />;
+}
+
+/** Compares a board of the project with its schematic, and offers to update it. */
+async function compareBoard() {
+  const [path, board] = boardOfProject();
+  const found = await api.compareBoard(path, board);
   if (found.length === 0) return tell("Engineering Change Order", "No differences were detected.");
   await goTo({ path: board, page: 0 });
   dialog.value = <ChangeOrderDialog board={board} found={found} />;
@@ -320,12 +425,24 @@ export const commands: Record<string, Command> = {
   "file.newFootprints": { always: true, run: () => newDocument("footprintLibrary") },
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
   "edit.similar": { run: findSimilar },
+  "edit.smartPaste": {
+    edits: "schematic",
+    run: async (space) => {
+      dialog.value = <SmartPasteDialog space={space} copied={await api.copied()} />;
+    },
+  },
   "reports.bill": { always: true, run: showBill },
   "design.updateBoard": { always: true, run: compareBoard },
+  "design.updateSchematics": { editor: "pcb", run: compareSchematic },
   "project.validate": { always: true, run: validate },
   "annotate.new": { always: true, run: () => annotate("new") },
   "annotate.all": { always: true, run: () => annotate("all") },
   "annotate.reset": { always: true, run: () => annotate("reset") },
+  "file.smartPdf": {
+    run: (space) => {
+      dialog.value = <PdfDialog space={space} />;
+    },
+  },
   "file.close": { run: closeActive },
   "file.save": { edits: true, run: (space) => save(space.place.path) },
   "file.saveAs": { edits: true, run: (space) => save(space.place.path, true) },
@@ -460,7 +577,7 @@ export const commands: Record<string, Command> = {
   "place.pad": { edits: "copper", run: tools.placePad },
   "place.via": { edits: "copper", run: tools.placeVia },
   "place.string": { edits: "copper", run: tools.placeString },
-  "place.lines": { edits: "copper", run: tools.placeTracks },
+  "place.lines": { edits: "copper", run: (space) => tools.placeTracks(space) },
   "place.track": {
     edits: "copper",
     run: (space) => (space.kind === "board" ? tools.routeTracks(space) : tools.placeTracks(space)),
@@ -472,6 +589,12 @@ export const commands: Record<string, Command> = {
   "place.region": {
     edits: "copper",
     run: (space) => tools.placePath(space, "region"),
+  },
+  "place.keepoutTrack": { edits: "copper", run: (space) => tools.placeTracks(space, true) },
+  "place.keepoutFill": { edits: "copper", run: (space) => tools.placeShape(space, "fill", true) },
+  "place.keepoutRegion": {
+    edits: "copper",
+    run: (space) => tools.placePath(space, "region", true),
   },
   "place.polygonPour": { edits: "board", run: (space) => tools.placePath(space, "polygonPour") },
   "place.polygonCutout": {
@@ -540,12 +663,31 @@ export const commands: Record<string, Command> = {
   "select.all": { run: (space) => space.selectAll() },
   "select.none": { run: (space) => space.select([]) },
   "select.inside": { run: selectInside },
+  "select.touching": { run: selectTouching },
+  "select.toggle": { run: toggleSelection },
+  "select.board": { editor: "pcb", run: (space) => space.selectGroup({ type: "board" }) },
+  "select.copper": { editor: "pcb", run: (space) => selectConnected(space, "copper") },
+  "select.physical": { editor: "pcb", run: (space) => selectConnected(space, "physical") },
+  "select.physicalOnLayer": {
+    editor: "pcb",
+    run: (space) => selectConnected(space, "physicalOnLayer"),
+  },
+  "select.component": { editor: "pcb", run: (space) => selectConnected(space, "component") },
+  "select.componentNets": {
+    editor: "pcb",
+    run: (space) => selectConnected(space, "componentNets"),
+  },
   "select.outside": { run: selectOutside },
   "select.free": { editor: "pcb", run: (space) => space.selectGroup({ type: "free" }) },
   "select.locked": { editor: "pcb", run: (space) => space.selectGroup({ type: "locked" }) },
   "select.net": { run: selectNet },
   "select.layer": { editor: "pcb", run: selectLayer },
   "select.next": { run: (space) => space.selectNext() },
+  "deselect.inside": { run: (space) => deselectArea(space, false) },
+  "deselect.outside": { run: (space) => deselectArea(space, true, true) },
+  "deselect.touching": { run: (space) => deselectArea(space, true) },
+  "deselect.layer": { editor: "pcb", run: deselectLayer },
+  "deselect.free": { editor: "pcb", run: deselectFree },
   "filter.clear": {
     run: (space) => {
       space.setHighlight(null);
@@ -561,6 +703,12 @@ export const commands: Record<string, Command> = {
     },
   },
   "jump.component": { run: jumpToComponent },
+  "jump.pad": { editor: "pcb", run: (space) => jumpToNamed(space, "Jump To Pad Number", ["Pad"]) },
+  "jump.string": {
+    editor: "pcb",
+    run: (space) => jumpToNamed(space, "Jump To String", ["Text", "Designator", "Comment"]),
+  },
+  "jump.marker": { editor: "pcb", run: jumpToMarker },
   "jump.net": {
     run: (space) => askForNet(space, (_, name) => space.highlightNet(name, true)),
   },
@@ -594,6 +742,19 @@ export const commands: Record<string, Command> = {
       dialog.value = <StackDialog space={space} stack={stack} />;
     },
   },
+  "design.classes": {
+    edits: "board",
+    run: async (space) => {
+      const [classes, all] = await Promise.all([
+        api.classes(space.place.path),
+        candidates(space),
+      ]);
+      dialog.value = <ClassesDialog space={space} classes={classes} all={all} />;
+    },
+  },
+  "room.rectangle": { edits: "board", run: (space) => tools.placeRoom(space, "rectangle") },
+  "room.polygon": { edits: "board", run: (space) => tools.placeRoom(space, "polygon") },
+  "room.fromSelection": { edits: "board", run: tools.roomFromSelection },
   "design.rules": { edits: "board", run: editRules },
   "tools.ruleCheck": { edits: "board", run: chooseChecks },
   "tools.resetMarkers": { edits: "board", run: (space) => space.showViolations([]) },
@@ -602,6 +763,19 @@ export const commands: Record<string, Command> = {
     run: (space) => {
       const found = violationsHere(space);
       if (found.length > 0) openAt(found, lastPlace());
+    },
+  },
+  "tools.teardrops": {
+    edits: "board",
+    run: async (space) => {
+      const sizes = await api.teardropOptions(space.place.path);
+      dialog.value = <TeardropsDialog space={space} sizes={sizes} />;
+    },
+  },
+  "tools.preferences": {
+    always: true,
+    run: () => {
+      dialog.value = <PreferencesDialog />;
     },
   },
   "tools.crossProbe": { run: probe },

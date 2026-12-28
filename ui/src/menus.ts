@@ -42,7 +42,7 @@ const file = menu(
     item("&NC Drill Files", "output.drills"),
   ),
   menu("Assem&bly Outputs", item("&Generates pick and place files", "output.positions")),
-  item("Smart P&DF..."),
+  item("Smart P&DF...", "file.smartPdf"),
   "-",
   item("&Print..."),
 );
@@ -64,32 +64,49 @@ const jump = (editor: "sch" | "pcb"): Entry[] => [
   "-",
   item("&Component...", "jump.component"),
   item("&Net...", "jump.net"),
-  ...(editor === "pcb" ? [item("&Pad..."), item("&String..."), item("&Error Marker")] : []),
+  ...(editor === "pcb" ? [
+        item("&Pad...", "jump.pad"),
+        item("&String...", "jump.string"),
+        item("&Error Marker", "jump.marker"),
+      ] : []),
 ];
 
 const select = (editor: "sch" | "pcb"): Entry[] => [
   item("&Inside Area", "select.inside"),
   item("&Outside Area", "select.outside"),
-  item("&Touching Rectangle"),
+  item("&Touching Rectangle", "select.touching"),
   item("&All", "select.all"),
   ...(editor === "pcb"
-    ? [item("&Board"), "-" as const, item("&Net", "select.net"), item("&Connected Copper")]
+    ? [
+        item("&Board", "select.board"),
+        "-" as const,
+        item("&Net", "select.net"),
+        item("Connected Co&pper", "select.copper"),
+        item("Physical &Connection", "select.physical"),
+        item("Physical Connection &Single Layer", "select.physicalOnLayer"),
+        item("Co&mponent Connections", "select.component"),
+        item("Component N&ets", "select.componentNets"),
+        "-" as const,
+        item("All on La&yer", "select.layer"),
+        item("&Free Objects", "select.free"),
+        item("All &Locked", "select.locked"),
+      ]
     : [item("&Connection", "select.net")]),
-  ...(editor === "pcb"
-    ? [item("Physical Connection"), item("Component Connections"), "-" as const]
-    : []),
-  ...(editor === "pcb"
-    ? [item("All on La&yer", "select.layer"), item("&Free Objects", "select.free"), item("All &Locked", "select.locked")]
-    : []),
   "-",
   item("Select o&verlapped", "select.next"),
+  item("To&ggle Selection", "select.toggle"),
 ];
 
-const deselect: Entry[] = [
+const deselect = (editor: "sch" | "pcb"): Entry[] => [
   item("&Lasso Deselect"),
-  item("&Inside Area"),
-  item("&Outside Area"),
+  item("&Inside Area", "deselect.inside"),
+  item("&Outside Area", "deselect.outside"),
+  item("&Touching Rectangle", "deselect.touching"),
   item("&All", "select.none"),
+  ...(editor === "pcb"
+    ? [item("All on La&yer", "deselect.layer"), item("&Free Objects", "deselect.free")]
+    : []),
+  item("To&ggle Selection", "select.toggle"),
 ];
 
 const align: Entry[] = [
@@ -148,7 +165,7 @@ const edit = (editor: "sch" | "pcb", library = false): Item =>
     item("Cu&t", "edit.cut"),
     item("&Copy", "edit.copy"),
     item("&Paste", "edit.paste"),
-    item("Smart Paste..."),
+    item("Smart Paste...", "edit.smartPaste"),
     item("Clear", "edit.clear"),
     "-",
     ...(editor === "sch"
@@ -160,7 +177,7 @@ const edit = (editor: "sch" | "pcb", library = false): Item =>
         ]
       : []),
     menu("&Select", ...select(editor)),
-    menu("D&eSelect", ...deselect),
+    menu("D&eSelect", ...deselect(editor)),
     item("&Delete", "edit.delete"),
     ...(editor === "sch" ? [item("Break &Wire")] : [item("Slice Tracks")]),
     item("Duplicate", "edit.duplicate"),
@@ -298,7 +315,12 @@ const placeBoard = menu(
   item("Polygon Pour Cuto&ut", "place.polygonCutout"),
   item("Poly&gon Pour...", "place.polygonPour"),
   menu("&Dimension", item("&Linear"), item("&Angular"), item("&Radial"), item("&Standard")),
-  menu("&Keepout", item("&Track"), item("&Fill"), item("Solid &Region")),
+  menu(
+    "&Keepout",
+    item("&Track", "place.keepoutTrack"),
+    item("&Fill", "place.keepoutFill"),
+    item("Solid &Region", "place.keepoutRegion"),
+  ),
 );
 
 const placeSymbol = menu(
@@ -335,7 +357,7 @@ const designSheet = menu(
 
 const designBoard = menu(
   "&Design",
-  item("&Update Schematics"),
+  item("&Update Schematics", "design.updateSchematics"),
   item("&Import Changes...", "design.updateBoard"),
   "-",
   item("&Rules...", "design.rules"),
@@ -348,8 +370,19 @@ const designBoard = menu(
   menu("&Netlist", item("Edit &Nets..."), item("&Clean All Nets...")),
   "-",
   item("Layer Stac&k Manager...", "design.layerStack"),
-  item("&Classes..."),
-  item("Roo&ms"),
+  item("&Classes...", "design.classes"),
+  menu(
+    "Roo&ms",
+    item("Place &Rectangular Room", "room.rectangle"),
+    item("Place &Polygonal Room", "room.polygon"),
+    "-",
+    item("Create Rec&tangle Room from selected components", "room.fromSelection"),
+    item("Create &Orthogonal Room from selected components"),
+    "-",
+    item("&Slice Room"),
+    item("&Arrange Rooms"),
+    item("&Copy Room Formats..."),
+  ),
   item("Make &PCB Library"),
 );
 
@@ -369,7 +402,7 @@ const toolsSheet = menu(
   item("Parameter Mana&ger..."),
   item("Footprint Manager..."),
   "-",
-  item("&Preferences..."),
+  item("&Preferences...", "tools.preferences"),
 );
 
 const polygonActions: Entry[] = [
@@ -397,11 +430,11 @@ const toolsBoard = menu(
   menu("C&omponent Placement"),
   "-",
   item("Un-&Route"),
-  item("&Teardrops..."),
+  item("T&eardrops...", "tools.teardrops"),
   item("&Cross Probe", "tools.crossProbe"),
   item("Cross Select Mode"),
   "-",
-  item("&Preferences..."),
+  item("&Preferences...", "tools.preferences"),
 );
 
 /** What can be done with a library's components, in the menu and in the library's panel. */
@@ -542,9 +575,9 @@ export const popups = (editor: "sch" | "pcb"): Record<string, Entry[]> => ({
   J: jump(editor),
   K: panels(editor),
   M: move(editor),
-  O: [item("&Document Options...", "tools.documentOptions"), item("&Preferences..."), item("&Grids..."), item("&Units", "view.units")],
+  O: [item("&Document Options...", "tools.documentOptions"), item("&Preferences...", "tools.preferences"), item("&Grids..."), item("&Units", "view.units")],
   S: select(editor),
-  X: deselect,
+  X: deselect(editor),
   Z: zoom(editor),
   ...(editor === "pcb"
     ? {

@@ -4,8 +4,11 @@ import { useSyncExternalStore } from "react";
 
 export class Signal<T> {
   private listeners = new Set<() => void>();
+  private current: T;
 
-  constructor(private current: T) {}
+  constructor(first: T) {
+    this.current = first;
+  }
 
   get value(): T {
     return this.current;

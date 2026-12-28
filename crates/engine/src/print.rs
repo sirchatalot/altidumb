@@ -1,0 +1,205 @@
+//! Smart PDF: sheets and boards as pages of a PDF, with bookmarks for their parts and nets.
+
+use scene::{Bookmark, Color, Colors, Scene, Shape, Sheet, write_pdf};
+use serde::Deserialize;
+
+use crate::layers;
+use crate::{Document, Kind, LayerGroup, Page};
+
+/// What the user chose.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfOptions {
+    pub sheet_colors: PdfColors,
+    pub board_colors: PdfColors,
+    /// A page with all layers that are on show.
+    pub composite: bool,
+    /// A page for each layer that has something on it.
+    pub each_layer: bool,
+    pub bookmarks: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PdfColors {
+    Color,
+    Greyscale,
+    Monochrome,
+}
+
+impl From<PdfColors> for Colors {
+    fn from(colors: PdfColors) -> Self {
+        match colors {
+            PdfColors::Color => Self::Color,
+            PdfColors::Greyscale => Self::Greyscale,
+            PdfColors::Monochrome => Self::Monochrome,
+        }
+    }
+}
+
+const WHITE: Color = [255; 4];
+/// The line around a board.
+const EDGE: Color = [96, 96, 96, 255];
+
+/// What is drawn over the holes and never belongs on paper.
+const SCREEN_ONLY: [i32; 4] = [
+    layers::BOARD,
+    layers::CONNECTIONS,
+    layers::LABELS,
+    layers::BOTTOM_LABELS,
+];
+
+/// Puts documents into one PDF. Each comes with the name its pages have.
+pub fn print(title: &str, documents: &[(String, &Document)], options: &PdfOptions) -> Vec<u8> {
+    // Boards are printed with a line around them, which their scenes don't have.
+    let scenes: Vec<Option<Scene>> = documents.iter().map(|(_, d)| with_edges(d)).collect();
+    let mut sheets = Vec::new();
+    for ((name, document), scene) in documents.iter().zip(&scenes) {
+        for page in &document.pages {
+            let name = match document.pages.len() {
+                1 => name.clone(),
+                _ => format!("{name}: {}", page.name),
+            };
+            match scene {
+                Some(scene) => sheets.extend(board(&name, page, scene, options)),
+                None => sheets.push(sheet(name, page, options)),
+            }
+        }
+    }
+    write_pdf(title, &sheets)
+}
+
+fn sheet<'a>(name: String, page: &'a Page, options: &PdfOptions) -> Sheet<'a> {
+    let is_flat = page.layers.is_empty();
+    let shown = (0..=page.scene.layers.len()).filter(|i| {
+        is_flat
+            || page
+                .layers
+                .get(*i)
+                .is_some_and(|l| l.shown && l.id != layers::BOARD)
+    });
+    Sheet {
+        name,
+        scene: &page.scene,
+        area: page.area,
+        layers: shown.collect(),
+        recolor: Vec::new(),
+        colors: options.sheet_colors.into(),
+        bookmarks: bookmarks(page, options),
+    }
+}
+
+/// A board's scene, with its edge as one more layer at the end.
+fn with_edges(document: &Document) -> Option<Scene> {
+    let page = document
+        .pages
+        .first()
+        .filter(|_| document.kind == Kind::Board)?;
+    let mut scene = page.scene.clone();
+    let rings = page.edges().iter();
+    let sides = rings.flat_map(|r| r.iter().zip(r.iter().cycle().skip(1)));
+    let point = |p: &[f64; 2]| p.map(|v| v as f32);
+    let line = |(a, b)| Shape::line(point(a), point(b), 5.0, EDGE, scene::NO_OBJECT);
+    scene.layers.push(scene::Layer {
+        id: i32::MAX,
+        shapes: sides.map(line).collect(),
+    });
+    Some(scene)
+}
+
+fn board<'a>(name: &str, page: &Page, scene: &'a Scene, options: &PdfOptions) -> Vec<Sheet<'a>> {
+    const MARGIN: f32 = 100.0;
+    let bounds = scene.layers.last().and_then(|edge| {
+        let bounds = edge.shapes.iter().map(Shape::bounds);
+        bounds.reduce(scene::join)
+    });
+    let [left, bottom, right, top] = bounds.unwrap_or(page.area);
+    let edge = scene.layers.len() - 1;
+    let is_hole = |i: &usize| [layers::PAD_HOLES, layers::VIA_HOLES].contains(&page.layers[*i].id);
+    let on = |wanted: &dyn Fn(usize) -> bool| -> Vec<usize> {
+        let all = 0..page.layers.len();
+        all.filter(|i| {
+            wanted(*i) && page.layers[*i].used && !SCREEN_ONLY.contains(&page.layers[*i].id)
+        })
+        .collect()
+    };
+    let holes = on(&|i| is_hole(&i));
+    let colors = options.board_colors.into();
+    let new = |title: String, mut layers: Vec<usize>, bookmarks| {
+        layers.push(edge);
+        Sheet {
+            name: title,
+            scene,
+            area: [left - MARGIN, bottom - MARGIN, right + MARGIN, top + MARGIN],
+            layers,
+            recolor: holes.iter().map(|i| (*i, WHITE)).collect(),
+            colors,
+            bookmarks,
+        }
+    };
+    let mut sheets = Vec::new();
+    if options.composite || !options.each_layer {
+        let mut shown = on(&|i| page.layers[i].shown && !is_hole(&i));
+        shown.extend(&holes);
+        sheets.push(new(name.to_owned(), shown, bookmarks(page, options)));
+    }
+    if options.each_layer {
+        let multi = |i: usize| page.layers[i].id == layers::MULTI;
+        for i in on(&|i| !is_hole(&i) && !multi(i)) {
+            let layer = &page.layers[i];
+            let mut own = vec![i];
+            if layer.group == LayerGroup::Signal {
+                own.extend(on(&multi));
+            }
+            if matches!(layer.group, LayerGroup::Signal | LayerGroup::Plane) {
+                own.extend(&holes);
+            }
+            sheets.push(new(format!("{name}: {}", layer.name), own, Vec::new()));
+        }
+    }
+    sheets
+}
+
+/// The parts and nets of a page, by name.
+fn bookmarks(page: &Page, options: &PdfOptions) -> Vec<(String, Vec<Bookmark>)> {
+    if !options.bookmarks {
+        return Vec::new();
+    }
+    // Some space around, as when jumping to it.
+    let wide = |[left, bottom, right, top]: [f32; 4]| {
+        let more = ((right - left).max(top - bottom) / 2.0).max(200.0);
+        [left - more, bottom - more, right + more, top + more]
+    };
+    let mut bounds: std::collections::HashMap<u32, [f32; 4]> = std::collections::HashMap::new();
+    for shape in page.scene.layers.iter().flat_map(|l| &l.shapes) {
+        let own = shape.bounds();
+        let object = page.object(shape.object);
+        for object in [Some(shape.object), object.and_then(|o| o.owner)] {
+            let Some(object) = object else { continue };
+            let place = bounds.entry(object).or_insert(own);
+            *place = scene::join(*place, own);
+        }
+    }
+    let parts = page.objects.iter().enumerate();
+    let parts = parts.filter(|(_, o)| matches!(o.kind, "Part" | "Component") && !o.name.is_empty());
+    let parts = parts.filter_map(|(i, o)| {
+        let zone = page.zones.iter().find(|z| z.object == i as u32);
+        let place = zone
+            .map(|z| z.bounds)
+            .or(bounds.get(&(i as u32)).copied())?;
+        Some((o.name.clone(), wide(place)))
+    });
+    let nets = page.nets.iter().filter(|n| !n.name.is_empty());
+    let nets = nets.filter_map(|net| {
+        let own = net.objects.iter().filter_map(|o| bounds.get(o).copied());
+        Some((net.name.clone(), wide(own.reduce(scene::join)?)))
+    });
+    let sorted = |mut list: Vec<Bookmark>| {
+        list.sort_by_cached_key(|(name, _)| crate::compile::natural(name));
+        list
+    };
+    vec![
+        ("Components".to_owned(), sorted(parts.collect())),
+        ("Nets".to_owned(), sorted(nets.collect())),
+    ]
+}

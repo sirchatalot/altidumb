@@ -86,6 +86,7 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 | `pairs.rs` | Routes both nets of a differential pair, as one wide track that is split |
 | `length.rs` | How long nets are, the rule for matched lengths, and bends that make tracks longer |
 | `pour.rs` | Fills polygons, with areas or with tracks |
+| `teardrops.rs` | Where teardrops go, how they look, and which ones have lost what they belonged to |
 | `planes.rs` | Internal planes: their parts, their copper, and what they connect. They have no objects, and aren't in `Page::copper` |
 | `fabrication.rs` | Decides what goes on each layer of the output, and writes drill files and part positions |
 | `gerber.rs` | Writes Gerber X2, and knows nothing about boards |
@@ -99,9 +100,16 @@ changed. Some files have corners twice, 0.0001 mil apart, so never take a direct
 **The layer stack.** `pcb/stack.rs` and `pcb/stack_xml.rs` read and write it in all of the ways that files
 have it at the same time. [FILE_FORMAT.md](FILE_FORMAT.md) describes them.
 
+**Board to schematic.** `back.rs` takes the same list of changes, and says what to change on which sheets
+instead: only designators, comments and footprints, as in Altium.
+
+**PDFs.** `print.rs` decides which pages there are and what is on them. `scene/src/pdf.rs` writes any scene,
+and has no font: letters are drawn as areas, and `Scene::words` says what they say, so that a PDF can be
+searched. If you draw text in a new place, add its words too.
+
 **What belongs to internal planes.** `pcb/planes.rs` keeps the record of each part, the pullback lines and
-the name of the net in step. `BoardFile::change` calls it after an edit that changes the planes
-themselves, so edits don't have to.
+the name of the net in step. `BoardFile::apply` calls it after an edit that changes the planes
+themselves, so edits don't have to. Teardrops whose pad, via or track has changed go at the same place.
 
 **Lists that name records by position.** `pcb/lists.rs` keeps them in step. If you add a kind of record
 that can come and go, look there first.
@@ -124,6 +132,7 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 | `space.ts` | `Space`: one open page. Camera, layers, selection, highlighting, and asking the user for a point (`choose`). Keeps clicks and keys that come before a tool is ready |
 | `violations.ts` | Checks boards after every change, works out what is new, and draws markers |
 | `stack.ts`, `pairs.ts` | Adding, removing and moving layers of a stack; finding differential pairs by name |
+| `settings.ts` | What the user chose in Preferences. Add a field there, a default, and a line in `PreferencesDialog.tsx` |
 | `polygons.ts`, `planes.tsx` | The order polygons are poured in; choosing the net of a plane |
 | `tools.ts` | What happens while something is placed, moved, routed or dragged |
 | `commands.tsx` | Everything menus and keys can do, by name, and in which documents |

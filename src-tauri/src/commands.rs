@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use engine::copper::Outline;
 use engine::{
-    Annotation, BomLine, Change, Checks, Clipboard, Condition, DesignRule, Document, Edit, Editor,
-    FootprintLibraries, Group, Kind, LayerInfo, NetLength, Netlist, Outcome, OutputKind, Page,
-    Pair, PairRequest, PairRoute, PlanePart, PolygonEntry, Preview, Project, Request, Route,
-    RuleKind, RuleSet, Section, Sizes, StackLayer, TuneRequest, Tuned, Violation, check, compile,
-    counterpart, rule_kinds, wanted,
+    Annotation, BackChange, BomLine, Change, Checks, Clipboard, Condition, Copied, DesignRule,
+    Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo, NetLength, Netlist,
+    ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest, PairRoute, PdfOptions, PlanePart,
+    PolygonEntry, Preview, Project, Request, Route, RuleKind, RuleSet, Section, Sizes, StackLayer,
+    TeardropOptions, TuneRequest, Tuned, Violation, back_changes, check, compile, counterpart,
+    print, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -147,6 +148,40 @@ pub fn make_output(
     })
 }
 
+/// Puts sheets and boards into one PDF, among the outputs of the project or beside the document.
+#[tauri::command(async)]
+pub fn export_pdf(
+    workspace: State<Workspace>,
+    paths: Vec<PathBuf>,
+    project: Option<PathBuf>,
+    options: PdfOptions,
+) -> Result<Made> {
+    let named = |path: &PathBuf| {
+        let stem = path.file_stem().unwrap_or_default();
+        stem.to_string_lossy().into_owned()
+    };
+    let mut documents = Vec::new();
+    for path in &paths {
+        documents.push((named(path), workspace.open(path).map_err(text)?));
+    }
+    let main = project
+        .as_ref()
+        .or(paths.first())
+        .ok_or("There is nothing to print")?;
+    let pages: Vec<_> = documents.iter().map(|(n, d)| (n.clone(), &**d)).collect();
+    let contents = print(&named(main), &pages, &options);
+    let folder = main.with_file_name(format!("Project Outputs for {}", named(main)));
+    let name = named(main) + ".PDF";
+    let failed = |e: std::io::Error| format!("Can't write to {}: {e}", folder.display());
+    std::fs::create_dir_all(&folder).map_err(failed)?;
+    std::fs::write(folder.join(&name), contents).map_err(failed)?;
+    Ok(Made {
+        folder,
+        files: vec![name],
+        warnings: Vec::new(),
+    })
+}
+
 /// Objects of the same kind as one, that have some properties in common with it.
 #[tauri::command(async)]
 pub fn similar(
@@ -201,6 +236,20 @@ pub fn compare_board(
         Difference { change, problem }
     });
     Ok(differences.collect())
+}
+
+/// Lists what the schematic could take over from a board.
+#[tauri::command(async)]
+pub fn compare_schematic(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    board: PathBuf,
+) -> Result<Vec<BackChange>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let wanted = wanted(&project.options, &netlist);
+    let changes = workspace.ask(&board, |editor| editor.compare_with(&wanted));
+    let changes = changes.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
+    Ok(back_changes(&netlist, &changes))
 }
 
 /// Makes some of those changes, as one step.
@@ -273,6 +322,38 @@ pub fn matching(workspace: State<Workspace>, place: Place, scope: String) -> Res
 pub fn stack(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<StackLayer>> {
     let stack = workspace.ask(&path, Editor::stack).map_err(text)?;
     stack.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// What was copied from a sheet, for Smart Paste.
+#[tauri::command]
+pub fn copied(workspace: State<Workspace>) -> Vec<Copied> {
+    workspace.clipboard().contents()
+}
+
+/// The classes of objects of a board.
+#[tauri::command(async)]
+pub fn classes(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<ObjectClass>> {
+    let classes = workspace.ask(&path, Editor::classes).map_err(text)?;
+    classes.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// The sizes of teardrops that a board has in its file.
+#[tauri::command(async)]
+pub fn teardrop_options(workspace: State<Workspace>, path: PathBuf) -> Result<TeardropOptions> {
+    let options = workspace.ask(&path, Editor::teardrop_options);
+    options.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// How many teardrops there would be, and where there can't be any.
+#[tauri::command(async)]
+pub fn plan_teardrops(
+    workspace: State<Workspace>,
+    place: Place,
+    options: TeardropOptions,
+) -> Result<(usize, Vec<Failed>)> {
+    let document = place.open(&workspace)?;
+    let found = document.pages[place.page].teardrops(&options);
+    Ok((found.added.len(), found.failed))
 }
 
 /// Which of some objects are locked.
@@ -825,6 +906,32 @@ pub fn select_area(
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
     Ok(page.in_area(area, touching, visible(page, &shown)))
+}
+
+/// Which of some objects are in an area.
+#[tauri::command]
+pub fn select_among(
+    workspace: State<Workspace>,
+    place: Place,
+    objects: Vec<u32>,
+    area: [f32; 4],
+    touching: bool,
+    shown: Vec<i32>,
+) -> Result<Vec<u32>> {
+    let document = place.open(&workspace)?;
+    let page = &*document.pages[place.page];
+    Ok(page.among(&objects, area, touching, visible(page, &shown)))
+}
+
+/// Objects of some kinds, with their names.
+#[tauri::command(async)]
+pub fn named(
+    workspace: State<Workspace>,
+    place: Place,
+    kinds: Vec<String>,
+) -> Result<Vec<(u32, String)>> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].named(&kinds))
 }
 
 /// Finds what one of the commands of the Select menu selects.

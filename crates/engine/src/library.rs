@@ -116,6 +116,14 @@ pub(crate) trait Editable: Send {
     fn stack(&self, _: &Package) -> Outcomes<Vec<crate::StackLayer>> {
         Err(Fault::ReadOnly)
     }
+    /// The classes of objects, which only boards have.
+    fn classes(&self, _: &Package) -> Outcomes<Vec<crate::ObjectClass>> {
+        Err(Fault::ReadOnly)
+    }
+    /// What a board says about teardrops.
+    fn teardrop_options(&self, _: &Package) -> Outcomes<crate::TeardropOptions> {
+        Err(Fault::ReadOnly)
+    }
     /// Makes a change. Returns where to look afterwards, and the records to select there.
     fn apply(
         &self,

@@ -10,6 +10,7 @@
 mod glyphs;
 mod hit;
 mod painter;
+mod pdf;
 mod raster;
 mod shape;
 
@@ -17,6 +18,7 @@ pub use altium::render::text::face_metrics;
 pub use glyphs::{Font, text_triangles, text_width};
 pub use hit::Hit;
 pub use painter::{Painter, arc_steps};
+pub use pdf::{Bookmark, Colors, Sheet, write_pdf};
 pub use raster::render_png;
 pub use shape::{Color, Point, Shape};
 
@@ -42,6 +44,20 @@ pub struct Picture {
     pub data: Vec<u8>,
 }
 
+/// What some of the letters say. They are drawn as shapes, which can't be searched.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Word {
+    /// The id of the layer it is on.
+    pub layer: i32,
+    pub text: String,
+    /// Where the line that the letters stand on begins.
+    pub at: Point,
+    /// From there to its end.
+    pub along: Point,
+    /// The size of the font.
+    pub height: f32,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
     /// Where the scene's (0, 0) is in the document, in mils.
@@ -49,6 +65,7 @@ pub struct Scene {
     /// Bottom layer first.
     pub layers: Vec<Layer>,
     pub pictures: Vec<Picture>,
+    pub words: Vec<Word>,
 }
 
 impl Scene {

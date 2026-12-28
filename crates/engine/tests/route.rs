@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use engine::copper::{Copper, Outline, gap};
 use engine::{
-    Clipboard, Conflicts, Document, Dragged, Edit, Editor, Page, Pushed, Request, ViaSize,
+    Clipboard, Conflicts, Document, Dragged, Edit, Editor, ItemKind, NewItem, Page, Pushed,
+    Request, Value, ViaSize,
 };
 
 /// The clearance that every rule of these boards asks for at least.
@@ -510,4 +511,86 @@ fn pushing_breaks_no_rules() {
     let count: usize = counts.iter().sum();
     println!("{count} edits that push");
     assert!(count > 40);
+}
+
+/// Keepouts of every kind hold up routes and pours, and records of them are like Altium's.
+#[test]
+fn nothing_goes_through_a_keepout() {
+    let none = Clipboard::default();
+    let wall = [
+        (ItemKind::Track, vec![[1000.0, 0.0], [1000.0, 1000.0]]),
+        (ItemKind::Fill, vec![[995.0, 0.0], [1005.0, 1000.0]]),
+        (
+            ItemKind::Region,
+            vec![
+                [995.0, 0.0],
+                [1005.0, 0.0],
+                [1005.0, 1000.0],
+                [995.0, 1000.0],
+            ],
+        ),
+    ];
+    let request = Request {
+        from: [500.0, 500.0],
+        to: [1500.0, 500.0],
+        layer: 1,
+        net: None,
+        width: 10.0,
+        conflicts: Conflicts::Stop,
+        slanted_first: false,
+        via: None,
+        replaces: None,
+    };
+    for (kind, points) in wall {
+        for (layer, is_there) in [(1, true), (56, true), (32, false)] {
+            let mut board = Editor::create("New.PcbDoc".as_ref()).unwrap();
+            let fields = vec![
+                ("Layer".to_owned(), Value::Choice(layer)),
+                ("Keepout".to_owned(), Value::Flag(true)),
+            ];
+            let item = NewItem {
+                kind,
+                points: points.clone(),
+                fields,
+                motions: Vec::new(),
+            };
+            board.apply(0, &Edit::Place { item }, &none).unwrap();
+            let page = board.pages()[0].clone();
+            assert!(page.copper().is_empty(), "a keepout isn't copper");
+            // On a signal layer, it has a rim, and is no larger than without.
+            let shapes = page.scene.layers.iter().flat_map(|l| &l.shapes);
+            let shapes: Vec<_> = shapes.filter(|s| s.object == 0).collect();
+            assert_eq!(shapes.len() > 3, layer != 56, "{kind:?} on layer {layer}");
+            let bounds = shapes
+                .iter()
+                .map(|s| s.bounds())
+                .reduce(scene::join)
+                .unwrap();
+            assert!((bounds[2] - bounds[0] - 10.0).abs() < 1.1, "{bounds:?}");
+            let reached = page.route(&request).reached;
+            assert_eq!(reached, !is_there, "{kind:?} on layer {layer}");
+        }
+    }
+    // What newer files say about it, after the layer: everything is kept out.
+    let path = common::libraries("PcbDoc");
+    let path = path.iter().find(|p| p.ends_with("USB2CAN.PcbDoc")).unwrap();
+    let (_, mut board) = common::open(path);
+    let fields = vec![
+        ("Layer".to_owned(), Value::Choice(56)),
+        ("Keepout".to_owned(), Value::Flag(true)),
+    ];
+    let item = NewItem {
+        kind: ItemKind::Track,
+        points: vec![[0.0, 0.0], [100.0, 0.0]],
+        fields,
+        motions: Vec::new(),
+    };
+    board.apply(0, &Edit::Place { item }, &none).unwrap();
+    let package = altium_io::Package::open(board.to_bytes().unwrap()).unwrap();
+    let tracks = package.records("/Tracks6/Data").unwrap().items;
+    let own = &tracks.last().unwrap().blocks[0].data;
+    let like = |r: &&altium_io::Record| r.blocks[0].data[0] == 56;
+    let theirs = &tracks.iter().find(like).unwrap().blocks[0].data;
+    // The flags, and everything after the ends and the width.
+    assert_eq!((&own[..3], &own[33..]), (&theirs[..3], &theirs[33..]));
 }

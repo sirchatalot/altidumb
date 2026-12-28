@@ -12,7 +12,7 @@ use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::footprint::{Shape, kind};
 use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
-use crate::pcb::{Board, COMPONENT, Contour, Id, POLYGON, Thing, build};
+use crate::pcb::{Board, COMPONENT, Contour, Id, POLYGON, ROOM, Thing, build};
 use crate::symbol::{ItemKind, Motion, NewItem, raw};
 use crate::{Kind, Page, Pushed, Result, Value, board};
 
@@ -129,7 +129,7 @@ impl BoardFile {
                 side,
                 ..
             } => {
-                let ids = board.grouped(&ids)?;
+                let ids = self.with_components_of_rooms(board.grouped(&ids)?);
                 let moved = self.objects(&board.spread(&ids)?);
                 // Polygons that move alone are among other copper then.
                 let polygons = ids.iter().map(|id| (id.0 == POLYGON).then_some(id.1));
@@ -174,6 +174,10 @@ impl BoardFile {
                 for (id, by) in self.arrange(board, &ids, how)? {
                     board.transform(&[id], &[Motion::Move { by }], false)?;
                 }
+                ids
+            }
+            Edit::Reshape { handle, to, .. } if matches!(ids[..], [Id(ROOM, _)]) => {
+                board.change_room_contour(ids[0].1, |c| c.reshape(*handle, *to))?;
                 ids
             }
             Edit::Reshape { handle, to, .. } => {
@@ -247,6 +251,43 @@ impl BoardFile {
                     return Err(Fault::NoPolygon);
                 }
                 self.pour(board, &polygons, &polygons)?
+            }
+            Edit::Classes { classes } => {
+                board.set_classes(classes)?;
+                Vec::new()
+            }
+            Edit::Room { points, objects } => {
+                let ids = self.ids(objects);
+                let ids = board.grouped(&ids)?.into_iter();
+                let components: Vec<_> = ids.filter(|i| i.0 == COMPONENT).map(|i| i.1).collect();
+                vec![board.add_room_for(&components, points)?]
+            }
+            Edit::Teardrops { options } => {
+                let old = self.page.teardrops_on(options.objects.as_deref());
+                let old = self.ids(&old);
+                board.remove(&old)?;
+                if options.remove {
+                    return Ok(Vec::new());
+                }
+                board.keep_teardrop_options(options)?;
+                for drop in self.page.teardrops(options).added {
+                    let net = drop.net.and_then(|n| self.page.nets.get(n as usize));
+                    let net = net.map(|n| n.name.clone()).unwrap_or_default();
+                    let fields = vec![
+                        ("Layer".to_owned(), Value::Choice(drop.layer)),
+                        ("Net".to_owned(), Value::Text(net)),
+                    ];
+                    let item = NewItem {
+                        kind: ItemKind::Region,
+                        points: drop.points,
+                        motions: Vec::new(),
+                        fields,
+                    };
+                    let mut things = place(board, &item)?;
+                    things.iter_mut().for_each(|t| t.shape.mark_teardrop());
+                    board.add(things)?;
+                }
+                Vec::new()
             }
             Edit::Place { item } => {
                 let things = place(board, item)?;
@@ -438,6 +479,21 @@ impl BoardFile {
             *hidden = gone;
         }
         Ok(things)
+    }
+
+    /// Rooms take their components along, except those that are locked.
+    fn with_components_of_rooms(&self, mut ids: Vec<Id>) -> Vec<Id> {
+        let rooms: Vec<_> = ids.iter().copied().filter(|i| i.0 == ROOM).collect();
+        for room in rooms {
+            let own = self.objects(&[room]).first().copied();
+            let own = own.map(|o| self.page.components_of_room(o));
+            for id in self.ids(&own.unwrap_or_default()) {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
     }
 
     /// The polygon that some objects are, or are the copper of.
@@ -678,6 +734,10 @@ impl Editable for BoardFile {
             let contour = board.contour(polygon).ok();
             return contour.map(|c| c.handles()).unwrap_or_default();
         }
+        if let [Id(ROOM, rule)] = own[..] {
+            let contour = board.room_contour(rule).ok();
+            return contour.map(|c| c.handles()).unwrap_or_default();
+        }
         let id = own.into_iter().find(|i| i.0 < COMPONENT);
         let free = |thing: &Thing| thing.component().is_none() && thing.polygon().is_none();
         let thing = id.and_then(|id| board.thing(id).ok()).filter(free);
@@ -687,6 +747,14 @@ impl Editable for BoardFile {
 
     fn rules(&self, package: &Package) -> Outcomes<Vec<crate::DesignRule>> {
         Board::new(package).rules()
+    }
+
+    fn classes(&self, package: &Package) -> Outcomes<Vec<crate::ObjectClass>> {
+        Board::new(package).classes()
+    }
+
+    fn teardrop_options(&self, package: &Package) -> Outcomes<crate::TeardropOptions> {
+        Board::new(package).teardrop_options()
     }
 
     fn stack(&self, package: &Package) -> Outcomes<Vec<crate::StackLayer>> {
@@ -703,20 +771,42 @@ impl Editable for BoardFile {
         let mut board = Board::new(transaction.package);
         let before = board.plane_state()?;
         let mut select = self.change(&mut board, edit, clipboard, None)?;
-        let after = board.plane_state()?;
-        if before != after {
-            // Which parts planes have now is worked out from the board as it is after the change.
+        let has_planes_to_change = before != board.plane_state()?;
+        let had_drops = !self.page.teardrops_on(None).is_empty();
+        let crowded = match edit {
+            Edit::Teardrops { options } if !options.remove => self.page.teardrops(options).polygons,
+            _ => BTreeSet::new(),
+        };
+        let is_drops = matches!(edit, Edit::Teardrops { .. });
+        if has_planes_to_change || had_drops && !is_drops || !crowded.is_empty() {
+            // What belongs to planes and teardrops is worked out from the board after the change.
             let mut streams = transaction.package.contents().streams.clone();
             streams.extend(board.changed());
             let page = page(&self.name, &self.folder, streams, true);
-            let page = page.map_err(|_| Fault::Unreadable)?;
-            let gone = board.sync_planes(&page.planes())?;
-            let place = |id: Id| {
-                let before = gone.iter().filter(|g| g.0 == id.0 && g.1 < id.1);
-                Id(id.0, id.1 - before.count())
+            let page = Arc::new(page.map_err(|_| Fault::Unreadable)?);
+            let now = Self {
+                page: Arc::clone(&page),
+                name: self.name.clone(),
+                folder: self.folder.clone(),
             };
-            select.retain(|id| !gone.contains(id));
-            select = select.into_iter().map(place).collect();
+            let mut drop = |gone: &[Id]| {
+                let place = |id: Id| {
+                    let before = gone.iter().filter(|g| g.0 == id.0 && g.1 < id.1);
+                    Id(id.0, id.1 - before.count())
+                };
+                select.retain(|id| !gone.contains(id));
+                select.iter_mut().for_each(|id| *id = place(*id));
+            };
+            // Regions first: their numbers are those of the page, and planes have none.
+            if had_drops && !is_drops {
+                let stale = now.ids(&page.stale_teardrops(&self.page));
+                board.remove(&stale)?;
+                drop(&stale);
+            }
+            if has_planes_to_change {
+                drop(&board.sync_planes(&page.planes())?);
+            }
+            now.pour(&mut board, &crowded, &BTreeSet::new())?;
         }
         for (path, bytes) in board.changes() {
             transaction.put(&path, Some(bytes));
@@ -753,7 +843,8 @@ impl Editable for BoardFile {
                 let object = page.objects.get(s.object as usize);
                 let id = object.and_then(|o| o.record).map(|r| Id::of(r as usize));
                 // All polygons are there, because copper refers to them by position.
-                object.is_some() && id.is_none_or(|id| id.0 != POLYGON || select.contains(&id))
+                let is_group = |id: Id| matches!(id.0, POLYGON | ROOM);
+                object.is_some() && id.is_none_or(|id| !is_group(id) || select.contains(&id))
             });
         }
         Ok(Preview {

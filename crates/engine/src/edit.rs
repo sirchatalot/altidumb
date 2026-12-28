@@ -54,6 +54,8 @@ pub enum Fault {
     NoClearance,
     #[error("there is more than one rule called {0}")]
     RuleName(String),
+    #[error("there is another class called {0}")]
+    ClassName(String),
     #[error("a library needs at least one component")]
     LastComponent,
     #[error("this kind of file can't be edited yet")]
@@ -98,6 +100,28 @@ pub enum Edit {
     /// Fills polygons with copper again: those that some objects belong to, or all.
     Repour {
         objects: Option<Vec<u32>>,
+    },
+    /// Gives parts on a sheet other designators, comments and footprints.
+    UpdateParts {
+        parts: Vec<crate::PartUpdate>,
+    },
+    /// Pastes onto a sheet as other kinds of object, or in rows and columns.
+    SmartPaste {
+        how: crate::SmartPaste,
+        motions: Vec<crate::Motion>,
+    },
+    /// Makes a board's classes of objects what they are here. Those that aren't are removed.
+    Classes {
+        classes: Vec<crate::ObjectClass>,
+    },
+    /// Adds a room with an outline. If it is for components, they get a class of their own.
+    Room {
+        points: Vec<[f64; 2]>,
+        objects: Vec<u32>,
+    },
+    /// Adds teardrops to pads, vias and tracks, in place of those that are there, or takes them away.
+    Teardrops {
+        options: crate::TeardropOptions,
     },
     /// Changes polygons to what a list of them says, which may have only some. What has to be
     /// poured again is.
@@ -233,6 +257,11 @@ impl Edit {
             Self::Annotate { .. } => "Annotate",
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
+            Self::Teardrops { .. } => "Teardrops",
+            Self::Classes { .. } => "Object Classes",
+            Self::Room { .. } => "Place Room",
+            Self::SmartPaste { .. } => "Smart Paste",
+            Self::UpdateParts { .. } => "Update From PCB",
             Self::Polygons { .. } => "Polygon Pour Manager",
             Self::PlaneNet { .. } => "Split Plane",
             Self::SplitSide { .. } | Self::RemoveCorner { .. } => "Reshape",
@@ -347,6 +376,11 @@ pub struct Clipboard {
 }
 
 impl Clipboard {
+    /// What was copied from a sheet, for Smart Paste.
+    pub fn contents(&self) -> Vec<crate::Copied> {
+        crate::sheet::smart::describe_all(&self.groups)
+    }
+
     /// The footprints for changes of a board, in the order of those that need one.
     pub fn with_footprints(footprints: Vec<Option<crate::pcb::LibraryFootprint>>) -> Self {
         Self {
@@ -523,6 +557,16 @@ impl Editor {
     /// The layer stack of a board.
     pub fn stack(&self) -> Result<Vec<crate::StackLayer>> {
         Ok(self.library.stack(&self.package)?)
+    }
+
+    /// The classes of objects of a board.
+    pub fn classes(&self) -> Result<Vec<crate::ObjectClass>> {
+        Ok(self.library.classes(&self.package)?)
+    }
+
+    /// What the board says about teardrops, for the dialog.
+    pub fn teardrop_options(&self) -> Result<crate::TeardropOptions> {
+        Ok(self.library.teardrop_options(&self.package)?)
     }
 
     /// Makes a change, or changes nothing at all if it can't be made.

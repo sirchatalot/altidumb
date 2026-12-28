@@ -19,6 +19,7 @@ import {
   type Violation,
 } from "./api";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
+import { DEFAULTS, settings } from "./settings";
 import { Signal } from "./signal";
 import type { Units } from "./units";
 import { covered, drawMarks } from "./violations";
@@ -26,6 +27,7 @@ import { covered, drawMarks } from "./violations";
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
 
 export const MULTI_LAYER = 74;
+export const KEEP_OUT_LAYER = 56;
 const BOTTOM = 32;
 const BOTTOM_LABELS = 84;
 /** Layers that stay on top of the current layer. */
@@ -187,8 +189,13 @@ export class Space {
     this.layers = info.layers.map((layer) => ({ ...layer }));
     const top = this.layers.find((l) => l.id === 1);
     this.currentLayer = top?.id ?? 0;
-    this.units = new Signal<Units>(info.metric ? "mm" : "mil");
-    this.snapPitch = new Signal(this.editor === "sch" ? SNAPS[0] : info.metric ? 0.1 / 0.0254 : 5);
+    const { units, sheetSnap, boardSnap } = settings.value;
+    const own = info.metric ? "mm" : "mil";
+    this.units = new Signal<Units>(units === "document" ? own : units);
+    // Boards in millimeters have a grid in millimeters, unless the user wants another one.
+    const isUsual = boardSnap === DEFAULTS.boardSnap;
+    const snap = info.metric && isUsual ? 0.1 / 0.0254 : boardSnap;
+    this.snapPitch = new Signal(this.editor === "sch" ? sheetSnap : snap);
   }
 
   private bump() {
@@ -290,7 +297,7 @@ export class Space {
   }
 
   /** Ids of the layers that can be clicked, from the one that is drawn first. */
-  private clickable(): number[] {
+  clickable(): number[] {
     // Labels are above everything, and lie on their pads, which can be under other copper.
     const labels = new Set(this.layers.filter((l) => l.group === "labels").map((l) => l.id));
     const ids = this.styles().map((s) => s.id);
@@ -572,17 +579,13 @@ export class Space {
   }
 
   selectAll() {
-    void this.selectIn([-1e9, -1e9, 1e9, 1e9], true, false);
+    void this.selectIn([-1e9, -1e9, 1e9, 1e9], true);
   }
 
-  private async selectIn(area: Rect, touching: boolean, add: boolean) {
+  /** Selects what an area touches, or only what is completely in it. */
+  async selectIn(area: Rect, touching: boolean, add = false) {
     const found = await api.selectArea(this.place, area, touching, this.clickable());
     await this.select(add ? [...this.selected, ...found] : found);
-  }
-
-  /** Selects everything that is completely in an area. */
-  selectInside(area: Rect) {
-    return this.selectIn(area, false, false);
   }
 
   /** Selects a group of objects, as far as they are on layers on show. */
@@ -861,7 +864,7 @@ export class Space {
   }
 
   private touching(): boolean {
-    if (!this.band) return false;
+    if (!this.band || !settings.value.leftRightSelection) return false;
     const left = this.band.to[0] < this.band.from[0];
     return left !== this.view.mirrored;
   }
@@ -897,7 +900,7 @@ export class Space {
       return;
     }
     if (found.length === 0) {
-      if (!event.shiftKey) await this.select([]);
+      if (!event.shiftKey && settings.value.clickClears) await this.select([]);
       return;
     }
     const { object } = found[0];

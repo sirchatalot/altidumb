@@ -164,6 +164,27 @@ impl Contour {
         }
     }
 
+    /// Points along the outline, with curves as short lines.
+    pub fn points(&self) -> Vec<At> {
+        let mut points = Vec::new();
+        let count = self.corners.len();
+        for (n, corner) in self.corners.iter().enumerate() {
+            points.push(corner.at);
+            if corner.sweep != 0.0 {
+                let to = self.corners[(n + 1) % count].at;
+                let (center, radius, ..) = arc(corner.at, to, corner.sweep);
+                let from = (corner.at[1] - center[1]).atan2(corner.at[0] - center[0]);
+                let steps = (corner.sweep.abs() / 5.0).ceil().max(2.0) as usize;
+                points.extend((1..steps).map(|i| {
+                    let angle = from + corner.sweep.to_radians() * i as f64 / steps as f64;
+                    let (sin, cos) = angle.sin_cos();
+                    [center[0] + radius * cos, center[1] + radius * sin]
+                }));
+            }
+        }
+        points
+    }
+
     pub fn sides(&self) -> Vec<Side> {
         let count = self.corners.len();
         let side = |n: usize| {

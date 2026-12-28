@@ -8,7 +8,7 @@ use std::collections::HashMap;
 pub type At = [f64; 2];
 
 /// Less than this apart counts as touching, because files round to 0.0001 mil.
-const TOUCH: f64 = 0.001;
+pub(crate) const TOUCH: f64 = 0.001;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outline {
@@ -399,6 +399,11 @@ impl Index {
         found.sort_unstable();
         found.dedup();
     }
+}
+
+/// The bounds of some points.
+pub(crate) fn bounds(points: &[At]) -> [f64; 4] {
+    Outline::line(points.to_vec(), 0.0).bounds()
 }
 
 /// Which pieces of each net are connected: a number for each piece, the same for those that are.

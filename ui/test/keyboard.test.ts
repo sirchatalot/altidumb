@@ -103,13 +103,24 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcblib", "EFC"), "edit.referenceCenter");
   assert.equal(follow("schlib", "PL"), "place.line");
   assert.equal(follow("schlib", "PR"), "place.rectangle");
-  assert.equal(follow("sch", "TP"), "&Preferences...");
+  assert.equal(follow("sch", "TP"), "tools.preferences");
   assert.equal(follow("pcb", "VF"), "view.fit");
   assert.equal(follow("sch", "SI"), "select.inside");
   assert.equal(follow("pcb", "SO"), "select.outside");
   assert.equal(follow("pcb", "SF"), "select.free");
   assert.equal(follow("pcb", "ESL"), "select.locked");
   assert.equal(follow("pcb", "SY"), "select.layer");
+  assert.equal(follow("pcb", "SC"), "select.physical");
+  assert.equal(follow("pcb", "SP"), "select.copper");
+  assert.equal(follow("pcb", "XI"), "deselect.inside");
+  assert.equal(follow("pcb", "JP"), "jump.pad");
+  assert.equal(follow("pcb", "JE"), "jump.marker");
+  assert.equal(follow("pcb", "TE"), "tools.teardrops");
+  assert.equal(follow("pcb", "DU"), "design.updateSchematics");
+  assert.equal(follow("pcb", "DC"), "design.classes");
+  assert.equal(follow("pcb", "DMR"), "room.rectangle");
+  assert.equal(follow("sch", "FD"), "file.smartPdf");
+  assert.equal(follow("pcb", "PKT"), "place.keepoutTrack");
   assert.equal(follow("pcb", "PT"), "place.track");
   assert.equal(follow("pcb", "PS"), "place.string");
   assert.equal(follow("pcb", "PG"), "place.polygonPour");
@@ -130,7 +141,7 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcb", "UI"), "route.pairs");
   assert.equal(follow("pcb", "UL"), "route.tune");
   assert.equal(follow("pcb", "MM"), "edit.move");
-  assert.equal(follow("pcb", "TP"), "&Preferences...");
+  assert.equal(follow("pcb", "TP"), "tools.preferences");
 });
 
 test("key presses get Altium's names", () => {

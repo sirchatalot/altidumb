@@ -17,11 +17,10 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
-| The rest of the `S` menu, and `X`: Touching Rectangle, Board, Connected Copper, Physical Connection, Component Connections; deselecting inside and outside an area | S | `commands.tsx`, `space.ts`, `Page::group` in `document.rs` | The greyed-out items work as documented |
-| Keepout tracks, fills and regions from the menu | S | `tools.ts`, `menus.ts` | Placed with the keepout flag, and the router avoids them |
-| Jump to Pad, String and Error Marker | S | `commands.tsx` | As in the `J` menu |
+| Selecting by a lasso or a line, and deselecting with a lasso | S | `commands.tsx`, `Page::in_area` in `document.rs`, `scene/src/hit.rs` | As in the `S` and `X` menus |
+| More preferences: Protect Locked Objects, Rotation Step, Repour Polygons After Modification, cursor types | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
+| What a keepout keeps out can be chosen, and the rule check finds what is in one | S | `keepouts` in `board.rs`, `set_keepout` in `footprint/shape.rs`, `board/drc.rs` | Vias, tracks, copper and pads each have a box in Properties. The router tells tracks from vias |
 | Build on Linux or Windows | M | `src-tauri`, CI | It builds, runs and is checked by CI. Shortcuts follow the platform |
-| Dialog for Preferences, with the few settings there are | S | new dialog | `T, P` opens it |
 
 ## Boards
 
@@ -38,20 +37,22 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Length tuning, the rest:** arcs and rounded corners (`Space`), changing bends that are there, the gauge (`Shift+G`), tuning both tracks of a pair, xSignals, pin lengths, the rule `Length` | L | `board/length.rs`, `tuneLength` in `tools.ts` | Mitered bends work, with the target of the rule `MatchedLengths`. Only one sample has a violation of that to compare with |
 | **Polygons, the rest:** slicing, combining and subtracting, resizing, moving the border, making one from selected tracks, classes, arcs in hatched ones, pouring around new tracks by themselves, naming schemes. The rule check doesn't leave out polygons that say so yet | M | `pcb/contour.rs`, `pcb/polygon.rs`, `board/pour.rs` | A polygon is poured again when it changes, with those that depend on it. Altium has a preference for that |
 | **Planes, the rest:** texts on planes, direct and other connections by hand, the reports about broken planes and starved reliefs, colors of nets | S to M | `board/planes.rs` | Planes work, can be split, and are stored and plotted as Altium does, except that our plots are positive |
-| **Schematic from board:** Design » Update Schematics | M | `pcb/sync.rs`, `sheet/` | The other half of the change order. Designators and comments first |
+| **Schematic from board, the rest:** pin and part swaps, parts of sheets that repeat, choosing a direction for each difference | M | `back.rs`, `BackChangeDialog.tsx` | Designators, comments and footprints go back, as in Altium |
 | **Placing a component by hand** on a board | S | `pcb/source.rs`, `tools.ts` | `Board::add_component_at` exists for updating boards |
-| **Rows in Properties:** texts, fills, regions, bodies and components have no Locked row in Properties, arcs no Keepout row, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
-| **Copying components**, rooms, component classes | M | `pcb/` | |
+| **Rows in Properties:** texts, bodies and components have no Locked row in Properties, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
+| **Rooms, the rest:** checking that components are in their room, moving what else is inside, orthogonal and polygonal rooms around components, slicing, arranging, copying formats, making them from the schematic | M | `pcb/room.rs`, `board.rs` | Rooms are drawn, placed, reshaped, and take their components along. Two rooms in the samples say `ConfineOut`, and all others `ConfineIn` |
+| **Copying components** on a board | M | `pcb/` | |
+| **Classes, the rest:** structure classes, the generator, keeping `Top Side Components` and the like up to date | S | `pcb/room.rs`, `ClassesDialog.tsx` | Classes of nets, components, pads, pairs and polygons can be changed |
 | **Turning by any angle** | M | `footprint/shape.rs`, `pcb/outline.rs` | `Motion::Turn` has quarters only. Arcs, pads, texts and 3D bodies each keep angles differently |
-| **Teardrops** | M | new file in `board/` | |
+| **Teardrops, the rest:** at arcs, on tracks that go through a pad, a report as a file | S | `board/teardrops.rs` | Three quarters of ours are as good as the same as Altium's in `USB2CAN.PcbDoc`. The others are mostly at tracks that bend right after the pad, and where one was made smaller to keep clear |
 
 ## Schematics and libraries
 
 | Task | Size | Where | Hints |
 |---|---|---|---|
 | Placing harnesses, off-sheet connectors, directives, parameter sets, blankets | M | `sheet/new.rs`, `tools.ts` | They are read, kept and compiled already |
-| Smart paste | M | `sheet/` | |
-| PDF of sheets and boards | M | new crate or module | `scene` has all shapes. Text should stay text |
+| **Smart paste, the rest:** sheet entries, harnesses, notes and pictures, choosing single objects, secondary increments, smart paste on boards | S | `sheet/smart.rs`, `SmartPasteDialog.tsx` | Signals become labels, ports, texts and back, in rows and columns. Altium's documentation doesn't say what its defaults are |
+| **PDF, the rest:** printing, page sizes and scales, a project's physical sheets, bookmarks for pins and ports, bill of materials in it | S to M | `print.rs`, `scene/src/pdf.rs`, `PdfDialog.tsx` | Smart PDF writes sheets and boards at full size, with bookmarks and text that can be searched |
 | More kinds of violation in Validate PCB Project | M | `check.rs` | 17 of about 100 are checked. Order and wording as in the project options |
 | Project options dialog | M | `project.rs`, new dialog | Reading works, writing doesn't |
 | Variants | L | `project.rs`, `compile.rs`, `bom.rs` | |

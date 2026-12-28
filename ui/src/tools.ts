@@ -14,6 +14,7 @@ import {
   type Rect,
   type RouteRequest,
   type Section,
+  type SmartPaste,
   type TuneRequest,
   type Value,
 } from "./api";
@@ -33,7 +34,8 @@ import {
 } from "./geometry";
 import { isPlane } from "./planes";
 import { Ghost } from "./renderer";
-import { MULTI_LAYER, type Space } from "./space";
+import { set as setPreferences, settings } from "./settings";
+import { KEEP_OUT_LAYER, MULTI_LAYER, type Space } from "./space";
 import { length, parseLength } from "./units";
 
 type Fields = Map<string, Value>;
@@ -95,16 +97,31 @@ const PLACED = new Set([
   "Vertex",
 ]);
 
-function fieldsOf(space: Space, kind: ItemKind): Fields {
+/** What a tool places. Keepouts are ordinary objects with a flag, but have fields of their own. */
+type Placed = ItemKind | `keepout ${"track" | "fill" | "region"}`;
+
+const isKeepout = (what: Placed) => what.startsWith("keepout ");
+const kindOf = (what: Placed) => what.replace("keepout ", "") as ItemKind;
+const nameOf = (what: Placed) => (isKeepout(what) ? "Keepout " : "") + NAMES[kindOf(what)];
+
+function fieldsOf(space: Space, what: Placed): Fields {
   // Arcs in symbols and in footprints have different fields.
-  const key = `${space.editor} ${kind}`;
+  const key = `${space.editor} ${what}`;
   let fields = remembered.get(key);
   if (!fields) remembered.set(key, (fields = new Map()));
+  if (isKeepout(what)) fields.set("Keepout", { type: "flag", value: true });
   return fields;
 }
 
-function placing(space: Space, kind: ItemKind, points: Point[], motions: Motion[] = []): Edit {
-  const fields = new Map(fieldsOf(space, kind));
+/** Keepouts are for a signal layer, or for all of them if they are on the Keep-Out Layer. */
+function chooseKeepoutLayer(space: Space) {
+  const layers = [...signalLayers(space), KEEP_OUT_LAYER];
+  if (!layers.includes(space.currentLayer)) space.setLayer(KEEP_OUT_LAYER);
+}
+
+function placing(space: Space, what: Placed, points: Point[], motions: Motion[] = []): Edit {
+  const kind = kindOf(what);
+  const fields = new Map(fieldsOf(space, what));
   // Pads and vias go through the board unless the user says otherwise.
   if (space.editor === "pcb" && kind !== "pad" && kind !== "via") {
     fields.set("Layer", { type: "choice", value: space.currentLayer });
@@ -127,23 +144,24 @@ const SINGLE = new Set<ItemKind>([
 ]);
 
 /** Shows the properties of the object being placed, as Tab does. */
-async function showPending(space: Space, kind: ItemKind, changed: () => void) {
+async function showPending(space: Space, what: Placed, changed: () => void) {
+  const kind = kindOf(what);
   const points = SINGLE.has(kind) ? SAMPLE.slice(0, 1) : SAMPLE;
   const going = space.choosing;
-  const sections = await api.previewProperties(space.place, placing(space, kind, points));
+  const sections = await api.previewProperties(space.place, placing(space, what, points));
   if (!going || !space.choosing) return;
   const changeable = (section: Section) => ({
     ...section,
     rows: section.rows.filter((row) => row.field && !PLACED.has(row.field.key.replace(/\d+$/, ""))),
   });
   space.pending.value = {
-    title: NAMES[kind],
+    title: nameOf(what),
     sections: sections.map(changeable).filter((s) => s.rows.length > 0),
     set: (key, value) => {
       if (key === "Layer" && value.type === "choice" && kind !== "pad") space.setLayer(value.value);
-      else fieldsOf(space, kind).set(key, value);
+      else fieldsOf(space, what).set(key, value);
       changed();
-      attempt(showPending(space, kind, changed));
+      attempt(showPending(space, what, changed));
     },
   };
 }
@@ -346,8 +364,10 @@ async function takeNet(space: Space, kind: ItemKind, at: Point) {
 }
 
 /** Places a track with each click, starting where the last one ended. */
-export async function placeTracks(space: Space) {
+export async function placeTracks(space: Space, keepout = false) {
   const going = space.startTool();
+  const what = keepout ? "keepout track" : "track";
+  if (keepout) chooseKeepoutLayer(space);
   let mode: Corner = "45";
   let late = false;
   while (going()) {
@@ -355,7 +375,7 @@ export async function placeTracks(space: Space) {
     for (;;) {
       const from: Point | null = last;
       const path = (at: Point) => (from ? [from, ...corner(from, at, mode, late), at] : []);
-      const at = await space.choose(from ? "Place Track" : "Place Track: Start", {
+      const at = await space.choose(`Place ${nameOf(what)}${from ? "" : ": Start"}`, {
         snap: true,
         preview: (at) => joined(path(at)),
         keys: {
@@ -363,17 +383,17 @@ export async function placeTracks(space: Space) {
           "Shift+Space": () => (mode = CORNERS[(CORNERS.indexOf(mode) + 1) % CORNERS.length]),
           Tab: () => {
             showPanel("properties");
-            attempt(showPending(space, "track", () => {}));
+            attempt(showPending(space, what, () => {}));
           },
         },
       });
       if (!at) break;
       // On an internal plane, lines are gaps and belong to no net.
       if (isPlane(space, space.currentLayer)) fieldsOf(space, "track").delete("Net");
-      else if (!from && space.kind === "board") await takeNet(space, "track", at);
+      else if (!from && !keepout && space.kind === "board") await takeNet(space, "track", at);
       for (const points of joined(path(at))) {
         if (distance(...points) === 0) continue;
-        const placed = placing(space, "track", points);
+        const placed = placing(space, what, points);
         await change(space, () => placed, false);
       }
       last = at;
@@ -383,7 +403,7 @@ export async function placeTracks(space: Space) {
   if (going()) space.stopTool();
 }
 
-const CONFLICTS: Record<Conflicts, string> = {
+export const CONFLICTS: Record<Conflicts, string> = {
   ignore: "Ignore Obstacles",
   walkAround: "Walkaround Obstacles",
   push: "Push Obstacles",
@@ -391,9 +411,6 @@ const CONFLICTS: Record<Conflicts, string> = {
   stop: "Stop At First Obstacle",
 };
 const MODES = Object.keys(CONFLICTS) as Conflicts[];
-
-/** Kept from one route to the next. */
-let conflicts: Conflicts = "walkAround";
 
 function signalLayers(space: Space): number[] {
   return space.info.layers.filter((l) => l.group === "signal").map((l) => l.id);
@@ -451,15 +468,15 @@ async function routeFrom(
       layer,
       net,
       width: sizes.width,
-      conflicts,
+      conflicts: settings.value.conflicts,
       slantedFirst,
       via: goesOn() ? sizes.via : null,
-      replaces: earlier.flatMap((piece) => piece.corners),
+      replaces: settings.value.removeLoops ? earlier.flatMap((piece) => piece.corners) : null,
     });
     const prompt = () => {
       const ending = goesOn() ? ", ending with a via" : "";
       const keys = "Shift+R changes the mode, * the layer";
-      return `Interactive Routing ${net ?? "No Net"}: ${CONFLICTS[conflicts]}${ending}${note} (${keys})`;
+      return `Interactive Routing ${net ?? "No Net"}: ${CONFLICTS[settings.value.conflicts]}${ending}${note} (${keys})`;
     };
     const again = (act: () => void) => () => {
       act();
@@ -473,7 +490,8 @@ async function routeFrom(
       keys: {
         Space: again(() => (slantedFirst = !slantedFirst)),
         "Shift+R": again(() => {
-          conflicts = MODES[(MODES.indexOf(conflicts) + 1) % MODES.length];
+          const { conflicts } = settings.value;
+          setPreferences({ conflicts: MODES[(MODES.indexOf(conflicts) + 1) % MODES.length] });
         }),
         "*": again(() => {
           if (space.currentLayer !== layer) space.setLayer(layer);
@@ -700,10 +718,12 @@ async function routePairFrom(
       slantedFirst,
       via: changesLayer(),
       goesOn,
-      replaces: [
-        earlier.flatMap((piece) => piece.corners[0]),
-        earlier.flatMap((piece) => piece.corners[1]),
-      ],
+      replaces: settings.value.removeLoops
+        ? [
+            earlier.flatMap((piece) => piece.corners[0]),
+            earlier.flatMap((piece) => piece.corners[1]),
+          ]
+        : null,
     });
     const prompt = () => {
       const ending = changesLayer() ? ", ending with vias" : "";
@@ -833,8 +853,11 @@ export async function redrawBoard(space: Space) {
 export async function placePath(
   space: Space,
   kind: "line" | "polygon" | "bezier" | "region" | "polygonPour" | "polygonCutout" | "wire" | "bus",
+  keepout = false,
 ) {
   const going = space.startTool();
+  const what = keepout ? "keepout region" : kind;
+  if (keepout) chooseKeepoutLayer(space);
   const [least, most] = {
     line: [2, Infinity],
     wire: [2, Infinity],
@@ -859,13 +882,13 @@ export async function placePath(
     most,
     closed: ["polygon", "region", "polygonPour", "polygonCutout"].includes(kind),
     electrical: kind === "wire",
-    tab: () => attempt(showPending(space, kind, () => {})),
+    tab: () => attempt(showPending(space, what, () => {})),
   };
   while (going()) {
-    const points = await askForPath(space, `Place ${NAMES[kind]}`, path);
+    const points = await askForPath(space, `Place ${nameOf(what)}`, path);
     if (points.length === 0) break;
     if (points.length >= least) {
-      const placed = placing(space, kind, points);
+      const placed = placing(space, what, points);
       await change(space, () => placed, false);
     }
   }
@@ -904,20 +927,22 @@ function drawArc([center, edge, start, end]: Point[]): Line[] {
   return outline(center, radius, radius, angle(center, start), end ? angle(center, end) : undefined);
 }
 
-export async function placeShape(space: Space, kind: ItemKind) {
+export async function placeShape(space: Space, kind: ItemKind, keepout = false) {
   const going = space.startTool();
+  const what = keepout ? "keepout fill" : kind;
+  if (keepout) chooseKeepoutLayer(space);
   const { ask, draw } = STEPS[kind]!;
   while (going()) {
     const points: Point[] = [];
     for (const wanted of ask) {
-      const at = await space.choose(`Place ${NAMES[kind]}: ${wanted}`, {
+      const at = await space.choose(`Place ${nameOf(what)}: ${wanted}`, {
         snap: true,
         electrical: ELECTRICAL.has(kind),
         preview: (at) => (points.length > 0 ? draw([...points, at]) : []),
         keys: {
           Tab: () => {
             showPanel("properties");
-            attempt(showPending(space, kind, () => {}));
+            attempt(showPending(space, what, () => {}));
           },
         },
       });
@@ -927,10 +952,64 @@ export async function placeShape(space: Space, kind: ItemKind) {
     if (points.length === 0) break;
     // Nothing without a size.
     if (points.length < ask.length || distance(points[0], points[1]) === 0) continue;
-    const placed = placing(space, kind, points);
+    const placed = placing(space, what, points);
     await change(space, () => placed, false);
   }
   if (going()) space.stopTool();
+}
+
+/** The components that are completely in an area. */
+async function componentsIn(space: Space, area: Rect): Promise<number[]> {
+  const found = await api.selectArea(space.place, area, false, space.clickable());
+  if (found.length === 0) return [];
+  const { objects } = await api.describe(space.place, found);
+  return objects.filter((o) => o.kind === "Component").map((o) => o.object);
+}
+
+/** Adds rooms by their outlines, until the user cancels. Components inside belong to them. */
+export async function placeRoom(space: Space, shape: "rectangle" | "polygon") {
+  const going = space.startTool();
+  const path: Path = {
+    mode: "90",
+    late: false,
+    most: Infinity,
+    closed: true,
+    electrical: false,
+    tab: () => {},
+  };
+  while (going()) {
+    let points: Point[];
+    if (shape === "polygon") {
+      points = await askForPath(space, "Place Room", path);
+      if (points.length === 0) break;
+      if (points.length < 3) continue;
+    } else {
+      const a = await space.choose("Place Room: First Corner", { snap: true });
+      if (!a) break;
+      const b = await space.choose("Place Room: Second Corner", {
+        snap: true,
+        preview: (at) => box(a, at),
+      });
+      if (!b) continue;
+      if (a[0] === b[0] || a[1] === b[1]) continue;
+      points = [a, [b[0], a[1]], b, [a[0], b[1]]];
+    }
+    const [x, y] = [points.map((p) => p[0]), points.map((p) => p[1])];
+    const area: Rect = [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)];
+    const objects = await componentsIn(space, area);
+    await change(space, () => ({ type: "room", points, objects }));
+  }
+  if (going()) space.stopTool();
+}
+
+/** Makes a room that is just large enough for the selected components. */
+export async function roomFromSelection(space: Space) {
+  const { objects, bounds } = space.selection.value ?? {};
+  const components = objects?.filter((o) => o.kind === "Component").map((o) => o.object) ?? [];
+  if (components.length === 0 || !bounds) throw "Select the components for the room first";
+  const [left, bottom, right, top] = bounds;
+  const points: Point[] = [[left, bottom], [right, bottom], [right, top], [left, top]];
+  await change(space, () => ({ type: "room", points, objects: components }));
 }
 
 /** Moves objects with the pointer, which holds them at a point. */
@@ -1248,6 +1327,17 @@ export async function paste(space: Space, again = false) {
     await change(space, () => pasted);
     if (!again) break;
   }
+}
+
+/** Edit, Smart Paste, after the dialog. */
+export async function smartPaste(space: Space, how: SmartPaste) {
+  space.startTool();
+  // What is new begins at the origin, and copies are held where they were taken.
+  const isCopy = how.pasteAs === "themselves" && how.lines.length === 0;
+  const from = (): Point => (isCopy ? held : [0, 0]);
+  const edit = (motions: Motion[]): Edit => ({ type: "smartPaste", how, motions });
+  const pasted = await float(space, { prompt: "Smart Paste", from, edit });
+  if (pasted) await change(space, () => pasted);
 }
 
 /** Edit, Duplicate: puts a copy next to the original. */

@@ -67,8 +67,28 @@ pub fn check_all(files: &[PathBuf], check: impl Fn(&Path) -> Result<(), String> 
     );
 }
 
-pub fn open(path: &Path) -> (Vec<u8>, Editor) {
+pub fn open_as_it_is(path: &Path) -> (Vec<u8>, Editor) {
     let bytes = std::fs::read(path).unwrap();
+    (bytes.clone(), Editor::open(path, bytes).unwrap().unwrap())
+}
+
+/// Opens a file, a board without its teardrops: those go when what they belong to changes, which
+/// tests of other things don't expect. One sample has some.
+pub fn open(path: &Path) -> (Vec<u8>, Editor) {
+    let (bytes, mut editor) = open_as_it_is(path);
+    let pages = editor.pages();
+    if pages.iter().all(|p| p.teardrops_on(None).is_empty()) {
+        return (bytes, editor);
+    }
+    let options = engine::TeardropOptions {
+        remove: true,
+        ..engine::TeardropOptions::default()
+    };
+    let edit = Edit::Teardrops { options };
+    editor
+        .apply(0, &edit, &engine::Clipboard::default())
+        .unwrap();
+    let bytes = editor.to_bytes().unwrap();
     (bytes.clone(), Editor::open(path, bytes).unwrap().unwrap())
 }
 

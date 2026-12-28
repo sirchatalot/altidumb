@@ -4,7 +4,8 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use engine::{Group, Page};
+use engine::copper::Copper;
+use engine::{Group, Page, Reach};
 
 fn all(page: &Page) -> Vec<u32> {
     page.in_area([-1e9, -1e9, 1e9, 1e9], true, |_| true)
@@ -134,4 +135,151 @@ fn free_and_locked_objects_are_those_the_file_says() {
     }
     println!("{free} free, {locked} locked");
     assert!(free > 10_000 && locked > 150);
+}
+
+fn connected(page: &Page, object: u32, reach: Reach) -> BTreeSet<u32> {
+    let objects = vec![object];
+    let found = page.group(&Group::Connected { objects, reach }, |_| true);
+    found.into_iter().collect()
+}
+
+/// A net without missing connections is all in one piece, so any of its pads leads to all of it.
+#[test]
+fn connected_copper_is_the_whole_net_once_it_is_routed() {
+    let (mut whole, mut objects) = (0, 0);
+    for path in common::libraries("PcbDoc") {
+        let (_, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        // Planes and nets with nothing missing. What a plane connects isn't followed.
+        let planes: BTreeSet<_> = page.planes().into_iter().filter_map(|p| p.net).collect();
+        let copper = page.copper();
+        let open: BTreeSet<_> = {
+            let groups = engine::copper::groups(&copper, &engine::copper::Index::new(&copper));
+            let missing = engine::copper::missing(&copper, &groups);
+            missing.iter().map(|m| m.net).collect()
+        };
+        for (net, about) in page.nets.iter().enumerate().take(120) {
+            let net = net as u32;
+            if open.contains(&net) || planes.contains(&about.name) {
+                continue;
+            }
+            // Poured copper that touches nothing needs no connection, and isn't followed either.
+            let of_net = copper.iter().filter(|c| c.net == Some(net));
+            let own: BTreeSet<_> = of_net
+                .filter(|c| !c.anchors.is_empty())
+                .map(|c| c.object)
+                .collect();
+            let is_pad = |o: &&u32| page.objects[**o as usize].kind == "Pad";
+            let Some(&pad) = own.iter().find(is_pad) else {
+                continue;
+            };
+            let found = connected(&page, pad, Reach::Copper);
+            assert!(own.is_subset(&found), "{}: {}", path.display(), about.name);
+            let is_of_net = |o: &u32| page.objects[*o as usize].net == Some(net);
+            assert!(found.iter().all(is_of_net));
+            whole += 1;
+            objects += own.len();
+        }
+    }
+    println!("{whole} nets with {objects} objects");
+    assert!(whole > 500 && objects > 5000);
+}
+
+/// Physical connections end at pads, and those of a component are those of its pads.
+#[test]
+fn physical_connections_go_from_pad_to_pad() {
+    let (mut tracks, mut parts, mut shorter) = (0, 0, 0);
+    for path in common::libraries("PcbDoc") {
+        let (_, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        let mut copper = page.copper();
+        copper.retain(|c| page.polygon_of(c.object).is_none());
+        let kind = |o: u32| page.objects[o as usize].kind;
+        // The slow way: everything against everything, over and over.
+        let slowly = |start: &[u32], ends: &[&str]| {
+            let nets: BTreeSet<_> = {
+                let own = copper.iter().filter(|c| start.contains(&c.object));
+                own.map(|c| c.net).collect()
+            };
+            let near: Vec<_> = copper.iter().filter(|c| nets.contains(&c.net)).collect();
+            let is_start = |c: &&&Copper| start.contains(&c.object);
+            let mut found: BTreeSet<u32> = near.iter().filter(is_start).map(|c| c.object).collect();
+            loop {
+                let is_in = |c: &&&Copper| found.contains(&c.object);
+                let from: Vec<_> = near.iter().filter(is_in).collect();
+                let new: Vec<_> = near
+                    .iter()
+                    .filter(|c| !found.contains(&c.object) && !ends.contains(&kind(c.object)))
+                    .filter(|c| from.iter().any(|f| f.net == c.net && f.touches(c)))
+                    .map(|c| c.object)
+                    .collect();
+                if new.is_empty() {
+                    break;
+                }
+                found.extend(new);
+            }
+            found.retain(|o| !ends.contains(&kind(*o)));
+            found
+        };
+        let all = common::objects(&page, "Track").into_iter();
+        let drawn = all.filter(|t| copper.iter().any(|c| c.object == *t));
+        let drawn: Vec<_> = drawn.collect();
+        for &track in drawn.iter().step_by((drawn.len() / 4).max(1)) {
+            let found = connected(&page, track, Reach::Physical);
+            assert_eq!(found, slowly(&[track], &["Pad"]), "{}", path.display());
+            let on_layer = connected(&page, track, Reach::PhysicalOnLayer);
+            assert_eq!(on_layer, slowly(&[track], &["Pad", "Via"]));
+            shorter += usize::from(on_layer.len() < found.len());
+            tracks += 1;
+        }
+        let components = common::objects(&page, "Component");
+        for &component in components.iter().step_by((components.len() / 3).max(1)) {
+            let mut members = page.members(component);
+            members.retain(|m| kind(*m) == "Pad");
+            let found = connected(&page, component, Reach::Component);
+            assert_eq!(found, slowly(&members, &["Pad"]));
+            // A pad stands for its component here.
+            if let Some(&pad) = members.first() {
+                assert_eq!(connected(&page, pad, Reach::Component), found);
+                let nets = connected(&page, pad, Reach::ComponentNets);
+                let has_net = |o: &&u32| page.objects[**o as usize].net.is_some();
+                assert!(found.iter().filter(has_net).all(|o| nets.contains(o)));
+            }
+            parts += 1;
+        }
+    }
+    println!("{tracks} tracks, {parts} components, {shorter} shorter on one layer");
+    assert!(tracks > 50 && parts > 40 && shorter > 5);
+}
+
+#[test]
+fn what_is_on_the_board_and_among_the_selected() {
+    let (mut on, mut off) = (0, 0);
+    for path in common::libraries("PcbDoc") {
+        let (_, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        let found = page.group(&Group::Board, |_| true);
+        let everything = all(&page);
+        assert!(found.iter().all(|o| everything.contains(o)));
+        // Everything that is connected to something is on the board.
+        let pads = common::objects(&page, "Component").into_iter();
+        let here = pads.filter(|p| found.contains(p)).count();
+        on += here;
+        off += everything.len() - found.len();
+
+        let [left, bottom, right, top] = page.area;
+        let half = [left, bottom, (left + right) / 2.0, top];
+        let half_of = |objects: &[u32]| page.among(objects, half, true, |_| true);
+        assert_eq!(half_of(&everything), page.in_area(half, true, |_| true));
+        // Pads count for themselves, although the area finds their components.
+        let pads = common::objects(&page, "Pad");
+        let bounds = common::bounds(&page);
+        let touches =
+            |b: [f32; 4]| b[0] <= half[2] && b[2] >= half[0] && b[1] <= half[3] && b[3] >= half[1];
+        let is_left = |o: &&u32| bounds[**o as usize].is_some_and(touches);
+        let expected: Vec<_> = pads.iter().filter(is_left).copied().collect();
+        assert_eq!(half_of(&pads), expected, "{}", path.display());
+    }
+    println!("{on} components on boards, {off} objects beside them");
+    assert!(on > 1000 && off > 20);
 }

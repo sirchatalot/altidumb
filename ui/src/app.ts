@@ -5,12 +5,14 @@ import { save as askWhere } from "@tauri-apps/plugin-dialog";
 import type { ReactNode } from "react";
 import {
   api,
+  type BackChange,
   type Change,
   type Changed,
   type DocumentInfo,
   type Edit,
   type Kind,
   type OutputKind,
+  type PartUpdate,
   type Place,
   type Project,
   type Rect,
@@ -103,6 +105,9 @@ export async function attempt(work: Promise<unknown>, source = "Altidumb"): Prom
     showPanel("messages");
   });
 }
+
+/** The design spaces of all open documents. */
+export const openSpaces = () => Promise.all(spaces.values());
 
 /** The design space for a page, which is kept until its document is closed. */
 export function spaceFor(place: Place, info: DocumentInfo): Promise<Space> {
@@ -243,6 +248,22 @@ export function change(
     const changed = await api.edit(space.place, wanted);
     await showChange(select ? changed : { ...changed, objects: [] });
   });
+}
+
+/** Makes changes on the sheets that they are about. Each sheet can undo its own. */
+export async function updateSchematics(changes: BackChange[]) {
+  const sheets = new Map<string, PartUpdate[]>();
+  for (const [path, part] of changes.flatMap((c) => c.parts)) {
+    sheets.set(path, [...(sheets.get(path) ?? []), part]);
+  }
+  const front = active.value;
+  for (const [path, parts] of sheets) {
+    // Opened, so that nothing changes out of sight.
+    const { info } = await openDocument(path);
+    const space = await spaceFor({ path, page: 0 }, info);
+    await change(space, () => ({ type: "updateParts", parts }), false);
+  }
+  if (front) await goTo(front.place);
 }
 
 /** Makes changes to a board so that it matches the project's schematic. */

@@ -15,3 +15,6 @@ flate2 = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 i_overlay = "9.5"
+
+[dev-dependencies]
+tiny-skia = { workspace = true }

@@ -6,7 +6,7 @@ use lyon_tessellation::FillOptions;
 use lyon_tessellation::math::point;
 use lyon_tessellation::path::Path;
 
-use crate::{Color, Layer, NO_OBJECT, Picture, Point, Scene, Shape, glyphs};
+use crate::{Color, Layer, NO_OBJECT, Picture, Point, Scene, Shape, Word, glyphs};
 
 /// How far a curve may stray from its true shape, in mils.
 const TOLERANCE: f64 = 0.05;
@@ -433,12 +433,20 @@ impl<F: FnMut(SchItem) -> u32> RenderContext for Painter<F> {
         };
         let (transform, object, color) = (self.transform, self.object, convert(color));
         let shapes = &mut self.layer.shapes;
-        glyphs::outline(face, em, content, |triangle| {
+        let long = glyphs::outline(face, em, content, |triangle| {
             let points = triangle.map(|[px, py]| {
                 let (x, y) = transform.apply((left + f64::from(px), y - f64::from(py)));
                 [x as f32, -y as f32]
             });
             shapes.push(Shape::triangle(points, color, object));
+        });
+        let (at, end) = (self.place(left, y), self.place(left + long, y));
+        self.scene.words.push(Word {
+            layer: self.scene.layers.len() as i32,
+            text: content.to_owned(),
+            at,
+            along: [end[0] - at[0], end[1] - at[1]],
+            height: em as f32,
         });
     }
 

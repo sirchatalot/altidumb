@@ -17,6 +17,7 @@ const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+X", "edit.cut"],
   ["Ctrl+C", "edit.copy"],
   ["Ctrl+V", "edit.paste"],
+  ["Ctrl+Shift+V", "edit.smartPaste", "sch"],
   ["Ctrl+R", "edit.stamp"],
   ["Delete", "edit.clear"],
   ["Ctrl+D", "edit.duplicate", "sch"],
@@ -58,7 +59,7 @@ const SHORTCUTS: [string, string, Editor?][] = [
   ["Shift+S", "layer.single", "pcb"],
 
   ["Ctrl+A", "select.all"],
-  ["Ctrl+H", "select.net", "pcb"],
+  ["Ctrl+H", "select.copper", "pcb"],
   ["Shift+Tab", "select.next"],
   ["Shift+C", "filter.clear"],
   ["Shift+F", "edit.similar"],

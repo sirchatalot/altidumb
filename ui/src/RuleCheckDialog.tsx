@@ -5,7 +5,8 @@ import type { RuleKind, RuleSets } from "./api";
 import { attempt, change, checkRules, dialog } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
-import { online, setOnline, watch } from "./violations";
+import { set as setPreferences, settings } from "./settings";
+import { watch } from "./violations";
 
 interface Props {
   space: Space;
@@ -20,7 +21,7 @@ export function RuleCheckDialog({ space, kinds, sets }: Props) {
   const checked = kinds.filter((kind) => kind.isChecked);
   const all = checked.map((kind) => kind.name);
   const [now, setNow] = useState<RuleSets>(sets ?? { online: [], batch: all });
-  const [isOnline, setIsOnline] = useState(online.value);
+  const [isOnline, setIsOnline] = useState(settings.value.onlineCheck);
 
   const set = (which: Which, names: string[], on: boolean) => {
     const others = now[which].filter((name) => !names.includes(name));
@@ -28,8 +29,8 @@ export function RuleCheckDialog({ space, kinds, sets }: Props) {
   };
   const keep = async () => {
     dialog.value = null;
-    if (isOnline !== online.value) {
-      setOnline(isOnline);
+    if (isOnline !== settings.value.onlineCheck) {
+      setPreferences({ onlineCheck: isOnline });
       if (!isOnline) space.showViolations([]);
       else await watch(space);
     }

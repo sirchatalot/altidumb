@@ -322,6 +322,11 @@ impl Format for Symbols {
             | Edit::Tune { .. }
             | Edit::Rules { .. }
             | Edit::BoardShape { .. }
+            | Edit::Teardrops { .. }
+            | Edit::Classes { .. }
+            | Edit::Room { .. }
+            | Edit::SmartPaste { .. }
+            | Edit::UpdateParts { .. }
             | Edit::Repour { .. } => {
                 return Err(Fault::ReadOnly);
             }

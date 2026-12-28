@@ -143,6 +143,13 @@ impl Bus {
         ((self.last - self.first).abs() + 1).min(4096)
     }
 
+    /// The numbers of its signals, in their order.
+    pub fn numbers(&self) -> impl Iterator<Item = i32> {
+        let step = if self.last < self.first { -1 } else { 1 };
+        let first = self.first;
+        (0..self.len()).map(move |i| first + step * i)
+    }
+
     /// The name of a signal by its place in the range.
     fn signal(&self, place: i32) -> String {
         let step = if self.last < self.first {

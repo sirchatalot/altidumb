@@ -7,6 +7,7 @@
 mod links;
 mod new;
 mod part;
+pub(crate) mod smart;
 
 use std::collections::BTreeSet;
 use std::ops::Range;

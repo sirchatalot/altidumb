@@ -142,6 +142,7 @@ mod tests {
         let shapes = vec![Shape::disc([10.0, 10.0], 10.0, [255, 0, 0, 255], 0).with_hole(4.0)];
         let scene = Scene {
             layers: vec![Layer { id: 0, shapes }],
+            words: Vec::new(),
             ..Scene::default()
         };
         let png = render_png(&scene, [0.0, 0.0, 40.0, 20.0], 40, [0, 0, 0], [0]).unwrap();

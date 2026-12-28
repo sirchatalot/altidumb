@@ -59,7 +59,7 @@ pub struct Condition {
 }
 
 /// Objects that the Select menu finds.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Group {
     /// Everything of which no part is in an area: left, bottom, right and top.
@@ -68,6 +68,13 @@ pub enum Group {
     Free,
     /// Whatever has its Locked property on.
     Locked,
+    /// What is within the shape of the board.
+    Board,
+    /// What is connected to some objects.
+    Connected {
+        objects: Vec<u32>,
+        reach: crate::Reach,
+    },
 }
 
 /// Something shown in the design space.
@@ -209,6 +216,28 @@ pub(crate) trait PageContent: Send + Sync {
     /// The copper of a board, by what it is connected to.
     fn copper(&self, _: &Page) -> Vec<crate::copper::Copper> {
         Vec::new()
+    }
+
+    /// The components that belong to a room, except those that are locked.
+    fn components_of_room(&self, _: &Page, _: u32) -> Vec<u32> {
+        Vec::new()
+    }
+
+    fn teardrops(&self, _: &Page, _: &crate::TeardropOptions) -> crate::Teardrops {
+        crate::Teardrops::default()
+    }
+
+    fn is_teardrop(&self, _: u32) -> bool {
+        false
+    }
+
+    fn stale_teardrops(&self, _: &Page, _: &Page) -> Vec<u32> {
+        Vec::new()
+    }
+
+    /// The outline of a board, and those of its cutouts.
+    fn edges(&self) -> &[Vec<[f64; 2]>] {
+        &[]
     }
 
     /// The sheet, if it is one.
@@ -521,6 +550,47 @@ impl Page {
         parts.min_by(|a, b| away(a).total_cmp(&away(b)))
     }
 
+    /// The outline of a board, and those of its cutouts.
+    pub(crate) fn edges(&self) -> &[Vec<[f64; 2]>] {
+        self.content.edges()
+    }
+
+    /// The components that move with a room.
+    pub fn components_of_room(&self, room: u32) -> Vec<u32> {
+        self.content.components_of_room(self, room)
+    }
+
+    /// The teardrops that a board would get.
+    pub fn teardrops(&self, options: &crate::TeardropOptions) -> crate::Teardrops {
+        self.content.teardrops(self, options)
+    }
+
+    /// The teardrops that are there: all, or those that touch some objects.
+    pub fn teardrops_on(&self, objects: Option<&[u32]>) -> Vec<u32> {
+        let all = 0..self.objects.len() as u32;
+        let mut drops: Vec<u32> = all.filter(|o| self.content.is_teardrop(*o)).collect();
+        let Some(objects) = objects.filter(|_| !drops.is_empty()) else {
+            return drops;
+        };
+        let wanted: Vec<u32> = objects.iter().flat_map(|o| self.members(*o)).collect();
+        let copper = self.copper();
+        let on = |list: &[u32]| -> Vec<&crate::copper::Copper> {
+            copper.iter().filter(|p| list.contains(&p.object)).collect()
+        };
+        let (own, others) = (on(&drops), on(&wanted));
+        let is_on = |drop: &u32| {
+            let mut pieces = own.iter().filter(|p| p.object == *drop);
+            wanted.contains(drop) || pieces.any(|p| others.iter().any(|o| p.touches(o)))
+        };
+        drops.retain(is_on);
+        drops
+    }
+
+    /// Teardrops of this page that don't belong to anything any more, given how it was before.
+    pub(crate) fn stale_teardrops(&self, before: &Page) -> Vec<u32> {
+        self.content.stale_teardrops(self, before)
+    }
+
     /// The polygons of a board, by their positions.
     pub fn polygons(&self) -> Vec<crate::PolygonEntry> {
         self.content.polygons(self)
@@ -639,18 +709,43 @@ impl Page {
                 }
             }
         }
-        found.extend(owners.into_iter().filter(|&owner| {
-            touching || {
-                let zone = self
-                    .zones
-                    .iter()
-                    .find(|z| z.object == owner)
-                    .map(|z| z.bounds);
-                zone.or_else(|| self.scene.bounds_of(|o| o == owner))
-                    .is_some_and(inside)
-            }
-        }));
+        found.extend(
+            owners
+                .into_iter()
+                .filter(|&owner| touching || { self.bounds_of(owner).is_some_and(inside) }),
+        );
         found.into_iter().collect()
+    }
+
+    /// The area of an object, and that of a component with all that belongs to it.
+    fn bounds_of(&self, object: u32) -> Option<[f32; 4]> {
+        let zone = self.zones.iter().find(|z| z.object == object);
+        zone.map(|z| z.bounds)
+            .or_else(|| self.scene.bounds_of(|o| o == object))
+    }
+
+    /// Which of some objects are in an area, by the same rules as `in_area`. Pads and the like count
+    /// for themselves here.
+    pub fn among(
+        &self,
+        objects: &[u32],
+        area: [f32; 4],
+        touching: bool,
+        visible: impl Fn(usize) -> bool,
+    ) -> Vec<u32> {
+        let mut found = self.scene.in_rect(area, touching, &visible);
+        found.extend(self.in_area(area, touching, &visible));
+        found.sort_unstable();
+        let is_found = |o: &u32| found.binary_search(o).is_ok();
+        objects.iter().copied().filter(is_found).collect()
+    }
+
+    /// Objects of some kinds that have a name, with their names.
+    pub fn named(&self, kinds: &[String]) -> Vec<(u32, String)> {
+        let objects = self.objects.iter().enumerate();
+        let wanted =
+            objects.filter(|(_, o)| !o.name.is_empty() && kinds.iter().any(|k| k == o.kind));
+        wanted.map(|(i, o)| (i as u32, o.name.clone())).collect()
     }
 
     /// The objects of a group, as far as they are on layers on show.
@@ -679,6 +774,25 @@ impl Page {
                 found.sort_unstable();
                 found.dedup();
                 found.retain(|o| self.content.is_locked(*o));
+            }
+            Group::Board => {
+                let edges = self.content.edges();
+                let Some((shape, _)) = edges.split_first() else {
+                    return Vec::new();
+                };
+                let [left, bottom, right, top] = crate::copper::bounds(shape);
+                // Parts may stand over the edge, but a frame around the board isn't on it.
+                found.retain(|&o| {
+                    self.bounds_of(o).is_some_and(|b| {
+                        let [a, b, c, d] = b.map(f64::from);
+                        let fits = c - a <= right - left || d - b <= top - bottom;
+                        fits && crate::copper::inside(shape, [(a + c) / 2.0, (b + d) / 2.0])
+                    })
+                });
+            }
+            // On layers that aren't on show too: a connection doesn't end there.
+            Group::Connected { objects, reach } => {
+                return crate::connected::connected(self, objects, *reach);
             }
         }
         found

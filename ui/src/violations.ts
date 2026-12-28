@@ -3,7 +3,7 @@
 import { api, type Point, type Rect, type RuleSets, type Violation } from "./api";
 import type { Item } from "./menus";
 import type { Lines } from "./renderer";
-import { Signal } from "./signal";
+import { settings } from "./settings";
 import type { Space } from "./space";
 import { length, type Units } from "./units";
 
@@ -17,15 +17,6 @@ const DEFAULT: RuleSets = {
 const COVERED = new Set(["Clearance", "Width", "ComponentClearance"]);
 
 const COLOR = [0, 255, 0, 255];
-const REMEMBERED = "onlineChecks";
-
-/** Whether boards are checked after each change. */
-export const online = new Signal(localStorage.getItem(REMEMBERED) !== "off");
-export function setOnline(on: boolean) {
-  localStorage.setItem(REMEMBERED, on ? "on" : "off");
-  online.value = on;
-}
-
 /** Everything that was wrong with each board the last time, so that it's clear what is new. */
 const known = new Map<string, Set<string>>();
 /** Boards that are being checked, and whether they have changed since that began. */
@@ -39,7 +30,7 @@ const texts = (found: Violation[]) => new Set(found.map((v) => v.text));
  */
 export async function watch(space: Space) {
   const { path } = space.place;
-  if (space.kind !== "board" || !online.value) return;
+  if (space.kind !== "board" || !settings.value.onlineCheck) return;
   if (busy.has(path)) {
     busy.set(path, true);
     return;
@@ -86,6 +77,13 @@ export function areaOf({ mark }: Violation): Rect | null {
   return [across[0], up[0], across[1], up[1]];
 }
 
+/** Selects the objects of a violation and goes there. */
+export async function showViolation(space: Space, violation: Violation) {
+  const description = await space.select(violation.objects);
+  const area = areaOf(violation) ?? description?.bounds;
+  if (area) space.show(area);
+}
+
 /** Violations at the pointer, as items of a menu that lead to them. */
 export function violationsHere(space: Space): Item[] {
   const at = space.pointer.value;
@@ -98,13 +96,8 @@ export function violationsHere(space: Space): Item[] {
       at[0] >= left - near && at[0] <= right + near && at[1] >= bottom - near && at[1] <= top + near;
     return inside || (COVERED.has(v.rule) && v.objects.some((o) => under.has(o)));
   };
-  const show = async (v: Violation) => {
-    const description = await space.select(v.objects);
-    const area = areaOf(v) ?? description?.bounds;
-    if (area) space.show(area);
-  };
   const found = space.violations.value.filter(isHere).slice(0, 20);
-  return found.map((v) => ({ label: v.text.replaceAll("&", ""), act: () => show(v) }));
+  return found.map((v) => ({ label: v.text.replaceAll("&", ""), act: () => showViolation(space, v) }));
 }
 
 // Strokes on a grid of 4 by 6, for the few characters that markers need.

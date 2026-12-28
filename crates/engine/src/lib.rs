@@ -2,11 +2,13 @@
 
 mod align;
 mod annotate;
+mod back;
 mod board;
 mod board_file;
 mod bom;
 mod check;
 mod compile;
+mod connected;
 pub mod copper;
 mod cross_probe;
 mod document;
@@ -18,6 +20,7 @@ mod layers;
 mod library;
 mod nets;
 mod pcb;
+mod print;
 mod project;
 mod properties;
 mod save;
@@ -30,13 +33,16 @@ mod symbol_library;
 
 pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
+pub use back::{BackChange, PartText, PartUpdate, back_changes};
 pub use board::{
-    Conflicts, Dragged, NetLength, Output, OutputFile, PairEnd, PairRequest, PairRoute, PlanePart,
-    Pushed, Request, Route, Sizes, TuneRequest, Tuned, ViaSize,
+    Conflicts, Dragged, Failed, NetLength, Output, OutputFile, PairEnd, PairRequest, PairRoute,
+    PlanePart, Pushed, Request, Route, Size, Sizes, TeardropOptions, Teardrops, TuneRequest, Tuned,
+    ViaSize,
 };
 pub use bom::{BomLine, bill_of_materials};
 pub use check::{Mark, Violation, check};
 pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};
+pub use connected::Reach;
 pub use cross_probe::counterpart;
 pub use document::{
     Condition, Document, Group, Kind, LayerGroup, LayerInfo, Net, Object, OutputKind, Page,
@@ -44,12 +50,16 @@ pub use document::{
 };
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{
-    Change, Checks, DesignRule, FootprintLibraries, LayerKind, Pair, PolygonEntry, RuleField,
-    RuleKind, StackLayer, Target, Wanted, rule_kinds, wanted,
+    Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair, PolygonEntry,
+    RuleField, RuleKind, StackLayer, Target, Wanted, rule_kinds, wanted,
 };
+pub use print::{PdfColors, PdfOptions, print};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use properties::{Field, Row, Section, Value};
 pub use schematic::Sheet;
+pub use sheet::smart::{
+    Copied, Increment, PasteArray, PasteAs, PortWidth, SignalNames, SmartPaste, SortOrder,
+};
 pub use symbol::{ItemKind, Motion, NewItem};
 
 #[derive(Debug, thiserror::Error)]

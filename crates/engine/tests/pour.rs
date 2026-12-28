@@ -46,7 +46,7 @@ fn compare(name: &str, least: f64) {
         .iter()
         .find(|p| p.file_name().unwrap() == name)
         .unwrap();
-    let (_, mut editor) = common::open(path);
+    let (bytes, mut editor) = common::open(path);
     let before = editor.pages()[0].clone();
     let start = std::time::Instant::now();
     editor
@@ -100,7 +100,7 @@ fn compare(name: &str, least: f64) {
     assert!(missing(&after) <= missing(&before), "{name}");
 
     let package = |bytes: Vec<u8>| altium_io::Package::open(bytes).unwrap();
-    let original = package(std::fs::read(path).unwrap());
+    let original = package(bytes);
     editor.undo().unwrap();
     assert_eq!(
         package(editor.to_bytes().unwrap()).contents().streams,

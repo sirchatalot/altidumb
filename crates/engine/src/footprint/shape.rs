@@ -21,7 +21,10 @@ use crate::symbol::{Motion, raw};
 const UNLOCKED: u16 = 0x04;
 const TENTED_TOP: u16 = 0x20;
 const TENTED_BOTTOM: u16 = 0x40;
+const TEARDROP: u16 = 0x10;
 const KEEPOUT: u16 = 0x200;
+/// Vias, tracks, copper, pads on one side and pads through the board, a bit for each.
+const KEEPS_OUT_EVERYTHING: u32 = 31;
 
 /// Where the fields of regions and bodies start.
 const FIELDS: usize = 18;
@@ -825,7 +828,7 @@ impl Shape {
         match (key, value) {
             ("Layer", FieldValue::Choice(layer)) => return self.set_layer(*layer),
             ("Locked", FieldValue::Flag(on)) => self.set_flag(UNLOCKED, !on),
-            ("Keepout", FieldValue::Flag(on)) => self.set_flag(KEEPOUT, *on),
+            ("Keepout", FieldValue::Flag(on)) => self.set_keepout(*on),
             ("TentedTop", FieldValue::Flag(on)) => self.set_flag(TENTED_TOP, *on),
             ("TentedBottom", FieldValue::Flag(on)) => self.set_flag(TENTED_BOTTOM, *on),
             _ => {
@@ -839,6 +842,29 @@ impl Shape {
             }
         }
         Ok(())
+    }
+
+    /// Keeps everything out, or nothing. Newer records say after the layer what they keep out.
+    fn set_keepout(&mut self, on: bool) {
+        self.set_flag(KEEPOUT, on);
+        let kept = if on { KEEPS_OUT_EVERYTHING } else { 0 };
+        if self.kind() == kind::REGION {
+            self.change_params(|p| {
+                p.remove("KEEPOUTRESTRICTIONS");
+                if on {
+                    p.set("KEEPOUTRESTRICTIONS", &kept.to_string());
+                }
+            });
+        } else if let Some(at) = self.newer_layer().map(|at| at + 4)
+            && self.main().len() >= at + 4
+        {
+            self.put(at, &kept.to_le_bytes());
+        }
+    }
+
+    /// Marks a region as a teardrop.
+    pub fn mark_teardrop(&mut self) {
+        self.set_flag(TEARDROP, true);
     }
 
     fn set_flag(&mut self, bit: u16, on: bool) {

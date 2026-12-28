@@ -171,6 +171,13 @@ fn change(
             }
             place(sheet, clipboard.groups.clone(), motions)
         }
+        Edit::UpdateParts { parts } => {
+            parts.iter().try_for_each(|part| sheet.update_part(part))?;
+            Vec::new()
+        }
+        Edit::SmartPaste { how, motions } => {
+            sheet::smart::paste(sheet, &clipboard.groups, how, motions)?
+        }
         Edit::AddParameter { name, value, .. } => {
             for &record in records.iter().rev() {
                 let owner = sheet.component(record).ok_or(Fault::Missing)?;
