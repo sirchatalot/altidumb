@@ -15,7 +15,7 @@ const LINE_SPACING: f32 = 1.6;
 /// a small letter at 6 and the top of a capital at 8. Semicolons lift the pen.
 fn glyph(letter: char) -> Option<(f32, &'static str)> {
     Some(match letter {
-        ' ' => (2.0, ""),
+        ' ' => (4.0, ""),
         'A' => (4.0, "0206284642;0444"),
         'B' => (4.0, "02083847463505;3544433202"),
         'C' => (4.0, "4738180703123243"),

@@ -109,6 +109,12 @@ impl Outline {
         })
     }
 
+    /// The middle of its bounds.
+    pub fn middle(&self) -> At {
+        let [left, bottom, right, top] = self.bounds();
+        [(left + right) / 2.0, (bottom + top) / 2.0]
+    }
+
     /// The sides of the outline and of its holes.
     fn sides(&self) -> impl Iterator<Item = (At, At)> + '_ {
         ring_sides(&self.points, self.filled)

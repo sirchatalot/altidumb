@@ -34,7 +34,7 @@ pub const LABELS: i32 = 83;
 pub const BOTTOM_LABELS: i32 = 84;
 /// Lines for connections that aren't routed yet.
 pub const CONNECTIONS: i32 = 85;
-const HIGH_MECHANICAL: i32 = 1000;
+pub const HIGH_MECHANICAL: i32 = 1000;
 
 /// Turns a layer id of the newer format into ours.
 pub fn from_v7(id: i64) -> Option<i32> {
@@ -183,6 +183,23 @@ impl BoardLayers {
     pub fn planes(&self) -> impl Iterator<Item = i32> {
         let used = self.enabled.iter().filter(|l| (39..=54).contains(*l));
         used.map(|l| l - 38)
+    }
+
+    /// The signal layers in use, from the top.
+    pub fn copper(&self) -> Vec<i32> {
+        // Inner layers are in the order of the stack, which need not be that of their numbers.
+        let inner = self
+            .enabled
+            .iter()
+            .filter(|l| (TOP + 1..BOTTOM).contains(*l));
+        let mut copper = vec![TOP];
+        for layer in inner {
+            if !copper.contains(layer) {
+                copper.push(*layer);
+            }
+        }
+        copper.push(BOTTOM);
+        copper
     }
 
     /// Whether a layer is in use.

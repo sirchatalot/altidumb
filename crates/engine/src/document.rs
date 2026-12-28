@@ -90,6 +90,16 @@ pub struct Zone {
     pub layer: Option<usize>,
 }
 
+/// What to make for manufacturers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputKind {
+    Gerbers,
+    Drills,
+    /// Where the parts go.
+    Positions,
+}
+
 /// Answers questions that need the file's own data.
 pub(crate) trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
@@ -107,6 +117,11 @@ pub(crate) trait PageContent: Send + Sync {
     /// Moves a track sideways, with what it is connected to.
     fn drag(&self, _: &Page, _: &crate::Dragged) -> Option<Vec<crate::Pushed>> {
         None
+    }
+
+    /// Files for making a board.
+    fn output(&self, _: &Page, _: OutputKind) -> crate::Output {
+        crate::Output::default()
     }
 
     /// The objects a rule's scope applies to, or the part of it that isn't understood.
@@ -356,6 +371,11 @@ impl Page {
     /// place.
     pub fn drag(&self, dragged: &crate::Dragged) -> Option<Vec<crate::Pushed>> {
         self.content.drag(self, dragged)
+    }
+
+    /// Files for making a board.
+    pub fn output(&self, kind: OutputKind) -> crate::Output {
+        self.content.output(self, kind)
     }
 
     /// The objects on a board that a rule's scope applies to, or the part of the scope that isn't

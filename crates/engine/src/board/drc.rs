@@ -287,6 +287,13 @@ impl<'a> Check<'a> {
         rules.find(|r| r.scopes[0].fits(subject, &design.classes))
     }
 
+    /// The first rule of a kind that applies to something.
+    pub fn rule_of(&self, kind: &str, subject: &Subject) -> Option<&'a Rule> {
+        let design = &self.board.design;
+        let mut rules = design.rules.iter().filter(|r| r.kind == kind);
+        rules.find(|r| r.scopes[0].fits(subject, &design.classes))
+    }
+
     /// The first rule of a kind that applies between two objects, either way around.
     fn rule_between(&mut self, kind: &str, a: u32, b: u32) -> Option<&'a Rule> {
         let design = &self.board.design;

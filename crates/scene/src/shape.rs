@@ -90,6 +90,18 @@ impl Shape {
         (tag < 0.0).then_some([[ax, ay], [bx, by], [cx, cy]])
     }
 
+    /// The ends and the width of a line with round ends, or of a dot.
+    pub fn as_line(&self) -> Option<(Point, Point, f32)> {
+        let is_box = self.as_triangle().is_none() && self.hole_radius() == 0.0;
+        let ([x, y], [ax, ay], half_length, half_width) = self.frame();
+        if !is_box || (self.corner_radius() - half_width).abs() > half_width * 1e-3 {
+            return None;
+        }
+        let reach = (half_length - half_width).max(0.0);
+        let end = |by: f32| [x + ax * by, y + ay * by];
+        Some((end(-reach), end(reach), 2.0 * half_width))
+    }
+
     /// Center, unit vector along the length, half length and half width.
     pub(crate) fn frame(&self) -> (Point, Point, f32, f32) {
         let [x, y, ax, ay, half_width, ..] = self.values;

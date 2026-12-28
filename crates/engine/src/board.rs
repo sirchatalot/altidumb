@@ -19,14 +19,17 @@ use crate::copper::{self, Copper, Outline};
 use crate::document::{PageContent, Zone};
 use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
-use crate::{LayerInfo, Net, Object, Page, Section, pcb, stroke_font};
+use crate::{LayerInfo, Net, Object, OutputKind, Page, Section, pcb, stroke_font};
 
 mod drc;
+mod fabrication;
+mod gerber;
 pub(crate) mod pour;
 mod push;
 mod route;
 mod rules;
 
+pub use fabrication::{Output, OutputFile};
 pub use push::Pushed;
 pub use route::{Conflicts, Dragged, Request, Route, Sizes, ViaSize};
 
@@ -1086,6 +1089,14 @@ impl Builder {
 
 /// The copper of a board, for finding out what is connected.
 fn copper_of(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
+    // Boards inside a panel are finished, and their nets are their own.
+    let mut pieces = all_copper(parts, items, objects);
+    pieces.retain(|p| objects[p.object as usize].record.is_some());
+    pieces
+}
+
+/// The same, with that of boards inside a panel.
+fn all_copper(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
     let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
     let on = |layer: i32| match layer {
         layers::TOP..=layers::BOTTOM => 1u32 << (layer - layers::TOP),
@@ -1093,10 +1104,6 @@ fn copper_of(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
     };
     let mut pieces = Vec::new();
     for (number, (item, object)) in items.iter().zip(objects).enumerate() {
-        // Boards inside a panel are finished, and their nets are their own.
-        if object.record.is_none() {
-            continue;
-        }
         let mut add = |layers: u32, outline: Outline, anchors: Vec<copper::At>| {
             if layers != 0 && !outline.points.is_empty() {
                 let number = number as u32;
@@ -1547,6 +1554,19 @@ struct Board {
 impl PageContent for Board {
     fn route(&self, page: &Page, request: &Request) -> Route {
         route::route(&drc::Check::new(self, page), self.layout(page), request)
+    }
+
+    fn output(&self, page: &Page, kind: OutputKind) -> Output {
+        let plotter = fabrication::Plotter {
+            board: self,
+            page,
+            check: drc::Check::new(self, page),
+        };
+        match kind {
+            OutputKind::Gerbers => plotter.gerbers(),
+            OutputKind::Drills => plotter.drills(),
+            OutputKind::Positions => plotter.positions(),
+        }
     }
 
     fn matching(&self, page: &Page, scope: &str) -> Result<Vec<u32>, String> {
