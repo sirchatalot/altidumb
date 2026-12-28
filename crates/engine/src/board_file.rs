@@ -34,7 +34,12 @@ impl BoardFile {
     pub fn read(path: &Path, package: &Package) -> Result<Self> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let folder = path.parent().unwrap_or(Path::new(".")).to_owned();
-        let page = Arc::new(page(&name, &folder, package.contents().streams.clone())?);
+        let page = Arc::new(page(
+            &name,
+            &folder,
+            package.contents().streams.clone(),
+            true,
+        )?);
         Ok(Self {
             name: name.into_owned(),
             folder,
@@ -188,6 +193,11 @@ impl BoardFile {
             Edit::RemoveCorner { handle, .. } => {
                 let polygon = self.polygon_among(board, &ids)?.ok_or(Fault::NoPolygon)?;
                 self.reshape_polygon(board, polygon, trial, |c| c.remove(*handle))?
+            }
+            Edit::PlaneNet { layer, at, net } => {
+                let part = self.page.plane_at(*layer, *at).ok_or(Fault::NoPlane)?;
+                board.set_plane_net(&part, net.as_deref())?;
+                Vec::new()
             }
             Edit::Polygons { polygons } => {
                 let stale = board.set_polygons(polygons)?;
@@ -590,9 +600,15 @@ fn place(board: &mut Board, item: &NewItem) -> Outcomes<Vec<Thing>> {
     Ok(vec![thing])
 }
 
-fn page(name: &str, folder: &Path, streams: BTreeMap<String, Vec<u8>>) -> Result<Page> {
+/// `whole` says that it is all of a board. Only then internal planes are worked out.
+fn page(
+    name: &str,
+    folder: &Path,
+    streams: BTreeMap<String, Vec<u8>>,
+    whole: bool,
+) -> Result<Page> {
     let document = altium::pcb::Document::from_streams(streams)?;
-    Ok(board::board_page(name, document, folder).0)
+    Ok(board::board_page(name, document, folder, whole).0)
 }
 
 impl Editable for BoardFile {
@@ -611,7 +627,7 @@ impl Editable for BoardFile {
     fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
         if !touched.is_empty() {
             let streams = package.contents().streams.clone();
-            self.page = Arc::new(page(&self.name, &self.folder, streams)?);
+            self.page = Arc::new(page(&self.name, &self.folder, streams, true)?);
         }
         Ok(())
     }
@@ -704,7 +720,7 @@ impl Editable for BoardFile {
         let mut hidden = Vec::new();
         let select = self.change(&mut board, edit, clipboard, Some(&mut hidden))?;
         // Only what changed is read again, which is quick on any board.
-        let page = page(&self.name, &self.folder, board.excerpt(&select)?)?;
+        let page = page(&self.name, &self.folder, board.excerpt(&select)?, false)?;
         let is_drawn = |o: &crate::Object| {
             let id = o.record.map(|r| Id::of(r as usize));
             id.is_some_and(|id| id.0 < COMPONENT || select.contains(&id))

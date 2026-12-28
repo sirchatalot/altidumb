@@ -28,6 +28,7 @@ mod gerber;
 mod length;
 mod mask;
 mod pairs;
+mod planes;
 pub(crate) mod pour;
 mod push;
 mod route;
@@ -37,6 +38,7 @@ mod spacing;
 pub use fabrication::{Output, OutputFile};
 pub use length::{NetLength, TuneRequest, Tuned};
 pub use pairs::{PairEnd, PairRequest, PairRoute};
+pub use planes::PlanePart;
 pub use push::Pushed;
 pub use route::{Conflicts, Dragged, Request, Route, Sizes, ViaSize};
 
@@ -115,6 +117,7 @@ pub(crate) fn board_page(
     name: &str,
     mut document: Document,
     folder: &Path,
+    whole: bool,
 ) -> (Page, Vec<Diagnostic>) {
     let mut diagnostics = document.diagnostics.clone();
     // Before anything from other files joins them.
@@ -138,7 +141,11 @@ pub(crate) fn board_page(
         document = document.flatten_embedded_boards_with(&loader);
         diagnostics.extend(document.diagnostics.iter().skip(known).cloned());
     }
-    let info = BoardLayers::read(&document);
+    let mut info = BoardLayers::read(&document);
+    let fields = document.board_parameters.as_deref();
+    let (layers, delays) = pcb::read_all(fields.unwrap_or_default());
+    let copper = layers.iter().filter(|l| l.kind.is_copper());
+    info.add(copper.filter_map(|l| Some((pcb::old_number(l.id?)?, l.name.clone()))));
     let outline = document.board_outline().ok().flatten().unwrap_or_default();
     let outline = trace(&outline.iter().map(Corner::from).collect::<Vec<_>>());
     let expansions = Expansions {
@@ -149,16 +156,7 @@ pub(crate) fn board_page(
     let datum = document.board_origin();
     let metric = document.display_unit() == Some(0);
     let nets: Vec<_> = document.nets.iter().map(|n| n.name.clone()).collect();
-    let planes = info.planes().filter_map(|plane| {
-        let key = format!("PLANE{plane}NETNAME");
-        let fields = document.board_parameters.as_ref()?;
-        let name = &fields.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key))?.1;
-        let net = nets.iter().position(|n| n.eq_ignore_ascii_case(name))?;
-        u32::try_from(net).ok()
-    });
-    let planes: Vec<u32> = planes.collect();
-    let design = Design::read(&document, planes.clone());
-    let (layers, delays) = pcb::read_all(document.board_parameters.as_deref().unwrap_or_default());
+    let design = Design::read(&document);
     let stack = length::Stack { layers, delays };
     let parts = Parts {
         components: document.components,
@@ -175,7 +173,7 @@ pub(crate) fn board_page(
     let mut builder = Builder::new(name, parts, expansions, &outline);
     builder.own = own.into();
     builder.own_nets = own_nets;
-    builder.planes = planes;
+    builder.whole = whole;
     builder.design = design;
     builder.stack = stack;
     let page = builder.page(info, &nets, datum, metric);
@@ -356,8 +354,8 @@ struct Builder {
     /// On a board, how many objects of each kind are its own.
     own: HashMap<u8, usize>,
     own_nets: usize,
-    /// The nets of internal planes.
-    planes: Vec<u32>,
+    /// Whether it is all of a board, and not some objects of one.
+    whole: bool,
     design: Design,
     stack: length::Stack,
 }
@@ -377,7 +375,7 @@ impl Builder {
             footprint: None,
             own: HashMap::new(),
             own_nets: 0,
-            planes: Vec::new(),
+            whole: true,
             design: Design::default(),
             stack: length::Stack::default(),
         }
@@ -585,8 +583,11 @@ impl Builder {
             }
         }
         self.number_records();
-        self.draw_connections(&parts);
-        self.finish(parts, info, nets, datum, metric)
+        let has_planes = self.whole && info.planes().next().is_some();
+        if !has_planes {
+            self.draw_connections(&parts);
+        }
+        self.finish(parts, info, nets, datum, metric, has_planes)
     }
 
     /// Draws lines for the connections that aren't routed yet.
@@ -595,14 +596,8 @@ impl Builder {
             return;
         }
         let pieces = copper_of(parts, &self.items, &self.objects);
-        let mut groups = copper::groups(&pieces, &copper::Index::new(&pieces));
-        join_planes(&pieces, &mut groups, &self.planes);
-        let color = opaque(layers::color(layers::CONNECTIONS));
         let painter = self.line(layers::CONNECTIONS, NO_OBJECT);
-        let point = |at: copper::At| at.map(|v| v as f32);
-        for line in copper::missing(&pieces, &groups) {
-            painter.draw_line(point(line.from), point(line.to), 0.5, color);
-        }
+        connection_lines(painter, &pieces, &[]);
     }
 
     fn draw_board_area(&mut self) {
@@ -1054,6 +1049,7 @@ impl Builder {
         nets: &[String],
         datum: CoordPoint,
         metric: bool,
+        has_planes: bool,
     ) -> Page {
         let mut drawn: BTreeMap<i32, Vec<Shape>> = BTreeMap::new();
         for (layer, painter) in self.areas.into_iter().chain(self.lines) {
@@ -1105,7 +1101,7 @@ impl Builder {
         let footprint = |get: fn(&Component) -> Option<String>| {
             self.footprint.as_ref().and_then(get).unwrap_or_default()
         };
-        Page {
+        let mut page = Page {
             name: self.name,
             component: footprint(|f| Some(f.name.clone())),
             description: footprint(|f| f.description.clone()),
@@ -1117,20 +1113,87 @@ impl Builder {
             metric,
             objects: self.objects,
             nets: members,
-            content: Box::new(Board {
-                layout: OnceLock::new(),
-                design: self.design,
-                stack: self.stack,
-                own_nets: self.own_nets,
-                own_polygons: self.own.get(&pcb::POLYGON).copied().unwrap_or(0),
-                edges: edges(&self.outline, &parts),
-                connections: connections(&parts),
-                parts,
-                items: self.items,
-                info,
-                footprint: self.footprint.clone(),
-            }),
+            content: Box::new(Blank),
+        };
+        let mut board = Board {
+            layout: OnceLock::new(),
+            design: self.design,
+            stack: self.stack,
+            own_nets: self.own_nets,
+            own_polygons: self.own.get(&pcb::POLYGON).copied().unwrap_or(0),
+            edges: edges(&self.outline, &parts),
+            connections: connections(&parts),
+            parts,
+            items: self.items,
+            info,
+            footprint: self.footprint.clone(),
+            planes: Vec::new(),
+        };
+        if has_planes {
+            // Which parts there are depends on the rules, which need the rest.
+            board.planes = planes::parts(&board, &page);
+            draw_planes(&board, &mut page);
         }
+        page.content = Box::new(board);
+        page
+    }
+}
+
+/// Stands in for a board while it is put together.
+struct Blank;
+
+impl PageContent for Blank {
+    fn properties(&self, _: &Page, _: u32) -> Vec<Section> {
+        Vec::new()
+    }
+}
+
+/// Draws lines for the connections that nothing makes.
+fn connection_lines(painter: &mut Painter, pieces: &[Copper], planes: &[planes::Part]) {
+    let mut groups = copper::groups(pieces, &copper::Index::new(pieces));
+    planes::join(pieces, &mut groups, planes);
+    let color = opaque(layers::color(layers::CONNECTIONS));
+    let point = |at: copper::At| at.map(|v| v as f32);
+    for line in copper::missing(pieces, &groups) {
+        painter.draw_line(point(line.from), point(line.to), 0.5, color);
+    }
+}
+
+/// Draws the copper of internal planes, and then the connections that are still missing. What is
+/// drawn on a plane is a gap, so it isn't shown as copper.
+fn draw_planes(board: &Board, page: &mut Page) {
+    let mut lines = Painter::default();
+    let pieces = copper_of(&board.parts, &board.items, &page.objects);
+    connection_lines(&mut lines, &pieces, &board.planes);
+    let mut lines = lines.into_shapes();
+    for (layer, info) in page.scene.layers.iter_mut().zip(&mut page.layers) {
+        if layer.id == layers::CONNECTIONS {
+            layer.shapes.append(&mut lines);
+        }
+        let own: Vec<_> = board
+            .planes
+            .iter()
+            .filter(|p| p.layer == layer.id)
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
+        let [r, g, b] = layers::color(layer.id);
+        let mut painter = Painter::default();
+        painter.set_object(NO_OBJECT);
+        for area in own.iter().flat_map(|p| &p.copper) {
+            let ring = |r: &pour::Ring| r.iter().map(|p| p.map(|v| v as f32)).collect::<Vec<_>>();
+            let holes: Vec<_> = area[1..].iter().map(ring).collect();
+            painter.draw_area(&ring(&area[0]), &holes, [r, g, b, 255]);
+        }
+        // Gaps stay visible as thin lines of their own, so that they can be found and selected.
+        let mut shapes = painter.into_shapes();
+        for shape in &mut layer.shapes {
+            shape.color = [r / 3, g / 3, b / 3, 255];
+        }
+        shapes.append(&mut layer.shapes);
+        layer.shapes = shapes;
+        info.used = true;
     }
 }
 
@@ -1367,22 +1430,6 @@ fn keepouts(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
     pieces
 }
 
-/// Joins everything that goes through the board and is on the net of an internal plane.
-fn join_planes(pieces: &[Copper], groups: &mut [usize], planes: &[u32]) {
-    for plane in planes {
-        let through = |i: &usize| pieces[*i].net == Some(*plane) && pieces[*i].layers == u32::MAX;
-        let through: Vec<_> = (0..pieces.len())
-            .filter(through)
-            .map(|i| groups[i])
-            .collect();
-        if let Some(first) = through.first() {
-            for group in groups.iter_mut().filter(|g| through.contains(g)) {
-                *group = *first;
-            }
-        }
-    }
-}
-
 fn with_margin([left, bottom, right, top]: [f32; 4]) -> [f32; 4] {
     let margin = 0.03 * (right - left).max(top - bottom).max(50.0);
     [left - margin, bottom - margin, right + margin, top + margin]
@@ -1599,6 +1646,7 @@ struct Board {
     items: Vec<Item>,
     info: BoardLayers,
     footprint: Option<Component>,
+    planes: Vec<planes::Part>,
 }
 
 impl PageContent for Board {
@@ -1661,6 +1709,23 @@ impl PageContent for Board {
 
     fn net_lengths(&self, page: &Page) -> Vec<NetLength> {
         drc::Check::new(self, page).net_lengths(&page.copper())
+    }
+
+    fn planes(&self, page: &Page) -> Vec<PlanePart> {
+        let count = |layer| self.planes.iter().filter(|p| p.layer == layer).count();
+        let part = |part: &planes::Part| PlanePart {
+            layer: part.layer,
+            net: part
+                .net
+                .and_then(|n| page.nets.get(n as usize))
+                .map(|n| n.name.clone()),
+            outline: part.area[0].clone(),
+            holes: part.area[1..].to_vec(),
+            is_split: count(part.layer) > 1,
+            polygon: part.polygon,
+            objects: part.joined.clone(),
+        };
+        self.planes.iter().map(part).collect()
     }
 
     fn polygons(&self, page: &Page) -> Vec<crate::PolygonEntry> {

@@ -1,0 +1,372 @@
+//! Internal planes: layers that are all copper, except for what is drawn on them.
+//!
+//! A plane ends some distance from the board's edge. Tracks and arcs on it are gaps, and can split it
+//! into parts with nets of their own. Holes of other nets go through with room around them, and those
+//! of its own net are connected, with spokes across a gap if the rules want that.
+
+use altium::PadHoleType;
+use altium::pcb::RegionKind;
+use i_overlay::core::overlay_rule::OverlayRule;
+use serde::Serialize;
+
+use super::drc::Check;
+use super::pour::{Area, Ring, area_of, combined, grown, merged, turned};
+use super::{Board, Corner, Item, SPLIT_PLANE, place as at, trace};
+use crate::copper::{At, Copper, Outline, gap, inside};
+use crate::pcb::{LayerKind, old_number};
+use crate::{Page, layers};
+
+/// How far curves may be off.
+const PRECISION: f64 = 0.5;
+
+/// A part of an internal plane, or all of it.
+#[derive(Debug, Clone)]
+pub(super) struct Part {
+    pub layer: i32,
+    pub net: Option<u32>,
+    /// What it covers, without the gaps around holes.
+    pub area: Area,
+    /// Its copper.
+    pub copper: Vec<Area>,
+    /// Pads and vias that are connected to it.
+    pub joined: Vec<u32>,
+    /// Its position among the polygons, if the file has it there.
+    pub polygon: Option<usize>,
+}
+
+/// The same, for showing and changing it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanePart {
+    pub layer: i32,
+    pub net: Option<String>,
+    /// Its outer edge, in mils.
+    pub outline: Vec<At>,
+    #[serde(skip)]
+    pub holes: Vec<Vec<At>>,
+    /// Whether it is only a part of its plane.
+    pub is_split: bool,
+    /// Its position among the polygons, if the file has it there.
+    pub polygon: Option<usize>,
+    /// Pads and vias that are connected to it.
+    pub objects: Vec<u32>,
+}
+
+impl PlanePart {
+    /// How far a point is away from it, and 0 if it is on it.
+    pub(crate) fn distance(&self, at: At) -> f64 {
+        let area = Outline::area(self.outline.clone(), self.holes.clone());
+        area.distance(&Outline::line(vec![at], 0.0), f64::MAX)
+    }
+}
+
+/// A hole through a plane.
+struct Hole {
+    object: u32,
+    net: Option<u32>,
+    outline: Outline,
+}
+
+impl Part {
+    fn covers(&self, at: At) -> bool {
+        inside(&self.area[0], at) && !self.area[1..].iter().any(|h| inside(h, at))
+    }
+
+    fn size(&self) -> f64 {
+        self.area.iter().map(|r| area_of(r)).sum::<f64>().abs()
+    }
+}
+
+/// All parts of all planes of a board.
+pub(super) fn parts(board: &Board, page: &Page) -> Vec<Part> {
+    let mut check = Check::new(board, page);
+    let mut parts = Vec::new();
+    for plane in board.info.planes() {
+        let layer = plane + 38;
+        let holes = holes(board, page, layer);
+        for mut part in split(board, page, layer) {
+            fill(&mut check, board, &mut part, &holes);
+            parts.push(part);
+        }
+    }
+    parts
+}
+
+/// The areas that gaps split a plane into, largest first, with their nets.
+fn split(board: &Board, page: &Page, layer: i32) -> Vec<Part> {
+    let Some(edge) = board.edges.first() else {
+        return Vec::new();
+    };
+    let own = board.stack.layers.iter();
+    let mut own = own.filter(|l| l.id.and_then(old_number) == Some(layer));
+    let own = own.next();
+    let pullback = own.and_then(|l| l.pullback).unwrap_or(20.0);
+    let named = own.and_then(|l| l.net.as_deref());
+    let net = named.and_then(|name| {
+        let mut nets = page.nets.iter();
+        let place = nets.position(|n| n.name.eq_ignore_ascii_case(name))?;
+        u32::try_from(place).ok()
+    });
+    let mut away = Vec::new();
+    for ring in &board.edges {
+        let mut line = ring.clone();
+        line.extend(ring.first());
+        grown(&Outline::line(line, 0.0), pullback, PRECISION, &mut away);
+    }
+    away.extend(board.edges[1..].iter().map(|cut| turned(cut.clone(), true)));
+    for outline in gaps(board, layer) {
+        grown(&outline, 0.0, PRECISION, &mut away);
+    }
+    let whole = vec![vec![turned(edge.clone(), true)]];
+    let areas = combined(&whole, &merged(&away), OverlayRule::Difference);
+    let new = |area| Part {
+        layer,
+        net,
+        area,
+        copper: Vec::new(),
+        joined: Vec::new(),
+        polygon: None,
+    };
+    let mut parts: Vec<_> = areas.into_iter().map(new).collect();
+    // Slivers between lines that cross are nothing.
+    parts.retain(|p| p.size() > 1.0);
+    parts.sort_by(|a, b| b.size().total_cmp(&a.size()));
+    if parts.len() > 1 {
+        parts.iter_mut().for_each(|part| find_net(board, part));
+    }
+    parts
+}
+
+/// Tracks and arcs on a plane. Only these can split it.
+fn gaps(board: &Board, layer: i32) -> Vec<Outline> {
+    let parts = &board.parts;
+    let gap = |item: &Item| match *item {
+        Item::Track(i) if parts.tracks[i].layer == layer => {
+            let track = &parts.tracks[i];
+            let ends = vec![at(track.start), at(track.end)];
+            Some(Outline::line(ends, track.width.to_mils()))
+        }
+        Item::Arc(i) if parts.arcs[i].layer == layer => {
+            let arc = &parts.arcs[i];
+            Some(Outline::line(super::arc_line(arc), arc.width.to_mils()))
+        }
+        _ => None,
+    };
+    board.items.iter().filter_map(gap).collect()
+}
+
+/// Fills and regions on a plane, which only take copper away.
+fn voids(board: &Board, layer: i32) -> Vec<Outline> {
+    let parts = &board.parts;
+    let void = |item: &Item| match *item {
+        Item::Fill(i) if parts.fills[i].layer == layer => {
+            let fill = &parts.fills[i];
+            let ([ax, ay], [bx, by]) = (at(fill.corner1), at(fill.corner2));
+            let middle = [(ax + bx) / 2.0, (ay + by) / 2.0];
+            let size = [(bx - ax).abs(), (by - ay).abs()];
+            Some(Outline::rounded(middle, size, fill.rotation, 0.0))
+        }
+        Item::Region(i) if parts.regions[i].layer == layer => {
+            let region = &parts.regions[i];
+            let is_drawn = region.kind == RegionKind::Copper && !region.is_board_cutout;
+            let points = region.outline.iter().map(|p| at(*p)).collect();
+            is_drawn.then(|| Outline::area(points, Vec::new()))
+        }
+        _ => None,
+    };
+    board.items.iter().filter_map(void).collect()
+}
+
+/// The net of a part is that of the smallest stored one that covers most of it, so that it keeps
+/// its net while the lines around it move a little.
+fn find_net(board: &Board, part: &mut Part) {
+    let mut best = f64::MAX;
+    for (i, polygon) in board.parts.polygons.iter().enumerate() {
+        if polygon.polygon_type != SPLIT_PLANE || polygon.layer != part.layer {
+            continue;
+        }
+        let corners: Vec<_> = polygon.vertices.iter().map(Corner::from).collect();
+        let ring: Ring = trace(&corners).iter().map(|p| p.map(f64::from)).collect();
+        let size = area_of(&ring).abs();
+        if size >= best {
+            continue;
+        }
+        let stored = vec![vec![turned(ring, true)]];
+        let both = combined(
+            &stored,
+            std::slice::from_ref(&part.area),
+            OverlayRule::Intersect,
+        );
+        let both: f64 = both.iter().flatten().map(|r| area_of(r)).sum();
+        if both.abs() > part.size() / 2.0 {
+            best = size;
+            part.polygon = Some(i);
+            let net = polygon.net.as_deref().and_then(|n| n.trim().parse().ok());
+            part.net = net;
+        }
+    }
+}
+
+/// Whether something that joins two copper layers goes through a third.
+fn is_between(board: &Board, from: i32, to: i32, layer: i32) -> bool {
+    let stack = &board.stack.layers;
+    let find = |layer: i32| {
+        stack
+            .iter()
+            .position(|l| l.id.and_then(old_number) == Some(layer))
+    };
+    match (find(from), find(to), find(layer)) {
+        (Some(a), Some(b), Some(own)) => (a.min(b)..=a.max(b)).contains(&own),
+        _ => from == layers::TOP && to == layers::BOTTOM,
+    }
+}
+
+fn holes(board: &Board, page: &Page, layer: i32) -> Vec<Hole> {
+    let parts = &board.parts;
+    let mut holes = Vec::new();
+    for (object, item) in board.items.iter().enumerate() {
+        let (outline, is_plated) = match *item {
+            Item::Via(i) => {
+                let via = &parts.vias[i];
+                if !is_between(board, via.start_layer, via.end_layer, layer) {
+                    continue;
+                }
+                let size = via.hole_size.to_mils();
+                let outline = Outline::rounded(at(via.location), [size; 2], 0.0, size / 2.0);
+                (outline, true)
+            }
+            Item::Pad(i) if parts.pads[i].hole_size.to_raw() > 0 => {
+                let pad = &parts.pads[i];
+                let hole = pad.hole_size.to_mils();
+                let slot = altium::Coord::from_raw(pad.hole_slot_length).to_mils();
+                let long = match pad.hole_type {
+                    PadHoleType::Slot => slot.max(hole),
+                    _ => hole,
+                };
+                let corner = match pad.hole_type {
+                    PadHoleType::Square => 0.0,
+                    _ => hole / 2.0,
+                };
+                let angle = pad.rotation + pad.hole_rotation;
+                let outline = Outline::rounded(at(pad.location), [long, hole], angle, corner);
+                (outline, pad.is_plated)
+            }
+            _ => continue,
+        };
+        holes.push(Hole {
+            object: object as u32,
+            net: page.objects[object].net.filter(|_| is_plated),
+            outline,
+        });
+    }
+    holes
+}
+
+/// Cuts holes into a part, and finds out what it connects.
+fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole]) {
+    let mut away = Vec::new();
+    let bounds = Outline::area(part.area[0].clone(), Vec::new()).bounds();
+    let is_near = |hole: &&Hole| {
+        let [x, y] = hole.outline.middle();
+        let reach = 200.0;
+        (bounds[0] - reach..=bounds[2] + reach).contains(&x)
+            && (bounds[1] - reach..=bounds[3] + reach).contains(&y)
+    };
+    for hole in holes.iter().filter(is_near) {
+        let middle = hole.outline.middle();
+        let is_own = hole.net.is_some() && hole.net == part.net && part.covers(middle);
+        let rule = check
+            .rule_for("PlaneConnect", hole.object)
+            .filter(|_| is_own);
+        let style = rule.map_or("Direct", |r| r.text("PLANECONNECTSTYLE"));
+        if !is_own || style.starts_with("No") {
+            let rule = check.rule_for("PlaneClearance", hole.object);
+            let clearance = rule.and_then(|r| r.length("CLEARANCE")).unwrap_or(20.0);
+            grown(&hole.outline, clearance, PRECISION, &mut away);
+            continue;
+        }
+        part.joined.push(hole.object);
+        let Some(rule) = rule.filter(|_| style != "Direct") else {
+            continue;
+        };
+        let length = |key: &str, usual: f64| rule.length(key).unwrap_or(usual);
+        let expansion = length("RELIEFEXPANSION", 20.0);
+        let air = length("RELIEFAIRGAP", 10.0);
+        let width = length("RELIEFCONDUCTORWIDTH", 10.0);
+        let count = if length("RELIEFENTRIES", 4.0) < 3.0 {
+            2
+        } else {
+            4
+        };
+        // Gaps of other holes stay gaps, so each is worked out by itself.
+        let (mut ring, mut kept) = (Vec::new(), Vec::new());
+        grown(&hole.outline, expansion + air, PRECISION, &mut ring);
+        grown(&hole.outline, expansion, PRECISION, &mut kept);
+        let [left, bottom, right, top] = hole.outline.bounds();
+        let far = gap([left, bottom], [right, top]) / 2.0 + expansion + air + 1.0;
+        for i in 0..count {
+            let (sin, cos) = (i as f64 * std::f64::consts::TAU / count as f64).sin_cos();
+            let end = [middle[0] + far * cos, middle[1] + far * sin];
+            let line = Outline::line(vec![middle, end], width);
+            // Without its round end.
+            let side = [-sin * width / 2.0, cos * width / 2.0];
+            let corner = |p: At, by: f64| [p[0] + side[0] * by, p[1] + side[1] * by];
+            let [a, b] = [line.points[0], line.points[1]];
+            let bar = vec![
+                corner(a, 1.0),
+                corner(a, -1.0),
+                corner(b, -1.0),
+                corner(b, 1.0),
+            ];
+            kept.push(turned(bar, true));
+        }
+        let ring = combined(&merged(&ring), &merged(&kept), OverlayRule::Difference);
+        away.extend(ring.into_iter().flatten());
+    }
+    for void in voids(board, part.layer) {
+        grown(&void, 0.0, PRECISION, &mut away);
+    }
+    part.copper = combined(
+        std::slice::from_ref(&part.area),
+        &merged(&away),
+        OverlayRule::Difference,
+    );
+    part.copper
+        .retain(|area| area.iter().map(|r| area_of(r)).sum::<f64>().abs() > 0.1);
+}
+
+/// Joins everything that is connected by a part of a plane.
+pub(super) fn join(pieces: &[Copper], groups: &mut [usize], parts: &[Part]) {
+    for part in parts {
+        let joined = |i: &usize| part.joined.binary_search(&pieces[*i].object).is_ok();
+        let joined: Vec<_> = (0..pieces.len())
+            .filter(joined)
+            .map(|i| groups[i])
+            .collect();
+        if let Some(first) = joined.first() {
+            for group in groups.iter_mut().filter(|g| joined.contains(g)) {
+                *group = *first;
+            }
+        }
+    }
+}
+
+/// Whether everything of a net that goes through the board is connected by a plane.
+pub(super) fn connects(parts: &[Part], net: u32) -> bool {
+    parts.iter().any(|part| {
+        let is_split = parts.iter().filter(|o| o.layer == part.layer).count() > 1;
+        part.net == Some(net) && !is_split
+    })
+}
+
+/// The copper layers of a stack from the top, signals and planes.
+pub(super) fn copper_layers(board: &Board) -> Vec<i32> {
+    let stack = board.stack.layers.iter();
+    let copper = stack.filter(|l| matches!(l.kind, LayerKind::Signal | LayerKind::Plane));
+    let copper: Vec<_> = copper.filter_map(|l| l.id.and_then(old_number)).collect();
+    // Some old files have no stack that can be read.
+    match copper.len() {
+        0 | 1 => board.info.copper(),
+        _ => copper,
+    }
+}

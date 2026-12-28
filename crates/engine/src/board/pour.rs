@@ -20,7 +20,7 @@ use super::rules::Subject;
 use super::{Corner, trace};
 use crate::copper::{At, Copper, Outline};
 
-type Ring = Vec<At>;
+pub(super) type Ring = Vec<At>;
 /// An outline and its holes.
 pub type Area = Vec<Ring>;
 
@@ -333,7 +333,7 @@ pub(super) fn area_of(ring: &[At]) -> f64 {
         / 2.0
 }
 
-fn turned(mut ring: Ring, counterclockwise: bool) -> Ring {
+pub(super) fn turned(mut ring: Ring, counterclockwise: bool) -> Ring {
     if (area_of(&ring) > 0.0) != counterclockwise {
         ring.reverse();
     }
@@ -369,7 +369,7 @@ fn arc_sides(radius: f64, precision: f64) -> usize {
 }
 
 /// The shape of copper, grown by a distance, as areas that may overlap.
-fn grown(outline: &Outline, by: f64, precision: f64, into: &mut Vec<Ring>) {
+pub(super) fn grown(outline: &Outline, by: f64, precision: f64, into: &mut Vec<Ring>) {
     let radius = outline.radius + by;
     let side = |a: At, b: At, into: &mut Vec<Ring>| {
         if radius > 1e-6 {
@@ -409,11 +409,11 @@ fn grown(outline: &Outline, by: f64, precision: f64, into: &mut Vec<Ring>) {
 }
 
 /// Merges areas that may overlap. Holes go the other way around than outlines.
-fn merged(rings: &[Ring]) -> Vec<Area> {
+pub(super) fn merged(rings: &[Ring]) -> Vec<Area> {
     rings.to_vec().simplify_shape(FillRule::NonZero)
 }
 
-fn combined(a: &[Area], b: &[Area], rule: OverlayRule) -> Vec<Area> {
+pub(super) fn combined(a: &[Area], b: &[Area], rule: OverlayRule) -> Vec<Area> {
     a.to_vec().overlay(&b.to_vec(), rule, FillRule::NonZero)
 }
 

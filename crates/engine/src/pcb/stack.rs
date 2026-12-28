@@ -49,6 +49,9 @@ pub struct StackLayer {
     pub loss: Option<f64>,
     /// The net of an internal plane.
     pub net: Option<String>,
+    /// How far a plane ends from the board's edge, in mils.
+    #[serde(default)]
+    pub pullback: Option<f64>,
 }
 
 impl LayerKind {
@@ -197,6 +200,7 @@ impl List {
             constant: number("DIELCONST"),
             loss: number("DIELLOSSTANGENT"),
             net: None,
+            pullback: number("PULLBACKDISTANCE").filter(|_| kind == LayerKind::Plane),
         })
     }
 
@@ -226,6 +230,9 @@ impl List {
                 "DIELHEIGHT"
             };
             set(name, mil(thickness));
+        }
+        if let Some(pullback) = is_new(|l| l.pullback) {
+            set("PULLBACKDISTANCE", mil(pullback));
         }
         if !layer.kind.is_dielectric() && layer.kind != LayerKind::SolderMask {
             return;
@@ -351,7 +358,7 @@ fn problem(stack: &[StackLayer], now: &[StackLayer]) -> Option<&'static str> {
     let is_bad = |v: Option<f64>| v.is_some_and(|v| !v.is_finite() || v < 0.0);
     if stack
         .iter()
-        .any(|l| is_bad(l.thickness) || is_bad(l.constant) || is_bad(l.loss))
+        .any(|l| is_bad(l.thickness) || is_bad(l.constant) || is_bad(l.loss) || is_bad(l.pullback))
     {
         return Some("thicknesses and constants can't be negative");
     }
@@ -359,6 +366,17 @@ fn problem(stack: &[StackLayer], now: &[StackLayer]) -> Option<&'static str> {
 }
 
 impl Board<'_> {
+    /// Connects all of an internal plane, counting from 1, to a net.
+    pub fn set_plane(&mut self, number: i32, net: Option<&str>) -> Outcomes<()> {
+        self.change_fields(BOARD, 0, |fields| {
+            put(
+                fields,
+                &format!("PLANE{number}NETNAME"),
+                net.unwrap_or(NO_NET),
+            );
+        })
+    }
+
     pub fn stack(&mut self) -> Outcomes<Vec<StackLayer>> {
         read(&self.fields(BOARD, 0)?).ok_or(Fault::ReadOnly)
     }

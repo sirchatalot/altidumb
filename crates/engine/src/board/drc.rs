@@ -21,7 +21,6 @@ pub(super) struct Design {
     pub classes: Classes,
     /// Union numbers of stitching vias.
     stitching: HashSet<i32>,
-    planes: Vec<u32>,
     pub checks: Option<crate::Checks>,
     pub pairs: Vec<crate::Pair>,
 }
@@ -56,7 +55,7 @@ pub(crate) const CHECKED: [&str; 14] = [
 const MOST: usize = 500;
 
 impl Design {
-    pub fn read(document: &Document, planes: Vec<u32>) -> Self {
+    pub fn read(document: &Document) -> Self {
         let mut rules: Vec<_> = document
             .rules
             .iter()
@@ -101,7 +100,6 @@ impl Design {
             rules,
             classes,
             stitching: stitching.collect(),
-            planes,
             checks,
             pairs: pairs.collect(),
         }
@@ -203,7 +201,7 @@ pub(super) fn mil(value: f64) -> String {
 impl<'a> Check<'a> {
     /// Whether an internal plane connects a net.
     pub fn is_on_plane(&self, net: u32) -> bool {
-        self.board.design.planes.contains(&net)
+        super::planes::connects(&self.board.planes, net)
     }
 
     pub fn new(board: &'a Board, page: &'a Page) -> Self {
@@ -804,7 +802,7 @@ impl<'a> Check<'a> {
     /// Checks that every net is connected, and that no track leads nowhere.
     fn connections(&mut self, pieces: &[Copper], index: &Index) {
         let mut groups = copper::groups(pieces, index);
-        super::join_planes(pieces, &mut groups, &self.board.design.planes);
+        super::planes::join(pieces, &mut groups, &self.board.planes);
         let [routed, antennas] = ["UnRoutedNet", "NetAntennae"].map(|kind| {
             let mut rules = self.board.design.rules.iter();
             self.is_on(kind) && rules.any(|r| r.kind == kind)

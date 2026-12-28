@@ -40,27 +40,33 @@ pub(super) struct Plotter<'a> {
 impl Plotter<'_> {
     pub fn gerbers(&self) -> Output {
         let mut output = Output::default();
-        let copper = self.board.info.copper();
+        let copper = super::planes::copper_layers(self.board);
         let count = copper.len();
         for (i, &layer) in copper.iter().enumerate() {
+            // Signal layers and planes are counted by themselves in names, and together in what the
+            // files say about themselves.
+            let is_plane = (39..=54).contains(&layer);
+            let same = copper[..i]
+                .iter()
+                .filter(|l| (39..=54).contains(*l) == is_plane);
             let (name, place) = match i {
                 0 => ("Top".to_owned(), "Top"),
                 i if i + 1 == count => ("Bot".to_owned(), "Bot"),
-                i => (i.to_string(), "Inr"),
+                _ if is_plane => ((same.count() + 1).to_string(), "Inr"),
+                _ => (same.count().to_string(), "Inr"),
             };
             let function = format!("Copper,L{},{place}", i + 1);
-            let marks = self.copper(layer);
+            let (kind, marks) = match is_plane {
+                true => ("Plane", self.plane(layer)),
+                false => ("Signal", self.copper(layer)),
+            };
             self.plot(
                 &mut output,
-                format!("Copper_Signal_{name}"),
+                format!("Copper_{kind}_{name}"),
                 &function,
                 false,
                 &marks,
             );
-        }
-        if self.board.info.planes().next().is_some() {
-            let text = "Internal planes are not plotted yet, so these files are not complete";
-            output.warnings.push(text.to_owned());
         }
         let sides = [
             (layers::TOP_SOLDER, "Soldermask_Top", "Soldermask,Top", true),
@@ -132,6 +138,22 @@ impl Plotter<'_> {
             ending: format!("_{name}.gbr"),
             contents: gerber::write(marks, &function, self.page.datum),
         });
+    }
+
+    /// The copper of an internal plane. It is plotted as it is, not as what is missing from it, and
+    /// the file says so.
+    fn plane(&self, layer: i32) -> Vec<Mark> {
+        let parts = self.board.planes.iter().filter(|p| p.layer == layer);
+        let mark_of = |part: &super::planes::Part, area: &super::pour::Area| {
+            let net = part.net.and_then(|n| self.page.nets.get(n as usize));
+            let outline = Outline::area(area[0].clone(), area[1..].to_vec());
+            Mark {
+                net: net.map(|n| n.name.clone()).unwrap_or_default(),
+                ..mark(Form::Drawn(outline), "Conductor")
+            }
+        };
+        let marks = parts.flat_map(|part| part.copper.iter().map(move |a| (part, a)));
+        marks.map(|(part, area)| mark_of(part, area)).collect()
     }
 
     /// All copper of a layer: areas first, so that pads are plotted on top of them.
@@ -306,7 +328,7 @@ impl Plotter<'_> {
     /// Drill files: one for plated holes through the board, one for those that aren't plated, and one
     /// for each other pair of layers that vias join.
     pub fn drills(&self) -> Output {
-        let copper = self.board.info.copper();
+        let copper = super::planes::copper_layers(self.board);
         let place = |layer: i32| copper.iter().position(|l| *l == layer).map_or(0, |i| i + 1);
         let through = (1, copper.len());
         let mut groups: BTreeMap<(bool, usize, usize), Vec<Hole>> = BTreeMap::new();

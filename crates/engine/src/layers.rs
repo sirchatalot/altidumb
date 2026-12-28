@@ -179,6 +179,17 @@ pub struct BoardLayers {
 }
 
 impl BoardLayers {
+    /// Says that copper layers are in use, from the top. Older files only have them in lists that
+    /// aren't read here.
+    pub fn add(&mut self, copper: impl Iterator<Item = (i32, String)>) {
+        for (layer, name) in copper {
+            if !self.enabled.contains(&layer) {
+                self.enabled.push(layer);
+            }
+            self.names.entry(layer).or_insert(name);
+        }
+    }
+
     /// The internal planes in use, counting from 1.
     pub fn planes(&self) -> impl Iterator<Item = i32> {
         let used = self.enabled.iter().filter(|l| (39..=54).contains(*l));

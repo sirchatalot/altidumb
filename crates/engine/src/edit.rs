@@ -48,6 +48,8 @@ pub enum Fault {
     PairRoute(&'static str),
     #[error("select a polygon first")]
     NoPolygon,
+    #[error("there is no internal plane here")]
+    NoPlane,
     #[error("the board has no Clearance rule, so poured copper would touch other nets")]
     NoClearance,
     #[error("there is more than one rule called {0}")]
@@ -101,6 +103,12 @@ pub enum Edit {
     /// poured again is.
     Polygons {
         polygons: Vec<crate::PolygonEntry>,
+    },
+    /// Connects an internal plane, or the part of it at a point, to a net or to none.
+    PlaneNet {
+        layer: i32,
+        at: [f64; 2],
+        net: Option<String>,
     },
     /// Puts a corner into the side of a polygon that a handle is on.
     SplitSide {
@@ -226,6 +234,7 @@ impl Edit {
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
             Self::Polygons { .. } => "Polygon Pour Manager",
+            Self::PlaneNet { .. } => "Split Plane",
             Self::SplitSide { .. } | Self::RemoveCorner { .. } => "Reshape",
             Self::Drag { .. } => "Drag Track",
             Self::Pairs { .. } => "Differential Pairs",

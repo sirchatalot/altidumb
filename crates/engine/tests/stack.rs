@@ -178,6 +178,7 @@ fn new_layer(kind: LayerKind, name: &str, thickness: f64) -> StackLayer {
         constant: (!is_copper).then_some(4.1),
         loss: None,
         net: None,
+        pullback: (kind == LayerKind::Plane).then_some(20.0),
     }
 }
 
@@ -272,8 +273,32 @@ fn what_cant_be_done_is_refused() {
         stack.insert(5, new_layer(LayerKind::Core, "Core", 5.0));
         stack.insert(5, plane.clone());
     };
-    refused("Blank4L.PcbDoc", &add, "planes");
-    // Older files take planes, after the dielectric below the top layer.
+    // Newer files say it in XML as well. The kind of a plane is what others found out about it.
+    let (_, mut editor) = common::open(&sample("Blank4L.PcbDoc"));
+    let mut stack = editor.stack().unwrap();
+    add(&mut stack);
+    set(&mut editor, stack.clone()).unwrap();
+    let text = details(&editor);
+    let at = text
+        .find("TypeId=\"f59fab94-c5ed-467d-94cd-f60a323c5d5b\"")
+        .unwrap();
+    let layer = &text[at..at + text[at..].find("</Layer>").unwrap()];
+    assert!(
+        layer.contains("Name=\"Plane\"") && layer.contains(">20mil</Property>"),
+        "{layer}"
+    );
+    // How far it ends from the edge is in both places, and can be changed.
+    let mut stack = editor.stack().unwrap();
+    let own = stack
+        .iter_mut()
+        .find(|l| l.kind == LayerKind::Plane)
+        .unwrap();
+    assert_eq!(own.pullback, Some(20.0));
+    own.pullback = Some(35.0);
+    set(&mut editor, stack.clone()).unwrap();
+    assert!(details(&editor).contains(">35mil</Property>"));
+    assert_eq!(editor.stack().unwrap(), stack);
+    // After the dielectric below the top layer.
     let (_, mut editor) = common::open(&sample("Blank2L.PcbDoc"));
     let mut stack = editor.stack().unwrap();
     add(&mut stack);

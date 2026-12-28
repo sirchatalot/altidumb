@@ -316,6 +316,7 @@ impl Format for Symbols {
             | Edit::Pairs { .. }
             | Edit::RoutePair { .. }
             | Edit::Polygons { .. }
+            | Edit::PlaneNet { .. }
             | Edit::SplitSide { .. }
             | Edit::RemoveCorner { .. }
             | Edit::Tune { .. }

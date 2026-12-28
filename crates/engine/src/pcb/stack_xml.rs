@@ -14,10 +14,12 @@ use crate::library::Outcomes;
 
 const UNREADABLE: Fault = Fault::Stack("its details are in a form that isn't known");
 
-/// Which kind of layer it is. That of planes isn't known, because no sample has any.
+/// Which kind of layer it is. That of planes is from the notes on this format in
+/// github.com/gsuberland/altium_js, because no sample has any.
 fn type_of(kind: LayerKind) -> Option<&'static str> {
     Some(match kind {
         LayerKind::Signal => "f4eccd87-2cfb-4f37-be50-4f3a272b4d01",
+        LayerKind::Plane => "f59fab94-c5ed-467d-94cd-f60a323c5d5b",
         LayerKind::Dielectric => "92b02d5e-8d69-48a8-880e-ac4b77db099d",
         LayerKind::Core => "136c62ef-1fa6-4897-ae71-7e797b632b92",
         LayerKind::Prepreg => "1a79611a-039d-4d40-a204-53c26c50f8b5",
@@ -232,6 +234,14 @@ fn changed(own: &str, layer: &StackLayer) -> Outcomes<String> {
     let plain_number = |text: &str| text.trim().parse().ok();
     let thickness = layer.thickness.map(mil).unwrap_or_default();
     set(&mut text, "Thickness", layer.thickness, mils, thickness);
+    let pullback = layer.pullback.map(mil).unwrap_or_default();
+    set(
+        &mut text,
+        "PullbackDistance",
+        layer.pullback,
+        mils,
+        pullback,
+    );
     let number = |v: Option<f64>| v.unwrap_or_default().to_string();
     set(
         &mut text,
@@ -282,9 +292,7 @@ fn changed(own: &str, layer: &StackLayer) -> Outcomes<String> {
 /// A layer that wasn't there.
 fn made(layer: &StackLayer, id: &str) -> Outcomes<String> {
     let kind = type_of(layer.kind);
-    let kind = kind.ok_or(Fault::Stack(
-        "planes can't be added to stacks of this newer form yet",
-    ))?;
+    let kind = kind.ok_or(UNREADABLE)?;
     let mut lines = vec![
         format!(
             "<Layer Id=\"{id}\" TypeId=\"{kind}\" Name=\"{}\" IsShared=\"True\">",
@@ -302,6 +310,9 @@ fn made(layer: &StackLayer, id: &str) -> Outcomes<String> {
     }
     if layer.kind.is_copper() {
         add("CopperOrientation", "Int32", "0".to_owned());
+    }
+    if let Some(pullback) = layer.pullback {
+        add("PullbackDistance", "LengthValue", mil(pullback));
     }
     if let Some(material) = layer.material.as_ref().filter(|_| !layer.kind.is_copper()) {
         add("Material", "String", escaped(material));

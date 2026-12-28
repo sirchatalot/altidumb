@@ -177,6 +177,11 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    /// The parts of the internal planes of a board.
+    fn planes(&self, _: &Page) -> Vec<crate::PlanePart> {
+        Vec::new()
+    }
+
     /// The polygons of a board, by their positions.
     fn polygons(&self, _: &Page) -> Vec<crate::PolygonEntry> {
         Vec::new()
@@ -302,7 +307,7 @@ impl Document {
             Kind::Board => {
                 let document = altium::pcb::Document::from_bytes(bytes)?;
                 let folder = path.parent().unwrap_or(Path::new("."));
-                let page = board::board_page(&title, document, folder);
+                let page = board::board_page(&title, document, folder, true);
                 let diagnostics = page.1;
                 (vec![page.0], diagnostics)
             }
@@ -493,6 +498,18 @@ impl Page {
     /// How long the tracks of each net are, and what the rules ask for.
     pub fn net_lengths(&self) -> Vec<crate::NetLength> {
         self.content.net_lengths(self)
+    }
+
+    /// The parts of the internal planes of a board. A plane that isn't split is one part.
+    pub fn planes(&self) -> Vec<crate::PlanePart> {
+        self.content.planes(self)
+    }
+
+    /// The part of an internal plane at a point. In a gap, it is the nearest.
+    pub fn plane_at(&self, layer: i32, at: [f64; 2]) -> Option<crate::PlanePart> {
+        let parts = self.planes().into_iter().filter(|p| p.layer == layer);
+        let away = |part: &crate::PlanePart| part.distance(at);
+        parts.min_by(|a, b| away(a).total_cmp(&away(b)))
     }
 
     /// The polygons of a board, by their positions.
