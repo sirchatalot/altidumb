@@ -230,6 +230,11 @@ impl BoardFile {
                 }
                 board.add(things)?
             }
+            Edit::Tune { request } => {
+                let tuned = self.page.tune(request).filter(|t| !t.lines.is_empty());
+                let things = self.moved(board, &tuned.ok_or(Fault::Tune)?.lines, trial)?;
+                board.add(things)?
+            }
             Edit::Drag { dragged } => {
                 let lines = self.page.drag(dragged).ok_or(Fault::Held)?;
                 if lines.is_empty() && !is_trial {

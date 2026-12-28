@@ -6,9 +6,10 @@ use std::sync::Arc;
 use engine::copper::Outline;
 use engine::{
     Annotation, BomLine, Change, Checks, Clipboard, Condition, DesignRule, Document, Edit, Editor,
-    FootprintLibraries, Group, Kind, LayerInfo, Netlist, Outcome, OutputKind, Page, Pair,
-    PairRequest, PairRoute, Preview, Project, Request, Route, RuleKind, RuleSet, Section, Sizes,
-    StackLayer, Violation, check, compile, counterpart, rule_kinds, wanted,
+    FootprintLibraries, Group, Kind, LayerInfo, NetLength, Netlist, Outcome, OutputKind, Page,
+    Pair, PairRequest, PairRoute, Preview, Project, Request, Route, RuleKind, RuleSet, Section,
+    Sizes, StackLayer, TuneRequest, Tuned, Violation, check, compile, counterpart, rule_kinds,
+    wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -306,8 +307,25 @@ pub fn route_pair(
     Ok(document.pages[place.page].route_pair(&request))
 }
 
-/// What a new track would start from.
+/// Bends that make a connection longer, or nothing if the object can't have any.
+#[tauri::command(async)]
+pub fn tune(
+    workspace: State<Workspace>,
+    place: Place,
+    request: TuneRequest,
+) -> Result<Option<Tuned>> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].tune(&request))
+}
 
+/// How long the tracks of each net are.
+#[tauri::command(async)]
+pub fn net_lengths(workspace: State<Workspace>, place: Place) -> Result<Vec<NetLength>> {
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].net_lengths())
+}
+
+/// What a new track would start from.
 #[derive(Serialize)]
 pub struct RouteStart {
     net: Option<String>,

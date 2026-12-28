@@ -169,6 +169,14 @@ pub(crate) trait PageContent: Send + Sync {
         crate::PairRoute::default()
     }
 
+    fn tune(&self, _: &Page, _: &crate::TuneRequest) -> Option<crate::Tuned> {
+        None
+    }
+
+    fn net_lengths(&self, _: &Page) -> Vec<crate::NetLength> {
+        Vec::new()
+    }
+
     /// The differential pairs of a board.
     fn pairs(&self) -> &[crate::Pair] {
         &[]
@@ -470,6 +478,16 @@ impl Page {
     /// Finds ways for both nets of a differential pair.
     pub fn route_pair(&self, request: &crate::PairRequest) -> crate::PairRoute {
         self.content.route_pair(self, request)
+    }
+
+    /// Bends that make a connection longer. `None` if the object isn't a track that can have any.
+    pub fn tune(&self, request: &crate::TuneRequest) -> Option<crate::Tuned> {
+        self.content.tune(self, request)
+    }
+
+    /// How long the tracks of each net are, and what the rules ask for.
+    pub fn net_lengths(&self) -> Vec<crate::NetLength> {
+        self.content.net_lengths(self)
     }
 
     /// The differential pairs of a board.

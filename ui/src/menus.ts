@@ -438,7 +438,7 @@ const route = menu(
   item("Interac&tive Routing", "route.interactive"),
   item("&Interactive Differential Pair Routing", "route.pairs"),
   item("Interactive &Multi-Routing"),
-  item("Interactive &Length Tuning"),
+  item("Interactive &Length Tuning", "route.tune"),
   "-",
   item("&Fanout"),
   menu("&Un-Route", item("&All"), item("&Net"), item("&Connection"), item("Co&mponent")),

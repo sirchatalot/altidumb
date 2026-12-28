@@ -315,6 +315,7 @@ impl Format for Symbols {
             | Edit::LayerStack { .. }
             | Edit::Pairs { .. }
             | Edit::RoutePair { .. }
+            | Edit::Tune { .. }
             | Edit::Rules { .. }
             | Edit::BoardShape { .. }
             | Edit::Repour { .. } => {

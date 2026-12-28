@@ -152,6 +152,10 @@ repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLA
 - `DifferentialPairs6` has a record with `NAME`, `POSITIVENETNAME` and `NEGATIVENETNAME` for each pair. The
   widths of their tracks are checked by the rule `DiffPairsRouting`, with `TOPLAYER_MAXWIDTH` and so on,
   instead of the rule `Width`.
+- The rule `MatchedLengths` compares times if `USEDELAYUNITS` is set, with `DELAYTOLERANCE` in ps, and
+  otherwise lengths, with `TOLERANCE`. `CHECKNETSINDIFFPAIR`, `CHECKDIFFPAIRVSDIFFPAIR` and `CHECKOTHERS`
+  say what is compared. The time for each meter of a layer is `TP` of its `TransmissionLine` in
+  `V9_STACKCUSTOMDATA`. The one stored violation we have fits this to 0.006 of 335 ps.
 - `Design Rule Checker Options6`: `ONLINERULESETTOCHECK` and `RULESETTOCHECK` list the kinds of rule
   that are checked while editing and on demand, by the number in front of the rules' records.
 - `Nets6`: `LOOPREMOVAL=FALSE` keeps old tracks when a connection of the net is routed again. All

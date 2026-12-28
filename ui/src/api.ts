@@ -206,6 +206,7 @@ export type Edit =
   | { type: "layerStack"; layers: StackLayer[] }
   | { type: "pairs"; pairs: Pair[] }
   | { type: "routePair"; request: PairRequest }
+  | { type: "tune"; request: TuneRequest }
   /** Gives a board the shape of tracks and arcs, or one with corners at some points. */
   | { type: "boardShape"; objects: number[]; points: Point[] }
   | { type: "annotate"; designators: [number, string][] }
@@ -373,6 +374,36 @@ export interface PairRequest {
   replaces: [Point[], Point[]];
 }
 
+/** How long the tracks of a net are, in mils, and what the rules ask for. */
+export interface NetLength {
+  net: string;
+  length: number;
+  least: number | null;
+  most: number | null;
+}
+
+/** Bends to put into a track: see crates/engine/src/board/length.rs. */
+export interface TuneRequest {
+  object: number;
+  from: Point;
+  to: Point;
+  amplitude: number;
+  space: number;
+  /** From 0 to 1. */
+  miter: number;
+  singleSide: boolean;
+  flipped: boolean;
+  /** How long the net should be, or null for as long as it gets. */
+  target: number | null;
+}
+
+export interface Tuned {
+  net: string;
+  /** How long the net is without and with the bends. */
+  before: number;
+  length: number;
+}
+
 export interface PairRoute {
   nets: [string, string];
   lines: [Point[], Point[]];
@@ -462,6 +493,9 @@ export const api = {
   pairs: (place: Place) => invoke<Pair[]>("pairs", { place }),
   routePair: (place: Place, request: PairRequest) =>
     invoke<PairRoute>("route_pair", { place, request }),
+  /** Null if the object isn't a track that can have bends. */
+  tune: (place: Place, request: TuneRequest) => invoke<Tuned | null>("tune", { place, request }),
+  netLengths: (place: Place) => invoke<NetLength[]>("net_lengths", { place }),
   routeStart: (place: Place, at: Point) =>
     invoke<{ net: string | null; layers: number[] }>("route_start", { place, at }),
   routeSizes: (place: Place, net: string | null, layer: number) =>

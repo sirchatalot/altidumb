@@ -33,7 +33,7 @@ use crate::symbol::{Motion, unique_id};
 pub use pair::Pair;
 pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
-pub use stack::{LayerKind, StackLayer, old_number};
+pub use stack::{LayerKind, StackLayer, old_number, read_all};
 pub use sync::{Change, Target, Wanted, wanted};
 
 /// Kinds that aren't drawn objects, for telling records apart.

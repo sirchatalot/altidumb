@@ -466,6 +466,7 @@ export const commands: Record<string, Command> = {
   },
   "route.interactive": { edits: "board", run: tools.routeTracks },
   "route.pairs": { edits: "board", run: tools.routePairs },
+  "route.tune": { edits: "board", run: tools.tuneLength },
   "place.fill": { edits: "copper", run: shape("fill") },
   "place.region": {
     edits: "copper",

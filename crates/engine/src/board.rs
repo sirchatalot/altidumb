@@ -25,6 +25,7 @@ mod attached;
 mod drc;
 mod fabrication;
 mod gerber;
+mod length;
 mod mask;
 mod pairs;
 pub(crate) mod pour;
@@ -34,6 +35,7 @@ mod rules;
 mod spacing;
 
 pub use fabrication::{Output, OutputFile};
+pub use length::{NetLength, TuneRequest, Tuned};
 pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use push::Pushed;
 pub use route::{Conflicts, Dragged, Request, Route, Sizes, ViaSize};
@@ -138,6 +140,8 @@ pub(crate) fn board_page(
     });
     let planes: Vec<u32> = planes.collect();
     let design = Design::read(&document, planes.clone());
+    let (layers, delays) = pcb::read_all(document.board_parameters.as_deref().unwrap_or_default());
+    let stack = length::Stack { layers, delays };
     let parts = Parts {
         components: document.components,
         tracks: document.tracks,
@@ -155,6 +159,7 @@ pub(crate) fn board_page(
     builder.own_nets = own_nets;
     builder.planes = planes;
     builder.design = design;
+    builder.stack = stack;
     let page = builder.page(info, &nets, datum, metric);
     (page, diagnostics)
 }
@@ -336,6 +341,7 @@ struct Builder {
     /// The nets of internal planes.
     planes: Vec<u32>,
     design: Design,
+    stack: length::Stack,
 }
 
 impl Builder {
@@ -355,6 +361,7 @@ impl Builder {
             own_nets: 0,
             planes: Vec::new(),
             design: Design::default(),
+            stack: length::Stack::default(),
         }
     }
 
@@ -1095,6 +1102,7 @@ impl Builder {
             content: Box::new(Board {
                 layout: OnceLock::new(),
                 design: self.design,
+                stack: self.stack,
                 own_nets: self.own_nets,
                 edges: edges(&self.outline, &parts),
                 connections: connections(&parts),
@@ -1560,6 +1568,7 @@ struct Board {
     /// Everything a new track has to keep away from, once it was needed.
     layout: OnceLock<push::Layout>,
     design: Design,
+    stack: length::Stack,
     own_nets: usize,
     /// The outline of the board and of holes in it.
     edges: Vec<Vec<[f64; 2]>>,
@@ -1623,6 +1632,14 @@ impl PageContent for Board {
         let part = |object| self.part_of_route(page, object);
         let check = drc::Check::new(self, page);
         pairs::route(&check, self.layout(page), request, part)
+    }
+
+    fn tune(&self, page: &Page, request: &TuneRequest) -> Option<Tuned> {
+        length::tune(&drc::Check::new(self, page), self.layout(page), request)
+    }
+
+    fn net_lengths(&self, page: &Page) -> Vec<NetLength> {
+        drc::Check::new(self, page).net_lengths(&page.copper())
     }
 
     fn pairs(&self) -> &[crate::Pair] {

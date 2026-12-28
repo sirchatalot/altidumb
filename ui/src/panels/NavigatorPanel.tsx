@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Pair } from "../api";
+import { api, type NetLength, type Pair } from "../api";
 import { active, attempt, change, goTo } from "../app";
 import { askForText } from "../dialogs";
 import { pairsByName } from "../pairs";
 import type { Space } from "../space";
+import { length } from "../units";
 
 type Mode = "nets" | "components" | "pairs";
 
@@ -18,7 +19,7 @@ function Navigator({ space }: { space: Space }) {
   const [mode, setMode] = useState<Mode>("nets");
   const isBoard = space.kind === "board";
   return (
-    <div className="panel list">
+    <div className={`panel list${isBoard && mode === "nets" ? " lengths" : ""}`}>
       <select value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
         <option value="nets">Nets</option>
         <option value="components">Components</option>
@@ -32,9 +33,39 @@ function Navigator({ space }: { space: Space }) {
 function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
   const [text, setText] = useState("");
   const highlight = space.highlight.use();
+  const units = space.units.use();
   space.selection.use();
-  space.version.use();
+  const version = space.version.use();
   const { info } = space;
+  const [lengths, setLengths] = useState<Map<string, NetLength> | null>(null);
+  const isRouted = mode === "nets" && space.kind === "board";
+  useEffect(() => {
+    if (!isRouted) return;
+    let isCurrent = true;
+    const load = async () => {
+      const found = await api.netLengths(space.place);
+      if (isCurrent) setLengths(new Map(found.map((l) => [l.net, l])));
+    };
+    void attempt(load());
+    return () => {
+      isCurrent = false;
+    };
+  }, [space, version, isRouted]);
+  const routed = (net: string) => {
+    const own = lengths?.get(net);
+    if (!own) return <span />;
+    const { least, most } = own;
+    const isWrong = least !== null && most !== null && (own.length < least || own.length > most);
+    const wanted =
+      least !== null && most !== null
+        ? `The rules ask for ${length(least, units)} to ${length(most, units)}`
+        : undefined;
+    return (
+      <span className={isWrong ? "wrong" : ""} title={wanted}>
+        {length(own.length, units)}
+      </span>
+    );
+  };
   const natural = useMemo(() => new Intl.Collator(undefined, { numeric: true }), []);
   const rows = useMemo(() => {
     const wanted = text.toLowerCase();
@@ -57,6 +88,7 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
       <header>
         <span>{mode === "nets" ? "Name" : "Designator"}</span>
         <span>{mode === "nets" ? "Nodes" : ""}</span>
+        {isRouted && <span>Routed Length</span>}
       </header>
       <ul>
         {rows.map((row, index) => {
@@ -78,6 +110,7 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
             >
               <span>{row.name}</span>
               <span>{row.detail}</span>
+              {isRouted && routed(row.name)}
             </li>
           );
         })}

@@ -35,7 +35,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Following tracks, the rest:** they should go around obstacles, and arcs should follow too. Pushing vias | M | `board/attached.rs`, `board/push.rs` | Tracks follow a dragged via, and a component with `M, D`, but can end up on other copper. The rule check finds that |
 | **Loop removal, the rest:** shortening a stub that is left behind a pad, arcs in old routes | S | `board/attached.rs` | `tests/attached.rs` counts the stubs |
 | **Differential pairs, the rest:** pushing other tracks, dragging both, classes of pairs, taking them over from the schematic, coupled lengths | M | `board/pairs.rs`, `pcb/pair.rs` | They are routed around obstacles. Where both nets are the other way around, there is no way yet |
-| **Length tuning** | L | new file in `board/` | The rules `MatchedLengths` and `Length` |
+| **Length tuning, the rest:** arcs and rounded corners (`Space`), changing bends that are there, the gauge (`Shift+G`), tuning both tracks of a pair, xSignals, pin lengths, the rule `Length` | L | `board/length.rs`, `tuneLength` in `tools.ts` | Mitered bends work, with the target of the rule `MatchedLengths`. Only one sample has a violation of that to compare with |
 | **Polygons:** reshape, manager, shelve, hatched fill, pour by themselves after a change | M | `pcb/polygon.rs`, `board/pour.rs` | Only solid fills are in the samples |
 | **Planes:** split planes, clearances and reliefs drawn | M | `board/pour.rs` | Planes are negative: what is drawn is removed |
 | **Schematic from board:** Design » Update Schematics | M | `pcb/sync.rs`, `sheet/` | The other half of the change order. Designators and comments first |

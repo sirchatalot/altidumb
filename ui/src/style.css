@@ -615,6 +615,21 @@ dialog th {
 /* Layer Stack Manager */
 
 dialog .buttons,
+.lengths header,
+.lengths li {
+  display: grid;
+  grid-template-columns: 1fr 40px 90px;
+  text-align: right;
+}
+.lengths header > span:first-child,
+.lengths li > span:first-child {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.lengths .wrong {
+  color: #ff8a80;
+}
 .list .buttons {
   display: flex;
   flex-wrap: wrap;

@@ -31,8 +31,8 @@ mod symbol_library;
 pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
 pub use board::{
-    Conflicts, Dragged, Output, OutputFile, PairEnd, PairRequest, PairRoute, Pushed, Request,
-    Route, Sizes, ViaSize,
+    Conflicts, Dragged, NetLength, Output, OutputFile, PairEnd, PairRequest, PairRoute, Pushed,
+    Request, Route, Sizes, TuneRequest, Tuned, ViaSize,
 };
 pub use bom::{BomLine, bill_of_materials};
 pub use check::{Mark, Violation, check};

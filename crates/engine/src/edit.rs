@@ -42,6 +42,8 @@ pub enum Fault {
     LayerInUse(String),
     #[error("this differential pair isn't possible: {0}")]
     Pair(&'static str),
+    #[error("there is no room for bends here, or the net is long enough")]
+    Tune,
     #[error("the pair can't be routed: {0}")]
     PairRoute(&'static str),
     #[error("select a polygon first")]
@@ -102,6 +104,10 @@ pub enum Edit {
     /// Makes the differential pairs of a board what they are here.
     Pairs {
         pairs: Vec<crate::Pair>,
+    },
+    /// Puts bends into a connection, so that it gets longer.
+    Tune {
+        request: crate::TuneRequest,
     },
     /// Routes both nets of a differential pair.
     RoutePair {
@@ -206,6 +212,7 @@ impl Edit {
             Self::Repour { .. } => "Repour Polygons",
             Self::Drag { .. } => "Drag Track",
             Self::Pairs { .. } => "Differential Pairs",
+            Self::Tune { .. } => "Interactive Length Tuning",
             Self::RoutePair { .. } => "Interactive Differential Pair Routing",
             Self::LayerStack { .. } => "Layer Stack",
             Self::Checks { .. } => "Rules To Check",

@@ -9,16 +9,16 @@ import {
   type Motion,
   type PairEnd,
   type PairRequest,
-
   type Place,
   type Point,
   type Rect,
   type RouteRequest,
   type Section,
+  type TuneRequest,
   type Value,
 } from "./api";
 import { attempt, change, reason, showPanel, step } from "./app";
-import { askYesNo } from "./dialogs";
+import { askForText, askYesNo } from "./dialogs";
 import {
   angle,
   box,
@@ -33,6 +33,7 @@ import {
 } from "./geometry";
 import { Ghost } from "./renderer";
 import { MULTI_LAYER, type Space } from "./space";
+import { length, parseLength } from "./units";
 
 type Fields = Map<string, Value>;
 
@@ -548,6 +549,116 @@ export async function routePairs(space: Space) {
     };
     await show();
     await routePairFrom(space, going, start, net, pair.name, show);
+    space.setHighlight(null);
+  }
+  if (going()) space.stopTool();
+}
+
+/** How bends look, which the next ones start with. */
+const bends = { amplitude: 50, space: 20, miter: 0.5, singleSide: false, flipped: false };
+
+/** Route, Interactive Length Tuning: puts bends into a track, along the way the pointer goes. */
+export async function tuneLength(space: Space) {
+  const going = space.startTool();
+  const title = "Interactive Length Tuning";
+  let note = "";
+  while (going()) {
+    const from = await space.choose(`${title}: choose a track${note}`);
+    if (!from) break;
+    note = " (there is none that can have bends)";
+    const object = await space.objectAt(from);
+    if (object === null) continue;
+    let target: number | null = null;
+    const request = (to: Point): TuneRequest => ({ object, from, to, ...bends, target });
+    const start = await api.tune(space.place, request(from));
+    if (!start) continue;
+    note = "";
+    const { net, before } = start;
+    const rule = (await api.netLengths(space.place)).find((l) => l.net === net);
+    if (rule?.most && rule.most > before) target = rule.most;
+    await space.highlightNet(net);
+
+    let now = before;
+    let latest = 0;
+    let changed = false;
+    let problem = "";
+    const prompt = () => {
+      const units = space.units.value;
+      const wanted = target === null ? "" : ` of ${length(target, units)}`;
+      const grown = `, ${length(now - before, units)} longer`;
+      const why = problem && now === before ? `: ${problem}` : "";
+      return `${title} ${net}: ${length(now, units)}${wanted}${grown}${why}`;
+    };
+    const show = () => {
+      space.prompt.value = prompt();
+    };
+    const measure = async (at: Point) => {
+      const own = ++latest;
+      const tuned = await api.tune(space.place, request(at));
+      if (own !== latest || !going()) return;
+      now = tuned?.length ?? before;
+      show();
+    };
+    const again = (act: () => void) => () => {
+      act();
+      changed = true;
+    };
+    const ask = async () => {
+      const units = space.units.value;
+      const texts = await askForText(title, [
+        {
+          label: "Target Length",
+          text: target === null ? "" : length(target, units),
+          optional: true,
+        },
+        { label: "Max Amplitude", text: length(bends.amplitude, units) },
+        { label: "Space", text: length(bends.space, units) },
+        { label: "Miter (%)", text: String(Math.round(bends.miter * 100)) },
+      ]);
+      if (!texts) return;
+      const [wanted, amplitude, gap] = texts.map((text) => parseLength(text, units));
+      const miter = Number(texts[3]);
+      target = wanted;
+      if (amplitude && amplitude > 0) bends.amplitude = amplitude;
+      if (gap && gap > 0) bends.space = gap;
+      if (miter >= 0 && miter <= 100) bends.miter = miter / 100;
+      changed = true;
+      space.redraw();
+    };
+    const grow = (key: "amplitude" | "space", by: number) =>
+      again(() => (bends[key] = Math.max(5, bends[key] + by)));
+    const cut = (by: number) =>
+      again(() => (bends.miter = Math.min(1, Math.max(0, bends.miter + by))));
+    const edit = (to: Point): Edit => {
+      void attempt(measure(to));
+      return { type: "tune", request: request(to) };
+    };
+    const to = await live(space, prompt(), from, edit, {
+      hide: [],
+      failed: (why) => {
+        problem = why ?? "";
+        show();
+      },
+      keys: {
+        ",": grow("amplitude", -5),
+        ".": grow("amplitude", 5),
+        "1": cut(-0.1),
+        "2": cut(0.1),
+        "3": grow("space", -1),
+        "4": grow("space", 1),
+        // Altium's documentation names no keys for these two.
+        S: again(() => (bends.singleSide = !bends.singleSide)),
+        Y: again(() => (bends.flipped = !bends.flipped)),
+        Tab: () => void attempt(ask()),
+      },
+      changed: () => {
+        const was = changed;
+        changed = false;
+        return was;
+      },
+    });
+    latest++;
+    if (to && going()) await change(space, () => ({ type: "tune", request: request(to) }), false);
     space.setHighlight(null);
   }
   if (going()) space.stopTool();

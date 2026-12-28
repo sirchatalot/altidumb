@@ -36,6 +36,12 @@ pub fn libraries(extension: &str) -> Vec<PathBuf> {
 /// Runs `check` on every library and reports all failures together.
 pub fn for_each(extension: &str, check: impl Fn(&Path) -> Result<(), String> + Sync) {
     let files = libraries(extension);
+    assert!(files.len() > 20);
+    check_all(&files, check);
+}
+
+/// The same for files that were chosen already.
+pub fn check_all(files: &[PathBuf], check: impl Fn(&Path) -> Result<(), String> + Sync) {
     let next = AtomicUsize::new(0);
     let failures: Vec<String> = std::thread::scope(|scope| {
         let work = || {
@@ -53,7 +59,6 @@ pub fn for_each(extension: &str, check: impl Fn(&Path) -> Result<(), String> + S
             .flat_map(|w| w.join().unwrap())
             .collect()
     });
-    assert!(files.len() > 20);
     assert!(
         failures.is_empty(),
         "{} failed:\n{}",

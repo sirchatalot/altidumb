@@ -84,6 +84,7 @@ plain geometry in mils, with an `Index` for finding neighbours, `groups` for wha
 | `push.rs` | Moves other tracks away, and drags tracks. `Layout` knows which tracks go together |
 | `attached.rs` | Tracks that follow what is dragged, and old tracks that a new route makes needless |
 | `pairs.rs` | Routes both nets of a differential pair, as one wide track that is split |
+| `length.rs` | How long nets are, the rule for matched lengths, and bends that make tracks longer |
 | `pour.rs` | Fills polygons |
 | `fabrication.rs` | Decides what goes on each layer of the output, and writes drill files and part positions |
 | `gerber.rs` | Writes Gerber X2, and knows nothing about boards |

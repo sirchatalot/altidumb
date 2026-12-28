@@ -2,7 +2,7 @@
 //! numbers, as two lists, and in newer files as XML of the Layer Stack Manager. See
 //! `docs/FILE_FORMAT.md`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use altium_io::{Field, Params};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,7 @@ use crate::library::Outcomes;
 
 const BOARD: &str = "Board6";
 const NO_NET: &str = "(No Net)";
+const DETAILS: &str = "V9_STACKCUSTOMDATA";
 
 /// What a layer of a board is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,6 +266,30 @@ fn read(fields: &Params) -> Option<Vec<StackLayer>> {
     Some(stack)
 }
 
+/// The stack from fields that were read already, and how long signals take on its layers, in
+/// picoseconds for each mil, as far as the impedance profiles say.
+pub fn read_all(fields: &[(String, String)]) -> (Vec<StackLayer>, BTreeMap<i32, f64>) {
+    let is_about = |key: &str| {
+        let starts = ["V9_STACK", "LAYER_V8_", "PLANE"];
+        starts.iter().any(|start| key.starts_with(start))
+    };
+    let own = fields.iter().filter(|(key, _)| is_about(key));
+    let text: String = own.map(|(key, value)| format!("|{key}={value}")).collect();
+    let fields = Params::parse(text.as_bytes());
+    let stack = read(&fields).unwrap_or_default();
+    let details = fields.get(DETAILS).and_then(|d| stack_xml::unpack(&d));
+    let by_id = details.map(|d| stack_xml::delays(&d)).unwrap_or_default();
+    let mut delays = BTreeMap::new();
+    for (place, layer) in stack.iter().enumerate() {
+        let guid = fields.get(&format!("V9_STACK_LAYER{place}_ID"));
+        let delay = guid.and_then(|g| by_id.get(&stack_xml::plain(&g)).copied());
+        if let (Some(number), Some(delay)) = (layer.id.and_then(old_number), delay) {
+            delays.insert(number, delay);
+        }
+    }
+    (stack, delays)
+}
+
 /// Says what is wrong with a stack.
 fn problem(stack: &[StackLayer], now: &[StackLayer]) -> Option<&'static str> {
     let copper: Vec<_> = stack.iter().filter(|l| l.kind.is_copper()).collect();
@@ -472,15 +497,14 @@ fn write_lists(fields: &mut Params, stack: &[(&StackLayer, u32)]) -> Outcomes<()
         cache.entries = all;
         cache.put(fields);
     }
-    const XML: &str = "V9_STACKCUSTOMDATA";
-    if let Some(data) = fields.get(XML).filter(|d| !d.is_empty()) {
+    if let Some(data) = fields.get(DETAILS).filter(|d| !d.is_empty()) {
         let guids = stack.iter().map(|(layer, id)| {
             let own = entries.iter().find(|e| e.0 == *id);
             (*layer, own.map(|e| e.1.clone()).unwrap_or_default())
         });
         let new = stack_xml::update(&data, &guids.collect::<Vec<_>>(), &gone)?;
         if let Some(new) = new {
-            fields.set(XML, &new);
+            fields.set(DETAILS, &new);
         }
     }
     Ok(())

@@ -17,8 +17,8 @@ use crate::{Page, layers};
 #[derive(Debug, Default)]
 pub(super) struct Design {
     /// By priority, for the rules that are on.
-    rules: Vec<Rule>,
-    classes: Classes,
+    pub rules: Vec<Rule>,
+    pub classes: Classes,
     /// Union numbers of stitching vias.
     stitching: HashSet<i32>,
     planes: Vec<u32>,
@@ -35,7 +35,7 @@ pub(super) const SLACK: f64 = 0.002;
 const CURVE_SLACK: f64 = 0.05;
 
 /// The kinds of rule that are checked here.
-pub(crate) const CHECKED: [&str; 13] = [
+pub(crate) const CHECKED: [&str; 14] = [
     "Clearance",
     "ShortCircuit",
     "UnRoutedNet",
@@ -49,6 +49,7 @@ pub(crate) const CHECKED: [&str; 13] = [
     "SilkToSilkClearance",
     "ComponentClearance",
     "DiffPairsRouting",
+    "MatchedLengths",
 ];
 
 /// More of one kind than this helps nobody.
@@ -139,6 +140,7 @@ pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> V
     check.slivers(&pieces);
     check.silkscreen(&pieces);
     check.component_clearance(&pieces);
+    check.matched_lengths(&pieces);
     check.connections(&pieces, &index);
     let mut found = std::mem::take(&mut check.found);
     let checked = |r: &&Rule| CHECKED.contains(&r.kind.as_str());

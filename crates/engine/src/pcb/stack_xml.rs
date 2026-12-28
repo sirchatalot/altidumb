@@ -1,6 +1,7 @@
 //! The layer stack as newer versions of the Layer Stack Manager keep it: XML, compressed and written
 //! as text. Only what is about layers is changed, and everything else stays as it is.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
 use base64::Engine;
@@ -39,8 +40,22 @@ fn pack(text: &str) -> Option<String> {
 }
 
 /// An id as the XML has it: `{ABC}` is `abc`.
-fn plain(guid: &str) -> String {
+pub fn plain(guid: &str) -> String {
     guid.trim_matches(['{', '}']).to_ascii_lowercase()
+}
+
+/// How long signals take on each layer that has an impedance, by its id: picoseconds for each mil.
+pub fn delays(text: &str) -> BTreeMap<String, f64> {
+    let lines = text.split("<TransmissionLine ").skip(1);
+    let delay = |line: &str| {
+        let line = format!(" {line}");
+        let id = line[attribute(&line, "LayerId")?].to_ascii_lowercase();
+        let time = &line[attribute(&line, "TP")?];
+        // Nanoseconds for each meter.
+        let time: f64 = time.strip_suffix("ns/m")?.trim().parse().ok()?;
+        Some((id, time * 0.0254))
+    };
+    lines.filter_map(delay).collect()
 }
 
 fn escaped(text: &str) -> String {
