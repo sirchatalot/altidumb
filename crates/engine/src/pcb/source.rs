@@ -13,7 +13,7 @@ use crate::footprint_library::Footprints;
 use crate::library::{Entry, entries, streams_of};
 
 /// A 3D model that bodies refer to: its record and its contents.
-type Model = (Params, Vec<u8>);
+pub(super) type Model = (Params, Vec<u8>);
 
 /// A footprint as its library has it.
 #[derive(Debug, Clone)]

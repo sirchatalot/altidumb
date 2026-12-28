@@ -18,7 +18,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | Task | Size | Where | Done when |
 |---|---|---|---|
 | Selecting by a lasso or a line, and deselecting with a lasso | S | `commands.tsx`, `Page::in_area` in `document.rs`, `scene/src/hit.rs` | As in the `S` and `X` menus |
-| More preferences: Protect Locked Objects, Rotation Step, Repour Polygons After Modification, cursor types | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
+| More preferences: Protect Locked Objects, Repour Polygons After Modification, cursor types | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
 | What a keepout keeps out can be chosen, and the rule check finds what is in one | S | `keepouts` in `board.rs`, `set_keepout` in `footprint/shape.rs`, `board/drc.rs` | Vias, tracks, copper and pads each have a box in Properties. The router tells tracks from vias |
 | Work with the Windows version, and fix what is wrong | M | [PORTING.md](PORTING.md#windows) says what to look at | It does what the macOS version does |
 | Build on Linux | M | `src-tauri`, CI. See [PORTING.md](PORTING.md#linux) | It builds, runs and is checked by CI |
@@ -39,12 +39,10 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Polygons, the rest:** slicing, combining and subtracting, resizing, moving the border, making one from selected tracks, classes, arcs in hatched ones, pouring around new tracks by themselves, naming schemes. The rule check doesn't leave out polygons that say so yet | M | `pcb/contour.rs`, `pcb/polygon.rs`, `board/pour.rs` | A polygon is poured again when it changes, with those that depend on it. Altium has a preference for that |
 | **Planes, the rest:** texts on planes, direct and other connections by hand, the reports about broken planes and starved reliefs, colors of nets | S to M | `board/planes.rs` | Planes work, can be split, and are stored and plotted as Altium does, except that our plots are positive |
 | **Schematic from board, the rest:** pin and part swaps, parts of sheets that repeat, choosing a direction for each difference | M | `back.rs`, `BackChangeDialog.tsx` | Designators, comments and footprints go back, as in Altium |
-| **Placing a component by hand** on a board | S | `pcb/source.rs`, `tools.ts` | `Board::add_component_at` exists for updating boards |
 | **Rows in Properties:** texts, bodies and components have no Locked row in Properties, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
 | **Rooms, the rest:** checking that components are in their room, moving what else is inside, orthogonal and polygonal rooms around components, slicing, arranging, copying formats, making them from the schematic | M | `pcb/room.rs`, `board.rs` | Rooms are drawn, placed, reshaped, and take their components along. Two rooms in the samples say `ConfineOut`, and all others `ConfineIn` |
-| **Copying components** on a board | M | `pcb/` | |
 | **Classes, the rest:** structure classes, the generator, keeping `Top Side Components` and the like up to date | S | `pcb/room.rs`, `ClassesDialog.tsx` | Classes of nets, components, pads, pairs and polygons can be changed |
-| **Turning by any angle** | M | `footprint/shape.rs`, `pcb/outline.rs` | `Motion::Turn` has quarters only. Arcs, pads, texts and 3D bodies each keep angles differently |
+| **Copying, the rest:** polygons and rooms, and Paste Array | S to M | `pcb/copy.rs` | Components, and what belongs to none, can be copied within a board and to another one |
 | **Teardrops, the rest:** at arcs, on tracks that go through a pad, a report as a file | S | `board/teardrops.rs` | Three quarters of ours are as good as the same as Altium's in `USB2CAN.PcbDoc`. The others are mostly at tracks that bend right after the pad, and where one was made smaller to keep clear |
 
 ## Schematics and libraries

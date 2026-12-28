@@ -10,6 +10,9 @@ import { watch } from "./violations";
 
 type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
+/** Lengths, and an angle. */
+type Size = "sheetSnap" | "boardSnap" | "rotationStep";
+
 interface Form {
   flag: (key: Flag, label: string) => ReactNode;
   choice: <K extends "conflicts" | "units">(
@@ -17,7 +20,7 @@ interface Form {
     label: string,
     choices: [Settings[K], string][],
   ) => ReactNode;
-  size: (key: "sheetSnap" | "boardSnap", label: string) => ReactNode;
+  size: (key: Size, label: string) => ReactNode;
 }
 
 const UNITS: [Settings["units"], string][] = [
@@ -51,11 +54,12 @@ const PAGES: PageOf[] = [
   },
   {
     name: "PCB Editor - General",
-    keys: ["onlineCheck", "snapToCenter", "boardSnap"],
+    keys: ["onlineCheck", "snapToCenter", "rotationStep", "boardSnap"],
     show: ({ flag, size }) => (
       <>
         {flag("onlineCheck", "Online DRC")}
         {flag("snapToCenter", "Snap To Center")}
+        {size("rotationStep", "Rotation Step")}
         {size("boardSnap", "Snap Grid")}
       </>
     ),
@@ -98,6 +102,17 @@ export function PreferencesDialog() {
   };
   const wrong = Object.keys(typed).length > 0;
 
+  /** What was typed for a length or an angle, or null if it makes no sense. */
+  const read = (key: Size, text: string): number | null => {
+    if (key !== "rotationStep") {
+      const mils = parseLength(text, units);
+      return mils !== null && mils > 0 ? mils : null;
+    }
+    // Altium's own limits.
+    const degrees = Number(text);
+    return degrees >= 0.001 && degrees <= 360 ? degrees : null;
+  };
+
   const form: Form = {
     flag: (key, label) => (
       <label className="option">
@@ -128,28 +143,24 @@ export function PreferencesDialog() {
       <label>
         {label}
         <input
-          value={typed[key] ?? length(now[key], units)}
+          value={typed[key] ?? (key === "rotationStep" ? String(now[key]) : length(now[key], units))}
           aria-invalid={typed[key] !== undefined}
           onChange={(event) => {
-            const mils = parseLength(event.target.value, units);
-            if (mils !== null && mils > 0) change({ [key]: mils });
+            const value = read(key, event.target.value);
+            if (value !== null) change({ [key]: value });
             setTyped({ ...typed, [key]: event.target.value });
           }}
           onBlur={() => {
             const { [key]: text = "", ...others } = typed;
-            const mils = parseLength(text, units);
-            if (text === "" || (mils !== null && mils > 0)) setTyped(others);
+            if (text === "" || read(key, text) !== null) setTyped(others);
           }}
         />
       </label>
     ),
   };
-  const isWrong = (text: string | undefined) => {
-    const mils = parseLength(text ?? "", units);
-    return mils === null || mils <= 0;
-  };
   const accept = () => {
-    if (wrong && Object.values(typed).some(isWrong)) return;
+    const isWrong = ([key, text]: [string, string]) => read(key as Size, text) === null;
+    if (wrong && Object.entries(typed).some(isWrong)) return;
     const before = settings.value;
     set(now);
     dialog.value = null;

@@ -19,6 +19,8 @@ export interface Settings {
   pickUpWidth: boolean;
   /** Whether what is moved is held where it is known to be, so that it lands on the grid. */
   snapToCenter: boolean;
+  /** How far Space turns things on boards and in footprints, in degrees. */
+  rotationStep: number;
   /** The snap grids of documents that are opened, in mils. */
   sheetSnap: number;
   boardSnap: number;
@@ -34,6 +36,7 @@ export const DEFAULTS: Readonly<Settings> = {
   removeLoops: true,
   pickUpWidth: true,
   snapToCenter: true,
+  rotationStep: 90,
   sheetSnap: 100,
   boardSnap: 5,
   units: "document",

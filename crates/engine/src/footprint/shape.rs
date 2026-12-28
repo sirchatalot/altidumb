@@ -597,13 +597,11 @@ impl Shape {
     }
 
     pub fn apply(&mut self, motion: Motion) {
-        let quarters = match motion {
-            Motion::Turn { quarters, .. } => f64::from(quarters % 4) * 90.0,
-            _ => 0.0,
-        };
+        let motion = motion.simple();
+        let by = motion.degrees();
         let flips = matches!(motion, Motion::FlipX { .. } | Motion::FlipY { .. });
         // Shapes that are the same when seen from behind just turn the other way.
-        let plain = |angle: f64| if flips { -angle } else { angle + quarters };
+        let plain = |angle: f64| if flips { -angle } else { angle + by };
         match self.kind() {
             kind::TRACK => {
                 self.move_point(13, motion);
@@ -620,7 +618,7 @@ impl Shape {
                 let (start, end) = match motion {
                     Motion::FlipX { .. } => (180.0 - end, 180.0 - start),
                     Motion::FlipY { .. } => (-end, -start),
-                    _ => (start + quarters, end + quarters),
+                    _ => (start + by, end + by),
                 };
                 self.put(25, &turned(start).to_le_bytes());
                 self.put(33, &turned(end).to_le_bytes());
@@ -656,7 +654,9 @@ impl Shape {
                 }
                 match motion {
                     Motion::Move { .. } => return,
-                    Motion::Turn { .. } => self.turn_angle(27, |a| a + quarters),
+                    Motion::Turn { .. } | Motion::Rotate { .. } => {
+                        self.turn_angle(27, |a| a + by);
+                    }
                     Motion::FlipX { .. } => self.turn_angle(27, |a| -a),
                     Motion::FlipY { .. } => self.turn_angle(27, |a| 180.0 - a),
                 }
@@ -683,7 +683,7 @@ impl Shape {
     }
 
     fn move_fill(&mut self, motion: Motion, plain: impl Fn(f64) -> f64) {
-        let turned_already = self.double(29) != 0.0;
+        let turned_already = self.double(29) != 0.0 || matches!(motion, Motion::Rotate { .. });
         if turned_already && !matches!(motion, Motion::Move { .. }) {
             // The corners are those before turning, so only the middle moves.
             let corners = [13, 17, 21, 25].map(|at| self.int(at));
@@ -1022,8 +1022,7 @@ fn move_model(params: &mut Params, motion: Motion) {
     let plain = |angle: f64| match motion {
         Motion::FlipX { .. } => 180.0 - angle,
         Motion::FlipY { .. } => -angle,
-        Motion::Turn { quarters, .. } => angle + f64::from(quarters % 4) * 90.0,
-        Motion::Move { .. } => angle,
+        _ => angle + motion.degrees(),
     };
     let (texture, model) = (angle("TEXTUREROTATION"), angle("MODEL.3D.ROTZ"));
     let is_model = params.get("MODEL.MODELTYPE").as_deref() == Some("1");

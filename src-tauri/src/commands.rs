@@ -751,6 +751,15 @@ pub fn choose_part(workspace: State<Workspace>, place: Place) -> Result<()> {
     Ok(())
 }
 
+/// Chooses a footprint from a library, for placing it on a board.
+#[tauri::command(async)]
+pub fn choose_footprint(workspace: State<Workspace>, library: PathBuf, name: String) -> Result<()> {
+    let found = FootprintLibraries::new([library]).find(&name, "");
+    let found = found.ok_or_else(|| format!("Footprint not found: {name}"))?;
+    workspace.set_part(Clipboard::default().with_footprint(found));
+    Ok(())
+}
+
 /// Starts a document, and returns the name it has until it is saved.
 #[tauri::command(async)]
 pub fn new_document(workspace: State<Workspace>, kind: Kind) -> Result<PathBuf> {

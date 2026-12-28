@@ -126,6 +126,8 @@ export type Motion =
   | { type: "move"; by: Point }
   /** Quarter turns counterclockwise. */
   | { type: "turn"; quarters: number; around: Point }
+  /** Any angle, counterclockwise. Only for boards and footprints. */
+  | { type: "rotate"; degrees: number; around: Point }
   | { type: "flipX"; around: Point }
   | { type: "flipY"; around: Point };
 
@@ -228,6 +230,8 @@ export type Edit =
   | { type: "delete"; objects: number[] }
   | { type: "place"; item: NewItem }
   | { type: "paste"; motions: Motion[] }
+  | { type: "pasteSpecial"; motions: Motion[]; how: PasteOptions }
+  | { type: "placeComponent"; designator: string; comment: string; motions: Motion[]; side: boolean }
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
@@ -478,6 +482,15 @@ export interface RuleKind {
 /** What to do about things in a track's way. */
 export type Conflicts = "ignore" | "stop" | "walkAround" | "push" | "hugAndPush";
 
+/** Edit, Paste Special on a board: see crates/engine/src/pcb/copy.rs. */
+export interface PasteOptions {
+  /** The layer for what is on one layer and in no component, or null to leave it on its own. */
+  layer: number | null;
+  keepNets: boolean;
+  sameDesignators: boolean;
+  joinClasses: boolean;
+}
+
 export interface ViaSize {
   diameter: number;
   hole: number;
@@ -720,6 +733,8 @@ export const api = {
   followers: (place: Place, objects: number[]) =>
     invoke<number[]>("followers", { place, objects }),
   choosePart: (place: Place) => invoke<void>("choose_part", { place }),
+  chooseFootprint: (library: string, name: string) =>
+    invoke<void>("choose_footprint", { library, name }),
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
   pageScene: (place: Place) => invoke<ArrayBuffer>("page_scene", { place }),

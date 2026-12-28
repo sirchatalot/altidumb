@@ -145,8 +145,8 @@ const move = (editor: "sch" | "pcb"): Entry[] =>
         "-",
         item("Move &Selection", "edit.moveSelection"),
         item("Move Selection by &X, Y...", "edit.moveBy"),
-        item("R&otate Selection", "edit.rotate"),
-        item("Fl&ip Selection"),
+        item("R&otate Selection...", "edit.rotateBy"),
+        item("Fl&ip Selection", "edit.flipSelection"),
       ];
 
 const reference = menu(
@@ -165,7 +165,9 @@ const edit = (editor: "sch" | "pcb", library = false): Item =>
     item("Cu&t", "edit.cut"),
     item("&Copy", "edit.copy"),
     item("&Paste", "edit.paste"),
-    item("Smart Paste...", "edit.smartPaste"),
+    ...(editor === "sch"
+      ? [item("Smart Paste...", "edit.smartPaste")]
+      : [item("P&aste Special...", "edit.pasteSpecial")]),
     item("Clear", "edit.clear"),
     "-",
     ...(editor === "sch"
@@ -311,7 +313,7 @@ const placeBoard = menu(
   item("&Interactive Differential Pair Routing", "route.pairs"),
   item("&Line", "place.lines"),
   "-",
-  item("&Component..."),
+  item("&Component...", "place.component"),
   item("Polygon Pour Cuto&ut", "place.polygonCutout"),
   item("Poly&gon Pour...", "place.polygonPour"),
   menu("&Dimension", item("&Linear"), item("&Angular"), item("&Radial"), item("&Standard")),

@@ -1,9 +1,11 @@
+// Place, Part on a sheet, and Place, Component on a board: chooses one from the libraries.
+
 import { useEffect, useMemo, useState } from "react";
 import { api, type Place } from "./api";
 import { attempt, dialog, documents, fileName, project } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
-import { placePart } from "./tools";
+import { placeComponent, placePart } from "./tools";
 
 interface Part {
   name: string;
@@ -14,17 +16,24 @@ interface Part {
   parts: number;
 }
 
-/** Every component of the open libraries and those of the project. */
-async function availableParts(): Promise<Part[]> {
+/** Every symbol or footprint of the open libraries and those of the project. */
+async function availableParts(isBoard: boolean): Promise<Part[]> {
   const listed = project.value?.documents.filter((d) => d.exists).map((d) => d.path) ?? [];
   const open = documents.value.map((d) => d.path);
-  const libraries = [...new Set([...open, ...listed])].filter((p) => /\.(sch|int)lib$/i.test(p));
+  const wanted = isBoard ? /\.(pcb|int)lib$/i : /\.(sch|int)lib$/i;
+  const libraries = [...new Set([...open, ...listed])].filter((p) => wanted.test(p));
   const found: Part[] = [];
   for (const path of libraries) {
     const { pages } = await api.openDocument(path);
     pages.forEach((page, index) => {
-      // Integrated libraries have footprints as well.
-      if (page.board) return;
+      // Integrated libraries have both.
+      if (/\.intlib$/i.test(path) && page.board !== isBoard) return;
+      if (isBoard) {
+        const { name, description } = page;
+        const place = { path, page: index };
+        found.push({ name, description, library: fileName(path), place, parts: 1 });
+        return;
+      }
       const [, name, part] = /^(.*?)(?: \(Part (\d+)\))?$/.exec(page.name)!;
       if (part && part !== "1") {
         found[found.length - 1].parts++;
@@ -39,26 +48,36 @@ async function availableParts(): Promise<Part[]> {
 }
 
 /** Remembered, because parts are often placed again. */
-let last = "";
+const last = { sheet: "", board: "" };
+/** What a new component is called, unless the user says so. */
+let lastTexts = { designator: "Designator1", comment: "Comment" };
 
 export function PartDialog({ space }: { space: Space }) {
   const [parts, setParts] = useState<Part[] | null>(null);
-  const [text, setText] = useState(last);
+  const isBoard = space.kind === "board";
+  const own = isBoard ? "board" : "sheet";
+  const [text, setText] = useState(last[own]);
+  const [texts, setTexts] = useState(lastTexts);
   const [at, setAt] = useState(0);
-  useEffect(() => void attempt(availableParts().then(setParts)), []);
+  useEffect(() => void attempt(availableParts(isBoard).then(setParts)), [isBoard]);
   const found = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/);
     const all = (p: Part) => `${p.name} ${p.description} ${p.library}`.toLowerCase();
     return (parts ?? []).filter((p) => words.every((word) => all(p).includes(word)));
   }, [parts, text]);
   const accept = (part = found[at]) => {
-    if (!part) return;
-    last = text;
+    if (!part || (isBoard && texts.designator.trim() === "")) return;
+    last[own] = text;
     dialog.value = null;
-    attempt(placePart(space, part.place, part.parts));
+    if (isBoard) {
+      lastTexts = texts;
+      const { designator, comment } = texts;
+      const footprint = { library: part.place.path, name: part.name };
+      attempt(placeComponent(space, footprint, designator, comment));
+    } else attempt(placePart(space, part.place, part.parts));
   };
   return (
-    <Dialog title="Place Part" accept={() => accept()}>
+    <Dialog title={isBoard ? "Place Component" : "Place Part"} accept={() => accept()}>
       <input
         autoFocus
         placeholder="Search"
@@ -90,12 +109,24 @@ export function PartDialog({ space }: { space: Space }) {
           </li>
         ))}
       </ul>
+      {isBoard &&
+        (["designator", "comment"] as const).map((key) => (
+          <label key={key}>
+            {key === "designator" ? "Designator" : "Comment"}
+            <input
+              value={texts[key]}
+              onChange={(event) => setTexts({ ...texts, [key]: event.target.value })}
+            />
+          </label>
+        ))}
       <p className="hint">
         {parts === null
           ? "Reading libraries"
           : parts.length === 0
-            ? "Open a schematic library, or a project that has one, to place its parts."
-            : `${found.length} of ${parts.length} parts`}
+            ? isBoard
+              ? "Open a footprint library, or a project that has one, to place its footprints."
+              : "Open a schematic library, or a project that has one, to place its parts."
+            : `${found.length} of ${parts.length} ${isBoard ? "footprints" : "parts"}`}
       </p>
     </Dialog>
   );

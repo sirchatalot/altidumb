@@ -37,6 +37,7 @@ import { BillDialog } from "./BillDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { candidates, ClassesDialog } from "./ClassesDialog";
 import { PartDialog } from "./PartDialog";
+import { PasteSpecialDialog } from "./PasteSpecialDialog";
 import { PdfDialog } from "./PdfDialog";
 import { PolygonDialog } from "./PolygonDialog";
 import { PreferencesDialog } from "./PreferencesDialog";
@@ -279,8 +280,22 @@ async function chooseSnap(space: Space) {
   if (pitch && pitch > 0) space.setSnap(pitch);
 }
 
-const rotate = (space: Space, quarters: number) =>
-  tools.transformSelection(space, (around) => ({ type: "turn", quarters, around }));
+const rotate = (space: Space, way: 1 | -1) =>
+  tools.transformSelection(space, (around) => tools.spaceTurn(space, way, around));
+
+/** Kept for the next time. */
+let lastAngle = "90";
+
+async function rotateBy(space: Space) {
+  if (space.selectedObjects.length === 0) return;
+  const title = "Rotation Angle (Degrees)";
+  const answer = await askForText(title, [{ label: "Angle", text: lastAngle }]);
+  const degrees = Number(answer?.[0].replace(",", "."));
+  // Altium turns by whole circles at most, clockwise if the angle is negative.
+  if (!Number.isFinite(degrees) || degrees === 0 || Math.abs(degrees) > 360) return;
+  lastAngle = String(degrees);
+  await tools.rotateSelection(space, degrees);
+}
 
 async function moveBy(space: Space) {
   if (space.selectedObjects.length === 0) return;
@@ -519,8 +534,19 @@ export const commands: Record<string, Command> = {
   "edit.drag": { edits: "design", run: (space) => tools.moveOne(space, true) },
   "edit.dragSelection": { edits: "schematic", run: (space) => tools.moveSelection(space, true) },
   "edit.moveBy": { edits: true, run: moveBy },
+  "edit.rotateBy": { editor: "pcb", edits: true, run: rotateBy },
+  "edit.flipSelection": {
+    edits: "board",
+    run: (space) => tools.transformSelection(space, (around) => ({ type: "flipX", around }), true),
+  },
+  "edit.pasteSpecial": {
+    edits: "board",
+    run: (space) => {
+      dialog.value = <PasteSpecialDialog space={space} />;
+    },
+  },
   "edit.rotate": { edits: true, run: (space) => rotate(space, 1) },
-  "edit.rotateBack": { edits: true, run: (space) => rotate(space, 3) },
+  "edit.rotateBack": { edits: true, run: (space) => rotate(space, -1) },
   "edit.left": { edits: true, run: (space) => tools.nudge(space, -1, 0) },
   "edit.right": { edits: true, run: (space) => tools.nudge(space, 1, 0) },
   "edit.up": { edits: true, run: (space) => tools.nudge(space, 0, 1) },
@@ -575,6 +601,12 @@ export const commands: Record<string, Command> = {
   "place.sheetEntry": { edits: "schematic", run: tools.placeSheetEntry },
   "place.part": {
     edits: "schematic",
+    run: (space) => {
+      dialog.value = <PartDialog space={space} />;
+    },
+  },
+  "place.component": {
+    edits: "board",
     run: (space) => {
       dialog.value = <PartDialog space={space} />;
     },

@@ -17,6 +17,11 @@ pub enum Motion {
         quarters: u8,
         around: [f64; 2],
     },
+    /// Any angle, in degrees counterclockwise. Only for boards and footprints.
+    Rotate {
+        degrees: f64,
+        around: [f64; 2],
+    },
     /// Swaps left and right.
     FlipX {
         around: [f64; 2],
@@ -39,8 +44,34 @@ impl Motion {
                 let (cx, cy) = units(around);
                 (0..quarters % 4).fold((x, y), |(x, y), _| (cx - (y - cy), cy + (x - cx)))
             }
+            Self::Rotate { degrees, around } => {
+                let (cx, cy) = units(around);
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let (dx, dy) = (x - cx, y - cy);
+                (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
+            }
             Self::FlipX { around } => (2.0 * units(around).0 - x, y),
             Self::FlipY { around } => (x, 2.0 * units(around).1 - y),
+        }
+    }
+
+    /// How far things turn, in degrees counterclockwise.
+    pub fn degrees(self) -> f64 {
+        match self {
+            Self::Turn { quarters, .. } => f64::from(quarters % 4) * 90.0,
+            Self::Rotate { degrees, .. } => degrees,
+            _ => 0.0,
+        }
+    }
+
+    /// A turn to do instead, which is exact, if the angle is a multiple of 90 degrees.
+    pub fn simple(self) -> Self {
+        match self {
+            Self::Rotate { degrees, around } if degrees % 90.0 == 0.0 => Self::Turn {
+                quarters: (degrees / 90.0).rem_euclid(4.0) as u8,
+                around,
+            },
+            _ => self,
         }
     }
 
@@ -51,6 +82,10 @@ impl Motion {
             Self::Turn { quarters, around } => {
                 let (cx, cy) = (raw(around[0]), raw(around[1]));
                 (0..quarters % 4).fold((x, y), |(x, y), _| (cx - (y - cy), cy + (x - cx)))
+            }
+            Self::Rotate { .. } => {
+                let (x, y) = self.exact((x.into(), y.into()));
+                (x.round() as i32, y.round() as i32)
             }
             Self::FlipX { around } => (about(around[0], x), y),
             Self::FlipY { around } => (x, about(around[1], y)),
@@ -178,7 +213,7 @@ impl Motion {
             return; // A full circle looks the same.
         }
         let (start, end) = match self {
-            Self::Move { .. } => return,
+            Self::Move { .. } | Self::Rotate { .. } => return,
             Self::Turn { quarters, .. } => {
                 let by = f64::from(quarters) * 90.0;
                 (start + by, end + by)
@@ -196,7 +231,7 @@ impl Motion {
     /// that.
     pub fn placement(self, mirrored: bool, turned: i32) -> (bool, i32) {
         let (mirrored, turned) = match self {
-            Self::Move { .. } => (mirrored, turned),
+            Self::Move { .. } | Self::Rotate { .. } => (mirrored, turned),
             Self::Turn { quarters, .. } if mirrored => (true, turned - i32::from(quarters)),
             Self::Turn { quarters, .. } => (false, turned + i32::from(quarters)),
             Self::FlipX { .. } => (!mirrored, turned),

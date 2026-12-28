@@ -12,7 +12,7 @@ use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::footprint::{Shape, kind};
 use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
-use crate::pcb::{Board, COMPONENT, Contour, Id, POLYGON, ROOM, Thing, build};
+use crate::pcb::{Board, COMPONENT, Contour, Id, POLYGON, PasteOptions, ROOM, Thing, build};
 use crate::symbol::{ItemKind, Motion, NewItem, raw};
 use crate::{Kind, Page, Pushed, Result, Value, board};
 
@@ -294,21 +294,17 @@ impl BoardFile {
                 board.add(things)?
             }
             Edit::Paste { motions } => {
-                if clipboard.things.is_empty() {
-                    return Err(Fault::NothingCopied);
-                }
-                let mut things = Vec::new();
-                for (thing, net) in &clipboard.things {
-                    let mut thing = thing.clone();
-                    motions.iter().for_each(|m: &Motion| thing.apply(*m));
-                    let net = match net {
-                        Some(name) => board.net_named(name)?,
-                        None => None,
-                    };
-                    thing.set_links(net, None, None);
-                    things.push(thing);
-                }
-                board.add(things)?
+                self.paste(board, clipboard, motions, &PasteOptions::default())?
+            }
+            Edit::PasteSpecial { motions, how } => self.paste(board, clipboard, motions, how)?,
+            Edit::PlaceComponent {
+                designator,
+                comment,
+                motions,
+                side,
+            } => {
+                let footprint = clipboard.footprint.as_ref().ok_or(Fault::NothingCopied)?;
+                vec![board.place_component(footprint, designator, comment, motions, *side)?]
             }
             Edit::Route { request } => {
                 let route = self.page.route(request);
@@ -409,6 +405,19 @@ impl BoardFile {
 }
 
 impl BoardFile {
+    fn paste(
+        &self,
+        board: &mut Board,
+        from: &Clipboard,
+        motions: &[Motion],
+        how: &PasteOptions,
+    ) -> Outcomes<Vec<Id>> {
+        if from.things.is_empty() && from.components.is_empty() {
+            return Err(Fault::NothingCopied);
+        }
+        board.paste(&from.things, &from.components, motions, how)
+    }
+
     /// Which components and other objects go where to line up.
     fn arrange(
         &self,
@@ -704,22 +713,24 @@ impl Editable for BoardFile {
         }
     }
 
-    /// Copies objects that belong to no component.
+    /// Copies components, and objects that belong to none.
     fn copy(&self, package: &Package, _: usize, objects: &[u32]) -> Outcomes<Clipboard> {
         let mut board = Board::new(package);
-        let mut things = Vec::new();
-        for id in self.ids(objects).into_iter().filter(|i| i.0 < COMPONENT) {
-            let thing = board.thing(id)?;
-            if thing.component().is_none() {
-                let net = board.net_of(&thing)?;
-                things.push((thing, net));
+        let (mut things, mut components) = (Vec::new(), Vec::new());
+        for id in board.grouped(&self.ids(objects))? {
+            match id {
+                Id(COMPONENT, at) => components.push(board.copy_component(at)?),
+                Id(kind, _) if kind > COMPONENT => {}
+                _ if board.thing(id)?.component().is_none() => things.push(board.copy_thing(id)?),
+                _ => {}
             }
         }
-        if things.is_empty() {
+        if things.is_empty() && components.is_empty() {
             return Err(Fault::NothingCopied);
         }
         Ok(Clipboard {
             things,
+            components,
             ..Clipboard::default()
         })
     }

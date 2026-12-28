@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use altium_io::{Layout, Params, Record, Records};
 use serde::{Deserialize, Serialize};
 
-use super::source::{LibraryFootprint, models};
+use super::source::{LibraryFootprint, Model, models};
 use super::{
     Board, COMPONENT, COMPONENTS, IN_COMPONENT, Id, KINDS, NET, NETS, POLYGONS, Thing, link,
 };
@@ -653,7 +653,7 @@ impl Board<'_> {
         bounds.unwrap_or([0.0; 4])
     }
 
-    fn add_component(
+    pub(super) fn add_component(
         &mut self,
         wanted: &Wanted,
         footprint: &LibraryFootprint,
@@ -722,7 +722,7 @@ impl Board<'_> {
             thing.set_links(None, None, Some(component));
         }
         self.add(things)?;
-        self.add_models(footprint)?;
+        self.add_models(&footprint.models)?;
         Ok(component)
     }
 
@@ -766,11 +766,11 @@ impl Board<'_> {
         Ok(thing)
     }
 
-    /// Copies the 3D models that a footprint uses, unless the board has them.
-    fn add_models(&mut self, footprint: &LibraryFootprint) -> Outcomes<()> {
+    /// Copies 3D models that new components use, unless the board has them.
+    pub(super) fn add_models(&mut self, new: &BTreeMap<String, Model>) -> Outcomes<()> {
         const LIST: &str = "/Models/Data";
         let known = models(self.package, "/Models");
-        for (id, (fields, contents)) in &footprint.models {
+        for (id, (fields, contents)) in new {
             let streams = &self.package.contents().streams;
             let list = self.streams.get(LIST).or_else(|| streams.get(LIST));
             let mut list = list.cloned().unwrap_or_default();
@@ -799,10 +799,7 @@ impl Board<'_> {
     ) -> Outcomes<()> {
         let fields = self.fields(COMPONENTS, component)?;
         let (x, y) = self.origin(component)?;
-        let quarters = place::number(&fields, "ROTATION").rem_euclid(360.0) / 90.0;
-        if (quarters - quarters.round()).abs() > 1e-6 {
-            return Err(Fault::Field("Angles between quarter turns".to_owned()));
-        }
+        let degrees = place::number(&fields, "ROTATION").rem_euclid(360.0);
         let is_bottom = fields
             .get("LAYER")
             .is_some_and(|l| l.eq_ignore_ascii_case("BOTTOM"));
@@ -831,8 +828,8 @@ impl Board<'_> {
                 thing.apply(Motion::FlipX { around: [0.0; 2] });
                 thing.flip_side(&pairs);
             }
-            thing.apply(Motion::Turn {
-                quarters: quarters.round() as u8 % 4,
+            thing.apply(Motion::Rotate {
+                degrees,
                 around: [0.0; 2],
             });
             thing.apply(Motion::Move { by: [x, y] });
@@ -840,7 +837,7 @@ impl Board<'_> {
             thing.set_links(net.flatten().copied().flatten(), None, Some(component));
         }
         self.add(things)?;
-        self.add_models(footprint)?;
+        self.add_models(&footprint.models)?;
         self.change_fields(COMPONENTS, component, |fields| {
             fields.set("PATTERN", &footprint.name);
             for (key, value) in [

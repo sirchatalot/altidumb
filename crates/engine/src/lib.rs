@@ -50,8 +50,8 @@ pub use document::{
 };
 pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{
-    Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair, PolygonEntry,
-    RuleField, RuleKind, StackLayer, Target, Wanted, rule_kinds, wanted,
+    Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair, PasteOptions,
+    PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted, rule_kinds, wanted,
 };
 pub use print::{PdfColors, PdfOptions, print};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};

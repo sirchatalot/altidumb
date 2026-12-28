@@ -38,10 +38,8 @@ pub(super) fn apply(shape: &mut Shape, motion: Motion) {
     let Some((start, count)) = corners(shape) else {
         return;
     };
-    let quarters = match motion {
-        Motion::Turn { quarters, .. } => f64::from(quarters % 4) * 90.0,
-        _ => 0.0,
-    };
+    let motion = motion.simple();
+    let by = motion.degrees();
     let data = shape.main_mut();
     for corner in 0..count {
         let at = start + corner * CORNER;
@@ -62,7 +60,7 @@ pub(super) fn apply(shape: &mut Shape, motion: Motion) {
         let (from, to) = match motion {
             Motion::FlipX { .. } => (180.0 - to, 180.0 - from),
             Motion::FlipY { .. } => (-to, -from),
-            _ => (from + quarters, to + quarters),
+            _ => (from + by, to + by),
         };
         put(data, at + 21, &from.rem_euclid(360.0).to_le_bytes());
         put(data, at + 29, &to.rem_euclid(360.0).to_le_bytes());

@@ -26,6 +26,8 @@ pub enum Fault {
     Field(String),
     #[error("this needs a different number of points")]
     Points,
+    #[error("on sheets and in symbols, things turn by quarters only")]
+    Angle,
     #[error("no library has the footprint for {0}")]
     NoFootprint(String),
     #[error("objects can't be added or removed here, because {0} isn't understood")]
@@ -213,6 +215,19 @@ pub enum Edit {
     Paste {
         motions: Vec<Motion>,
     },
+    /// The same on a board, with a choice of what the copies have in common with the originals.
+    PasteSpecial {
+        motions: Vec<Motion>,
+        how: crate::PasteOptions,
+    },
+    /// Adds the footprint last chosen from a library to a board, as a component.
+    PlaceComponent {
+        designator: String,
+        comment: String,
+        motions: Vec<Motion>,
+        #[serde(default)]
+        side: bool,
+    },
     AddParameter {
         name: String,
         value: String,
@@ -279,7 +294,8 @@ impl Edit {
             Self::Reshape { .. } => "Reshape",
             Self::Delete { .. } => "Delete",
             Self::Place { .. } => "Place",
-            Self::Paste { .. } => "Paste",
+            Self::Paste { .. } | Self::PasteSpecial { .. } => "Paste",
+            Self::PlaceComponent { .. } => "Place Component",
             Self::PlacePart { .. } => "Place Part",
             Self::AddParameter { .. } => "Add Parameter",
             Self::AddFootprint { .. } => "Add Footprint",
@@ -365,12 +381,15 @@ pub struct Clipboard {
     pub(crate) items: Vec<crate::symbol::Item>,
     pub(crate) shapes: Vec<crate::footprint::Object>,
     pub(crate) groups: Vec<crate::sheet::Group>,
-    /// Objects of a board, and the names of their nets.
-    pub(crate) things: Vec<(crate::pcb::Thing, Option<String>)>,
+    /// Objects of a board, and whole components.
+    pub(crate) things: Vec<crate::pcb::CopiedThing>,
+    pub(crate) components: Vec<crate::pcb::CopiedComponent>,
     /// Footprints for the changes of a board that need one.
     pub(crate) footprints: Vec<Option<crate::pcb::LibraryFootprint>>,
     /// The library part to place, which is chosen and not copied.
     pub(crate) part: Option<crate::sheet::LibraryPart>,
+    /// The footprint to place, in the same way.
+    pub(crate) footprint: Option<crate::pcb::LibraryFootprint>,
     /// A whole component: the kind of library it is from, its name and its streams.
     pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
 }
@@ -389,9 +408,16 @@ impl Clipboard {
         }
     }
 
-    /// The same, with the library part of another.
+    /// The same, with the library part and footprint of another.
     pub fn with_part_of(mut self, other: &Self) -> Self {
         self.part.clone_from(&other.part);
+        self.footprint.clone_from(&other.footprint);
+        self
+    }
+
+    /// The same, with a footprint to place.
+    pub fn with_footprint(mut self, footprint: crate::pcb::LibraryFootprint) -> Self {
+        self.footprint = Some(footprint);
         self
     }
 }
@@ -544,8 +570,26 @@ impl Editor {
         self.library.followers(&self.package, objects)
     }
 
+    /// Texts, pins and pictures of schematics have directions, not angles.
+    fn check_angles(&self, edit: &Edit) -> std::result::Result<(), Fault> {
+        let (Edit::Transform { motions, .. }
+        | Edit::Paste { motions }
+        | Edit::PlacePart { motions, .. }
+        | Edit::SmartPaste { motions, .. }) = edit
+        else {
+            return Ok(());
+        };
+        let is_board = matches!(self.library.kind(), Kind::Board | Kind::FootprintLibrary);
+        let is_free = |m: &Motion| matches!(m, Motion::Rotate { .. });
+        match is_board || !motions.iter().any(is_free) {
+            true => Ok(()),
+            false => Err(Fault::Angle),
+        }
+    }
+
     /// Shows what a change would do.
     pub fn preview(&self, page: usize, edit: &Edit, clipboard: &Clipboard) -> Result<Preview> {
+        self.check_angles(edit)?;
         self.library.preview(&self.package, page, edit, clipboard)
     }
 
@@ -571,6 +615,7 @@ impl Editor {
 
     /// Makes a change, or changes nothing at all if it can't be made.
     pub fn apply(&mut self, page: usize, edit: &Edit, clipboard: &Clipboard) -> Result<Outcome> {
+        self.check_angles(edit)?;
         let before = self.library.place(page).ok_or(Fault::Missing)?;
         let mut transaction = Transaction {
             package: &mut self.package,

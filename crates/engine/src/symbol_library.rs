@@ -309,6 +309,8 @@ impl Format for Symbols {
             Edit::Arrange { .. }
             | Edit::Annotate { .. }
             | Edit::Synchronize { .. }
+            | Edit::PasteSpecial { .. }
+            | Edit::PlaceComponent { .. }
             | Edit::Route { .. }
             | Edit::Drag { .. }
             | Edit::Checks { .. }

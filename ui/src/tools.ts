@@ -8,6 +8,7 @@ import {
   type ItemKind,
   type Motion,
   type PairEnd,
+  type PasteOptions,
   type PairRequest,
   type Place,
   type Point,
@@ -188,6 +189,17 @@ interface Floating {
 /** One press of Space, X or Y. */
 type Turn = (around: Point) => Motion;
 
+/** A turn by some degrees, counterclockwise. Quarters are exact. */
+export function turning(degrees: number, around: Point): Motion {
+  const quarters = degrees / 90;
+  if (!Number.isInteger(quarters)) return { type: "rotate", degrees, around };
+  return { type: "turn", quarters: ((quarters % 4) + 4) % 4, around };
+}
+
+/** What Space does, or Shift+Space with -1. Parts of schematics only turn by quarters. */
+export const spaceTurn = (space: Space, way: 1 | -1, around: Point): Motion =>
+  turning(way * (space.editor === "pcb" ? settings.value.rotationStep : 90), around);
+
 /** Lets objects follow the pointer until the user clicks. Gives null if they cancel. */
 async function float(space: Space, options: Floating): Promise<Edit | null> {
   const { prompt, edit, kind, hide } = options;
@@ -208,8 +220,8 @@ async function float(space: Space, options: Floating): Promise<Edit | null> {
     attempt(load());
   };
   const keys: Record<string, () => void> = {
-    Space: () => turn((around) => ({ type: "turn", quarters: 1, around })),
-    "Shift+Space": () => turn((around) => ({ type: "turn", quarters: 3, around })),
+    Space: () => turn((around) => spaceTurn(space, 1, around)),
+    "Shift+Space": () => turn((around) => spaceTurn(space, -1, around)),
   };
   if (!options.solid) {
     keys.X = () => turn((around) => ({ type: "flipX", around }));
@@ -350,6 +362,45 @@ export async function placePart(space: Space, place: Place, parts: number) {
     part = (part % parts) + 1;
   }
   if (going()) space.stopTool();
+}
+
+/** Places a footprint from a library as components, one after another. */
+export async function placeComponent(
+  space: Space,
+  { library, name }: { library: string; name: string },
+  designator: string,
+  comment: string,
+) {
+  await api.chooseFootprint(library, name);
+  const going = space.startTool();
+  const turns: Turn[] = [];
+  let next = designator;
+  while (going()) {
+    const now = next;
+    const edit = (motions: Motion[], side: boolean): Edit => {
+      return { type: "placeComponent", designator: now, comment, motions, side };
+    };
+    const prompt = `Place Component ${now}: Space rotates, L flips to the other side`;
+    const from = (): Point => [0, 0];
+    const placed = await float(space, { prompt, from, edit, turns, sides: true, solid: true });
+    if (!placed) break;
+    await change(space, () => placed, false);
+    next = increment(now);
+    // What was turned over once isn't turned over again.
+    turns.length = 0;
+  }
+  if (going()) space.stopTool();
+}
+
+/** Edit, Move, Rotate Selection: around a point that the user chooses. */
+export async function rotateSelection(space: Space, degrees: number) {
+  const objects = [...space.selectedObjects];
+  if (objects.length === 0 || !(await mayChange(space, objects))) return;
+  const going = space.startTool();
+  const around = await space.choose("Choose Reference Point", { snap: true });
+  if (going()) space.stopTool();
+  if (!around) return;
+  await change(space, () => ({ type: "transform", objects, motions: [turning(degrees, around)] }));
 }
 
 const netAt = async (space: Space, at: Point) =>
@@ -1122,14 +1173,14 @@ async function dragObjects(space: Space, objects: number[], at: Point) {
     return { type: "transform", objects, motions, keep: true };
   };
   const wires = api.followers(space.place, objects);
-  const turn = (quarters: number) => () => {
-    turns.push((around) => ({ type: "turn", quarters, around }));
+  const turn = (way: 1 | -1) => () => {
+    turns.push((around) => spaceTurn(space, way, around));
     changed = true;
   };
   let changed = false;
   const to = await live(space, "Drag: Space rotates", from, edit, {
     hide: [...objects, ...(await wires)],
-    keys: { Space: turn(1), "Shift+Space": turn(3) },
+    keys: { Space: turn(1), "Shift+Space": turn(-1) },
     changed: () => {
       const now = changed;
       changed = false;
@@ -1317,7 +1368,12 @@ export async function deleteEach(space: Space) {
 }
 
 /** Changes the selection without the pointer: turning it in place, or moving it a little. */
-export function transformSelection(space: Space, motion: (middle: Point) => Motion) {
+export function transformSelection(
+  space: Space,
+  motion: (middle: Point) => Motion,
+  /** Whether it goes to the other side of the board. */
+  side = false,
+) {
   return change(space, async () => {
     const { bounds, sections } = space.selection.value ?? {};
     const objects = [...space.selectedObjects];
@@ -1325,7 +1381,7 @@ export function transformSelection(space: Space, motion: (middle: Point) => Moti
     let middle = space.snapped([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
     // One object stays where it is, by the position it is known by.
     if (objects.length === 1) middle = ownPlace(space, sections) ?? middle;
-    return { type: "transform", objects, motions: [motion(middle)] };
+    return { type: "transform", objects, motions: [motion(middle)], side };
   });
 }
 
@@ -1361,12 +1417,26 @@ export async function arrange(space: Space, how: Arrangement) {
 
 /** Where the last copied objects were held. */
 let held: Point = [0, 0];
+/** Whether there is a component of a board among them, which can't be mirrored. */
+let heldSolid = false;
 
 export async function copySelection(space: Space): Promise<boolean> {
-  const { bounds } = space.selection.value ?? {};
-  if (space.selectedObjects.length === 0 || !bounds) return false;
-  await api.copy(space.place, [...space.selectedObjects]);
-  held = space.snapped([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
+  const { bounds, objects } = space.selection.value ?? {};
+  const wanted = [...space.selectedObjects];
+  if (wanted.length === 0 || !bounds) return false;
+  let from = space.snapped([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
+  if (space.editor === "pcb") {
+    // As in Altium, which asks for this on boards but not on sheets.
+    const going = space.startTool();
+    const electrical = space.kind === "board";
+    const at = await space.choose("Choose Reference Point", { snap: true, electrical });
+    if (going()) space.stopTool();
+    if (!at) return false;
+    from = at;
+  }
+  await api.copy(space.place, wanted);
+  held = from;
+  heldSolid = space.kind === "board" && !!objects?.some((o) => o.kind === "Component" || o.owner !== null);
   return true;
 }
 
@@ -1374,11 +1444,13 @@ export async function cutSelection(space: Space) {
   if (await copySelection(space)) await deleteSelection(space);
 }
 
-export async function paste(space: Space, again = false) {
+export async function paste(space: Space, again = false, how?: PasteOptions) {
   const going = space.startTool();
   while (going()) {
-    const edit = (motions: Motion[]): Edit => ({ type: "paste", motions });
-    const pasted = await float(space, { prompt: "Paste", from: () => held, edit });
+    const edit = (motions: Motion[]): Edit =>
+      how ? { type: "pasteSpecial", motions, how } : { type: "paste", motions };
+    const solid = space.kind === "board" && heldSolid;
+    const pasted = await float(space, { prompt: "Paste", from: () => held, edit, solid });
     if (!pasted) break;
     await change(space, () => pasted);
     if (!again) break;

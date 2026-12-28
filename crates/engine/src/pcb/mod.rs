@@ -7,6 +7,7 @@
 #[cfg(test)]
 mod compare;
 mod contour;
+mod copy;
 mod lists;
 mod outline;
 mod pair;
@@ -34,6 +35,8 @@ use crate::library::Outcomes;
 use crate::symbol::{Motion, unique_id};
 
 pub(crate) use contour::Contour;
+pub use copy::PasteOptions;
+pub(crate) use copy::{CopiedComponent, CopiedThing};
 pub use pair::Pair;
 pub(crate) use planes::EDGE;
 pub use polygon::PolygonEntry;

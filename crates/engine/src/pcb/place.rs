@@ -21,14 +21,8 @@ fn move_point(fields: &mut Params, x: &str, y: &str, motion: Motion) {
     set_mils(fields, y, to_y.round() / units);
 }
 
-fn quarters(motion: Motion) -> f64 {
-    match motion {
-        Motion::Turn { quarters, .. } => f64::from(quarters % 4) * 90.0,
-        _ => 0.0,
-    }
-}
-
 pub(super) fn move_component(fields: &mut Params, motion: Motion) {
+    let motion = motion.simple();
     move_point(fields, "X", "Y", motion);
     let old = number(fields, "ROTATION");
     let new = match motion {
@@ -36,7 +30,7 @@ pub(super) fn move_component(fields: &mut Params, motion: Motion) {
         // Seen from the other side, a component turns the other way.
         Motion::FlipX { .. } => -old,
         Motion::FlipY { .. } => 180.0 - old,
-        Motion::Turn { .. } => old + quarters(motion),
+        Motion::Turn { .. } | Motion::Rotate { .. } => old + motion.degrees(),
     };
     fields.set("ROTATION", &scientific(new.rem_euclid(360.0)));
 }
@@ -67,6 +61,7 @@ pub(super) fn flip_component(fields: &mut Params) {
 }
 
 pub(super) fn move_polygon(fields: &mut Params, motion: Motion) {
+    let motion = motion.simple();
     let corners = (0..).take_while(|n| fields.has(&format!("VX{n}")));
     for n in corners.collect::<Vec<_>>() {
         let key = |name: &str| format!("{name}{n}");
@@ -80,7 +75,9 @@ pub(super) fn move_polygon(fields: &mut Params, motion: Motion) {
             Motion::Move { .. } => continue,
             Motion::FlipX { .. } => (180.0 - to, 180.0 - from),
             Motion::FlipY { .. } => (-to, -from),
-            Motion::Turn { .. } => (from + quarters(motion), to + quarters(motion)),
+            Motion::Turn { .. } | Motion::Rotate { .. } => {
+                (from + motion.degrees(), to + motion.degrees())
+            }
         };
         fields.set(&key("SA"), &scientific(from.rem_euclid(360.0)));
         fields.set(&key("EA"), &scientific(to.rem_euclid(360.0)));
@@ -93,15 +90,8 @@ impl Board<'_> {
         let old = number(&self.fields(COMPONENTS, at)?, "ROTATION");
         let (x, y) = self.origin(at)?;
         let by = (to - old).rem_euclid(360.0);
-        let quarters = (by / 90.0).round();
-        if (by - quarters * 90.0).abs() > 1e-6 {
-            // Any other angle needs shapes that can turn freely.
-            return Err(crate::edit::Fault::Field(
-                "Angles between quarter turns".to_owned(),
-            ));
-        }
-        let motion = Motion::Turn {
-            quarters: quarters as u8 % 4,
+        let motion = Motion::Rotate {
+            degrees: by,
             around: [x, y],
         };
         self.transform(&[Id(COMPONENT, at)], &[motion], false)
