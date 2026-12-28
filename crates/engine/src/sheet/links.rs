@@ -170,10 +170,24 @@ const WAYS: [Way; 5] = [
 
 /// Routes from one place to another.
 fn routes(from: At, to: At, way: Way) -> Vec<Vec<At>> {
-    let step = match way {
-        Way::Steps(step) if from.0 != to.0 && from.1 != to.1 => step,
-        _ => return vec![vec![from, to]],
+    let straight = vec![from, to];
+    let Way::Steps(step) = way else {
+        return vec![straight];
     };
+    if from == to {
+        return vec![straight];
+    }
+    if from.0 == to.0 || from.1 == to.1 {
+        // Something can be on the line between them, such as the next pin of the same part.
+        let aside = (1..=10).flat_map(|n| [n * step, -n * step]).map(|by| {
+            let beside = |at: At| match from.0 == to.0 {
+                true => (at.0 + by, at.1),
+                false => (at.0, at.1 + by),
+            };
+            vec![from, beside(from), beside(to), to]
+        });
+        return std::iter::once(straight).chain(aside).collect();
+    }
     let mut all = vec![
         vec![from, (from.0, to.1), to],
         vec![from, (to.0, from.1), to],
@@ -595,7 +609,7 @@ fn drag_end(
     if slanted {
         // A line that was slanted before stays that way if it can.
         routes.insert(0, vec![to, goal]);
-    } else if end == End::Moves && from.0 == next.0 && routes.len() > 2 {
+    } else if end == End::Moves && from.0 == next.0 && to.0 != goal.0 && routes.len() > 2 {
         // Keep the direction the wire had at its other end.
         routes.swap(0, 1);
     }
@@ -649,6 +663,23 @@ mod tests {
             .iter()
             .map(|p| (p.0 * 100_000, p.1 * 100_000))
             .collect()
+    }
+
+    #[test]
+    fn wires_go_around_what_is_on_a_straight_line() {
+        // A pin of another net is halfway between the wire's end and where its pin goes.
+        let wire = units(&[(0, 0), (100, 0)]);
+        let pin = units(&[(100, 50)])[0];
+        let nets = Nets::of(&[(0, wire.clone())], &[(wire[0], true), (pin, false)]);
+        let by = |at: At| (at.0 + 10_000_000, at.1 + 10_000_000);
+        let net = nets.wires[0].2;
+        let route = drag_end(&wire, End::Moves, by, &nets, net, WAYS[0]).unwrap();
+        assert_eq!(ends(&route), [by(wire[0]), wire[1]]);
+        assert!(route.len() == 4 && !on(&route, pin), "{route:?}");
+        // With nothing there, it is straight.
+        let nets = Nets::of(&[(0, wire.clone())], &[(wire[0], true)]);
+        let route = drag_end(&wire, End::Moves, by, &nets, net, WAYS[0]).unwrap();
+        assert_eq!(route, [by(wire[0]), wire[1]]);
     }
 
     #[test]
