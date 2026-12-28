@@ -22,7 +22,7 @@ import type { Units } from "./units";
 
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
 
-const MULTI_LAYER = 74;
+export const MULTI_LAYER = 74;
 const BOTTOM = 32;
 const BOTTOM_LABELS = 84;
 /** Layers that stay on top of the current layer. */

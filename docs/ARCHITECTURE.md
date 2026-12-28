@@ -88,6 +88,10 @@ netlist, `Board::compare` finds the differences, and `Board::synchronize` makes 
 **Lists that name records by position.** `pcb/lists.rs` keeps them in step. If you add a kind of record
 that can come and go, look there first.
 
+**All editors.** `align.rs` works out how far each object goes when some are lined up. Each kind of
+file says what moves as a whole (`Unit`), and makes the moves as one `Edit::Arrange`. An `Edit` is
+one undo step, so whatever moves several objects by different distances needs an edit like that.
+
 ### Units
 
 Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mil

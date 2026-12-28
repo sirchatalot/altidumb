@@ -136,7 +136,7 @@ impl Sheet {
 
     /// The records that moving or deleting some others really is about: pins and drawings of a
     /// part stand for the part, and what is in another's group goes with that.
-    fn roots(&self, records: &[usize]) -> BTreeSet<usize> {
+    pub fn roots(&self, records: &[usize]) -> BTreeSet<usize> {
         let whole = |record: usize| match self.items[record].kind() {
             kind::DESIGNATOR | kind::PARAMETER => record,
             _ => self.component(record).unwrap_or(record),
@@ -153,6 +153,19 @@ impl Sheet {
             .any(|o| all.contains(&o))
         };
         all.iter().copied().filter(|&r| !inside(r)).collect()
+    }
+
+    /// Whether a record is a dot that comes and goes with the wires it is on.
+    pub fn follows_wires(&self, record: usize) -> bool {
+        is_automatic_junction(&self.items[record])
+    }
+
+    /// Whether a record is a text that belongs to something else.
+    pub fn is_text(&self, record: usize) -> bool {
+        matches!(
+            self.items[record].kind(),
+            kind::DESIGNATOR | kind::PARAMETER | kind::SHEET_NAME | kind::SHEET_FILE
+        )
     }
 
     /// Copies records with what they own.

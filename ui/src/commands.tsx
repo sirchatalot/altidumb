@@ -1,7 +1,7 @@
 // Everything the menus and shortcuts can do, by name.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type Annotation, type Edit, type ItemKind, type Kind, type Point } from "./api";
+import { api, type Along, type Annotation, type Edit, type ItemKind, type Kind, type Point } from "./api";
 import {
   active,
   attempt,
@@ -31,6 +31,7 @@ import {
   validate,
 } from "./app";
 import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
+import { AlignDialog } from "./AlignDialog";
 import { BillDialog } from "./BillDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { PartDialog } from "./PartDialog";
@@ -278,6 +279,11 @@ async function showBill() {
   dialog.value = <BillDialog path={path} lines={await api.billOfMaterials(path)} />;
 }
 
+const align = (horizontal: Along | null, vertical: Along | null): Command => ({
+  edits: true,
+  run: (space) => tools.arrange(space, { horizontal, vertical }),
+});
+
 /** The layer of connection lines: see crates/engine/src/layers.rs. */
 const CONNECTIONS = 85;
 
@@ -387,6 +393,26 @@ export const commands: Record<string, Command> = {
   "edit.farUp": { edits: true, run: (space) => tools.nudge(space, 0, 10) },
   "edit.farDown": { edits: true, run: (space) => tools.nudge(space, 0, -10) },
 
+  "align.dialog": {
+    edits: true,
+    run: (space) => {
+      if (space.selectedObjects.length > 0) dialog.value = <AlignDialog space={space} />;
+    },
+  },
+  "align.left": align("low", null),
+  "align.right": align("high", null),
+  "align.horizontalCenters": align("center", null),
+  "align.distributeHorizontally": align("distribute", null),
+  "align.top": align(null, "high"),
+  "align.bottom": align(null, "low"),
+  "align.verticalCenters": align(null, "center"),
+  "align.distributeVertically": align(null, "distribute"),
+  "align.grid": {
+    edits: true,
+    run: (space) =>
+      tools.arrange(space, { horizontal: null, vertical: null, grid: space.snapPitch.value }),
+  },
+
   "place.pin": { edits: "symbolLibrary", run: tools.placePin },
   "place.text": { edits: "drawing", run: tools.placeText },
   "place.line": { edits: "drawing", run: (space) => tools.placePath(space, "line") },
@@ -431,6 +457,10 @@ export const commands: Record<string, Command> = {
     run: (space) => tools.placePath(space, "region"),
   },
   "place.polygonPour": { edits: "board", run: (space) => tools.placePath(space, "polygonPour") },
+  "place.polygonCutout": {
+    edits: "copper",
+    run: (space) => tools.placePath(space, "polygonCutout"),
+  },
   "polygons.repour": {
     edits: "board",
     run: (space) => change(space, () => ({ type: "repour", objects: [...space.selectedObjects] })),
@@ -513,6 +543,12 @@ export const commands: Record<string, Command> = {
     run: () => {
       dialog.value = <FindDialog />;
     },
+  },
+  "board.redefineShape": { edits: "board", run: tools.redrawBoard },
+  "board.shapeFromSelection": {
+    edits: "board",
+    run: (space) =>
+      change(space, () => ({ type: "boardShape", objects: [...space.selectedObjects], points: [] })),
   },
   "design.rules": { edits: "board", run: editRules },
   "tools.ruleCheck": { edits: "board", run: checkRules },

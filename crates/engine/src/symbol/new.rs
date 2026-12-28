@@ -34,6 +34,8 @@ pub enum ItemKind {
     Region,
     /// An area that is filled with copper around everything else.
     PolygonPour,
+    /// An area that polygons leave free: a region without copper.
+    PolygonCutout,
     /// A string on a board, which isn't like one on a sheet.
     PcbText,
     // On sheets, along with lines, shapes and texts.

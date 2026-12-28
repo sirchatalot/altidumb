@@ -87,18 +87,18 @@ const deselect: Entry[] = [
 ];
 
 const align: Entry[] = [
-  item("&Align..."),
-  item("Align &Left"),
-  item("Align &Right"),
-  item("Align &Horizontal Centers"),
-  item("&Distribute Horizontally"),
+  item("&Align...", "align.dialog"),
+  item("Align &Left", "align.left"),
+  item("Align &Right", "align.right"),
+  item("Align &Horizontal Centers", "align.horizontalCenters"),
+  item("&Distribute Horizontally", "align.distributeHorizontally"),
   "-",
-  item("Align &Top"),
-  item("Align &Bottom"),
-  item("Align &Vertical Centers"),
-  item("Distribute Vertically"),
+  item("Align &Top", "align.top"),
+  item("Align &Bottom", "align.bottom"),
+  item("Align &Vertical Centers", "align.verticalCenters"),
+  item("Distribute Vertically", "align.distributeVertically"),
   "-",
-  item("Align to &Grid"),
+  item("Align to &Grid", "align.grid"),
 ];
 
 const move = (editor: "sch" | "pcb"): Entry[] =>
@@ -288,7 +288,7 @@ const placeBoard = menu(
   item("&Line", "place.lines"),
   "-",
   item("&Component..."),
-  item("Polygon Pour Cuto&ut"),
+  item("Polygon Pour Cuto&ut", "place.polygonCutout"),
   item("Poly&gon Pour...", "place.polygonPour"),
   menu("&Dimension", item("&Linear"), item("&Angular"), item("&Radial"), item("&Standard")),
   menu("&Keepout", item("&Track"), item("&Fill"), item("Solid &Region")),
@@ -333,7 +333,11 @@ const designBoard = menu(
   "-",
   item("&Rules...", "design.rules"),
   item("Rule &Wizard..."),
-  menu("Board &Shape", item("&Redefine Board Shape"), item("Define from &selected objects")),
+  menu(
+    "Board &Shape",
+    item("&Redefine Board Shape", "board.redefineShape"),
+    item("&Define Board Shape from Selected Objects", "board.shapeFromSelection"),
+  ),
   menu("&Netlist", item("Edit &Nets..."), item("&Clean All Nets...")),
   "-",
   item("Layer Stac&k Manager..."),

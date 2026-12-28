@@ -2,6 +2,7 @@
 
 import {
   api,
+  type Arrangement,
   type Conflicts,
   type Edit,
   type ItemKind,
@@ -27,7 +28,7 @@ import {
   type Line,
 } from "./geometry";
 import { Ghost } from "./renderer";
-import type { Space } from "./space";
+import { MULTI_LAYER, type Space } from "./space";
 
 type Fields = Map<string, Value>;
 
@@ -53,6 +54,7 @@ const NAMES: Record<ItemKind, string> = {
   fill: "Fill",
   region: "Region",
   polygonPour: "Polygon Pour",
+  polygonCutout: "Polygon Pour Cutout",
   pcbText: "String",
   wire: "Wire",
   bus: "Bus",
@@ -495,10 +497,71 @@ async function routeFrom(
   }
 }
 
+/** How the user draws a path. Space and Shift+Space change the corners, also of the next one. */
+interface Path {
+  mode: Corner;
+  /** Whether the slanted piece comes last. */
+  late: boolean;
+  /** How many points to ask for at most. */
+  most: number;
+  closed: boolean;
+  /** Whether it ends where it reaches something to connect to. */
+  electrical?: boolean;
+  tab?: () => void;
+}
+
+/** Asks for points until the user has enough of them. */
+async function askForPath(space: Space, prompt: string, path: Path): Promise<Point[]> {
+  let points: Point[] = [];
+  const between = (at: Point) => {
+    const last = points.at(-1);
+    return last ? corner(last, at, path.mode, path.late) : [];
+  };
+  while (points.length < path.most) {
+    const at = await space.choose(prompt, {
+      snap: true,
+      electrical: path.electrical,
+      preview: (at) => {
+        const all = [...points, ...between(at), at];
+        return joined(path.closed && all.length > 2 ? [...all, all[0]] : all);
+      },
+      keys: {
+        Space: () => (path.late = !path.late),
+        "Shift+Space": () => {
+          path.mode = CORNERS[(CORNERS.indexOf(path.mode) + 1) % CORNERS.length];
+        },
+        Backspace: () => points.pop(),
+        ...(path.tab && {
+          Tab: () => {
+            showPanel("properties");
+            path.tab?.();
+          },
+        }),
+      },
+    });
+    if (!at) break;
+    const last = points.at(-1);
+    // Clicking the last point again adds nothing.
+    if (last && last[0] === at[0] && last[1] === at[1]) continue;
+    points = [...points, ...between(at), at];
+    if (path.electrical && last && (await api.connection(space.place, at, 1))) break;
+  }
+  return points;
+}
+
+/** Design, Board Shape, Redefine Board Shape: the board becomes what the user draws. */
+export async function redrawBoard(space: Space) {
+  const going = space.startTool();
+  const path: Path = { mode: "45", late: false, most: Infinity, closed: true };
+  const points = await askForPath(space, "Redefine Board Shape: choose its corners", path);
+  if (points.length >= 3) await change(space, () => ({ type: "boardShape", objects: [], points }), false);
+  if (going()) space.stopTool();
+}
+
 /** Asks for the points of an object one after another. */
 export async function placePath(
   space: Space,
-  kind: "line" | "polygon" | "bezier" | "region" | "polygonPour" | "wire" | "bus",
+  kind: "line" | "polygon" | "bezier" | "region" | "polygonPour" | "polygonCutout" | "wire" | "bus",
 ) {
   const going = space.startTool();
   const [least, most] = {
@@ -508,48 +571,27 @@ export async function placePath(
     polygon: [3, Infinity],
     region: [3, Infinity],
     polygonPour: [3, Infinity],
+    polygonCutout: [3, Infinity],
     bezier: [4, 4],
   }[kind];
   let mode: Corner = ["line", "wire", "bus"].includes(kind) ? "90" : "any";
-  if (kind === "polygonPour") {
+  if (kind === "polygonPour" || kind === "polygonCutout") {
     mode = "45";
-    const signals = signalLayers(space);
-    if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
+    const layers = signalLayers(space);
+    // A cutout can go through all layers.
+    if (kind === "polygonCutout") layers.push(MULTI_LAYER);
+    if (!layers.includes(space.currentLayer)) space.setLayer(layers[0]);
   }
-  let late = false;
-  const closed = ["polygon", "region", "polygonPour"].includes(kind);
+  const path: Path = {
+    mode,
+    late: false,
+    most,
+    closed: ["polygon", "region", "polygonPour", "polygonCutout"].includes(kind),
+    electrical: kind === "wire",
+    tab: () => attempt(showPending(space, kind, () => {})),
+  };
   while (going()) {
-    let points: Point[] = [];
-    while (points.length < most) {
-      const between = (at: Point) => {
-        const last = points.at(-1);
-        return last ? corner(last, at, mode, late) : [];
-      };
-      const at = await space.choose(`Place ${NAMES[kind]}`, {
-        snap: true,
-        electrical: kind === "wire",
-        preview: (at) => {
-          const all = [...points, ...between(at), at];
-          return joined(closed && all.length > 2 ? [...all, all[0]] : all);
-        },
-        keys: {
-          Space: () => (late = !late),
-          "Shift+Space": () => (mode = CORNERS[(CORNERS.indexOf(mode) + 1) % CORNERS.length]),
-          Backspace: () => points.pop(),
-          Tab: () => {
-            showPanel("properties");
-            attempt(showPending(space, kind, () => {}));
-          },
-        },
-      });
-      if (!at) break;
-      const last = points.at(-1);
-      // Clicking the last point again adds nothing.
-      if (last && last[0] === at[0] && last[1] === at[1]) continue;
-      points = [...points, ...between(at), at];
-      // A wire ends where it reaches something to connect to.
-      if (kind === "wire" && last && (await api.connection(space.place, at, 1))) break;
-    }
+    const points = await askForPath(space, `Place ${NAMES[kind]}`, path);
     if (points.length === 0) break;
     if (points.length >= least) {
       const placed = placing(space, kind, points);
@@ -829,6 +871,30 @@ export function transformSelection(space: Space, motion: (middle: Point) => Moti
 export function nudge(space: Space, x: number, y: number) {
   const pitch = space.snapPitch.value;
   return transformSelection(space, () => ({ type: "move", by: [x * pitch, y * pitch] }));
+}
+
+/** Lines up the selection. On a board, the user says which object the others are centered on. */
+export async function arrange(space: Space, how: Arrangement) {
+  const wanted = [...space.selectedObjects];
+  if (wanted.length === 0) return;
+  const chosen = { ...how };
+  const centers = how.horizontal === "center" || how.vertical === "center";
+  if (centers && space.editor === "pcb") {
+    const going = space.startTool();
+    while (chosen.reference === undefined) {
+      const at = await space.choose("Choose Reference Object");
+      if (!at || !going()) return;
+      const found = (await space.hit(at)).find((o) => wanted.includes(o.object));
+      chosen.reference = found?.object;
+    }
+    if (!going()) return;
+  }
+  // The selection may have changed while the user was choosing.
+  await change(space, () =>
+    space.selectedObjects.length > 0
+      ? { type: "arrange", objects: [...space.selectedObjects], how: chosen }
+      : null,
+  );
 }
 
 /** Where the last copied objects were held. */

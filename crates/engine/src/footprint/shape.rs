@@ -10,6 +10,7 @@ use altium::encoding;
 use altium_io::{Params, Record};
 
 use super::kind;
+use crate::align::Unit;
 use crate::edit::{Fault, FieldValue};
 use crate::handles::{self, At};
 use crate::layers;
@@ -716,6 +717,35 @@ impl Shape {
             }
             _ => Vec::new(),
         }
+    }
+
+    pub fn is_locked(&self) -> bool {
+        let flags = self
+            .main()
+            .get(1..3)
+            .map_or(UNLOCKED, |b| u16::from_le_bytes([b[0], b[1]]));
+        flags & UNLOCKED == 0
+    }
+
+    /// The object as something to line up: its position, first end or first corner goes on the
+    /// grid.
+    pub fn unit(&self) -> Unit {
+        let at = match self.kind() {
+            kind::REGION | kind::BODY => self.first_corner(),
+            _ => Some(self.point(13)),
+        };
+        match at {
+            Some(at) => Unit::at(at, self.is_locked()),
+            None => Unit {
+                locked: self.is_locked(),
+                ..Unit::default()
+            },
+        }
+    }
+
+    fn first_corner(&self) -> Option<At> {
+        let at = self.outlines().into_iter().find(|o| !o.is_empty())?.start;
+        Some((self.double(at) as i32, self.double(at + 8) as i32))
     }
 
     pub fn reshape(&mut self, handle: usize, to: At) -> Outcomes<()> {

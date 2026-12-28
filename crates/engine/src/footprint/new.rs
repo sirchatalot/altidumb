@@ -128,12 +128,15 @@ fn draw(item: &NewItem) -> Outcomes<Object> {
             out.until(42).ints(&[newer(overlay) as i32]);
             record(kind::FILL, vec![out.0])
         }
-        ItemKind::Region => {
+        ItemKind::Region | ItemKind::PolygonCutout => {
             if item.points.len() < 3 {
                 return Err(Fault::Points);
             }
-            let fields = "V7_LAYER=TOPOVERLAY|NAME= |KIND=0|SUBPOLYINDEX=-1|UNIONINDEX=0\
-                          |ARCRESOLUTION=0.5mil|ISSHAPEBASED=FALSE|CAVITYHEIGHT=0mil\0";
+            let kind = i32::from(item.kind == ItemKind::PolygonCutout);
+            let fields = format!(
+                "V7_LAYER=TOPOVERLAY|NAME= |KIND={kind}|SUBPOLYINDEX=-1|UNIONINDEX=0\
+                 |ARCRESOLUTION=0.5mil|ISSHAPEBASED=FALSE|CAVITYHEIGHT=0mil\0"
+            );
             out.until(18).ints(&[fields.len() as i32]);
             out.bytes(fields.as_bytes())
                 .ints(&[item.points.len() as i32]);

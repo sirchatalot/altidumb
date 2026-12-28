@@ -180,3 +180,60 @@ fn a_new_polygon_makes_way_for_tracks() {
     assert_eq!((copper.len(), copper[0].layers), (1, 1 << 31));
     assert!((size(&poured(&copper, None, 1 << 31)) - 1_000_000.0).abs() < 1.0);
 }
+
+#[test]
+fn a_cutout_stays_free_once_the_polygon_is_repoured() {
+    const SIDE: f64 = 1000.0;
+    let square = |[x, y]: [f64; 2], side: f64| {
+        vec![[x, y], [x + side, y], [x + side, y + side], [x, y + side]]
+    };
+    let item = |kind, points, layer| NewItem {
+        kind,
+        points,
+        motions: Vec::new(),
+        fields: vec![("Layer".to_owned(), Value::Choice(layer))],
+    };
+    let none = Clipboard::default();
+    // On the polygon's layer, on all layers, and on another one.
+    for (layer, cut) in [(1, true), (74, true), (32, false)] {
+        let mut board = Editor::create("New.PcbDoc".as_ref()).unwrap();
+        let polygon = item(ItemKind::PolygonPour, square([500.0, 0.0], SIDE), 1);
+        board
+            .apply(0, &Edit::Place { item: polygon }, &none)
+            .unwrap();
+        let area = |board: &Editor| size(&poured(&regions(&board.pages()[0]), None, 1));
+        let whole = area(&board);
+        assert!((whole - SIDE * SIDE).abs() < 1.0, "{whole}");
+
+        let before = board.to_bytes().unwrap();
+        let cutout = item(
+            ItemKind::PolygonCutout,
+            square([700.0, 200.0], 300.0),
+            layer,
+        );
+        let placed = board
+            .apply(0, &Edit::Place { item: cutout }, &none)
+            .unwrap();
+        let page = board.pages()[0].clone();
+        let object = &page.objects[placed.objects[0] as usize];
+        assert_eq!((object.kind, object.net), ("Polygon Pour Cutout", None));
+        // As in Altium, nothing changes before the polygon is poured again.
+        assert_eq!(area(&board), whole);
+
+        let repour = Edit::Repour { objects: None };
+        board.apply(0, &repour, &none).unwrap();
+        let expected = if cut { whole - 300.0 * 300.0 } else { whole };
+        let left = area(&board);
+        assert!((left - expected).abs() < 1.0, "on layer {layer}: {left}");
+
+        // It is the same after saving and opening, and goes away with undo.
+        let saved = Editor::open("New.PcbDoc".as_ref(), board.to_bytes().unwrap());
+        assert_eq!(area(&saved.unwrap().unwrap()), left);
+        board.undo().unwrap();
+        board.undo().unwrap();
+        assert_eq!(
+            common::streams(board.to_bytes().unwrap()),
+            common::streams(before)
+        );
+    }
+}

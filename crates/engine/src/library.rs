@@ -7,8 +7,10 @@ use std::sync::Arc;
 
 use altium_io::Package;
 
+use crate::align::{self, Arrangement, Unit};
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::handles::At;
+use crate::symbol::Motion;
 use crate::{Kind, Page, Result};
 
 /// Lists the components whose names can't be storage names.
@@ -67,6 +69,9 @@ pub(crate) trait Format: Send + 'static {
         part: i32,
         clipboard: &Clipboard,
     ) -> Outcomes<(i32, Vec<usize>)>;
+
+    /// An object as something to line up, with its bounds only if the file says them exactly.
+    fn unit(component: &Self::Component, record: usize) -> Unit;
 
     fn copy(component: &Self::Component, records: &[usize]) -> Clipboard;
 
@@ -175,9 +180,10 @@ pub(crate) fn streams_of(package: &Package, storage: &str) -> Streams {
 /// The objects a change is about.
 pub(crate) fn objects_of(edit: &Edit) -> &[u32] {
     match edit {
-        Edit::Set { objects, .. } | Edit::Transform { objects, .. } | Edit::Delete { objects } => {
-            objects
-        }
+        Edit::Set { objects, .. }
+        | Edit::Transform { objects, .. }
+        | Edit::Arrange { objects, .. }
+        | Edit::Delete { objects } => objects,
         Edit::Repour {
             objects: Some(objects),
         }
@@ -367,6 +373,68 @@ impl<F: Format> Library<F> {
         Ok((new, part))
     }
 
+    /// Makes a change that stays inside the component of a page.
+    fn change(
+        &self,
+        component: &mut F::Component,
+        page: usize,
+        edit: &Edit,
+        part: i32,
+        clipboard: &Clipboard,
+    ) -> Outcomes<(i32, Vec<usize>)> {
+        let records = self.records(page, objects_of(edit));
+        let Edit::Arrange { how, .. } = edit else {
+            return F::change(component, edit, records, part, clipboard);
+        };
+        for (record, by) in self.arrange(component, page, &records, how)? {
+            let motions = vec![Motion::Move { by }];
+            let edit = Edit::Transform {
+                objects: Vec::new(),
+                motions,
+                keep: false,
+                side: false,
+            };
+            F::change(component, &edit, vec![record], part, clipboard)?;
+        }
+        Ok((part, records))
+    }
+
+    /// Which records go where to line up.
+    fn arrange(
+        &self,
+        component: &F::Component,
+        page: usize,
+        records: &[usize],
+        how: &Arrangement,
+    ) -> Outcomes<Vec<(usize, [f64; 2])>> {
+        let reference = match how.reference {
+            Some(object) => {
+                let record = self.records(page, &[object]);
+                let unit = record.first().and_then(|r| records.binary_search(r).ok());
+                Some(unit.ok_or(Fault::Missing)?)
+            }
+            None => None,
+        };
+        let pages = self.pages();
+        let page = pages.get(page).ok_or(Fault::Missing)?;
+        let unit_of = |object: u32| {
+            let record = page.object(object)?.record?;
+            records.binary_search(&(record as usize)).ok()
+        };
+        let drawn = align::drawn(page, records.len(), unit_of);
+        let units = records.iter().zip(drawn).map(|(&record, drawn)| {
+            let unit = F::unit(component, record);
+            Unit {
+                bounds: unit.bounds.or(drawn),
+                ..unit
+            }
+        });
+        let units: Vec<_> = units.collect();
+        let moves = align::arrange(page, &units, how, reference);
+        let moves = records.iter().copied().zip(moves);
+        Ok(moves.filter(|(_, by)| *by != [0.0; 2]).collect())
+    }
+
     /// Brings the library's lists in line with its components.
     fn write_lists(
         &self,
@@ -514,8 +582,7 @@ impl<F: Format> Editable for Library<F> {
         let (storage, part) = place;
         let before = F::load(&streams_of(transaction.package, &storage))?;
         let mut component = before.clone();
-        let records = self.records(page, objects_of(edit));
-        let (part, select) = F::change(&mut component, edit, records, part, clipboard)?;
+        let (part, select) = self.change(&mut component, page, edit, part, clipboard)?;
         for (name, data) in F::changes(&component, &before) {
             transaction.put(&format!("/{storage}/{name}"), data);
         }
@@ -534,8 +601,7 @@ impl<F: Format> Editable for Library<F> {
         let mut streams = streams_of(package, &storage);
         let before = F::load(&streams)?;
         let mut component = before.clone();
-        let records = self.records(page, objects_of(edit));
-        let (part, records) = F::change(&mut component, edit, records, part, clipboard)?;
+        let (part, records) = self.change(&mut component, page, edit, part, clipboard)?;
         for (name, data) in F::changes(&component, &before) {
             match data {
                 Some(data) => streams.insert(name, data),

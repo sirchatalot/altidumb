@@ -6,6 +6,7 @@ use altium::compound::CompoundFile;
 use altium::render::sch::SchStyle;
 use altium_io::{Layout, Package, Params, Records};
 
+use crate::align::Unit;
 use crate::edit::{Clipboard, Edit, Fault, Transaction};
 use crate::handles::At;
 use crate::library::{Entry, Format, Outcomes, Streams};
@@ -304,7 +305,9 @@ impl Format for Symbols {
             | Edit::PlacePart { .. }
             | Edit::RemoveComponent
             | Edit::Rename { .. } => Vec::new(),
-            Edit::Annotate { .. }
+            // Libraries turn `Arrange` into a move for each object.
+            Edit::Arrange { .. }
+            | Edit::Annotate { .. }
             | Edit::Synchronize { .. }
             | Edit::Route { .. }
             | Edit::Drag { .. }
@@ -315,6 +318,10 @@ impl Format for Symbols {
             }
         };
         Ok((part, select))
+    }
+
+    fn unit(symbol: &Symbol, record: usize) -> Unit {
+        symbol.items.get(record).map(Item::unit).unwrap_or_default()
     }
 
     fn copy(symbol: &Symbol, records: &[usize]) -> Clipboard {

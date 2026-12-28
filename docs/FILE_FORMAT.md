@@ -63,6 +63,13 @@ Each kind of object has a storage with `Header` (the count, `u32`) and `Data`.
 
 Lengths are integers of 1/10000 mil. Rules and polygons write them as text, such as `7.874mil`.
 
+### The board's shape
+
+It is in the file twice. The only record of `Board6` has corners like those of a polygon (`KIND0`, `VX0`
+and so on), with the first one repeated at the end. `SA` and `EA` always go counterclockwise, whichever
+way the outline goes. `BoardRegions` has a region with short lines for arcs, and without a repeated
+corner. Boards with flexible parts have several, which we don't change.
+
 ### Drawn objects
 
 Type bytes: 1 arc, 2 pad, 3 via, 4 track, 5 text, 6 fill, 11 region, 12 3D body. All start with

@@ -29,7 +29,7 @@ Built with Rust and Tauri, for macOS first. Linux and Windows should follow.
 ## What doesn't, yet
 
 - **Output for manufacturing.** There is no Gerber or drill export.
-- Differential pairs, length tuning, the layer stack manager and changing the board's shape.
+- Differential pairs, length tuning and the layer stack manager.
 - Placing harnesses and directives, PDF, variants, a 3D view.
 
 The [roadmap](docs/ROADMAP.md) has the full list, sorted into tasks you can take.

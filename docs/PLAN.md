@@ -323,6 +323,9 @@ saved-file checks.
   and antennas, by the board's own rules, priorities and scope expressions. It finds every violation
   of these kinds that Altium stored in the samples, more than 300 in all, and nothing else where
   Altium had checked. It takes at most 85 ms.
+- **Board shape:** drawn, or taken from selected tracks and arcs, which stay arcs. Written back unchanged,
+  Altium's own shapes come out byte for byte.
+- **Aligning** and distributing, in every editor, as one undo step.
 - **Rule editor:** `D, R` shows, changes, adds and removes 35 kinds of rule, with priorities and scopes.
   It says how many objects a scope matches, and which part of one it doesn't understand.
 - **Interactive routing:** `P, T` routes in 45 degree steps from pad to pad, with sizes from the

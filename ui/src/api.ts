@@ -148,6 +148,7 @@ export type ItemKind =
   | "fill"
   | "region"
   | "polygonPour"
+  | "polygonCutout"
   | "pcbText"
   // On sheets, along with lines, shapes and texts.
   | "wire"
@@ -168,6 +169,19 @@ export interface NewItem {
   fields?: [string, Value][];
 }
 
+/** Where objects go along one direction. Low is left or bottom. */
+export type Along = "low" | "center" | "high" | "distribute";
+
+/** How to line up objects: see crates/engine/src/align.rs. */
+export interface Arrangement {
+  horizontal: Along | null;
+  vertical: Along | null;
+  /** The object to line the others up with, instead of the outermost ones. */
+  reference?: number;
+  /** Puts objects on a grid with this many mils between its points. */
+  grid?: number;
+}
+
 /** A change to a page: see crates/engine/src/edit.rs. */
 export type Edit =
   | { type: "set"; objects: number[]; record: number | null; key: string; value: Value }
@@ -179,6 +193,8 @@ export type Edit =
       /** Whether it goes to the other side of the board. */
       side?: boolean;
     }
+  /** Lines objects up, in one step. */
+  | { type: "arrange"; objects: number[]; how: Arrangement }
   | { type: "route"; request: RouteRequest }
   /** Moves a track sideways, while it stays connected. */
   | { type: "drag"; dragged: { object: number; from: Point; to: Point; conflicts: Conflicts } }
@@ -186,6 +202,8 @@ export type Edit =
   | { type: "repour"; objects: number[] | null }
   /** Makes a board's design rules what they are here. */
   | { type: "rules"; rules: DesignRule[] }
+  /** Gives a board the shape of tracks and arcs, or one with corners at some points. */
+  | { type: "boardShape"; objects: number[]; points: Point[] }
   | { type: "annotate"; designators: [number, string][] }
   | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }
