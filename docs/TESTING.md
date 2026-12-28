@@ -1,0 +1,99 @@
+# Testing
+
+## The commands
+
+```sh
+scripts/check.sh quick   # format, lint, types, fast tests: about a minute
+scripts/check.sh         # everything: about three minutes more
+npm test                 # the interface's menus, keys and geometry
+cargo test -p engine --test route -- --nocapture   # one file, with its measurements
+```
+
+The Rust tests need sample files in `corpus/`: run `scripts/fetch-corpus.sh` once. They come from
+AltiumSharp and four real projects, all MIT licensed and pinned to a commit.
+
+The slow test files are `board`, `sheet` and `route`, at 30 to 60 seconds each. Run them at the same
+time rather than one after another, but at most three at once on a machine with 8 GB.
+
+## What the tests are based on
+
+We can't open our files in Altium to see whether it accepts them. So the tests lean on what Altium
+itself wrote into the samples:
+
+| Question | How it is answered | Where |
+|---|---|---|
+| Do we keep what we don't understand? | Take every sample apart, put it together, compare all bytes | `altium-io/tests/corpus.rs` |
+| Does an edit change only what it should? | Try every kind of edit on every sample, look at which records differ, undo, compare all bytes | `board.rs`, `sheet.rs`, `symbol_library.rs`, `footprint_library.rs` |
+| Do new records look like Altium's? | Compare with records of the same kind in the samples | `sheet.rs`, `footprint_library.rs`, `pcb/compare.rs` |
+| Are nets right? | Compile the sheets, compare with the nets in the board Altium made from them | `nets.rs`, `sync.rs` |
+| Is the rule check right? | Compare with the violations Altium stored | `drc.rs` |
+| Are pours right? | Pour again, compare the area with Altium's copper | `pour.rs` |
+| Are routes legal? | Check against every piece of copper without the router's index, then with the rule check | `route.rs` |
+
+## Writing a good test
+
+- **Use an answer that doesn't come from the code under test:** Altium's own data, or a slow and
+  simple calculation.
+- **Run it on all samples.** They come from several versions, and differ in ways you won't expect.
+  Report the file name in every failure.
+- **See it fail.** Break the code on purpose, and run the test. For geometry, make a clearance 3 mil
+  too small.
+- **Always check undo**, by comparing the bytes with the original.
+- **Avoid exact numbers where Altium's own data is slightly off.** Some tracks in the samples are
+  0.002 mil too close.
+- Print a line with counts and times (`--nocapture` shows it). It makes slowdowns visible.
+
+`crates/engine/tests/common/mod.rs` has helpers for finding samples and opening them. If a test
+needs a new kind of file, add an openly licensed project to `scripts/fetch-corpus.sh`.
+
+## Looking at files without a window
+
+```sh
+cargo run -p engine --example draw -- FILE out.png [PAGE] [LEFT,BOTTOM,RIGHT,TOP] [WIDTH]
+```
+
+This draws a page to a PNG and says what is on it. For records, write a small
+`crates/engine/examples/scratch_*.rs` with `altium_io::Package`, and delete it when done:
+
+```rust
+let package = altium_io::Package::open(std::fs::read(path)?)?;
+for record in &package.records("/Rules6/Data").unwrap().items {
+    println!("{}", String::from_utf8_lossy(&record.params().unwrap().to_bytes()));
+}
+```
+
+## In the window
+
+`npm run tauri dev` runs the real app. For agents, and for quick work on the interface, it also runs
+in a browser:
+
+```sh
+npm run dev:browser
+```
+
+This starts a bridge on port 1421, which runs the same Rust commands, and the interface on port
+1420. Open a file with `http://localhost:1420/?open=/absolute/path/to/File.PcbDoc`.
+`.claude/launch.json` starts the same two, called `bridge` and `interface`.
+
+- **Work on a copy** of a sample. Saving changes the file.
+- After changing Rust code, restart the bridge. It keeps open files in memory, so also reload.
+- Keyboard sequences are the quickest way around: `J, C` and a designator jumps to a component,
+  `V, F` fits the page, `P, T` routes.
+- A tool may still be loading when the next click comes. Wait about a second between steps.
+- What the browser can't do: file dialogs, the macOS menu, and the question before quitting. Those
+  need the app.
+- Stop both servers when you are done.
+
+### Trying to break it
+
+What to try on any feature, besides its normal use:
+
+- `Esc` and right-click halfway, then start the same tool again
+- undo and redo right after, then save, close and open again
+- a different grid (`G`) and unit (`Q`), zoomed far in and far out
+- several objects at once, objects of a component, and locked objects
+- both sides of a board, and a board without any rules
+- pressing keys faster than the preview follows
+
+Report the exact steps from opening the file, what happened, and what Altium's documentation says
+should happen. Say which file it was.

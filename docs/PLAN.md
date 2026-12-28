@@ -4,7 +4,11 @@ Altidumb is an open source schematic and PCB editor that works directly on Altiu
 Designer files and behaves like Altium Designer. Rust and Tauri, macOS first, Linux and
 Windows later.
 
-Status: milestones 0 to 2 done, 2026-12-27. Next is milestone 3, the schematic editor.
+This file has the goals, the decisions, and what came of each milestone. For open tasks, see
+[ROADMAP.md](ROADMAP.md). For how the code works, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+Status on 2026-12-27: milestones 0 to 3 are done apart from what the roadmap lists. Milestone 4,
+boards, is well under way.
 
 ## Ground rules
 
@@ -59,46 +63,23 @@ list what is still unknown (some pad fields and a number of PCB storages, for ex
 altiumrs has one maintainer and little use, so we keep a copy in this repository instead of
 depending on it, and offer fixes back.
 
-### This Mac
+## Design decisions
 
-- 8 GB of memory: keep the number of crates small and debug info light.
-- No Altium files were found on it, so `scripts/fetch-corpus.sh` downloads samples: the
-  AltiumSharp test files and four real projects, all MIT licensed.
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the result. These are the reasons.
 
-## Architecture
+**One copy of the design, in Rust.** The interface sends commands, and gets drawings and panel
+contents back. This keeps editing logic testable without a window.
 
-```
-ui/  (TypeScript, React, dockview)       src-tauri/ + crates/  (Rust)
-+-------------------------------+        +----------------------------------+
-| Menus, panels, dialogs, tabs  |        | engine     documents, tools,     |
-| Keymap -> command IDs         | -----> |            undo, selection,      |
-| Canvas: WebGL2, camera,       |  IPC   |            netlist, rules, sync  |
-|   cursor, grid                | <----- | scene      geometry for the GPU, |
-|                               | binary |            and to PNG for tests  |
-+-------------------------------+        | altium-io  file read and write   |
-                                         +----------------------------------+
-```
+**Every edit is a transaction.** Tools, the Properties panel and schematic/PCB sync all commit
+changes the same way, so undo, unsaved state and the list of records to rewrite come from one place.
 
-For working on the interface, it can also run in a browser: `npm run dev:browser` serves the same
-commands over HTTP to this computer only.
+**Tools ask for points in the interface, and Rust decides what happens.** The plan was to keep tools
+in Rust as state machines. In practice, a tool is a short loop that asks for points, while previews
+and results come from the engine. That turned out simpler, and is just as testable where it matters.
 
-**One copy of the design, in Rust.** The interface sends commands and pointer events, and
-gets back drawing data and panel contents. This keeps editing logic testable without a
-window.
-
-**Every edit is a transaction.** Tools, the Properties panel, find-and-replace and
-schematic/PCB sync all commit changes the same way, so undo, dirty state and the list of
-records to rewrite come from one place.
-
-**Interactive tools are state machines in Rust.** Input goes in; a preview, a status-bar
-prompt and a cursor come out. That matches Altium's model, where `Tab` pauses, `Space`
-rotates, and right-click or `Esc` ends the command.
-
-**Drawing uses WebGL2 in the Tauri webview.** Geometry goes over as binary buffers, with
-one set per layer. Pan, zoom and cursor stay in the webview and never wait on Rust.
-WebGL2 works in all three platforms' webviews. The alternative, a native GPU surface
-under a transparent webview, is faster on paper but fragile across platforms.
-*Main risk:* the delay between pointer movement and preview. Milestone 0 measures it.
+**Drawing uses WebGL2 in the Tauri webview.** Geometry goes over as binary buffers. Pan, zoom and
+cursor stay in the webview and never wait for Rust. WebGL2 works in the webviews of all three
+platforms. A native GPU surface under a transparent webview is faster on paper, but fragile.
 
 ### Saving safely
 
@@ -352,18 +333,12 @@ saved-file checks.
 - Routes, pushed and dragged tracks are checked against every piece of copper by a separate
   calculation, and 116 edits that push others with the full rule check. None adds a violation or
   leaves something unconnected.
-- **Not yet:** pushing vias, removing loops, dragging the ends of tracks and vias, tracks that
-  follow a component, differential pairs and length tuning.
 - **Polygon pours:** `P, G` draws one, and `T, G, A` fills all of them again. The copper keeps the
   clearances of the rules, connects pads with spokes where the rules ask for that, and leaves out
   narrow necks, small islands and dead copper. On six sample boards, the copper of each net and
   layer matches what Altium stored by 98.4% to 100%, and filling a whole board takes 0.02 to 0.4 s.
-- **Not yet:** filling polygons by themselves after a change, hatched polygons, polygon cutouts
-  from the menu, reshaping polygons, the polygon manager, shelving, a rule editor, the other kinds of rule (silkscreen, solder mask, lengths,
-  differential pairs, component spacing), checking while editing, updating the schematic from the
-  board, component classes and rooms from sheets,
-  angles between quarter turns, layer stack, board shape, copying components, and swapping paired
-  mechanical layers when flipping.
+
+What is missing is in the [roadmap](ROADMAP.md#boards).
 
 #### Routing
 
@@ -374,22 +349,19 @@ Pushing tracks well is the hardest feature in this plan. To limit the risk:
 
 - The router sits behind one interface, so it can be replaced.
 - Walkaround routing is useful by itself and ships first.
-- Push mode is judged on a fixed set of recorded routing tasks, with no clearance
-  violations allowed, and stays off by default until it passes.
+- Push mode is judged on real boards, with no clearance violations allowed.
 - The design comes from published papers and Altium's public documentation of how each
   mode behaves. [Topola](https://codeberg.org/topola/topola), an MIT-licensed router in
   Rust, is worth studying; it is early and routes at any angle.
 
 ### Later
 
-**On hold:** a browser version, for example on Cloudflare. Decided by the owner, 2026-12-27.
-
-Gerber, drill and pick-and-place output is the first item: until then, manufacturing
-a board made in Altidumb can't be sent to a manufacturer that needs them. Then Linux and Windows builds, 3D view with STEP models,
-variants, output jobs, and ASCII files. Simulation, Draftsman and Altium 365 are not
-planned.
+Output for manufacturing comes next, then Linux and Windows, a 3D view and variants. See the
+[roadmap](ROADMAP.md). A browser version is on hold, decided by the owner on 2026-12-27.
 
 ## Testing
+
+[TESTING.md](TESTING.md) says how to run and write tests. These are the principles.
 
 - **Fidelity:** the no-edit and one-edit tests above, on every sample, on every change.
 - **Documentation:** for each feature, follow the matching page of Altium's public
@@ -397,7 +369,6 @@ planned.
   link to those pages and don't copy them.
 - **Drawing:** scenes rendered to PNG and compared with approved images. References are
   AltiumSharp's renderings and the PDFs that open hardware projects publish.
-- **Tools:** recorded input sequences run without a window, checking the resulting design.
 - **Broken files:** damaged input must give an error, never a crash.
 
 ### Checking saved files without Altium
@@ -420,7 +391,7 @@ We cannot confirm that Altium accepts our files, and the README must say so. Ins
 | Risk | Response |
 |---|---|
 | A saved file looks fine here but Altium rejects or misreads it | Can't be ruled out without Altium. Reduced by the saved-file checks and backups |
-| Push-and-shove routing is a project in its own right | Ship walkaround first; push stays off by default until it passes its tests |
+| Push-and-shove routing is a project in its own right | Walkaround came first and stays the default. Every push is checked, and dropped if it breaks a rule |
 | Rule queries are a small language with many functions | Support the common ones; keep and flag the rest rather than ignore them |
 | Pours differ slightly from Altium's | Keep Altium's stored copper until something forces a repour |
 | Text widths differ because fonts differ | Draw our own stroke font to matching widths; use system TrueType fonts |

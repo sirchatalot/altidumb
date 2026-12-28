@@ -1,0 +1,14 @@
+name: Altium does this differently
+description: A name, hotkey, menu or behaviour that isn't like Altium Designer's
+body:
+  - type: textarea
+    attributes:
+      label: What does Altidumb do, and what does Altium Designer do?
+      description: >-
+        In your own words, from your own experience or its public documentation. Please don't attach
+        artwork or files from inside Altium's software, or open files made by Altidumb in it for us.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Link to Altium's documentation, if there is one

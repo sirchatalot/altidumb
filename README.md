@@ -1,43 +1,83 @@
 # Altidumb
 
-An open source schematic and PCB editor that works directly on Altium Designer project,
-schematic, PCB and library files, with an interface Altium users already know. Built with
-Rust and Tauri, for macOS first.
+**An open source schematic and PCB editor for Altium Designer files.** It opens your `.PrjPcb`,
+`.SchDoc`, `.PcbDoc`, `.SchLib`, `.PcbLib` and `.IntLib` files, edits them in place, and saves them in
+the same format. The menus, hotkeys and panels are the ones Altium users know, so `P, T` routes and
+`T, G, A` repours.
 
-**Status:** a viewer, a library editor and a schematic editor. It opens Altium projects,
-schematics, boards and libraries, with Altium's menus, hotkeys, layers, net highlighting and
-cross-probing. Libraries (`.SchLib`, `.PcbLib`) and schematics (`.SchDoc`) can be created, edited
-and saved, and projects can be checked and annotated. Boards (`.PcbDoc`) can be edited in part:
-objects can be placed, moved and changed, tracks can be routed interactively and push others
-aside, polygons can be poured, and boards can be updated from the schematic and checked against
-their design rules. See [docs/PLAN.md](docs/PLAN.md).
+![The ODrive v3 board open in Altidumb](docs/images/board.jpg)
 
-Altidumb is an independent project, not affiliated with or endorsed by Altium.
-It is developed without using Altium's software, so whether Altium accepts every file
-Altidumb saves is not verified. Keep backups. The version before each save goes to a `History`
-folder next to the file, which keeps the last 20.
+*The [ODrive v3](https://github.com/odriverobotics/ODriveHardware) board, by ODrive Robotics, MIT
+licensed.*
 
-## Building
+Built with Rust and Tauri, for macOS first. Linux and Windows should follow.
 
-Needs Rust, Node.js and, on macOS, the Xcode Command Line Tools.
+> [!WARNING]
+> **Altidumb is young. Keep backups.** It is developed without Altium's software, so nobody has
+> checked that Altium accepts the files it saves. Every save keeps the version before it in a
+> `History` folder next to the file, up to 20 of them.
+
+## What works
+
+| | |
+|---|---|
+| **Viewing** | Projects, sheets, boards and libraries. Net highlighting, cross-probing, measuring, layers |
+| **Libraries** | Symbols and footprints: draw, edit, create, copy between libraries |
+| **Schematics** | Parts, wires, buses, labels, ports, sheet symbols. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, validation, annotation, bill of materials |
+| **Boards** | Placing, moving and flipping. Updating from the schematic with an Engineering Change Order. Interactive routing that walks around or pushes, dragging tracks, polygon pours, design rule check |
+
+## What doesn't, yet
+
+- **Output for manufacturing.** There is no Gerber or drill export.
+- Differential pairs, length tuning, the layer stack manager and changing the board's shape.
+- Placing harnesses and directives, PDF, variants, a 3D view.
+
+The [roadmap](docs/ROADMAP.md) has the full list, sorted into tasks you can take.
+
+## Try it
+
+You need [Rust](https://rustup.rs) 1.101 or later, [Node.js](https://nodejs.org) 22.18 or later and,
+on macOS, the Xcode Command Line Tools. There are no downloads yet.
 
 ```sh
 npm install
-npm run tauri dev                  # run the app
-npm run tauri build -- --no-bundle # build it, into target/release/altidumb
-
-scripts/fetch-corpus.sh            # download sample files, once
-cargo test --workspace
-npm test
-npm run bench -- FILE              # measure drawing speed; keep the window visible
+npm run tauri build -- --no-bundle
+./target/release/altidumb path/to/Project.PrjPcb
 ```
+
+No Altium files at hand? `scripts/fetch-corpus.sh` downloads the open hardware projects we test with
+into `corpus/`. Then open `corpus/odrive/v3/two_ax_PCB.PrjPcb`.
+
+## Contributing
+
+**Help is very welcome,** and you don't have to write code. Open your own files and tell us what looks
+wrong. If you know Altium well, tell us where we differ.
+
+| | |
+|---|---|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to help, set up and send changes |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Open tasks, including good first ones |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together, and how to add a command |
+| [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md) | What we know about Altium's files |
+| [docs/TESTING.md](docs/TESTING.md) | How we check things without Altium |
+| [AGENTS.md](AGENTS.md) | For AI agents, and those who work with them |
+| [docs/PLAN.md](docs/PLAN.md) | Goals, decisions and results |
+
+## How it stays safe
+
+A file is kept as its original records. An edit changes only the fields it is about, and everything
+else is written back byte for byte, including what we don't understand. The tests try every kind of
+edit on hundreds of sample files, compare the results with what Altium wrote, and check that undo
+gives back the original bytes.
 
 ## Licence
 
-Licensed under either the [Apache License, Version 2.0](LICENSE-APACHE) or the
-[MIT license](LICENSE-MIT), at your option. Contributions are accepted under the same
-terms.
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.
 
-The blank footprint library in `crates/engine/templates` comes from
-[AltiumSharp](https://github.com/issus/AltiumSharp), under the
-[MIT license](crates/engine/templates/LICENSE.txt).
+Altidumb includes a copy of [altiumrs](https://github.com/korbin/altiumrs), under the same licences,
+for decoding files, and blank templates from [AltiumSharp](https://github.com/issus/AltiumSharp),
+under the [MIT license](crates/engine/templates/LICENSE.txt).
+
+Altidumb is an independent project. It is not affiliated with or endorsed by Altium. Altium and Altium
+Designer are trademarks of their owner, and are named here only to say which files Altidumb works
+with.

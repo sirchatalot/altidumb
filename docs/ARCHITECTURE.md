@@ -1,0 +1,152 @@
+# Architecture
+
+```
+ui/  TypeScript, React, dockview             Rust
++--------------------------------+          +-----------------------------------------+
+| menus, panels, dialogs, tabs   |          | src-tauri   commands, open files        |
+| commands and keys              |  JSON    |   |                                     |
+| tools: ask for points,         | -------> |   v                                     |
+|   show previews                |          | crates/engine   documents, edits, undo, |
+| canvas: WebGL2, camera, cursor | <------- |   |     nets, rules, routing, pouring    |
++--------------------------------+  binary  |   v                                     |
+                                  drawings  | crates/scene      shapes to draw        |
+                                            | crates/altium-io  lossless files        |
+                                            | crates/altium     decoding (vendored)   |
+                                            +-----------------------------------------+
+```
+
+**There is one copy of a design, and it is in Rust.** The interface holds none. It sends commands,
+and gets drawings and panel contents back. So everything about a design can be tested without a
+window.
+
+## Crates
+
+| Crate | What it does |
+|---|---|
+| `altium-io` | Takes a file apart into streams, records and fields, and puts it together again byte for byte. Knows nothing about meaning. **The only way files are saved.** |
+| `altium`, `altium-derive` | A copy of [altiumrs](https://github.com/korbin/altiumrs). Decodes files into typed objects for drawing and checking. Never used to save. Its own [README](../crates/altium/README.md) lists what we changed |
+| `scene` | Turns lines, arcs, areas and text into shapes for the GPU, packs them for the interface, finds what is under a point, and draws PNGs without a window |
+| `engine` | Everything about designs. See below |
+| `altidumb` (`src-tauri`) | The app: open files, commands for the interface, the macOS menu |
+
+## How a file is held
+
+```
+bytes --altium_io::Package--> streams --altium--> typed objects --board.rs / schematic.rs--> Page
+                                 ^                                                            |
+                                 +------------- Edit changes records in the streams <---------+
+```
+
+- `Package` is the file: a map from stream names to bytes. It stays in memory as it was.
+- `Document` is what is shown: one or more `Page`s (sheets have one, libraries one per part).
+- A `Page` is never changed. It has a `Scene` to draw, `objects` (kind, name, owner, net and
+  record), `nets`, `layers`, and a `PageContent` that answers questions needing the file's own data.
+- Every shape in a scene has the number of its object, which is how clicking works.
+
+## How an edit works
+
+1. The interface sends an `Edit` (`edit.rs`), such as `Transform`, `Place` or `Route`, with object
+   numbers of the page it knows.
+2. `Editor::apply` hands it to the `Editable` for the kind of file:
+
+   | File | `Editable` | Records are changed in |
+   |---|---|---|
+   | `.SchLib` | `Library<Symbols>` in `symbol_library.rs` | `symbol/` |
+   | `.PcbLib` | `Library<Footprints>` in `footprint_library.rs` | `footprint/` |
+   | `.SchDoc` | `SheetFile` in `sheet_file.rs` | `sheet/` |
+   | `.PcbDoc` | `BoardFile` in `board_file.rs` | `pcb/` |
+
+3. That changes records and puts the changed streams into a `Transaction`. If anything fails, all
+   of it is taken back.
+4. The transaction becomes one undo step: the streams before and after.
+5. The page is built again from the new streams, and an `Outcome` says which objects to select.
+
+`Editor::preview` does steps 2 and 3 on a copy and draws only what is new. Tools call it on every
+pointer movement, so it has to take milliseconds.
+
+## The engine by subject
+
+**Schematics.** `schematic.rs` draws sheets and symbols. `nets.rs` traces nets on one sheet.
+`compile.rs` joins the sheets of a project into a netlist: hierarchy, repeated channels, buses,
+harnesses, net names. `check.rs` (validation), `annotate.rs` and `bom.rs` work on that.
+
+**Boards.** `board.rs` draws boards and footprints, and makes the page. `copper.rs` is all copper as
+plain geometry in mils, with an `Index` for finding neighbours, `groups` for what is connected and
+`missing` for connection lines. Under `board/`:
+
+| File | What it does |
+|---|---|
+| `rules.rs` | Design rules, their priorities, and the scope language (`InNet('GND') And IsVia`) |
+| `drc.rs` | The batch rule check. `Check` also answers "which rule applies between these two?" |
+| `route.rs` | Finds a path for a track: straight, stopped, or around things by a grid search |
+| `push.rs` | Moves other tracks away, and drags tracks. `Layout` knows which tracks go together |
+| `pour.rs` | Fills polygons |
+
+**Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
+netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
+
+### Units
+
+Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mil
+(`symbol::raw` converts). The y axis points up. Angles are degrees, counterclockwise.
+
+## The interface
+
+| File | What it does |
+|---|---|
+| `api.ts` | One typed function for each Rust command. Mirrors `commands.rs` and the engine's `Edit` |
+| `app.ts` | Open documents, the project, messages. `change()` makes an edit and shows the result |
+| `space.ts` | `Space`: one open page. Camera, layers, selection, highlighting, and asking the user for a point (`choose`) |
+| `tools.ts` | What happens while something is placed, moved, routed or dragged |
+| `commands.tsx` | Everything menus and keys can do, by name, and in which documents |
+| `menus.ts` | The menus. `&` marks the letter that chooses an item |
+| `keymap.ts` | Shortcuts, from Altium's documentation |
+| `renderer.ts` | WebGL2. `Ghost` is a drawing that follows the pointer |
+| `panels/`, `*Dialog.tsx` | Panels and dialogs |
+
+`signal.ts` has a small observable value. Components call `.use()`; other code reads `.value`.
+
+A tool is an `async` function that asks for points in a loop:
+
+```ts
+export async function placeThings(space: Space) {
+  const going = space.startTool();           // ends whatever tool was active
+  while (going()) {
+    const at = await space.choose("Place Thing", { snap: true });
+    if (!at) break;                          // right-click or Esc
+    await change(space, () => ({ type: "place", item: { kind: "thing", points: [at] } }));
+  }
+  if (going()) space.stopTool();
+}
+```
+
+## Adding a command, from top to bottom
+
+As an example, "Repour Selected" took these steps. `git show e46dc2a` has all of it.
+
+1. **`edit.rs`:** a variant `Edit::Repour { objects }` with a doc comment, and its name for the Undo
+   menu in `label()`.
+2. **`board_file.rs`:** a match arm in `change` that does it. The other kinds of file refuse it.
+   If it names objects, add it to `objects_of` in `library.rs`.
+3. **A test** in `crates/engine/tests/` that applies it to real boards, checks the result, and that
+   undo gives the original bytes.
+4. **`api.ts`:** the same variant in the `Edit` type. Only something that isn't an edit needs a new
+   command in `commands.rs`, `lib.rs` and `api.ts`.
+5. **`commands.tsx`:** `"polygons.repour": { edits: "board", run: ... }`.
+6. **`menus.ts`:** the item where Altium has it, with Altium's letter. It was there already, greyed
+   out, because it had no command.
+7. **`keyboard.test.ts`:** a line for the letters Altium documents.
+
+## Speed
+
+Measured on an M2 with 8 GB. Please keep it that way.
+
+| | |
+|---|---|
+| Panning and zooming | 60 frames a second with 200,000 shapes |
+| Opening a board | about 50 ms |
+| Preview while a tool is active | aim for 16 ms; the worst route takes 0.2 s |
+| Rule check | 85 ms at most on the samples |
+| Pouring a whole board | 0.4 s at most on the samples |
+
+`npm run bench -- FILE` measures drawing. It opens a window, which must stay visible.

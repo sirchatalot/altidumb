@@ -1,0 +1,26 @@
+name: Something is wrong
+description: Altidumb crashes, draws something wrongly, or doesn't do what Altium's documentation says
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: Start from opening the file, and list each step.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did you expect?
+      description: A link to the matching page of Altium's public documentation helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: File
+      description: >-
+        If you may share the file publicly, attach it in a ZIP. Otherwise say what kind of file it is
+        and which version of Altium wrote it. Please don't attach designs that belong to others.
+  - type: input
+    attributes:
+      label: Altidumb version or commit, and operating system
+    validations:
+      required: true

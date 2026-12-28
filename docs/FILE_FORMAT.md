@@ -1,0 +1,157 @@
+# What we know about Altium's files
+
+There is no official specification. This is what we found out from the sample files, on top of what
+the decoder in `crates/altium` knows. **Add to it whenever you learn something**, and say how sure
+you are. The code is the final word on details.
+
+Everything here comes from openly licensed files and code. Nothing comes from Altium's software.
+
+## Containers
+
+`.SchDoc`, `.SchLib`, `.PcbDoc`, `.PcbLib` and `.IntLib` are OLE compound files: a small file system
+with storages (folders) and streams (files). `.PrjPcb` is INI-style text.
+
+- Some files have empty streams with a "free" start sector. The `cfb` crate fails when such a stream
+  grows, so `end_empty_streams` repairs them on opening.
+- `.IntLib` holds compressed `.SchLib` and `.PcbLib` files.
+
+## Records
+
+`altium_io::Layout` describes the four ways streams are split:
+
+| Layout | Where | Form |
+|---|---|---|
+| `Blocks` | schematics, most tables of a board | `u32` length, data. The length's top byte is 1 for binary data |
+| `Kinds` | `Rules6` | `u16` kind, then a block |
+| `Primitives` | drawn objects of a board | type byte, then as many blocks as the type has |
+| `Footprint` | `<name>/Data` in a `.PcbLib` | a block with the name, then `Primitives` |
+
+Text records are `|KEY=value|KEY=value`, ended by a zero byte. In some files the first `|` is
+missing. Keys are in capitals or not depending on the version. When changing a field, keep the
+order of the others. `Params` does all of this.
+
+**A missing field is not always its default.** Altium leaves out zeros in schematics. In boards, a
+missing field usually means that the file is older than the field.
+
+## Schematics
+
+- `/FileHeader` has all records of a sheet. `/Additional` has harnesses, which refer only to each
+  other. `/Storage` has embedded pictures.
+- `RECORD` is the kind: 1 component, 2 pin, 15 sheet symbol, 16 sheet entry, 17 power port, 18 port,
+  22 No ERC, 25 net label, 26 bus, 27 wire, 29 junction, 31 sheet settings, 34 designator,
+  41 parameter, 43 parameter set. More are in `sheet/mod.rs` and `symbol/mod.rs`.
+- `OWNERINDEX` is the **position** of the owner's record. Children follow their owner directly.
+  Everything has absolute coordinates, so moving a part moves all it owns.
+- A length is split into whole units of 10 mil and `<KEY>_FRAC`, in 1/100000 of that.
+- Fields have a fixed order, listed in `symbol/fields.rs`.
+- Pins on sheets are text records. In libraries they are binary, with more about them in streams
+  beside `Data`: `PinFrac`, `PinTextData`, `PinSymbolLineWidth` and so on.
+- The dots where three or more wire ends meet are junction records too. Altium adds and removes them
+  as wires change, and so do we (`Sheet::update_junctions`). Dots that don't follow that rule were
+  placed by hand, and are left alone.
+
+## Boards
+
+### Streams
+
+Each kind of object has a storage with `Header` (the count, `u32`) and `Data`.
+
+| Drawn objects (binary) | Tables (text) |
+|---|---|
+| `Arcs6 Pads6 Vias6 Tracks6 Texts6 Fills6 Regions6 ComponentBodies6` | `Board6 Nets6 Components6 Classes6 Rules6 Polygons6` |
+| `ShapeBasedRegions6` and `ShapeBasedComponentBodies6`, twins of two of them | `DifferentialPairs6 Rooms6 SmartUnions UniqueIDPrimitiveInformation` ... |
+
+Lengths are integers of 1/10000 mil. Rules and polygons write them as text, such as `7.874mil`.
+
+### Drawn objects
+
+Type bytes: 1 arc, 2 pad, 3 via, 4 track, 5 text, 6 fill, 11 region, 12 3D body. All start with
+this, a pad in its fifth block and the others in their first:
+
+| Offset | Size | |
+|---|---|---|
+| 0 | 1 | Layer, in the oldest numbering: 1 top, 2 to 31 inner, 32 bottom, 74 all |
+| 1 | 2 | Flags: `0x04` not locked, `0x20` and `0x40` tented, `0x200` keepout |
+| 3 | 2 | Net, as a position in `Nets6` |
+| 5 | 2 | Polygon it was poured for |
+| 7 | 2 | Component |
+| 13 | | What the kind needs: positions, sizes and so on. See `footprint/shape.rs` |
+
+`0xFFFF` stands for none. Records of the same kind get longer with newer versions. A new record
+copies the ending of an existing one (`Shape::match_version`), so that it fits the file.
+
+- Level and upright tracks have their lower or left end first after they were turned.
+- Text is in the record (up to 255 bytes) and in `WideStrings6`, which the record points into. That
+  stream has `u32` index, `u32` length in bytes, then UTF-16, for each.
+- Every component has a designator and a comment text (flags at bytes 41 and 40 of the record). The
+  comment comes first in older files, and second in newer ones.
+
+### Positions are the only identity
+
+These all name a record by its kind and position, and have to follow when others are added or
+removed: net, polygon and component links, `UniqueIDPrimitiveInformation`,
+`ExtendedPrimitiveInformation`, `PrimitiveGuids` (24 bytes each), the streams with stored
+violations, and `PADINDEX` in regions. `Board::follow` handles them.
+
+### Regions and bodies
+
+Text fields start at byte 18, after their length. Then comes the outline: a count, and pairs of
+`f64`. Holes follow in the same form. Their number is at byte 14. `KIND` is 0 for copper, 1 for a
+polygon cutout. The twin in `ShapeBased...` has an outline with real arcs, 37 bytes a corner, and
+repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLAYER`.
+
+### Turning and flipping
+
+- **To the other side:** mirror x, swap paired layers, and negate the rotation.
+- 3D bodies: only `MODEL.3D.ROTZ` (if `MODEL.MODELTYPE` is 1) and `TEXTUREROTATION` change.
+  `MODEL.2D.ROTATION` stays. `BODYPROJECTION` changes with the side.
+
+### Nets, classes and rules
+
+- `Classes6`: `KIND` 0 for nets, 1 for components. Members are `M0`, `M1` and so on.
+- Rules have a `PRIORITY`, with 1 first, and two scope expressions. The first rule of its kind that
+  fits, either way around, decides.
+- `Clearance` rules have `GAP`, and may have `OBJECTCLEARANCES` for pairs of kinds:
+  `ClearanceObj_Arc-ClearanceObj_THPad:78740`, in 1/10000 mil. Kinds include `Track`, `Arc`,
+  `SMDPad`, `THPad`, `Via`, `Fill`, `Poly`, `Region`, `Text` and `Hole`.
+- Without `IGNOREPADTOPADCLEARANCEINFOOTPRINT`, as in older files, pads of one component don't
+  violate clearances with each other.
+
+### Polygons
+
+A record in `Polygons6` has the settings and the outline (`KIND0`, `VX0`, `VY0`, and for arcs `CX0`,
+`CY0`, `SA0`, `EA0`, `R0`). The copper is regions that name the polygon and have no net of their own.
+
+| Field | |
+|---|---|
+| `NAME` | Numbers of the letters: `71,78,68` is `GND` |
+| `POURINDEX` | Lowest is poured first, and the others make way for it |
+| `POUROVERSTYLE` | 0 nothing, 1 everything of the net, 2 only polygons of the net. `POUROVER` is true for 1 |
+| `AREATHRESHOLD` | Smallest island, in square units: divide by 1e8 for square mils |
+| `NECKWIDTHTHRESHOLD`, `ARCRESOLUTION` | Narrowest copper, and how exact curves are |
+
+How Altium pours, worked out by comparing with its results (98.4% to 100% the same area):
+
+1. Cut everything of other nets out of the outline, grown by its clearance. Pads of the same net are
+   cut out too, grown by the air gap, if they get a relief.
+2. Remove what is narrower than the neck width.
+3. Remove small islands.
+4. Lay the spokes over it, but only those that end on copper. They may cross the gaps of other pads
+   of the net.
+5. Remove islands that touch nothing of the net, if asked to.
+
+Curves come out about 0.35 mil further away than the clearance. We are closer to it.
+
+## Projects
+
+- `[Design] HierarchyMode`: 0 automatic, 1 flat, 2 hierarchical, 3 global, 4 strict hierarchical.
+- `[Electrical Rules Check]`: `Type1` and so on follow the order of Altium's list of violations.
+  Levels are 0 no report, 1 warning, 2 error, 3 fatal error.
+- `[ERC Connection Matrix]`: 17 rows of letters, one for each kind of pin, port and sheet entry.
+- `[Annotate] SortOrder`: 3 is across, then down.
+
+## Finding out more
+
+The best tool is comparison. Find two records in the samples that differ in only one way, or the
+same footprint placed twice, and look at which bytes differ. `pcb/compare.rs` does this for whole
+components, and `tests/pour.rs` for copper. Then write a test, so that it stays true.
