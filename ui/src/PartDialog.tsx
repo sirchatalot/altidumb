@@ -45,7 +45,7 @@ export function PartDialog({ space }: { space: Space }) {
   const [parts, setParts] = useState<Part[] | null>(null);
   const [text, setText] = useState(last);
   const [at, setAt] = useState(0);
-  useEffect(() => attempt(availableParts().then(setParts)), []);
+  useEffect(() => void attempt(availableParts().then(setParts)), []);
   const found = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/);
     const all = (p: Part) => `${p.name} ${p.description} ${p.library}`.toLowerCase();

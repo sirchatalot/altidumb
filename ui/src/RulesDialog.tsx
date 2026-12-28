@@ -54,6 +54,8 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
   /** Where the chosen rule is in the list. None shows all rules of the kind. */
   const [chosen, setChosen] = useState<number | null>(null);
   const [error, setError] = useState("");
+  // What was wrong may be right now.
+  useEffect(() => setError(""), [rules]);
   // Kinds this version doesn't know can be turned off and on.
   const all = useMemo(() => {
     const known = new Set(kinds.map((k) => k.name));
@@ -318,6 +320,8 @@ function Constraint(props: { about: RuleField; value: Value; units: Units; set: 
     setText(text);
     if (value.type === "text") return set({ type: "text", value: text });
     const mils = parseLength(text, units);
+    // The browser shows this at the field, and doesn't let the dialog close.
+    input.current?.setCustomValidity(mils === null ? "This has to be a length, such as 10mil" : "");
     if (mils !== null) set({ type: "length", value: Math.round(mils * 1e4) / 1e4 });
   };
   return (
@@ -327,7 +331,10 @@ function Constraint(props: { about: RuleField; value: Value; units: Units; set: 
         ref={input}
         value={text}
         onChange={(event) => type(event.target.value)}
-        onBlur={() => setText(shown)}
+        onBlur={() => {
+          setText(shown);
+          input.current?.setCustomValidity("");
+        }}
       />
     </label>
   );
@@ -348,7 +355,7 @@ function Scope({ space, text, set }: { space: Space; text: string; set: (text: s
     const timer = setTimeout(() => {
       void api.matching(space.place, text).then(
         (count) => current && setMatches(`Matches ${count} ${count === 1 ? "object" : "objects"}`),
-        (problem) => current && setMatches(`Not understood, so it applies to nothing: ${problem}`),
+        (problem) => current && setMatches(`Altidumb doesn't know this yet, so the rule applies to nothing: ${problem}`),
       );
     }, 250);
     return () => {

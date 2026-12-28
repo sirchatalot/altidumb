@@ -120,7 +120,7 @@ function MenuList({ open, level, items, at }: ListProps) {
               aria-disabled={!enabled}
               data-index={index}
               className={`menu-item${index === chosen ? " chosen" : ""}`}
-              onPointerEnter={() => point(open, level, index, items)}
+              onPointerMove={() => point(open, level, index, items)}
               onPointerUp={() => choose(entry)}
             >
               <span className="check">{command?.checked?.(space) ? "\u2713" : ""}</span>

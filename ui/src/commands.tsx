@@ -603,9 +603,14 @@ export function isEnabled(name: string | undefined): boolean {
 export function run(name: string) {
   if (!isEnabled(name)) return;
   const command = commands[name];
-  // Starting a command ends the one that is waiting for a point, as in Altium.
-  if (!/^(view|layer|panel)\./.test(name)) active.value?.stopTool();
+  // Starting a command ends the one that is waiting for a point, as in Altium. Looking around, or
+  // choosing another grid, doesn't.
+  const space = active.value;
+  const isTool = !/^(view|layer|panel|grid|jump|connections)\./.test(name);
+  if (isTool) space?.stopTool();
   // Commands marked `always` don't use the design space.
-  const result = command.run(active.value as Space);
-  if (result) attempt(Promise.resolve(result));
+  const result = command.run(space as Space);
+  if (!result) return;
+  const work = attempt(Promise.resolve(result));
+  if (isTool) space?.follow(work);
 }

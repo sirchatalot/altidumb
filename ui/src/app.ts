@@ -27,6 +27,8 @@ export interface Message {
   /** What double-clicking the message shows. */
   place?: Place;
   objects?: number[];
+  /** Whether the document has changed since, so that the objects aren't known any more. */
+  old?: boolean;
 }
 
 export interface OpenDocument {
@@ -85,8 +87,8 @@ export async function makeOutput(space: Space, kind: OutputKind) {
 }
 
 /** Runs something the user asked for, and shows a message if it fails. */
-export function attempt(work: Promise<unknown>, source = "Altidumb") {
-  work.catch((error) => {
+export async function attempt(work: Promise<unknown>, source = "Altidumb"): Promise<void> {
+  await work.catch((error) => {
     const text = typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
     report({ kind: "Error", text: text.replace(/^"|"$/g, ""), source });
     showPanel("messages");
@@ -206,6 +208,8 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
  */
 export function change(space: Space, edit: () => Edit | null, select = true): Promise<void> {
   return inTurn(async () => {
+    // A click just before this may still be selecting something.
+    await space.settled;
     const wanted = edit();
     if (!wanted) return;
     const changed = await api.edit(space.place, wanted);
@@ -262,6 +266,11 @@ async function showChange({ document: info, page, objects }: Changed) {
   // Pages have other numbers now if components came or went.
   if (names(before?.info) !== names(info)) forget(info.path);
   const document = update(info);
+  // Objects have other numbers now, so messages about them would lead to the wrong ones.
+  messages.value = messages.value.map((message): Message => {
+    const isAbout = message.objects && message.place?.path === info.path;
+    return isAbout ? { ...message, objects: undefined, old: true } : message;
+  });
   if (!document) return;
   const space = await spaceFor({ path: info.path, page }, info);
   // Other pages can look different too, but only this one is on screen.

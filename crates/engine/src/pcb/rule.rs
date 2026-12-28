@@ -342,6 +342,47 @@ fn write(fields: &mut Params, kind: &Kind, key: &str, value: &FieldValue) -> Out
     Ok(())
 }
 
+/// What is wrong with the values of a rule.
+fn problem(rule: &DesignRule) -> Option<&'static str> {
+    let length = |key: &str| {
+        let field = rule.fields.iter().find(|(k, _)| k == key)?;
+        match field.1 {
+            FieldValue::Length(mils) => Some(mils),
+            _ => None,
+        }
+    };
+    // Parts may overlap, and so may legends and openings in masks. Nothing else has a size below 0.
+    let may_be_less = [
+        "ComponentClearance",
+        "SilkToSilkClearance",
+        "SilkToSolderMaskClearance",
+    ];
+    let may_be_less = may_be_less.contains(&&*rule.kind) || rule.kind.ends_with("MaskExpansion");
+    let mut keys = rule.fields.iter().map(|(key, _)| key);
+    if !may_be_less && keys.any(|key| length(key).is_some_and(|mils| mils < 0.0)) {
+        return Some("a length can't be less than 0");
+    }
+    let limits = [
+        ("MINLIMIT", "PREFEREDWIDTH", "MAXLIMIT"),
+        ("MINLIMIT", "MOSTFREQGAP", "MAXLIMIT"),
+        ("MINLIMIT", "MINLIMIT", "MAXLIMIT"),
+        ("MINWIDTH", "WIDTH", "MAXWIDTH"),
+        ("MINHOLEWIDTH", "HOLEWIDTH", "MAXHOLEWIDTH"),
+        ("MINHEIGHT", "PREFHEIGHT", "MAXHEIGHT"),
+        ("MINSIZE", "PREFEREDSIZE", "MAXSIZE"),
+        ("MINHOLESIZE", "PREFEREDHOLESIZE", "MAXHOLESIZE"),
+    ];
+    let is_out_of_order = |(least, best, most): (&str, &str, &str)| {
+        let (Some(least), Some(best), Some(most)) = (length(least), length(best), length(most))
+        else {
+            return false;
+        };
+        least > best || best > most
+    };
+    let wrong = limits.into_iter().any(is_out_of_order);
+    wrong.then_some("the smallest value has to come first, then the preferred, then the largest")
+}
+
 /// Whether the list of guids uses a number for a kind of rule.
 fn is_rule(number: u8) -> bool {
     matches!(number, 23..=79) || KINDS.iter().any(|k| k.guid == number)
@@ -372,6 +413,9 @@ impl Board<'_> {
             let texts = [&one.name, &one.comment, &one.scopes[0], &one.scopes[1]];
             if texts.iter().any(|t| t.contains(['|', '\0'])) {
                 return Err(Fault::Field(one.name.clone()));
+            }
+            if let Some(problem) = problem(one).filter(|_| is_new(one)) {
+                return Err(Fault::RuleValue(one.name.clone(), problem));
             }
         }
         let mut changed = BTreeSet::new();

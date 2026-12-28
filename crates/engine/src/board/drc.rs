@@ -661,7 +661,9 @@ impl<'a> Check<'a> {
                     };
                     let ends: Vec<_> = [line.from, line.to].into_iter().filter_map(at).collect();
                     let ends: Vec<_> = ends.iter().map(|c| c.object).collect();
-                    let names: Vec<_> = ends.iter().map(|o| self.name(*o)).collect();
+                    let mut names: Vec<_> = ends.iter().map(|o| self.name(*o)).collect();
+                    // Something can be in the way between two parts of one object.
+                    names.dedup();
                     let text = format!(
                         "Un-Routed Net Constraint: Net {name} Between {}",
                         names.join(" And ")

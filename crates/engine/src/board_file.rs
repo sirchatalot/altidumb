@@ -131,7 +131,7 @@ impl BoardFile {
                     }
                 };
                 if polygons.is_empty() {
-                    return Err(Fault::Missing);
+                    return Err(Fault::NoPolygon);
                 }
                 self.pour(board, &polygons)?
             }

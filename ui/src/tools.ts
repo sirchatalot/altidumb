@@ -425,24 +425,28 @@ async function routeFrom(
   let from = start;
   const earlier: { from: Point; layer: number }[] = [];
   while (going()) {
-    const sizes = await api.routeSizes(space.place, net, space.currentLayer);
+    // Going to another layer, with * or in any other way, ends this piece with a via.
+    const { currentLayer: layer } = space;
+    const sizes = await api.routeSizes(space.place, net, layer);
     if (!sizes) return;
+    const signals = signalLayers(space);
+    const goesOn = () => space.currentLayer !== layer && signals.includes(space.currentLayer);
     let slantedFirst = false;
-    let via = false;
+    let shownLayer = layer;
     let back = false;
     let changed = false;
     const request = (to: Point): RouteRequest => ({
       from,
       to,
-      layer: space.currentLayer,
+      layer,
       net,
       width: sizes.width,
       conflicts,
       slantedFirst,
-      via: via ? sizes.via : null,
+      via: goesOn() ? sizes.via : null,
     });
     const prompt = () => {
-      const ending = via ? ", ending with a via" : "";
+      const ending = goesOn() ? ", ending with a via" : "";
       const keys = "Shift+R changes the mode, * the layer";
       return `Interactive Routing ${net ?? "No Net"}: ${CONFLICTS[conflicts]}${ending} (${keys})`;
     };
@@ -460,15 +464,22 @@ async function routeFrom(
         "Shift+R": again(() => {
           conflicts = MODES[(MODES.indexOf(conflicts) + 1) % MODES.length];
         }),
-        "*": again(() => (via = hasLayers && !via)),
+        "*": again(() => {
+          if (space.currentLayer !== layer) space.setLayer(layer);
+          else if (hasLayers) space.stepLayer(1, true);
+        }),
+        // Altium goes through the styles of corners here. There is only one so far.
+        "Shift+Space": () => {},
         Backspace: () => {
           back = true;
           space.cancelPick();
         },
       },
       changed: () => {
-        const now = changed;
+        const now = changed || space.currentLayer !== shownLayer;
         changed = false;
+        if (space.currentLayer !== shownLayer) space.prompt.value = prompt();
+        shownLayer = space.currentLayer;
         return now;
       },
     });
@@ -489,11 +500,13 @@ async function routeFrom(
     if (!end || route.points.length < 2) continue;
     await change(space, () => ({ type: "route", request: wanted }), false);
     await show();
-    earlier.push({ from, layer: space.currentLayer });
+    earlier.push({ from, layer });
     from = end;
-    if (route.via) space.stepLayer(1, true);
+    // Without room for the via, it goes on where it was.
+    if (!route.via) space.setLayer(layer);
+    if (route.via) continue;
     // Done where it meets something of its own net.
-    else if (route.reached && net && target.net === net) return;
+    if (route.reached && net && target.net === net) return;
   }
 }
 
@@ -859,10 +872,15 @@ export async function deleteEach(space: Space) {
 /** Changes the selection without the pointer: turning it in place, or moving it a little. */
 export function transformSelection(space: Space, motion: (middle: Point) => Motion) {
   return change(space, () => {
-    const { bounds } = space.selection.value ?? {};
+    const { bounds, sections } = space.selection.value ?? {};
     const objects = [...space.selectedObjects];
     if (objects.length === 0 || !bounds) return null;
-    const middle = space.snapped([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
+    let middle = space.snapped([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
+    // One object stays where it is, by the position it is known by.
+    const places = sections?.flatMap((s) => s.rows).filter((r) => r.field?.key === "Location");
+    const own = objects.length === 1 ? places?.[0]?.value : undefined;
+    const { origin } = space.info;
+    if (own?.type === "point") middle = [own.value[0] - origin[0], own.value[1] - origin[1]];
     return { type: "transform", objects, motions: [motion(middle)] };
   });
 }

@@ -34,6 +34,10 @@ pub enum Fault {
     NameTaken(String),
     #[error("this needs a name")]
     NoName,
+    #[error("{0}: {1}")]
+    RuleValue(String, &'static str),
+    #[error("select a polygon first")]
+    NoPolygon,
     #[error("there is more than one rule called {0}")]
     RuleName(String),
     #[error("a library needs at least one component")]

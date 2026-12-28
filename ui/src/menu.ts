@@ -18,6 +18,8 @@ export interface OpenMenu {
   bar: number | null;
   /** The chosen item at each level. Every one but the last has its submenu open. */
   path: number[];
+  /** Where the pointer was when a key opened it, until the pointer moves away from there. */
+  still?: { x: number; y: number };
 }
 
 export const openMenu = new Signal<OpenMenu | null>(null);
@@ -42,7 +44,7 @@ export function openFromBar(index: number) {
 }
 
 export function openAt(items: Entry[], at: { x: number; y: number }) {
-  openMenu.value = { items, at, bar: null, path: [-1] };
+  openMenu.value = { items, at, bar: null, path: [-1], still: { ...lastPointer } };
 }
 
 export function closeMenu() {
@@ -59,10 +61,14 @@ function innermost(menu: OpenMenu): Entry[] {
 
 /** Points at an item, opening its submenu if it has one. */
 export function point(menu: OpenMenu, level: number, index: number, items: Entry[]) {
+  // The menu may have opened under the pointer. A hand that shakes while typing isn't pointing.
+  const { still } = menu;
+  if (still && Math.hypot(lastPointer.x - still.x, lastPointer.y - still.y) < 12) return;
+  if (!still && menu.path[level] === index) return;
   const item = items[index];
   const path = [...menu.path.slice(0, level), index];
   if (item !== "-" && item.items?.length) path.push(-1);
-  openMenu.value = { ...menu, path };
+  openMenu.value = { ...menu, path, still: undefined };
 }
 
 export function choose(item: Item) {
@@ -123,16 +129,31 @@ function menuKey(menu: OpenMenu, key: string) {
   }
 }
 
-/** Whether an event is meant for a text box. */
+/** Whether an event is meant for a text box or a dialog. */
 export function isTyping(event: Event): boolean {
   const target = event.target;
-  return target instanceof HTMLElement && target.closest("input, textarea, select, dialog") !== null;
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest("dialog, textarea")) return true;
+  const field = target.closest("input, select");
+  if (!field) return false;
+  // Lists and boxes to tick keep the focus after they were used. A letter is a hotkey again then,
+  // and must not choose something in the list.
+  const isText = field instanceof HTMLInputElement && field.type !== "checkbox";
+  return isText || (event instanceof KeyboardEvent && FIELD_KEYS.has(event.key));
 }
+
+/** What lists and boxes to tick react to, besides letters. */
+const FIELD_KEYS = new Set([" ", "Enter", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+/** Changes to the selection, which make no sense while a tool is asking for a point. */
+const SELECTION = /^(edit\.(clear|cut|duplicate|rotate|rotateBack|(far)?(left|right|up|down))|align\..*)$/i;
 
 export function handleKey(event: KeyboardEvent) {
   if (isTyping(event)) return;
   const key = keyName(event);
   if (key === null) return;
+  // A list would react to the letter as well.
+  if (event.target instanceof HTMLSelectElement) event.target.blur();
 
   if (openMenu.value) {
     event.preventDefault();
@@ -152,6 +173,7 @@ export function handleKey(event: KeyboardEvent) {
   const command = shortcut(key, editor);
   if (command) {
     event.preventDefault();
+    if (space?.choosing && SELECTION.test(command)) return;
     if (isEnabled(command)) run(command);
     return;
   }

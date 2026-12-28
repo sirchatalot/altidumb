@@ -68,6 +68,20 @@ Gerber X2, drill, and pick and place files work, except for boards with internal
 | IPC-2581 or ODB++ | L | |
 | 3D view and STEP | L | Models are in the files. A STEP reader with a suitable licence is needed |
 
+## Smaller things
+
+Found by a tester, and all **S**:
+
+- The heads-up display: dx and dy don't start again at clicks made with a tool, and what is under the
+  pointer isn't updated while a tool is active. Altium also shows the routing mode there.
+- Rule check messages use mils on a board that is set to millimeters.
+- The Net Class in the rule editor is typed, not chosen from a list.
+- A moved component keeps its distance to the grid. Altium has a preference, Snap To Center.
+- A track that is dragged over copper of its own layer can hardly be seen.
+- Names in Chinese and other older encodings come out wrong in some libraries (C1 on USB2CAN).
+- A branch from a wide track starts with the width that the rule prefers, not with that of the track.
+- Routes have one style of corner. Altium goes through several with `Shift+Space`.
+
 ## Known problems
 
 - **Whether Altium accepts our files is not known.** We can't test it, and nobody should in our

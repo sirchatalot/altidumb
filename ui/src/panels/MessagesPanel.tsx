@@ -20,7 +20,8 @@ export function MessagesPanel() {
           {list.map((message, index) => (
             <tr
               key={index}
-              className={message.kind.toLowerCase().replace("fatal ", "")}
+              className={`${message.kind.toLowerCase().replace("fatal ", "")} ${message.old ? "old" : ""}`}
+              title={message.old ? "The document has changed since. Check it again." : undefined}
               // Keeps a double click from selecting a word.
               onMouseDown={(event) => event.detail > 1 && event.preventDefault()}
               onDoubleClick={() => {

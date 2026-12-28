@@ -46,7 +46,9 @@ function Properties({ space }: { space: Space }) {
       </div>
     );
   }
-  const kind = selection.objects[0]?.kind;
+  // The pieces of a polygon stand for all of it.
+  const isPolygon = selection.sections[0]?.title === "Polygon Pour";
+  const kind = isPolygon ? "Polygon Pour" : selection.objects[0]?.kind;
   return (
     <div className="panel properties">
       <h3>{count > 1 ? `${kind} (${count} objects)` : kind}</h3>

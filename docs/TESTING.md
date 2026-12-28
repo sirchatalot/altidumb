@@ -85,7 +85,11 @@ This starts a bridge on port 1421, which runs the same Rust commands, and the in
 - After changing Rust code, restart the bridge. It keeps open files in memory, so also reload.
 - Keyboard sequences are the quickest way around: `J, C` and a designator jumps to a component,
   `V, F` fits the page, `P, T` routes.
-- A tool may still be loading when the next click comes. Wait about a second between steps.
+- Wait about a second between steps while you look for a cause. Then try it without waiting, too:
+  clicks and keys that come early are a source of problems of their own.
+- Messages need a double click.
+- To see whether undo or saving gave back the same drawing, compare a hash of the reply to
+  `/bridge/page_scene`, called from the page on port 1420. Port 1421 refuses other pages.
 - What the browser can't do: file dialogs, the macOS menu, and the question before quitting. Those
   need the app.
 - Stop both servers when you are done.

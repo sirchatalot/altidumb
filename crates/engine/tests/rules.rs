@@ -231,3 +231,31 @@ fn scopes_find_their_objects() {
         Err("Sparkles('x')".to_owned())
     );
 }
+
+#[test]
+fn values_have_to_make_sense() {
+    let path = boards()
+        .into_iter()
+        .find(|p| p.ends_with("odrive/v3/PCB.PcbDoc"))
+        .unwrap();
+    let mut board = Tried::open(&path);
+    let mut set = |kind: &str, key: &str, mils: f64| {
+        let mut rules = board.rules.clone();
+        let rule = rules.iter_mut().find(|r| r.kind == kind).unwrap();
+        let field = rule.fields.iter_mut().find(|(k, _)| k == key).unwrap();
+        field.1 = Value::Length(mils);
+        let done = board
+            .editor
+            .apply(0, &Edit::Rules { rules }, &Clipboard::default());
+        if done.is_ok() {
+            board.editor.undo().unwrap();
+        }
+        done.is_ok()
+    };
+    assert!(!set("Clearance", "GAP", -5.0));
+    assert!(!set("Width", "MINLIMIT", 5000.0));
+    assert!(set("Width", "MINLIMIT", 5.0));
+    // Parts may overlap where the rules say so.
+    assert!(set("ComponentClearance", "GAP", -100.0));
+    assert!(streams(board.editor.to_bytes().unwrap()) == board.original);
+}

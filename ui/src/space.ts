@@ -113,12 +113,18 @@ export class Space {
   onOpen: () => void = () => {};
   onMenu: (at: { x: number; y: number }) => void = () => {};
   /** What to do when the user starts dragging objects. */
-  onGrab: (objects: number[], at: Point, keepWires: boolean) => void = () => {};
+  onGrab: (objects: number[], at: Point, keepWires: boolean) => Promise<void> = async () => {};
   /** What to do when the user starts dragging one of the selected object's handles. */
-  onHandle: (object: number, handle: number) => void = () => {};
+  onHandle: (object: number, handle: number) => Promise<void> = async () => {};
 
   /** Changes when a tool stops, so that it knows not to ask for more. */
   private tool = 0;
+  /** Whether a tool is at work, though it may not be asking for a point just now. */
+  private working = false;
+  /** A click that came while the tool was busy, for when it asks again. */
+  private early: Point | null = null;
+  /** Done when what the last click selects is known. */
+  settled: Promise<unknown> = Promise.resolve();
 
   static async open(place: Place, kind: Kind, editable: boolean): Promise<Space> {
     const [info, scene] = await Promise.all([api.pageInfo(place), api.pageScene(place)]);
@@ -573,6 +579,9 @@ export class Space {
     return new Promise((resolve) => {
       this.pick = { ...options, resolve };
       if (options.hide) this.updateStates();
+      const { early } = this;
+      this.early = null;
+      if (early) this.finishPick(early);
     });
   }
 
@@ -586,12 +595,28 @@ export class Space {
   /** Ends whatever is waiting for a point. Returns whether the new tool may still go on. */
   startTool(): () => boolean {
     this.stopTool();
+    this.working = true;
     const mine = this.tool;
     return () => this.tool === mine;
   }
 
+  /**
+   * Clicks count while something is at work, even if they come before it asks for a point. Letting
+   * go of what is dragged is one of them.
+   */
+  follow(work: Promise<unknown>) {
+    this.working = true;
+    const mine = this.tool;
+    void work.finally(() => {
+      if (this.tool === mine) this.working = false;
+      this.early = null;
+    });
+  }
+
   stopTool() {
     this.tool++;
+    this.working = false;
+    this.early = null;
     this.cancelPick();
     this.pending.value = null;
   }
@@ -652,7 +677,7 @@ export class Space {
       const handle = this.pick || event.button !== 0 ? -1 : this.handleAt(this.pointer.value);
       if (handle >= 0) {
         down.moved = true;
-        this.onHandle(this.selected[0], handle);
+        this.follow(this.onHandle(this.selected[0], handle));
       } else if (this.editable && !this.pick && event.button === 0 && !event.shiftKey) {
         down.found = this.hit(this.toScene(down.x, down.y));
       }
@@ -686,7 +711,7 @@ export class Space {
             if (object === undefined) this.band = { from, to: this.pointer.value };
             else {
               const objects = this.selected.includes(object) ? this.selected : [object];
-              this.onGrab(objects, from, keepWires);
+              this.follow(this.onGrab(objects, from, keepWires));
             }
             this.redraw();
           });
@@ -710,8 +735,10 @@ export class Space {
         void this.selectIn(rect(from, to), touching, event.shiftKey);
       } else if (this.pick && start.button === 0) {
         this.finishPick(at);
+      } else if (this.working && start.button === 0) {
+        this.early = at;
       } else if (!start.moved && start.button === 0) {
-        void this.click(at, event);
+        this.settled = this.click(at, event);
       } else if (!start.moved && start.button === 2) {
         if (this.pick) this.cancelPick();
         else this.onMenu({ x: event.clientX, y: event.clientY });

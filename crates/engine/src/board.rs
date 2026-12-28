@@ -424,7 +424,8 @@ impl Builder {
                     .map(Corner::from)
                     .collect::<Vec<_>>(),
             );
-            let color = opaque(layers::color(polygon.layer));
+            // Lighter, because it may be on top of other copper of its layer.
+            let color = opaque(layers::color(polygon.layer).map(|c| c / 2 + 127));
             self.draw_outline(polygon.layer, object, &outline, 4.0, color);
         }
         for (i, fill) in parts.fills.iter().enumerate() {

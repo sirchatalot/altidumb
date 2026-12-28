@@ -511,6 +511,14 @@ canvas:focus-visible {
   padding: 1px 10px;
 }
 
+button:disabled {
+  color: var(--faint);
+  opacity: 0.6;
+}
+.messages tr.old {
+  opacity: 0.55;
+}
+
 /* Dialogs */
 
 dialog {
