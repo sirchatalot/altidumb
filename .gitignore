@@ -3,6 +3,18 @@ target/
 node_modules
 dist/
 .DS_Store
+*.log
+
+# Programs and installers. Releases are built by GitHub.
+*.app/
+*.dmg
+*.exe
+*.msi
+*.zip
+*.dll
+*.dylib
+*.so
+*.pdb
 
 # Third-party sample projects fetched for testing, not ours to redistribute
 /corpus
