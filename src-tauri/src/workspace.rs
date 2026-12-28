@@ -101,7 +101,9 @@ impl Workspace {
         Ok(editor.map(|editor| work(&lock(&editor))))
     }
 
-    /// Whether anything isn't saved. Waits for changes that are being made.
+    /// Whether anything isn't saved. Waits for changes that are being made. Only macOS has to ask: see
+    /// `quit.rs`.
+    #[cfg(any(target_os = "macos", test))]
     pub fn has_changes(&self) -> bool {
         // Not locked while waiting, because a change needs both locks to finish.
         let files: Vec<Open> = lock(&self.files).values().cloned().collect();

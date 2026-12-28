@@ -90,6 +90,8 @@ These have all cost someone time.
   loop compared nothing, or its limits had never been put in.
 - **`crates/engine/examples/draw.rs` is a tool, not a leftover.** Name scratch examples
   `scratch_*.rs` and delete only those.
+- **What only one system uses is dead code on the others,** and `clippy` fails there, not here. Give it the
+  same `#[cfg(target_os = "macos")]` as what uses it. It has stopped a release twice.
 - **Two menu items can't share a letter.** `ui/test/keyboard.test.ts` checks this, because
   `P, T` and the like go through the menus.
 
