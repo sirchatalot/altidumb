@@ -288,7 +288,7 @@ const placeBoard = menu(
   item("&Line", "place.lines"),
   "-",
   item("&Component..."),
-  item("Polygon Pour Cuto&ut"),
+  item("Polygon Pour Cuto&ut", "place.polygonCutout"),
   item("Poly&gon Pour...", "place.polygonPour"),
   menu("&Dimension", item("&Linear"), item("&Angular"), item("&Radial"), item("&Standard")),
   menu("&Keepout", item("&Track"), item("&Fill"), item("Solid &Region")),

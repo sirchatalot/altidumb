@@ -110,6 +110,10 @@ const KINDS: &[(ItemKind, &[[f64; 2]])] = &[
     (ItemKind::FullCircle, &[[0.0, 0.0], [50.0, 0.0]]),
     (ItemKind::Fill, &[[30.0, 0.0], [0.0, -20.0]]),
     (ItemKind::Region, &[[0.0, 0.0], [100.0, 0.0], [100.0, 50.0]]),
+    (
+        ItemKind::PolygonCutout,
+        &[[0.0, 0.0], [80.0, 0.0], [80.0, 50.0]],
+    ),
     (ItemKind::PcbText, &[[0.0, 0.0]]),
 ];
 
@@ -368,7 +372,7 @@ fn another_reader_sees_the_changes() {
     assert_eq!(numbers, [2, 1, 1, 2]);
     assert_eq!(
         [new.fills.len(), new.regions.len(), new.texts.len()],
-        [1, 1, 1]
+        [1, 2, 1]
     );
     assert_eq!(new.texts[0].text, "String");
     assert_eq!(new.regions[0].outline.len(), 3);

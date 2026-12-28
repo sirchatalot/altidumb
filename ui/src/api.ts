@@ -148,6 +148,7 @@ export type ItemKind =
   | "fill"
   | "region"
   | "polygonPour"
+  | "polygonCutout"
   | "pcbText"
   // On sheets, along with lines, shapes and texts.
   | "wire"

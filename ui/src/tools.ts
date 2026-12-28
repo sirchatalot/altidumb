@@ -27,7 +27,7 @@ import {
   type Line,
 } from "./geometry";
 import { Ghost } from "./renderer";
-import type { Space } from "./space";
+import { MULTI_LAYER, type Space } from "./space";
 
 type Fields = Map<string, Value>;
 
@@ -53,6 +53,7 @@ const NAMES: Record<ItemKind, string> = {
   fill: "Fill",
   region: "Region",
   polygonPour: "Polygon Pour",
+  polygonCutout: "Polygon Pour Cutout",
   pcbText: "String",
   wire: "Wire",
   bus: "Bus",
@@ -498,7 +499,7 @@ async function routeFrom(
 /** Asks for the points of an object one after another. */
 export async function placePath(
   space: Space,
-  kind: "line" | "polygon" | "bezier" | "region" | "polygonPour" | "wire" | "bus",
+  kind: "line" | "polygon" | "bezier" | "region" | "polygonPour" | "polygonCutout" | "wire" | "bus",
 ) {
   const going = space.startTool();
   const [least, most] = {
@@ -508,16 +509,19 @@ export async function placePath(
     polygon: [3, Infinity],
     region: [3, Infinity],
     polygonPour: [3, Infinity],
+    polygonCutout: [3, Infinity],
     bezier: [4, 4],
   }[kind];
   let mode: Corner = ["line", "wire", "bus"].includes(kind) ? "90" : "any";
-  if (kind === "polygonPour") {
+  if (kind === "polygonPour" || kind === "polygonCutout") {
     mode = "45";
-    const signals = signalLayers(space);
-    if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
+    const layers = signalLayers(space);
+    // A cutout can go through all layers.
+    if (kind === "polygonCutout") layers.push(MULTI_LAYER);
+    if (!layers.includes(space.currentLayer)) space.setLayer(layers[0]);
   }
   let late = false;
-  const closed = ["polygon", "region", "polygonPour"].includes(kind);
+  const closed = ["polygon", "region", "polygonPour", "polygonCutout"].includes(kind);
   while (going()) {
     let points: Point[] = [];
     while (points.length < most) {

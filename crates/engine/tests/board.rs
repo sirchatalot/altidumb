@@ -315,6 +315,11 @@ fn new_objects_look_like_the_others() {
                 "Region",
                 vec![[0.0, 0.0], [90.0, 0.0], [90.0, 90.0]],
             ),
+            (
+                ItemKind::PolygonCutout,
+                "Region",
+                vec![[0.0, 0.0], [90.0, 0.0], [90.0, 90.0]],
+            ),
             (ItemKind::PcbText, "Text", vec![[700.0, 700.0]]),
         ] {
             let mut fields = Vec::new();

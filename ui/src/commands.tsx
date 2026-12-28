@@ -430,6 +430,10 @@ export const commands: Record<string, Command> = {
     run: (space) => tools.placePath(space, "region"),
   },
   "place.polygonPour": { edits: "board", run: (space) => tools.placePath(space, "polygonPour") },
+  "place.polygonCutout": {
+    edits: "copper",
+    run: (space) => tools.placePath(space, "polygonCutout"),
+  },
   "polygons.repour": {
     edits: "board",
     run: (space) => change(space, () => ({ type: "repour", objects: [...space.selectedObjects] })),
