@@ -22,6 +22,7 @@ mod nets;
 mod pcb;
 mod print;
 mod project;
+mod project_options;
 mod properties;
 mod save;
 mod schematic;
@@ -55,6 +56,7 @@ pub use pcb::{
 };
 pub use print::{PdfColors, PdfOptions, print};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
+pub use project_options::{CheckLevel, ProjectSettings};
 pub use properties::{Field, Row, Section, Value};
 pub use schematic::Sheet;
 pub use sheet::smart::{
@@ -76,6 +78,8 @@ pub enum Error {
     UnknownKind,
     #[error("this project file has no [Design] section")]
     NotAProject,
+    #[error("a project file can't have this option")]
+    Setting,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

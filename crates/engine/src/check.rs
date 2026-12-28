@@ -6,11 +6,13 @@ use std::path::PathBuf;
 use altium::CoordPoint;
 use altium::enums::PinElectricalType;
 use altium::render::SchItem;
+use altium::sch::{Parameter, ParameterSet};
 use serde::Serialize;
 
-use crate::compile::{Bus, Facts, Netlist, ProjectNet, natural, repeat};
+use crate::compile::{Bus, Facts, Netlist, ProjectNet, harness_entry_point, natural, repeat};
 use crate::nets::{Contact, contacts, key, touches};
 use crate::project::{Level, Matrix, Options, Scope};
+use crate::project_options::CheckLevel;
 use crate::schematic::{designator, electrical_type, io_type, sheet_file, sheet_symbol_name};
 
 /// Where on a board something is wrong, to be shown there.
@@ -59,6 +61,86 @@ enum Kind {
     FloatingPower = 58,
     SinglePin = 59,
     SeveralTopSheets = 65,
+    // The numbers that Altium has for these aren't known, so projects can't say how to report them. They
+    // are warnings, and these numbers are ours.
+    BusSyntax = 1000,
+    DuplicatePins,
+    UnusedSubPart,
+    SeveralHarnessTypes,
+    UnconnectedHarnessEntry,
+    FloatingDirective,
+    OutsideSheet,
+    MissingPositiveNet,
+    MissingNegativeNet,
+    ParameterWithoutValue,
+}
+
+/// Those that projects can set, with Altium's names and groups for them.
+const NAMED: [(Kind, &str, &str); 17] = [
+    (
+        Kind::DuplicateDesignator,
+        "Components",
+        "Duplicate Part Designators",
+    ),
+    (
+        Kind::DuplicateEntries,
+        "Components",
+        "Sheet Symbol with duplicate entries",
+    ),
+    (
+        Kind::Undesignated,
+        "Components",
+        "Un-Designated parts requiring annotation",
+    ),
+    (
+        Kind::MissingSheet,
+        "Documents",
+        "Missing child sheet for sheet symbol",
+    ),
+    (
+        Kind::SeveralTopSheets,
+        "Documents",
+        "Multiple Top-Level Documents",
+    ),
+    (
+        Kind::PortNotLinked,
+        "Documents",
+        "Port not linked to parent sheet symbol",
+    ),
+    (
+        Kind::EntryNotLinked,
+        "Documents",
+        "Sheet Entry not linked to child sheet",
+    ),
+    (Kind::DuplicateNets, "Nets", "Duplicate Nets"),
+    (Kind::FloatingLabel, "Nets", "Floating net labels"),
+    (Kind::FloatingPower, "Nets", "Floating power objects"),
+    (
+        Kind::FloatingInput,
+        "Nets",
+        "Nets containing floating input pins",
+    ),
+    (Kind::MultipleNames, "Nets", "Nets with multiple names"),
+    (Kind::NoDrivingSource, "Nets", "Nets with no driving source"),
+    (Kind::SinglePin, "Nets", "Nets with only one pin"),
+    (
+        Kind::DuplicatePorts,
+        "Nets",
+        "Sheets containing duplicate ports",
+    ),
+    (Kind::UnconnectedWire, "Nets", "Unconnected wires"),
+    (Kind::OffGrid, "Others", "Off-grid object"),
+];
+
+/// How a project wants the kinds reported that it can say this about.
+pub(crate) fn levels(options: &Options) -> Vec<CheckLevel> {
+    let named = NAMED.iter().map(|(kind, group, name)| CheckLevel {
+        number: *kind as usize,
+        group: (*group).to_owned(),
+        name: (*name).to_owned(),
+        level: kind.level(options),
+    });
+    named.collect()
 }
 
 impl Kind {
@@ -117,6 +199,7 @@ pub fn check(options: &Options, netlist: &Netlist) -> Vec<Violation> {
     for net in &netlist.nets {
         checker.check_net(net);
     }
+    checker.check_pairs();
     checker.check_names();
     let mut found = checker.found;
     found.sort_by_key(|v| std::cmp::Reverse(v.level));
@@ -229,6 +312,147 @@ impl<'a> Checked<'a> {
             }
             _ => None,
         }
+    }
+}
+
+impl Checked<'_> {
+    /// The directive for differential pairs that is on a net.
+    fn pair_directive_on(&self, net: u32) -> Option<u32> {
+        let d = self.facts.data;
+        let mut sets = d.parameter_sets.iter().enumerate();
+        let (i, _) = sets.find(|(_, set)| {
+            let is_pair = self.parameters_of(set).any(|p| {
+                p.name.eq_ignore_ascii_case("DifferentialPair")
+                    && p.value.trim().eq_ignore_ascii_case("True")
+            });
+            let at = key(set.location);
+            is_pair
+                && self.contacts.iter().any(|c| {
+                    let object = self.facts.page.object(c.object);
+                    object.is_some_and(|o| o.net == Some(net)) && is_on(c, at)
+                })
+        })?;
+        self.facts.objects.get(&SchItem::ParameterSet(i)).copied()
+    }
+
+    fn parameters_of(&self, set: &ParameterSet) -> impl Iterator<Item = &Parameter> {
+        let own = set.common.source_index;
+        let all = self.facts.data.parameters.iter();
+        all.filter(move |p| own.is_some() && Some(p.common.owner_index) == own)
+    }
+
+    /// Things that look like mistakes, whatever else is in the project.
+    fn oddities(&self) -> Vec<(Kind, String, Vec<u32>)> {
+        let d = self.facts.data;
+        let mut found = Vec::new();
+        let object = |item: SchItem| self.facts.objects.get(&item).copied();
+        let mut add = |kind: Kind, text: String, item: SchItem| {
+            found.push((kind, text, object(item).into_iter().collect()));
+        };
+        let on_line = |line: &[CoordPoint], at: (i32, i32)| {
+            line.windows(2).any(|s| touches(at, key(s[0]), key(s[1])))
+        };
+
+        for (i, label) in d.net_labels.iter().enumerate() {
+            let text = label.text.trim();
+            let looks_like_range = text.contains("..") && text.contains('[');
+            let at = key(label.location);
+            let on_bus = d.buses.iter().any(|b| on_line(&b.vertices, at));
+            if on_bus && looks_like_range && Bus::parse(text).is_none() {
+                let text = format!("Bus range syntax error in {text}");
+                add(Kind::BusSyntax, text, SchItem::NetLabel(i));
+            }
+        }
+
+        for (i, component) in d.components.iter().enumerate() {
+            let shown = component.pins.iter().filter(|p| component.shows(&p.common));
+            let mut seen = HashSet::new();
+            let mut twice = BTreeSet::new();
+            for number in shown.filter_map(|p| p.designator.as_deref()) {
+                if !number.is_empty() && !seen.insert(number) {
+                    twice.insert(number);
+                }
+            }
+            if !twice.is_empty() {
+                let numbers: Vec<_> = twice.into_iter().collect();
+                let text = format!(
+                    "Component {} has duplicate pins ({})",
+                    designator(component),
+                    numbers.join(",")
+                );
+                add(Kind::DuplicatePins, text, SchItem::Component(i));
+            }
+        }
+
+        for types in self.facts.harness_types() {
+            let names: BTreeSet<_> = types.iter().map(|(_, name)| name.as_str()).collect();
+            if names.len() > 1 {
+                let names: Vec<_> = names.into_iter().collect();
+                let text = format!("Harness has multiple harness types ({})", names.join(","));
+                add(
+                    Kind::SeveralHarnessTypes,
+                    text,
+                    SchItem::HarnessConnector(types[0].0),
+                );
+            }
+        }
+        for (i, connector) in d.harness_connectors.iter().enumerate() {
+            for (j, entry) in connector.entries.iter().enumerate() {
+                let at = key(harness_entry_point(connector, entry));
+                if !self.contacts.iter().any(|c| is_on(c, at)) {
+                    let text = format!("Unconnected Harness Entry {} at {}", entry.name, place(at));
+                    add(
+                        Kind::UnconnectedHarnessEntry,
+                        text,
+                        SchItem::HarnessEntry(i, j),
+                    );
+                }
+            }
+        }
+
+        for (i, set) in d.parameter_sets.iter().enumerate() {
+            let at = key(set.location);
+            let on_blanket = d.blankets.iter().any(|b| {
+                let mut ring = b.vertices.clone();
+                ring.extend(b.vertices.first().copied());
+                on_line(&ring, at)
+            });
+            let name = set.name.as_deref().unwrap_or_default();
+            if !on_blanket && !self.contacts.iter().any(|c| is_on(c, at)) && !self.on_bundle(at) {
+                let text = format!("Floating Directive {name} at {}", place(at));
+                add(Kind::FloatingDirective, text, SchItem::ParameterSet(i));
+            }
+            for p in self
+                .parameters_of(set)
+                .filter(|p| p.value.trim().is_empty())
+            {
+                let text = format!("Net Parameter {} of {name} has no value", p.name);
+                add(Kind::ParameterWithoutValue, text, SchItem::ParameterSet(i));
+            }
+        }
+
+        if let Some(sheet) = d.sheet() {
+            let rect = sheet.rect();
+            let is_out = |p: CoordPoint| {
+                p.x < rect.min.x || p.y < rect.min.y || p.x > rect.max.x || p.y > rect.max.y
+            };
+            let mut add_out = |what: &str, at: CoordPoint, item: SchItem| {
+                if is_out(at) {
+                    let text = format!("{what} is outside the sheet at {}", place(key(at)));
+                    add(Kind::OutsideSheet, text, item);
+                }
+            };
+            for (i, c) in d.components.iter().enumerate() {
+                let name = format!("Part {}", designator(c));
+                add_out(&name, c.location, SchItem::Component(i));
+            }
+            for (i, w) in d.wires.iter().enumerate() {
+                if let Some(at) = w.vertices.iter().copied().find(|p| is_out(*p)) {
+                    add_out("Wire", at, SchItem::Wire(i));
+                }
+            }
+        }
+        found
     }
 }
 
@@ -461,6 +685,9 @@ impl Checker<'_> {
                 }
             }
         }
+        for (kind, text, objects) in sheet.oddities() {
+            found.push((kind.level(self.options), text, objects));
+        }
         for (level, text, objects) in found {
             self.add_at(level, Some(s), text, objects);
         }
@@ -471,6 +698,8 @@ impl Checker<'_> {
         // Parts of one component share a designator, but each is there once.
         let mut placed: BTreeMap<(String, i32), Vec<(usize, u32)>> = BTreeMap::new();
         let mut undesignated = BTreeSet::new();
+        // Of components with several parts: how many there are, where one is, and which are there.
+        let mut parts: BTreeMap<String, (i32, usize, u32, Vec<i32>)> = BTreeMap::new();
         for part in &netlist.parts {
             let s = netlist.sheets[part.sheet].document;
             let sheet = &self.sheets[s];
@@ -485,11 +714,25 @@ impl Checker<'_> {
                 }
                 continue;
             }
-            let own = (
-                part.designator.to_uppercase(),
-                component.current_part_id.max(1),
-            );
+            let number = component.current_part_id.max(1);
+            let own = (part.designator.to_uppercase(), number);
+            if component.part_count > 1 {
+                let all = parts.entry(own.0.clone());
+                let all = all.or_insert_with(|| (component.part_count, s, part.object, Vec::new()));
+                all.3.push(number);
+            }
             placed.entry(own).or_default().push((s, part.object));
+        }
+        for (name, (count, s, object, used)) in parts {
+            let unused = (1..=count).filter(|n| !used.contains(n));
+            let unused: Vec<_> = unused.map(|n| n.to_string()).collect();
+            if !unused.is_empty() {
+                let text = format!(
+                    "Component {name} has unused sub-part ({})",
+                    unused.join(",")
+                );
+                self.add(Kind::UnusedSubPart, Some(s), text, vec![object]);
+            }
         }
         for ((name, _), all) in placed {
             for pair in all.windows(2) {
@@ -645,6 +888,37 @@ impl Checker<'_> {
         }
         for (level, sheet, text, objects) in found {
             self.add_at(level, sheet, text, objects);
+        }
+    }
+
+    /// Nets that a directive says are half of a pair need the other half.
+    fn check_pairs(&mut self) {
+        let netlist = self.netlist;
+        let names: HashSet<String> = netlist.nets.iter().map(|n| n.name.to_uppercase()).collect();
+        let mut found = Vec::new();
+        for net in &netlist.nets {
+            let name = net.name.to_uppercase();
+            let (kind, half, other) = if let Some(start) = name.strip_suffix("_P") {
+                (Kind::MissingNegativeNet, "Negative", format!("{start}_N"))
+            } else if let Some(start) = name.strip_suffix("_N") {
+                (Kind::MissingPositiveNet, "Positive", format!("{start}_P"))
+            } else {
+                continue;
+            };
+            if names.contains(&other) {
+                continue;
+            }
+            for &(sheet, n) in &net.parts {
+                let s = netlist.sheets[sheet].document;
+                if let Some(object) = self.sheets[s].pair_directive_on(n) {
+                    let text = format!("Missing {half} Net in Differential Pair {}", net.name);
+                    found.push((kind, s, text, vec![object]));
+                    break;
+                }
+            }
+        }
+        for (kind, sheet, text, objects) in found {
+            self.add(kind, Some(sheet), text, objects);
         }
     }
 

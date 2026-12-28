@@ -840,3 +840,78 @@ dialog .buttons select {
   fill: #3c3c3c;
   stroke: none;
 }
+
+/* Project Options */
+
+dialog .tabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+dialog .tabs button {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+dialog .tabs button[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+}
+.project-options {
+  height: 380px;
+}
+.project-options td > input {
+  width: 100%;
+}
+.matrix {
+  display: grid;
+  grid-template-columns: max-content repeat(17, 20px);
+  gap: 1px;
+  align-items: center;
+  font-size: 11px;
+}
+.matrix .column {
+  height: 130px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  justify-self: center;
+}
+.matrix .row {
+  padding-right: 8px;
+  text-align: right;
+}
+.matrix button {
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid #222;
+  border-radius: 0;
+}
+.legend {
+  display: flex;
+  gap: 16px;
+}
+.legend i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  vertical-align: -1px;
+}
+.matrix .level-0,
+.legend .level-0 {
+  background: #3f9b45;
+}
+.matrix .level-1,
+.legend .level-1 {
+  background: #e6d23c;
+}
+.matrix .level-2,
+.legend .level-2 {
+  background: #e08a2c;
+}
+.matrix .level-3,
+.legend .level-3 {
+  background: #cf3a33;
+}

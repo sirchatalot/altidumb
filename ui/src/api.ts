@@ -32,6 +32,23 @@ export interface Project {
   parameters: [string, string][];
 }
 
+/** How to report something, in the order that a click goes through. */
+export const LEVELS = ["No Report", "Warning", "Error", "Fatal Error"] as const;
+export type Level = (typeof LEVELS)[number];
+
+/** Project, Project Options: see crates/engine/src/project_options.rs. */
+export interface ProjectSettings {
+  scope: number;
+  portNames: boolean;
+  entryNames: boolean;
+  singlePinNets: boolean;
+  numberLocalNets: boolean;
+  powerFirst: boolean;
+  levels: { number: number; group: string; name: string; level: Level }[];
+  matrix: Level[][];
+  parameters: [string, string][];
+}
+
 export interface DocumentInfo {
   path: string;
   kind: Kind;
@@ -679,6 +696,11 @@ async function invoke<T>(command: string, args: Record<string, unknown> = {}): P
 
 export const api = {
   openProject: (path: string) => invoke<Project>("open_project", { path }),
+  /** The options of a project, and those of a new one. */
+  projectSettings: (path: string) =>
+    invoke<[ProjectSettings, ProjectSettings]>("project_settings", { path }),
+  setProjectSettings: (path: string, settings: ProjectSettings) =>
+    invoke<void>("set_project_settings", { path, settings }),
   hierarchy: (paths: string[]) =>
     invoke<{ path: string; children: string[] }[]>("hierarchy", { paths }),
   validate: (path: string) => invoke<Violation[]>("validate", { path }),

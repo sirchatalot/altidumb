@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use altium::CoordPoint;
 use altium::render::SchItem;
-use altium::sch::{Document as SheetData, HarnessConnector, SheetSymbol};
+use altium::sch::{Document as SheetData, HarnessConnector, HarnessEntry, SheetSymbol};
 
 use crate::nets::{Groups, entry_point, key, touches};
 use crate::project::{Options, Scope};
@@ -202,6 +202,21 @@ pub(crate) fn port_ends(port: &altium::sch::Port) -> [At; 2] {
     [key(port.location), key(far)]
 }
 
+/// Where the wire for a signal of a harness starts.
+pub(crate) fn harness_entry_point(
+    connector: &HarnessConnector,
+    entry: &HarnessEntry,
+) -> CoordPoint {
+    let (x, y) = (connector.location.x, connector.location.y);
+    let along = entry.distance_from_top;
+    match entry.side {
+        1 => CoordPoint::new(x + connector.x_size, y - along),
+        2 => CoordPoint::new(x + along, y),
+        3 => CoordPoint::new(x + along, y - connector.y_size),
+        _ => CoordPoint::new(x, y - along),
+    }
+}
+
 /// Where a connector's harness attaches, at the tip of its brace.
 fn tip(c: &HarnessConnector) -> At {
     let (x, y, along) = (c.location.x, c.location.y, c.primary_connection_position);
@@ -240,6 +255,18 @@ impl<'a> Facts<'a> {
         facts.buses = facts.bundles(buses.collect(), false);
         facts.harnesses = facts.bundles(harnesses.collect(), true);
         facts
+    }
+
+    /// For each harness, its connectors and the types they say it has.
+    pub fn harness_types(&self) -> Vec<Vec<(usize, String)>> {
+        let of = |b: &Bundle| {
+            let connectors = b.connectors.iter().filter_map(|&c| {
+                let kind = self.data.harness_connectors[c].harness_type.as_ref()?;
+                (!kind.text.is_empty()).then(|| (c, kind.text.clone()))
+            });
+            connectors.collect()
+        };
+        self.harnesses.iter().map(of).collect()
     }
 
     /// Groups lines that touch with everything on them. Things that touch each other without a
@@ -601,15 +628,7 @@ impl Compiler<'_> {
             for &c in &bundle.connectors {
                 let connector = &facts.data.harness_connectors[c];
                 for entry in &connector.entries {
-                    let (x, y) = (connector.location.x, connector.location.y);
-                    let at = CoordPoint::new(
-                        if entry.side == 1 {
-                            x + connector.x_size
-                        } else {
-                            x
-                        },
-                        y - entry.distance_from_top,
-                    );
+                    let at = harness_entry_point(connector, entry);
                     if let Some(n) = facts.net_at(key(at)) {
                         let signal = Key::Signal(b, entry.name.to_uppercase());
                         nodes.join((instance, signal), net(n));

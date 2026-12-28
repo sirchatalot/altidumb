@@ -256,7 +256,7 @@ const project = menu(
   item("Show &Differences..."),
   "-",
   item("&Variants..."),
-  item("Project &Options..."),
+  item("Project &Options...", "project.options"),
 );
 
 const placeSheet = menu(

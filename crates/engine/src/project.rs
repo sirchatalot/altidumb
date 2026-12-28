@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Error, Kind, Result};
 
@@ -41,8 +41,9 @@ pub enum Order {
 }
 
 /// How to report a violation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Level {
+    #[serde(rename = "No Report")]
     NoReport,
     Warning,
     Error,
@@ -61,6 +62,10 @@ impl Matrix {
     pub fn level(&self, a: usize, b: usize) -> Level {
         let level = self.0.get(a).and_then(|row| row.get(b));
         level.copied().unwrap_or(Level::NoReport)
+    }
+
+    pub fn rows(&self) -> &[Vec<Level>] {
+        &self.0
     }
 
     fn row(text: &str) -> Vec<Level> {
@@ -203,7 +208,7 @@ impl Project {
         Self::parse(path, &decode(&std::fs::read(path)?))
     }
 
-    fn parse(path: &Path, text: &str) -> Result<Self> {
+    pub(crate) fn parse(path: &Path, text: &str) -> Result<Self> {
         let folder = path.parent().unwrap_or(Path::new(""));
         let mut documents = Vec::new();
         let mut parameters = Vec::new();
@@ -267,7 +272,7 @@ impl Project {
 }
 
 /// Newer projects are UTF-8, older ones use the Windows encoding.
-fn decode(bytes: &[u8]) -> String {
+pub(crate) fn decode(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     altium::encoding::decode_utf8_or_1252(bytes)
 }

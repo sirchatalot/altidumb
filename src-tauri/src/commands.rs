@@ -8,9 +8,9 @@ use engine::{
     Annotation, BackChange, BomLine, Change, Checks, Clipboard, Condition, Copied, DesignRule,
     Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo, NetLength, Netlist,
     ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest, PairRoute, PdfOptions, PlanePart,
-    PolygonEntry, Preview, Project, Request, Route, RuleKind, RuleSet, Section, Sizes, StackLayer,
-    TeardropOptions, TuneRequest, Tuned, Violation, back_changes, check, compile, counterpart,
-    print, rule_kinds, wanted,
+    PolygonEntry, Preview, Project, ProjectSettings, Request, Route, RuleKind, RuleSet, Section,
+    Sizes, StackLayer, TeardropOptions, TuneRequest, Tuned, Violation, back_changes, check,
+    compile, counterpart, print, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -75,6 +75,18 @@ pub fn open_project(path: PathBuf) -> Result<ProjectReply> {
         documents: documents.collect(),
         parameters: project.parameters,
     })
+}
+
+/// The options of a project, and those of a new one.
+#[tauri::command(async)]
+pub fn project_settings(path: PathBuf) -> Result<(ProjectSettings, ProjectSettings)> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    Ok((project.settings(), Project::of_sheet(&path).settings()))
+}
+
+#[tauri::command(async)]
+pub fn set_project_settings(path: PathBuf, settings: ProjectSettings) -> Result<()> {
+    Project::save_settings(&path, &settings).map_err(|e| format!("Can't change the project: {e}"))
 }
 
 /// Compiles a project from its sheets as they are now, saved or not. The project can also be a

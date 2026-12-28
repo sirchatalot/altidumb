@@ -248,3 +248,118 @@ fn similar_objects_are_found() {
     assert!(same.contains(&label) && !other.contains(&label));
     assert_eq!(same.len() + other.len(), of_kind("Net Label"));
 }
+
+fn numbered(kind: ItemKind, at: [f64; 2], key: &str, text: &str) -> NewItem {
+    item(kind, &[at], &[(key, text)])
+}
+
+#[test]
+fn odd_things_are_found() {
+    let wire = |y: f64| item(ItemKind::Wire, &[[2000.0, y], [3000.0, y]], &[]);
+    let label = |y: f64, text: &str| numbered(ItemKind::NetLabel, [2500.0, y], "Text", text);
+    let pair = |y: f64| item(ItemKind::DifferentialPair, &[[2200.0, y]], &[]);
+    let found = drawn(&[(
+        "Odd.SchDoc",
+        vec![
+            // Half a pair, and a whole one.
+            wire(2000.0),
+            label(2000.0, "USB_P"),
+            pair(2000.0),
+            wire(2200.0),
+            label(2200.0, "CAN_P"),
+            pair(2200.0),
+            wire(2400.0),
+            label(2400.0, "CAN_N"),
+            pair(2400.0),
+            // On nothing.
+            item(ItemKind::ParameterSet, &[[5000.0, 5000.0]], &[]),
+            item(ItemKind::Bus, &[[2000.0, 3000.0], [3000.0, 3000.0]], &[]),
+            label(3000.0, "D[0..x]"),
+            item(ItemKind::Bus, &[[2000.0, 3500.0], [3000.0, 3500.0]], &[]),
+            label(3500.0, "A[0..3]"),
+            item(ItemKind::Wire, &[[-500.0, 1000.0], [500.0, 1000.0]], &[]),
+            item(
+                ItemKind::HarnessConnector,
+                &[[6000.0, 5000.0], [6500.0, 4500.0]],
+                &[],
+            ),
+            numbered(ItemKind::HarnessEntry, [6450.0, 4900.0], "Name", "SDA"),
+            numbered(ItemKind::HarnessEntry, [6450.0, 4800.0], "Name", "SCL"),
+            item(ItemKind::Wire, &[[6500.0, 4800.0], [7000.0, 4800.0]], &[]),
+        ],
+    )]);
+    let expected = [
+        "Missing Negative Net in Differential Pair USB_P",
+        "Floating Directive Parameter Set at 5000mil,5000mil",
+        "Bus range syntax error in D[0..x]",
+        "Wire is outside the sheet at -500mil,1000mil",
+        "Unconnected Harness Entry SDA at 6500mil,4900mil",
+    ];
+    for text in expected {
+        assert!(found.iter().any(|f| f == text), "{text}: {found:#?}");
+    }
+    for word in ["CAN_", "A[0", "Entry SCL"] {
+        let named = found.iter().filter(|f| f.contains(word));
+        let named: Vec<_> = named
+            .filter(|f| !f.contains("Floating Net Label"))
+            .collect();
+        assert!(named.is_empty(), "{named:?}");
+    }
+}
+
+#[test]
+fn options_of_real_projects_can_be_changed() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let folder = std::env::temp_dir().join(format!("altidumb-options-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let names = [
+        "lorabug/LoRaBugBoard.PrjPcb",
+        "odrive/v2/Inverter.PrjPcb",
+        "odrive/v3/two_ax_PCB.PrjPcb",
+        "usb2can/circuit/USB2CAN.PrjPcb",
+        "snes-tap/altium/maxout_conn.PrjPcb",
+        "altiumsharp/src/OriginalCircuit.Altium/Templates/Blank.PrjPcb",
+    ];
+    for name in names {
+        let path = folder.join("Copy.PrjPcb");
+        let original = std::fs::read(corpus.join(name)).unwrap();
+        std::fs::write(&path, &original).unwrap();
+        let settings = Project::open(&path).unwrap().settings();
+        assert_eq!(settings.levels.len(), 17);
+        assert!(settings.matrix.len() == 17 && settings.matrix.iter().all(|r| r.len() == 17));
+        Project::save_settings(&path, &settings).unwrap();
+        assert!(
+            std::fs::read(&path).unwrap() == original,
+            "{name}: nothing changed"
+        );
+
+        let mut new = settings.clone();
+        new.port_names = !new.port_names;
+        new.levels[3].level = Level::Fatal;
+        new.matrix[2][4] = Level::Error;
+        Project::save_settings(&path, &new).unwrap();
+        assert_eq!(Project::open(&path).unwrap().settings(), new, "{name}");
+        let changed = std::fs::read(&path).unwrap();
+        let lines = |bytes: &[u8]| {
+            bytes
+                .split(|b| *b == b'\n')
+                .map(<[u8]>::to_vec)
+                .collect::<Vec<_>>()
+        };
+        let (before, after) = (lines(&original), lines(&changed));
+        assert_eq!(before.len(), after.len(), "{name}");
+        let different = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+        assert_eq!(different, 3, "{name}");
+        Project::save_settings(&path, &settings).unwrap();
+        assert!(
+            std::fs::read(&path).unwrap() == original,
+            "{name}: back again"
+        );
+
+        new.parameters.push(("Revision".into(), "2".into()));
+        Project::save_settings(&path, &new).unwrap();
+        let documents = |p: &Path| Project::open(p).unwrap().documents.len();
+        assert_eq!(documents(&path), documents(&corpus.join(name)), "{name}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}

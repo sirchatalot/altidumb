@@ -40,6 +40,7 @@ import { PartDialog } from "./PartDialog";
 import { PasteSpecialDialog } from "./PasteSpecialDialog";
 import { PdfDialog } from "./PdfDialog";
 import { PolygonDialog } from "./PolygonDialog";
+import { ProjectOptionsDialog } from "./ProjectOptionsDialog";
 import { PreferencesDialog } from "./PreferencesDialog";
 import { RuleCheckDialog } from "./RuleCheckDialog";
 import { RulesDialog } from "./RulesDialog";
@@ -283,6 +284,13 @@ async function chooseSnap(space: Space) {
 const rotate = (space: Space, way: 1 | -1) =>
   tools.transformSelection(space, (around) => tools.spaceTurn(space, way, around));
 
+async function projectOptions() {
+  const open = project.value;
+  if (!open) throw "Open a project first";
+  const [settings, usual] = await api.projectSettings(open.path);
+  dialog.value = <ProjectOptionsDialog path={open.path} settings={settings} usual={usual} />;
+}
+
 /** Kept for the next time. */
 let lastAngle = "90";
 
@@ -455,6 +463,7 @@ export const commands: Record<string, Command> = {
   "design.updateBoard": { always: true, run: compareBoard },
   "design.updateSchematics": { editor: "pcb", run: compareSchematic },
   "project.validate": { always: true, run: validate },
+  "project.options": { always: true, run: projectOptions },
   "annotate.new": { always: true, run: () => annotate("new") },
   "annotate.all": { always: true, run: () => annotate("all") },
   "annotate.reset": { always: true, run: () => annotate("reset") },

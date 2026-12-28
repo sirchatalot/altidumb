@@ -275,7 +275,11 @@ Curves come out about 0.35 mil further away than the clearance. We are closer to
 - `[Design] HierarchyMode`: 0 automatic, 1 flat, 2 hierarchical, 3 global, 4 strict hierarchical.
 - `[Electrical Rules Check]`: `Type1` and so on follow the order of Altium's list of violations.
   Levels are 0 no report, 1 warning, 2 error, 3 fatal error.
-- `[ERC Connection Matrix]`: 17 rows of letters, one for each kind of pin, port and sheet entry.
+- `[ERC Connection Matrix]`: 17 rows of letters, one for each kind of pin, port and sheet entry. The
+  dialog has the kinds in order (`ProjectOptionsDialog.tsx`), and the letters begin the names of the
+  levels.
+- Files have either kind of line end. They are UTF-8 if they begin with a mark, and otherwise mostly in
+  the old Windows encoding.
 - `[Annotate] SortOrder`: 3 is across, then down.
 
 ## Finding out more
