@@ -1,27 +1,22 @@
 # Builds the Mac part of a release when GitHub has no Mac free. It does the same as the Mac job in
 # .github/workflows/release-system.yml, and gives the disk image as an artifact. See docs/MAINTAINING.md.
 #
-# Nothing runs by itself, because the free minutes are few: start a pipeline with the parameter `tag`.
+# It only runs for branches such as `mac/v0.4.0`, because the free minutes are few. The name says which tag to build.
 version: 2.1
-
-parameters:
-  tag:
-    type: string
-    default: ""
 
 jobs:
   mac:
     macos:
       xcode: "26.6"
     resource_class: m4pro.medium
-    environment:
-      TAG: << pipeline.parameters.tag >>
     steps:
       - checkout
       - run:
           name: The tag, which is the version
           command: |
+            TAG=${CIRCLE_BRANCH#mac/}
             [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$TAG is no version"; exit 1; }
+            echo "export TAG=$TAG" >> "$BASH_ENV"
             git fetch -q --tags --force origin
             git checkout -q "$TAG"
             grep -q "\"version\": \"${TAG#v}\"" src-tauri/tauri.conf.json || { echo "The version isn't $TAG"; exit 1; }
@@ -66,5 +61,8 @@ jobs:
 
 workflows:
   release:
-    when: << pipeline.parameters.tag >>
+    when:
+      matches:
+        pattern: ^mac/v[0-9.]+$
+        value: << pipeline.git.branch >>
     jobs: [mac]
