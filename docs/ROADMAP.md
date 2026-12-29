@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| The plan for 0.5.0, step by step | the main agent | `next` | 2026-12-29 | Take a later step if you like, and say so here |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -22,24 +22,15 @@ the issue in the row. If a request belongs to a task further down, move that tas
 |---|---|---|---|---|
 | **Flicker on Windows** when the window changes its size: see what the reporter says about 0.3.0 | | S | `attach` in `space.ts` | #6. The drawing is no longer empty for a frame, but nobody has looked at it on Windows |
 
-## Plan for 0.5.0: getting a design safely out of the door
-
-In this order. Reports from users still go first. A step is done when it has tests, was seen in the window, and is in
-`docs/releases/v0.5.0.md`.
-
-| # | Step | Size | Where | Done when |
-|---|---|---|---|---|
-| 8 | **Cutting tracks in footprints,** and copying rooms and dimensions | S | `pcb/slice.rs`, `pcb/copy.rs`, `footprint_library.rs` | They work as on boards |
-| 9 | **Old files:** texts in Cyrillic and Japanese | S | `encoding::decode_local` | Samples or made-up files show the right letters |
+## Planned for 0.6.0
 
 **Size:** the downloads stay about as large as those of 0.4.0 (Windows 6.0 MB, Mac 16.9 MB). Avoid new libraries, and don't add sounds or
 pictures as files.
 
-## Planned for 0.6.0
-
 | Step | Size | Where | Done when |
 |---|---|---|---|
 | **Other languages,** Chinese first. Move all texts of menus, dialogs, panels and messages into files, one for each language. The letters of menus stay those of Altium's documentation, so `P`, `T` starts a track in every language | L | `ui/src/menus.ts`, all dialogs, messages of `crates/engine` | A language can be chosen in Preferences, and a test finds texts that no file has |
+| **Old files:** texts in Cyrillic and Japanese | S | `encoding::decode_local` | Samples or made-up files show the right letters |
 | **Chinese in designs:** look at texts on sheets, boards, in PDFs and Gerber files, in new and old files | S to M | `render/text.rs`, `encoding.rs`, `board/gerber.rs` | Samples or made-up files show the right characters everywhere |
 
 ## Good first tasks
