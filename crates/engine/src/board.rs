@@ -2014,6 +2014,18 @@ impl PageContent for Board {
         self.parts.models.read(ids)
     }
 
+    fn left_out(&self, page: &Page, variant: &Variant) -> Vec<u32> {
+        let items = (0u32..).zip(&self.items);
+        let left_out = items.filter(|(object, item)| {
+            let Item::Component(i) = **item else {
+                return false;
+            };
+            let name = &page.objects[*object as usize].name;
+            variant.leaves_out(name, &self.parts.components[i])
+        });
+        left_out.map(|(object, _)| object).collect()
+    }
+
     fn output(&self, page: &Page, kind: OutputKind, variant: Option<&Variant>) -> Output {
         let plotter = fabrication::Plotter { board: self, page };
         match kind {

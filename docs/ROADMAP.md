@@ -53,7 +53,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | **PDF, the rest:** printing, page sizes and scales, a project's physical sheets, bookmarks for pins and ports, bill of materials in it | S to M | `print.rs`, `scene/src/pdf.rs`, `PdfDialog.tsx` | Smart PDF writes sheets and boards at full size, with bookmarks and text that can be searched |
 | More kinds of violation in Validate PCB Project | M | `check.rs`, `project_options.rs` | 27 of about 90 are checked. For 10 of those, the number that project files have for them isn't known (`Kind` says which), so they are always warnings. Order and wording as in the project options |
 | **Project options, the rest:** class generation, comparator, multi-channel, output path | M | `project_options.rs`, `ProjectOptionsDialog.tsx` | Error reporting, connection matrix, names of nets and parameters work. Only lines that change are written |
-| **Variants, the rest:** choosing alternate parts, crosses in PDFs and for repeated sheets, paste mask of parts that aren't fitted, parameters of a variant, a report | M | `variants.rs`, `VariantsDialog.tsx`, `print.rs` | Which parts are fitted and which values they have works, in the bill of materials and the part positions too. Alternate parts that are there are kept and listed |
+| **Variants, the rest:** choosing alternate parts, crosses for repeated sheets that differ, paste mask of parts that aren't fitted, parameters of a variant, a report | M | `variants.rs`, `VariantsDialog.tsx`, `print.rs` | Which parts are fitted and which values they have works, in the bill of materials and the part positions too. Alternate parts that are there are kept and listed |
 | IEEE symbols on pins and sheets | S | `schematic.rs` | Kept, but not drawn |
 | Pad stacks and custom pad shapes can be changed | M | `footprint/shape.rs` | The bytes are described there |
 | Symbol and footprint wizards | M | `symbol/`, `footprint/` | |
@@ -66,7 +66,7 @@ Gerber X2, drill, and pick and place files work.
 |---|---|---|
 | **Output, the rest:** square and routed holes, a drill drawing, choosing layers and formats | M | `board/fabrication.rs`. Internal planes are plotted as copper, where Altium plots what is left out |
 | IPC-2581 or ODB++ | L | |
-| **3D, the rest:** perspective, colours and the other settings of View Configuration, measuring between parts, parts that a variant leaves out, marks of violations, and what `step/` leaves out: curves on their own, transparency, and colors by name. Exporting a board as STEP | M | `ui/src/solid.ts` has the camera, `stage.ts` the drawing. Both are independent of each other |
+| **3D, the rest:** perspective, colours and the other settings of View Configuration, measuring between parts, marks of violations, and what `step/` leaves out: curves on their own, transparency, and colors by name. Exporting a board as STEP | M | `ui/src/solid.ts` has the camera, `stage.ts` the drawing. Both are independent of each other |
 
 ## Smaller things
 

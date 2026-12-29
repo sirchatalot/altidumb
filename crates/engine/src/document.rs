@@ -161,6 +161,10 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    fn left_out(&self, _: &Page, _: &crate::Variant) -> Vec<u32> {
+        Vec::new()
+    }
+
     fn output(&self, _: &Page, _: OutputKind, _: Option<&crate::Variant>) -> crate::Output {
         crate::Output::default()
     }
@@ -745,6 +749,21 @@ impl Page {
         let zone = self.zones.iter().find(|z| z.object == object);
         zone.map(|z| z.bounds)
             .or_else(|| self.scene.bounds_of(|o| o == object))
+    }
+
+    /// The area of an object without its texts, which would make it needlessly large.
+    pub fn box_of(&self, object: u32) -> Option<[f32; 4]> {
+        const TEXTS: [&str; 4] = ["Parameter", "Designator", "Comment", "Text"];
+        let parts = self.members(object);
+        let is_text = |o: u32| self.object(o).is_some_and(|o| TEXTS.contains(&o.kind));
+        let drawn = |o: u32| o == object || parts.contains(&o) && !is_text(o);
+        self.scene.bounds_of(drawn)
+    }
+
+    /// The components of a board that a variant leaves out. For sheets, see [`crate::left_out`], which knows
+    /// how often a sheet is used.
+    pub fn left_out(&self, variant: &crate::Variant) -> Vec<u32> {
+        self.content.left_out(self, variant)
     }
 
     /// Which of some objects are in an area, by the same rules as `in_area`. Pads and the like count

@@ -40,6 +40,8 @@ impl From<PdfColors> for Colors {
 const WHITE: Color = [255; 4];
 /// The line around a board.
 const EDGE: Color = [96, 96, 96, 255];
+/// What is over parts that a variant leaves out, as on the screen.
+const CROSS: Color = [220, 0, 0, 255];
 
 /// What is drawn over the holes and never belongs on paper.
 const SCREEN_ONLY: [i32; 4] = [
@@ -49,29 +51,47 @@ const SCREEN_ONLY: [i32; 4] = [
     layers::BOTTOM_LABELS,
 ];
 
-/// Puts documents into one PDF. Each comes with the name its pages have.
-pub fn print(title: &str, documents: &[(String, &Document)], options: &PdfOptions) -> Vec<u8> {
-    // Boards are printed with a line around them, which their scenes don't have.
-    let scenes: Vec<Option<Scene>> = documents.iter().map(|(_, d)| with_edges(d)).collect();
+/// A document to print.
+pub struct Printed<'a> {
+    /// What its pages are called.
+    pub name: String,
+    pub document: &'a Document,
+    /// Parts on a sheet with a cross over them, because a variant leaves them out.
+    pub crossed: Vec<u32>,
+}
+
+/// Puts documents into one PDF.
+pub fn print(title: &str, documents: &[Printed], options: &PdfOptions) -> Vec<u8> {
+    // Boards are printed with a line around them, and sheets with crosses, which their scenes don't have.
+    let scenes = documents.iter().map(|d| match d.document.kind {
+        Kind::Board => with_edges(d.document),
+        _ => with_crosses(d),
+    });
+    let scenes: Vec<Option<Scene>> = scenes.collect();
     let mut sheets = Vec::new();
-    for ((name, document), scene) in documents.iter().zip(&scenes) {
+    for (Printed { name, document, .. }, scene) in documents.iter().zip(&scenes) {
         for page in &document.pages {
             let name = match document.pages.len() {
                 1 => name.clone(),
                 _ => format!("{name}: {}", page.name),
             };
             match scene {
-                Some(scene) => sheets.extend(board(&name, page, scene, options)),
-                None => sheets.push(sheet(name, page, options)),
+                Some(scene) if document.kind == Kind::Board => {
+                    sheets.extend(board(&name, page, scene, options));
+                }
+                _ => {
+                    let scene = scene.as_ref().unwrap_or(&page.scene);
+                    sheets.push(sheet(name, page, scene, options));
+                }
             }
         }
     }
     write_pdf(title, &sheets)
 }
 
-fn sheet<'a>(name: String, page: &'a Page, options: &PdfOptions) -> Sheet<'a> {
+fn sheet<'a>(name: String, page: &Page, scene: &'a Scene, options: &PdfOptions) -> Sheet<'a> {
     let is_flat = page.layers.is_empty();
-    let shown = (0..=page.scene.layers.len()).filter(|i| {
+    let shown = (0..=scene.layers.len()).filter(|i| {
         is_flat
             || page
                 .layers
@@ -80,13 +100,36 @@ fn sheet<'a>(name: String, page: &'a Page, options: &PdfOptions) -> Sheet<'a> {
     });
     Sheet {
         name,
-        scene: &page.scene,
+        scene,
         area: page.area,
         layers: shown.collect(),
         recolor: Vec::new(),
         colors: options.sheet_colors.into(),
         bookmarks: bookmarks(page, options),
     }
+}
+
+/// A sheet's scene, with crosses over some parts as one more layer at the end.
+fn with_crosses(printed: &Printed) -> Option<Scene> {
+    let page = printed.document.pages.first()?;
+    let boxes = printed.crossed.iter().filter_map(|o| page.box_of(*o));
+    let lines = boxes.flat_map(|[left, bottom, right, top]| {
+        let line = |a, b| Shape::line(a, b, 10.0, CROSS, scene::NO_OBJECT);
+        [
+            line([left, bottom], [right, top]),
+            line([left, top], [right, bottom]),
+        ]
+    });
+    let shapes: Vec<_> = lines.collect();
+    if shapes.is_empty() {
+        return None;
+    }
+    let mut scene = page.scene.clone();
+    scene.layers.push(scene::Layer {
+        id: i32::MAX,
+        shapes,
+    });
+    Some(scene)
 }
 
 /// A board's scene, with its edge as one more layer at the end.

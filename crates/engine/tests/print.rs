@@ -5,7 +5,7 @@ mod common;
 use std::collections::HashMap;
 use std::io::Read;
 
-use engine::{Document, PdfColors, PdfOptions, print};
+use engine::{Document, PdfColors, PdfOptions, Printed, print};
 use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 struct Pdf {
@@ -175,6 +175,14 @@ fn draw(pdf: &Pdf, page: usize, width: u32) -> Drawn {
     Drawn { image, words }
 }
 
+fn plain<'a>(name: &str, document: &'a Document) -> Printed<'a> {
+    Printed {
+        name: name.to_owned(),
+        document,
+        crossed: Vec::new(),
+    }
+}
+
 fn options() -> PdfOptions {
     PdfOptions {
         sheet_colors: PdfColors::Color,
@@ -226,11 +234,7 @@ fn sheets_look_as_on_the_screen() {
     paths.sort();
     for path in paths.iter().step_by(4) {
         let document = Document::open(path).unwrap();
-        let pdf = Pdf::read(print(
-            "A title",
-            &[("One".to_owned(), &document)],
-            &options(),
-        ));
+        let pdf = Pdf::read(print("A title", &[plain("One", &document)], &options()));
         let numbers = pdf.pages();
         assert_eq!(numbers.len(), 1);
         let drawn = draw(&pdf, numbers[0], WIDTH);
@@ -270,7 +274,7 @@ fn boards_have_a_page_for_each_layer() {
         each_layer: true,
         ..options()
     };
-    let pdf = Pdf::read(print("Board", &[("USB2CAN".to_owned(), &document)], &all));
+    let pdf = Pdf::read(print("Board", &[plain("USB2CAN", &document)], &all));
     let pages = pdf.pages();
     // Holes and pads through the board are on the pages of the copper layers.
     let shared = [0, 74, 81, 82, 83, 84, 85];
@@ -293,10 +297,63 @@ fn boards_have_a_page_for_each_layer() {
         board_colors: PdfColors::Monochrome,
         ..options()
     };
-    let pdf = Pdf::read(print("Board", &[("USB2CAN".to_owned(), &document)], &mono));
+    let pdf = Pdf::read(print("Board", &[plain("USB2CAN", &document)], &mono));
     let drawn = draw(&pdf, pdf.pages()[0], 800);
     let gray = |p: &[u8]| p[0] == p[1] && p[1] == p[2];
     assert!(drawn.image.data().chunks(4).all(gray));
     let black = drawn.image.data().chunks(4).filter(|p| p[0] == 0).count();
     assert!(black > 1000);
+}
+
+#[test]
+fn parts_can_be_crossed_out() {
+    let path = common::libraries("SchDoc")
+        .into_iter()
+        .find(|p| p.ends_with("DD2090_4CAM_FFC_EEPROM.SchDoc"));
+    let document = Document::open(&path.unwrap()).unwrap();
+    let page = &document.pages[0];
+    let parts = (0u32..)
+        .zip(&page.objects)
+        .filter(|(_, o)| o.kind == "Part");
+    let crossed: Vec<u32> = parts.map(|(i, _)| i).take(2).collect();
+    let printed = |crossed: &[u32]| {
+        let mut one = plain("One", &document);
+        one.crossed = crossed.to_vec();
+        let pdf = Pdf::read(print("A title", &[one], &options()));
+        let pages = pdf.pages();
+        assert_eq!(pages.len(), 1);
+        draw(&pdf, pages[0], WIDTH).image
+    };
+    let (before, after) = (printed(&[]), printed(&crossed));
+    let [left, _, right, top] = page.area;
+    let scale = WIDTH as f32 / (right - left);
+    // The middle of each part is where its lines meet, and red. Nothing is far from the parts.
+    let is_red = |p: &[u8]| p[0] > 180 && p[1] < 60 && p[2] < 60;
+    for part in &crossed {
+        let [l, b, r, t] = page.box_of(*part).unwrap();
+        let [x, y] = [
+            ((l + r) / 2.0 - left) * scale,
+            (top - (b + t) / 2.0) * scale,
+        ];
+        let pixel = |image: &Pixmap| {
+            let at = (y as usize * image.width() as usize + x as usize) * 4;
+            image.data()[at..at + 4].to_vec()
+        };
+        assert!(is_red(&pixel(&after)) && !is_red(&pixel(&before)), "{part}");
+    }
+    let count = |image: &Pixmap| image.data().chunks(4).filter(|p| is_red(p)).count();
+    let new = count(&after) - count(&before);
+    let length: f32 = crossed
+        .iter()
+        .map(|part| {
+            let [l, b, r, t] = page.box_of(*part).unwrap();
+            2.0 * (r - l).hypot(t - b) * scale
+        })
+        .sum();
+    // Lines are 10 wide.
+    let wanted = length * 10.0 * scale;
+    assert!(
+        (new as f32 - wanted).abs() < 0.35 * wanted,
+        "{new} pixels instead of {wanted}"
+    );
 }

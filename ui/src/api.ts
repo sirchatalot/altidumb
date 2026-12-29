@@ -757,8 +757,9 @@ export const api = {
     invoke<void>("set_project_variants", { path, variants }),
   projectParts: (path: string) => invoke<ProjectPart[]>("project_parts", { path }),
   /** The parts on a sheet that a variant leaves out. */
-  notFitted: (path: string, variant: string, sheet: string) =>
-    invoke<number[]>("not_fitted", { path, variant, sheet }),
+  /** What a variant leaves out on a sheet or board. */
+  notFitted: (path: string, variant: string, document: string) =>
+    invoke<number[]>("not_fitted", { path, variant, document }),
   makeOutput: (path: string, project: string | null, variant: string | null, kind: OutputKind) =>
     invoke<Made>("make_output", { path, project, variant, kind }),
   rules: (path: string) => invoke<[DesignRule[], RuleKind[]]>("rules", { path }),
@@ -836,8 +837,8 @@ export const api = {
     invoke<number[]>("select_group", { place, group, shown }),
   /** What Smart Paste can choose from. */
   copied: () => invoke<Copied[]>("copied"),
-  exportPdf: (paths: string[], project: string | null, options: PdfOptions) =>
-    invoke<Made>("export_pdf", { paths, project, options }),
+  exportPdf: (paths: string[], project: string | null, variant: string | null, options: PdfOptions) =>
+    invoke<Made>("export_pdf", { paths, project, variant, options }),
   compareSchematic: (path: string, board: string) =>
     invoke<BackChange[]>("compare_schematic", { path, board }),
   classes: (path: string) => invoke<ObjectClass[]>("classes", { path }),

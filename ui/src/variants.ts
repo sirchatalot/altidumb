@@ -32,20 +32,25 @@ export function chooseVariant(name: string | null) {
 /** The current variant, if a list is about the project and not about a sheet alone. */
 export const variantFor = (what: string | null) => (what !== null && what === path ? variant.value : null);
 
-/** Crosses out the parts on a sheet that the current variant leaves out. */
+/**
+ * Shows what the current variant leaves out: parts on a sheet get a cross, and those on a board are gone
+ * in 3D.
+ */
 export async function markLeftOut(space: Space) {
-  if (space.kind !== "schematic") return;
+  if (space.kind !== "schematic" && space.kind !== "board") return;
   const wanted = variant.value;
   const version = space.version.value;
-  let boxes: Rect[] = [];
-  if (path !== null && wanted !== null) {
-    const objects = await api.notFitted(path, wanted, space.place.path);
-    const found: Rect[][] = [];
-    // Only so many boxes come at once.
-    for (let i = 0; i < objects.length; i += 50) {
-      found.push((await api.describe(space.place, objects.slice(i, i + 50))).boxes);
-    }
-    boxes = found.flat();
+  const isStill = () => variant.value === wanted && space.version.value === version;
+  const objects =
+    path !== null && wanted !== null ? await api.notFitted(path, wanted, space.place.path) : [];
+  if (space.kind === "board") {
+    if (isStill()) space.leaveOut(objects);
+    return;
   }
-  if (variant.value === wanted && space.version.value === version) space.crossOut(boxes);
+  const found: Rect[][] = [];
+  // Only so many boxes come at once.
+  for (let i = 0; i < objects.length; i += 50) {
+    found.push((await api.describe(space.place, objects.slice(i, i + 50))).boxes);
+  }
+  if (isStill()) space.crossOut(found.flat());
 }

@@ -1,15 +1,14 @@
 //! What the interface can ask for. Positions are in mils, relative to the page's origin.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::copper::{Copper, Outline};
 use engine::{
     Annotation, BackChange, BomLine, Change, Checks, Clipboard, Condition, Copied, DesignRule,
-    Document, Edit, Editor, Failed, Fitting, FootprintLibraries, Group, Kind, LayerInfo,
-    ListedPart, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest,
-    PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Project, ProjectSettings, Request,
+    Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo, ListedPart,
+    NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest, PairRoute,
+    PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Project, ProjectSettings, Request,
     Route, RuleKind, RuleSet, Section, Sizes, Solid, StackLayer, TeardropOptions, TuneRequest,
     Tuned, Variant, Violation, back_changes, check, compile, counterpart, print, rule_kinds,
     wanted,
@@ -130,30 +129,29 @@ pub fn project_parts(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<L
     Ok(engine::parts_of(&netlist))
 }
 
-/// The parts on a sheet that a variant leaves out, wherever the sheet is used.
+/// The parts on a sheet or board that a variant leaves out. On a sheet, only those that are left out wherever
+/// it is used.
 #[tauri::command(async)]
 pub fn not_fitted(
     workspace: State<Workspace>,
     path: PathBuf,
     variant: String,
-    sheet: PathBuf,
+    document: PathBuf,
 ) -> Result<Vec<u32>> {
     let (project, netlist) = compiled(&workspace, &path)?;
     let variant = variant_of(&project, Some(&variant))?;
-    let mut found: BTreeMap<u32, bool> = BTreeMap::new();
-    for part in &netlist.parts {
-        let document = netlist.sheets[part.sheet].document;
-        if netlist.documents[document].0 == sheet {
-            let fitting = variant.map(|v| v.fitting(&part.designator, &part.id));
-            let is_out = fitting == Some(Fitting::NotFitted);
-            let all = found.entry(part.object).or_insert(true);
-            *all &= is_out;
+    let variant = variant.ok_or("Every design has all of its parts without a variant")?;
+    Ok(match Kind::of(&document) {
+        Some(Kind::Board) => {
+            let board = workspace.open(&document).map_err(text)?;
+            board
+                .pages
+                .first()
+                .map(|page| page.left_out(variant))
+                .unwrap_or_default()
         }
-    }
-    Ok(found
-        .into_iter()
-        .filter_map(|(o, out)| out.then_some(o))
-        .collect())
+        _ => engine::left_out(&netlist, variant, &document),
+    })
 }
 
 #[tauri::command(async)]
@@ -244,6 +242,7 @@ pub fn export_pdf(
     workspace: State<Workspace>,
     paths: Vec<PathBuf>,
     project: Option<PathBuf>,
+    variant: Option<String>,
     options: PdfOptions,
 ) -> Result<Made> {
     let named = |path: &PathBuf| {
@@ -252,14 +251,34 @@ pub fn export_pdf(
     };
     let mut documents = Vec::new();
     for path in &paths {
-        documents.push((named(path), workspace.open(path).map_err(text)?));
+        documents.push((path, workspace.open(path).map_err(text)?));
     }
+    // What a variant leaves out has a cross.
+    let varied = match (&project, &variant) {
+        (Some(project), Some(_)) => Some(compiled(&workspace, project)?),
+        _ => None,
+    };
+    let crossed = |path: &Path| -> Result<Vec<u32>> {
+        let Some((project, netlist)) = &varied else {
+            return Ok(Vec::new());
+        };
+        let variant = variant_of(project, variant.as_deref())?;
+        Ok(variant
+            .map(|v| engine::left_out(netlist, v, path))
+            .unwrap_or_default())
+    };
     let main = project
         .as_ref()
         .or(paths.first())
         .ok_or("There is nothing to print")?;
-    let pages: Vec<_> = documents.iter().map(|(n, d)| (n.clone(), &**d)).collect();
-    let contents = print(&named(main), &pages, &options);
+    let pages = documents.iter().map(|(path, document)| {
+        Ok(Printed {
+            name: named(path),
+            document,
+            crossed: crossed(path)?,
+        })
+    });
+    let contents = print(&named(main), &pages.collect::<Result<Vec<_>>>()?, &options);
     let folder = main.with_file_name(format!("Project Outputs for {}", named(main)));
     let name = named(main) + ".PDF";
     let failed = |e: std::io::Error| format!("Can't write to {}: {e}", folder.display());
@@ -1155,18 +1174,7 @@ pub fn describe(
     }
     members.sort_unstable();
     members.dedup();
-    let boxes = objects.iter().take(MANY).filter_map(|&object| {
-        // Without its texts, which would make the box needlessly large.
-        let parts = page.members(object);
-        let drawn = |o: u32| {
-            o == object
-                || parts.contains(&o)
-                    && !page.object(o).is_some_and(|o| {
-                        matches!(o.kind, "Parameter" | "Designator" | "Comment" | "Text")
-                    })
-        };
-        page.scene.bounds_of(drawn)
-    });
+    let boxes = objects.iter().take(MANY).filter_map(|&o| page.box_of(o));
     // Several pieces of copper can be one polygon.
     let polygon = objects.first().and_then(|o| page.polygon_of(*o));
     let is_one = |o: &u32| page.polygon_of(*o) == polygon;

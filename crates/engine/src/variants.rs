@@ -1,10 +1,12 @@
 //! Variants of a project: the same board with some parts left out, or with others in their place. They
 //! are kept in the project file, in a section for each.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::compile::Netlist;
 use crate::project::{Project, decode};
 use crate::project_options::Lines;
 use crate::{Error, Result};
@@ -92,6 +94,12 @@ impl Variant {
         // Designators can have changed since, and ids don't.
         let mut all = self.variations.iter();
         all.clone().find(by_id).or_else(|| all.find(by_name))
+    }
+
+    /// Whether a component of a board isn't fitted.
+    pub fn leaves_out(&self, designator: &str, component: &altium::pcb::Component) -> bool {
+        let id = component.source_unique_id.as_deref().unwrap_or_default();
+        self.fitting(designator, id) == Fitting::NotFitted
     }
 
     pub fn fitting(&self, designator: &str, id: &str) -> Fitting {
@@ -353,4 +361,18 @@ fn guid() -> String {
         &upper[20..],
     ];
     parts.join("-")
+}
+
+/// The parts on a sheet that a variant leaves out wherever the sheet is used, by their object numbers.
+pub fn left_out(netlist: &Netlist, variant: &Variant, sheet: &Path) -> Vec<u32> {
+    let mut found: BTreeMap<u32, bool> = BTreeMap::new();
+    for part in &netlist.parts {
+        let document = netlist.sheets[part.sheet].document;
+        if netlist.documents[document].0 == sheet {
+            let is_out = variant.fitting(&part.designator, &part.id) == Fitting::NotFitted;
+            *found.entry(part.object).or_insert(true) &= is_out;
+        }
+    }
+    let left_out = found.into_iter().filter(|(_, is_out)| *is_out);
+    left_out.map(|(object, _)| object).collect()
 }

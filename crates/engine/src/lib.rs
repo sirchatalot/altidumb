@@ -56,7 +56,7 @@ pub use pcb::{
     Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair, PasteOptions,
     PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted, rule_kinds, wanted,
 };
-pub use print::{PdfColors, PdfOptions, print};
+pub use print::{PdfColors, PdfOptions, Printed, print};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use project_options::{CheckLevel, ProjectSettings};
 pub use properties::{Field, Row, Section, Value};
@@ -65,7 +65,7 @@ pub use sheet::smart::{
     Copied, Increment, PasteArray, PasteAs, PortWidth, SignalNames, SmartPaste, SortOrder,
 };
 pub use symbol::{ItemKind, Motion, NewItem};
-pub use variants::{Fitting, Variant, Variation, VariedParameter};
+pub use variants::{Fitting, Variant, Variation, VariedParameter, left_out};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

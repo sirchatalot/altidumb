@@ -147,7 +147,9 @@ export class Space {
   private lastCamera: Camera | null = null;
   /** The board in space, once it was shown. */
   private wholeMesh: Mesh | null = null;
-  private bareMesh: Mesh | null = null;
+  private shownMesh: Mesh | null = null;
+  /** Components that the current variant leaves out. */
+  private leftOut: ReadonlySet<number> = new Set();
   /** The shapes of parts, by the ids of their models, and those that were asked for. */
   private models = new Map<string, Model>();
   private wantedModels = new Set<string>();
@@ -549,16 +551,30 @@ export class Space {
 
   /** What is drawn in 3D. */
   private get mesh(): Mesh | null {
-    return this.bodiesShown ? this.wholeMesh : this.bareMesh;
+    return this.shownMesh;
   }
 
   private set mesh(mesh: Mesh | null) {
     this.wholeMesh = mesh;
-    this.bareMesh = mesh && { ...mesh, parts: [] };
+    this.chooseParts();
+  }
+
+  private chooseParts() {
+    const { wholeMesh, bodiesShown, leftOut } = this;
+    const parts = bodiesShown ? (wholeMesh?.parts ?? []) : [];
+    this.shownMesh = wholeMesh && { ...wholeMesh, parts: parts.filter((p) => !leftOut.has(p.object)) };
+  }
+
+  /** Hides components in 3D, instead of those that were hidden. */
+  leaveOut(components: number[]) {
+    this.leftOut = new Set(components);
+    this.chooseParts();
+    this.redraw();
   }
 
   toggleBodies() {
     this.bodiesShown = !this.bodiesShown;
+    this.chooseParts();
     this.redraw();
     this.bump();
   }

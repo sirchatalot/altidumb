@@ -11,7 +11,7 @@ use super::drc::Check;
 use super::gerber::{self, Form, Function, Mark};
 use super::{Board, Item};
 use crate::copper::{At, Outline};
-use crate::{Fitting, Page, Variant, layers};
+use crate::{Page, Variant, layers};
 
 /// A file to write, by the end of its name.
 #[derive(Debug, Clone, PartialEq)]
@@ -454,8 +454,7 @@ impl Plotter<'_> {
             let Item::Component(i) = *item else { continue };
             let part = &self.board.parts.components[i];
             let name = self.page.objects[number].name.clone();
-            let id = part.source_unique_id.as_deref().unwrap_or_default();
-            if variant.is_some_and(|v| v.fitting(&name, id) == Fitting::NotFitted) {
+            if variant.is_some_and(|v| v.leaves_out(&name, part)) {
                 continue;
             }
             let varied = |key: &str| variant?.parameter(&name, key).map(str::to_owned);

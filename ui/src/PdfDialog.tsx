@@ -5,6 +5,7 @@ import { api, type PdfColors, type PdfOptions } from "./api";
 import { attempt, dialog, fileName, inFolder, project, report, showPanel } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
+import { NO_VARIATIONS, variantFor } from "./variants";
 
 const COLORS: [PdfColors, string][] = [
   ["color", "Color"],
@@ -22,7 +23,7 @@ let last: PdfOptions = {
 };
 
 async function print(paths: string[], own: string | null, options: PdfOptions) {
-  const { folder, files } = await api.exportPdf(paths, own, options);
+  const { folder, files } = await api.exportPdf(paths, own, variantFor(own), options);
   const source = "Smart PDF";
   report(...files.map((name) => ({ kind: "Info" as const, text: `Generated ${inFolder(folder, name)}`, source })));
   showPanel("messages");
@@ -38,11 +39,12 @@ export function PdfDialog({ space }: { space: Space }) {
   const isPart = all.includes(path);
   const [whole, setWhole] = useState(isPart);
   const [now, setNow] = useState(last);
+  const owner = whole ? open!.path : null;
   const accept = () => {
     last = now;
     dialog.value = null;
     // Outputs of a document go to those of its project, if it has one.
-    attempt(print(whole ? all : [path], whole ? open!.path : null, now), "Smart PDF");
+    attempt(print(whole ? all : [path], owner, now), "Smart PDF");
   };
   const flag = (key: "composite" | "eachLayer" | "bookmarks", label: string) => (
     <label className="option">
@@ -82,6 +84,7 @@ export function PdfDialog({ space }: { space: Space }) {
       </label>
       <h3>Schematics</h3>
       {colors("sheetColors")}
+      {whole && <p>Variant: {variantFor(owner) ?? NO_VARIATIONS}. Parts that it leaves out get a cross.</p>}
       <h3>PCB</h3>
       {colors("boardColors")}
       {flag("composite", "A page with all layers on show")}

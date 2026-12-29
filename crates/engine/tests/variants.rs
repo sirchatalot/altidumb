@@ -78,6 +78,45 @@ fn parts_are_left_out_where_altium_left_them_out() {
     );
 }
 
+/// Sheets and the board agree about what is left out.
+#[test]
+fn sheets_and_boards_leave_out_the_same() {
+    let project = camera();
+    let netlist = compile(&project, |p| Document::open(p).ok().map(Arc::new));
+    let board = project
+        .documents
+        .iter()
+        .find(|d| d.kind == Some(engine::Kind::Board))
+        .unwrap();
+    let board = Document::open(&board.path).unwrap();
+    let page = &board.pages[0];
+    for variant in &project.variants {
+        let on_sheets: BTreeSet<_> = netlist
+            .documents
+            .iter()
+            .flat_map(|(path, document)| {
+                let left_out = engine::left_out(&netlist, variant, path);
+                let names = left_out.into_iter();
+                names
+                    .map(|o| document.pages[0].objects[o as usize].name.clone())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let on_board = page.left_out(variant).into_iter();
+        let on_board: BTreeSet<_> = on_board
+            .map(|o| page.objects[o as usize].name.clone())
+            .collect();
+        let wanted = variant
+            .variations
+            .iter()
+            .filter(|v| v.fitting == engine::Fitting::NotFitted);
+        let wanted: BTreeSet<_> = wanted.map(|v| v.designator.clone()).collect();
+        assert!(!wanted.is_empty());
+        assert_eq!(on_sheets, wanted, "{}", variant.name);
+        assert_eq!(on_board, wanted, "{}", variant.name);
+    }
+}
+
 #[test]
 fn every_part_is_listed_once() {
     let project = camera();
