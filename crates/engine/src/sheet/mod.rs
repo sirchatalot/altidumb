@@ -4,6 +4,7 @@
 //! their owner by position. Positions of everything on a sheet are absolute, so moving a part
 //! moves everything it owns.
 
+pub(crate) mod hierarchy;
 mod library;
 mod links;
 mod new;
@@ -16,6 +17,7 @@ use std::ops::Range;
 
 use altium_io::{Layout, Package, Params, Record, Records};
 
+pub use hierarchy::{SheetPort, SheetSymbol};
 pub(crate) use new::build;
 pub(crate) use new::{new_sheet, set_field, set_parameter};
 pub(crate) use part::{LibraryPart, font_in, from_library};

@@ -152,6 +152,16 @@ fn change(
             sheet.replace(how, records)?;
             Vec::new()
         }
+        Edit::PlaceSheetSymbol {
+            file,
+            name,
+            ports,
+            motions,
+        } => {
+            let group = sheet::hierarchy::symbol(file, name, ports)?;
+            place(sheet, vec![group], motions)
+        }
+        Edit::AddPorts { ports } => sheet.add(sheet::hierarchy::ports(ports)?),
         Edit::Annotate { designators } => {
             for (record, text) in designators {
                 let value = crate::Value::Text(text.clone());
@@ -270,6 +280,19 @@ impl Editable for SheetFile {
 
     fn copy_component(&self, _: &Package, _: usize) -> Outcomes<Clipboard> {
         Err(Fault::NothingCopied)
+    }
+
+    fn sheet_ports(&self, package: &Package) -> Outcomes<Vec<crate::SheetPort>> {
+        Ok(Sheet::load(package)?.ports())
+    }
+
+    fn sheet_symbol(&self, package: &Package, object: u32) -> Outcomes<crate::SheetSymbol> {
+        let sheet = Sheet::load(package)?;
+        let record = self.page.object(object).and_then(|o| o.record);
+        let record = record.ok_or(Fault::NoSymbol)?;
+        sheet
+            .sheet_symbol(sheet.place_of(record))
+            .ok_or(Fault::NoSymbol)
     }
 
     fn replaceable(

@@ -5,7 +5,9 @@ import { useState } from "react";
 import { api } from "./api";
 import { active, attempt, dialog, openPath, project, reopenProject } from "./app";
 import { Dialog } from "./dialogs";
-import { folderOf } from "./paths";
+import { fileName, folderOf } from "./paths";
+import type { Space } from "./space";
+import { placeSheetSymbol } from "./tools";
 
 const FILES = ["SchDoc", "PcbDoc", "SchLib", "PcbLib", "IntLib"];
 
@@ -50,6 +52,58 @@ export async function addExisting() {
 async function add(path: string, files: string[]) {
   await api.addToProject(path, files);
   await reopenProject();
+}
+
+/** Design, Create Sheet Symbol from Sheet: an entry for each port of a sheet that is chosen. */
+export function symbolFromSheet(space: Space) {
+  const sheets = current().documents.filter((d) => d.kind === "schematic" && d.exists);
+  const others = sheets.filter((d) => d.path !== space.place.path);
+  if (others.length === 0) throw new Error("The project has no other sheets");
+  dialog.value = <ChooseSheet space={space} sheets={others} />;
+}
+
+function ChooseSheet({ space, sheets }: { space: Space; sheets: { name: string; path: string }[] }) {
+  const [path, setPath] = useState(sheets[0].path);
+  const accept = () => {
+    dialog.value = null;
+    const file = fileName(path);
+    const place = async () => {
+      const name = file.replace(/\.[^.]*$/, "");
+      await placeSheetSymbol(space, file, name, await api.sheetPorts(path));
+    };
+    attempt(place(), "Create Sheet Symbol");
+  };
+  return (
+    <Dialog title="Create Sheet Symbol from Sheet" accept={accept} buttons={["Place"]}>
+      <label>
+        Sheet
+        <select autoFocus value={path} onChange={(event) => setPath(event.target.value)}>
+          {sheets.map((sheet) => (
+            <option key={sheet.path} value={sheet.path}>
+              {sheet.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="hint">The symbol gets an entry for each port of the sheet. Outputs go to the right.</p>
+    </Dialog>
+  );
+}
+
+/** Design, Create Sheet from Symbol: a sheet with a port for each entry, in the folder of this one. */
+export async function sheetFromSymbol(space: Space) {
+  const at = await space.choose("Choose Sheet Symbol");
+  const object = at && (await space.objectAt(at));
+  if (object === null) return;
+  const symbol = await api.sheetSymbol(space.place, object);
+  if (folderOf(space.place.path) === "") throw new Error("Save this sheet first, so that the new one can go beside it");
+  const name = fileName(symbol.file).trim();
+  if (!name || name === "File Name") throw new Error("Type the file name of the sheet into its symbol first");
+  const file = folderOf(space.place.path) + (/\.schdoc$/i.test(name) ? name : `${name}.SchDoc`);
+  await api.createSheet(file, symbol.entries);
+  const own = project.value;
+  if (own?.documents.some((d) => d.path === space.place.path)) await add(own.path, [file]);
+  await openPath(file);
 }
 
 export function removeFile() {

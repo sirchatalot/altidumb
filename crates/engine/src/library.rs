@@ -162,6 +162,13 @@ pub(crate) trait Editable: Send {
     fn replaceable(&self, _: &Package, _: &crate::Replacement) -> Outcomes<Vec<crate::Replaced>> {
         Err(Fault::ReadOnly)
     }
+    /// The ports of a sheet.
+    fn sheet_ports(&self, _: &Package) -> Outcomes<Vec<crate::SheetPort>> {
+        Err(Fault::ReadOnly)
+    }
+    fn sheet_symbol(&self, _: &Package, _: u32) -> Outcomes<crate::SheetSymbol> {
+        Err(Fault::ReadOnly)
+    }
     /// What is wrong with the components of a library, with the page of each.
     fn problems(&self, _: &Package) -> Vec<(usize, String)> {
         Vec::new()

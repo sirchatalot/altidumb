@@ -19,6 +19,7 @@ import {
   type SmartPaste,
   type TuneRequest,
   type Value,
+  type SheetPort,
   type Stance,
 } from "./api";
 import { attempt, change, reason, showPanel, step } from "./app";
@@ -434,6 +435,16 @@ export async function placeComponent(
     // What was turned over once isn't turned over again.
     turns.length = 0;
   }
+  if (going()) space.stopTool();
+}
+
+/** Places the symbol of another sheet, once. */
+export async function placeSheetSymbol(space: Space, file: string, name: string, ports: SheetPort[]) {
+  const going = space.startTool();
+  const from = (): Point => [0, 0];
+  const edit = (motions: Motion[]): Edit => ({ type: "placeSheetSymbol", file, name, ports, motions });
+  const placed = await float(space, { prompt: "Place Sheet Symbol", from, edit, solid: true });
+  if (placed) await change(space, () => placed);
   if (going()) space.stopTool();
 }
 

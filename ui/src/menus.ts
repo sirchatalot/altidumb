@@ -407,8 +407,8 @@ const designSheet = menu(
   menu("&Rename/Move Files"),
   menu("&Netlist for Project", item("&Protel")),
   "-",
-  item("Create Sheet from &Symbol"),
-  item("&Create Sheet Symbol from Sheet"),
+  item("Create Sheet from &Symbol", "design.sheetFromSymbol"),
+  item("&Create Sheet Symbol from Sheet...", "design.symbolFromSheet"),
 );
 
 const designBoard = menu(

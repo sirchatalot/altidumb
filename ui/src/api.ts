@@ -148,6 +148,13 @@ export interface Stance {
   standoff: number | null;
 }
 
+/** What connects a sheet with the one above it. */
+export interface SheetPort {
+  name: string;
+  io: number;
+  harness: string | null;
+}
+
 /** What to look for in the texts of sheets, and what to put there. */
 export interface Replacement {
   find: string;
@@ -422,6 +429,7 @@ export type Edit =
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
+  | { type: "placeSheetSymbol"; file: string; name: string; ports: SheetPort[]; motions: Motion[] }
   | { type: "replaceText"; how: Replacement; records: number[] }
   | { type: "origin"; at: Point | null }
   | { type: "placeModel"; stance: Stance; motions: Motion[] }
@@ -998,6 +1006,12 @@ export const api = {
   createProject: (path: string) => invoke<void>("create_project", { path }),
   /** Writes an empty document, unless there is a file. */
   createFile: (path: string) => invoke<void>("create_file", { path }),
+  sheetPorts: (path: string) => invoke<SheetPort[]>("sheet_ports", { path }),
+  /** The sheet symbol that an object is, or belongs to. */
+  sheetSymbol: (place: Place, object: number) =>
+    invoke<{ file: string; name: string; entries: SheetPort[] }>("sheet_symbol", { place, object }),
+  /** Writes a sheet with these ports, unless there is a file. */
+  createSheet: (path: string, ports: SheetPort[]) => invoke<void>("create_sheet", { path, ports }),
   addToProject: (project: string, files: string[]) => invoke<void>("add_to_project", { project, files }),
   removeFromProject: (project: string, file: string) => invoke<void>("remove_from_project", { project, file }),
   newDocument: (kind: Kind) => invoke<string>("new_document", { kind }),

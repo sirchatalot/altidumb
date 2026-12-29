@@ -248,6 +248,17 @@ pub enum Edit {
         how: crate::Replacement,
         records: BTreeSet<u32>,
     },
+    /// Adds the symbol of another sheet, with an entry for each of its ports.
+    PlaceSheetSymbol {
+        file: String,
+        name: String,
+        ports: Vec<crate::SheetPort>,
+        motions: Vec<Motion>,
+    },
+    /// Adds the ports that a symbol of this sheet has entries for.
+    AddPorts {
+        ports: Vec<crate::SheetPort>,
+    },
     /// Gives parts on a sheet other designators.
     Annotate {
         /// Records of designators with their new texts.
@@ -369,6 +380,8 @@ impl Edit {
             Self::AddDesigned { .. } => "Component Wizard",
             Self::Origin { .. } => "Set Origin",
             Self::ReplaceText { .. } => "Replace Text",
+            Self::PlaceSheetSymbol { .. } => "Place Sheet Symbol",
+            Self::AddPorts { .. } => "Add Ports",
             Self::PlaceModel { .. } => "Place 3D Body",
             Self::Pins { .. } => "Change Pins",
             Self::NetColors { .. } => "Change Net Color",
@@ -747,6 +760,16 @@ impl Editor {
     /// The texts of a sheet that Replace Text would change.
     pub fn replaceable(&self, how: &crate::Replacement) -> Result<Vec<crate::Replaced>> {
         Ok(self.library.replaceable(&self.package, how)?)
+    }
+
+    /// The ports of a sheet, each name once.
+    pub fn sheet_ports(&self) -> Result<Vec<crate::SheetPort>> {
+        Ok(self.library.sheet_ports(&self.package)?)
+    }
+
+    /// The sheet symbol that an object is, or belongs to.
+    pub fn sheet_symbol(&self, object: u32) -> Result<crate::SheetSymbol> {
+        Ok(self.library.sheet_symbol(&self.package, object)?)
     }
 
     /// What a Component Rule Check finds in a library, with the page of each component.

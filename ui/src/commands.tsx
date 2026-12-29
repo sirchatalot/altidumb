@@ -60,7 +60,7 @@ import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
 import { FootprintWizard } from "./FootprintWizard";
-import { addExisting, addNew, newProject, removeFile } from "./projectfiles";
+import { addExisting, addNew, newProject, removeFile, sheetFromSymbol, symbolFromSheet } from "./projectfiles";
 import { AboutDialog, BoardInformationDialog, ShortcutsDialog } from "./HelpDialogs";
 import { unrouteAll, unrouteComponent, unrouteConnection, unrouteNet } from "./unroute";
 import { BodyDialog } from "./BodyDialog";
@@ -634,6 +634,8 @@ export const commands: Record<string, Command> = {
   "route.unrouteComponent": { edits: "board", run: unrouteComponent },
   "place.note": { edits: "schematic", run: shape("note") },
   "reports.bill": { always: true, run: showBill },
+  "design.sheetFromSymbol": { edits: "schematic", run: sheetFromSymbol },
+  "design.symbolFromSheet": { edits: "schematic", run: symbolFromSheet },
   "design.makeSymbols": { edits: "schematic", run: makeSymbols },
   "design.makeFootprints": { edits: "board", run: makeFootprints },
   "design.updateBoard": { always: true, run: compareBoard },

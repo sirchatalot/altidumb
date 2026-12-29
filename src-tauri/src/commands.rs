@@ -16,9 +16,9 @@ use engine::{
     LayerInfo, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind,
     Page, Pair, PairRequest, PairRoute, PdfOptions, PinEntry, PlanePart, PolygonEntry, Preview,
     Printed, Privacy, Project, ProjectSettings, Replaced, Replacement, Request, Rgb, Route,
-    RuleKind, RuleSet, Section, Shown, Sizes, Solid, StackLayer, StepModel, TeardropOptions,
-    TuneRequest, Tuned, Variant, Violation, back_changes, check, compile, counterpart, print,
-    relative_name, rule_kinds, wanted,
+    RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown, Sizes, Solid, StackLayer, StepModel,
+    TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check, compile,
+    counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -1066,17 +1066,45 @@ pub fn create_project(path: PathBuf) -> Result<()> {
     Project::create(&path).map_err(text)
 }
 
-/// Writes an empty document. A file that is there already isn't replaced.
+/// The ports of a sheet, each name once.
 #[tauri::command(async)]
-pub fn create_file(path: PathBuf) -> Result<()> {
+pub fn sheet_ports(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<SheetPort>> {
+    let ports = workspace.ask(&path, Editor::sheet_ports).map_err(text)?;
+    ports.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// The sheet symbol that an object is, or belongs to.
+#[tauri::command(async)]
+pub fn sheet_symbol(workspace: State<Workspace>, place: Place, object: u32) -> Result<SheetSymbol> {
+    let symbol = workspace.ask(&place.path, |sheet| sheet.sheet_symbol(object));
+    symbol.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// Writes a sheet with these ports. A file that is there already isn't replaced.
+#[tauri::command(async)]
+pub fn create_sheet(path: PathBuf, ports: Vec<SheetPort>) -> Result<()> {
+    create(&path, |sheet| {
+        let edit = Edit::AddPorts { ports };
+        sheet.apply(0, &edit, &Clipboard::default()).map(drop)
+    })
+}
+
+fn create(path: &Path, work: impl FnOnce(&mut Editor) -> engine::Result<()>) -> Result<()> {
     if path.exists() {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         return Err(format!(
             "{name} is there already. Add it as an existing file instead"
         ));
     }
-    let mut editor = Editor::create(&path).map_err(text)?;
-    editor.save(Some(&path)).map_err(text)
+    let mut editor = Editor::create(path).map_err(text)?;
+    work(&mut editor).map_err(text)?;
+    editor.save(Some(path)).map_err(text)
+}
+
+/// Writes an empty document. A file that is there already isn't replaced.
+#[tauri::command(async)]
+pub fn create_file(path: PathBuf) -> Result<()> {
+    create(&path, |_| Ok(()))
 }
 
 #[tauri::command(async)]
