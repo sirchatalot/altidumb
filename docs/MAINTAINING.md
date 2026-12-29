@@ -103,8 +103,9 @@ git push origin 'vX.Y.Z^{commit}:refs/heads/mac/vX.Y.Z'
 ```
 
 Take the disk image from the artifacts of the job at https://app.circleci.com/pipelines/gh/sirchatalot/altidumb, add it
-with `scripts/publish.sh vX.Y.Z FILE`, and delete the branch. The free plan has 30,000 credits a month, and a minute takes 200, so
-use it only when GitHub has had no Mac for hours. It compiles everything from scratch. If we need it often, let it keep
+with `scripts/publish.sh vX.Y.Z FILE`, and delete the branch. The free plan has 30,000 credits a month. Version 0.4.0 took
+17 minutes and 3,440 credits, so that is eight builds a month. Use it only when GitHub has had no Mac for hours, and say in
+the release notes who built the program. It compiles everything from scratch. If we need it often, let it keep
 `~/.cargo/registry`, `corpus` and the `target` of the checks between builds (`save_cache` and `restore_cache`), but never what
 the published program is built from.
 
