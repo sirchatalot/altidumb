@@ -20,6 +20,7 @@ import {
   type Violation,
 } from "./api";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
+import { distance } from "./geometry";
 import { inOrder } from "./layerorder";
 import { areColorsShown, coloredNets } from "./netcolors";
 import { lookOf } from "./looks";
@@ -40,6 +41,8 @@ const BOTTOM_LABELS = 84;
 const CONNECTIONS = 85;
 /** Layers that single layer mode leaves alone. */
 const ALWAYS_SHOWN = new Set([KEEP_OUT_LAYER, MULTI_LAYER, 81, 82, 83]);
+/** How far pads and wires attract the pointer, in mils, as Altium's electrical grid does. */
+const ELECTRICAL_GRID = 40;
 /** Pixels (of the page, not the screen) the pointer may move during a click. */
 const CLICK_SLACK = 4;
 /** How close to an object a click has to be, in the same pixels. */
@@ -203,6 +206,8 @@ export class Space {
   private looking = false;
   /** What a wire would connect to, near the pointer. */
   private hot: Point | null = null;
+  /** Where the pointer was when that was looked for. */
+  private lookedAt: Point | null = null;
 
   /** What to do about a double click, a click with the right button, and a click on a net. */
   onOpen: () => void = () => {};
@@ -811,7 +816,9 @@ export class Space {
 
   /** Where a click at a point would go for the tool in use. */
   private aimed(at: Point): Point {
-    if (this.pick?.electrical && this.hot) return this.hot;
+    const { hot } = this;
+    // The pointer may have left it already, although nothing else was found yet.
+    if (this.pick?.electrical && hot && distance(hot, at) <= ELECTRICAL_GRID) return hot;
     const [x, y] = this.pick?.hold ?? [0, 0];
     const held: Point = [at[0] + x, at[1] + y];
     return this.pick?.snap ? this.snapped(held) : held;
@@ -822,9 +829,11 @@ export class Space {
     if (this.hovering) return;
     this.hovering = true;
     try {
-      // Altium's electrical grid reaches 40 mils.
-      const found = await api.connection(this.place, at, 40);
-      if (this.pick?.electrical) this.hot = found;
+      const found = await api.connection(this.place, at, ELECTRICAL_GRID);
+      if (this.pick?.electrical) {
+        this.hot = found;
+        this.lookedAt = at;
+      }
     } finally {
       this.hovering = false;
     }
@@ -1115,14 +1124,30 @@ export class Space {
     const { pick } = this;
     if (!pick) return;
     const aimed = at && this.aimed(at);
-    // The next distances are from here, as after any other click.
-    if (aimed) this.mark = aimed;
+    // After a quick movement nobody has looked yet for what is here.
+    const looked = this.lookedAt;
+    const isKnown = !pick.electrical || !at || (looked && distance(looked, at) * this.view.scale < 1);
     this.pick = null;
     this.hot = null;
+    this.lookedAt = null;
     this.prompt.value = null;
     if (pick.hide) this.updateStates();
-    this.redraw();
-    pick.resolve(aimed);
+    const tool = this.tool;
+    const finish = (point: Point | null) => {
+      // The next distances are from here, as after any other click.
+      if (point) this.mark = point;
+      this.redraw();
+      pick.resolve(this.tool === tool ? point : null);
+    };
+    if (isKnown || !at) finish(aimed);
+    else {
+      // Clicks that come meanwhile wait: see `early`.
+      const found = api.connection(this.place, at, ELECTRICAL_GRID);
+      const [x, y] = pick.hold ?? [0, 0];
+      const held: Point = [at[0] + x, at[1] + y];
+      const usual = pick.snap ? this.snapped(held) : held;
+      found.then((hot) => finish(hot ?? usual), () => finish(usual));
+    }
   }
 
   // The mouse: drag the right button to pan, and the middle button to zoom. What the wheel does is in

@@ -1,6 +1,7 @@
 // Design rule violations in the design space: found while the user works, and shown where they are.
 
 import { api, type Point, type Rect, type RuleSets, type Violation } from "./api";
+import { play } from "./sounds";
 import type { Item } from "./menus";
 import type { Lines } from "./renderer";
 import { settings } from "./settings";
@@ -49,6 +50,7 @@ export async function watch(space: Space) {
     const kinds = new Set((sets ?? DEFAULT).online);
     const isNew = (v: Violation) => kinds.has(v.rule) && !before.has(v.text);
     space.showViolations(found.filter((v) => v.level !== "Warning" && (shown.has(v.text) || isNew(v))));
+    if (found.some((v) => v.level !== "Warning" && isNew(v) && !shown.has(v.text))) play("alarm");
   } finally {
     busy.delete(path);
   }

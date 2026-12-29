@@ -15,6 +15,8 @@ export interface Settings {
   onlineCheck: boolean;
   /** Whether dragging to the left selects what the area touches, and not only what is inside. */
   leftRightSelection: boolean;
+  /** Whether routing makes sounds. */
+  sounds: boolean;
   /** Whether a click on nothing deselects everything. */
   clickClears: boolean;
   /** How routes get past what is in their way. Shift+R changes it, too. */
@@ -78,6 +80,7 @@ export const CURSORS: [Cursor, string][] = [
 export const DEFAULTS: Readonly<Settings> = {
   onlineCheck: true,
   leftRightSelection: true,
+  sounds: false,
   clickClears: true,
   conflicts: "walkAround",
   removeLoops: true,

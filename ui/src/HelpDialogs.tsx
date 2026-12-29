@@ -1,9 +1,11 @@
 // Help, Shortcut Keys and About, and Reports, Board Information.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { version } from "../../package.json";
 import type { Value } from "./api";
 import { Dialog } from "./dialogs";
+import { enter, UNLOCKED } from "./duel";
+import { DuelView } from "./DuelView";
 import { matching, shortcuts } from "./shortcuts";
 import { length } from "./units";
 
@@ -52,18 +54,32 @@ export function ShortcutsDialog() {
 }
 
 export function AboutDialog() {
+  const [progress, setProgress] = useState(0);
+  const isOpen = progress === UNLOCKED;
+  useEffect(() => {
+    if (isOpen) return;
+    const watch = (event: KeyboardEvent) => setProgress((before) => enter(before, event.key));
+    window.addEventListener("keydown", watch, true);
+    return () => window.removeEventListener("keydown", watch, true);
+  }, [isOpen]);
   return (
     <Dialog title="About Altidumb" buttons={["Close"]}>
       <p>
         <b>Altidumb {version}</b>
       </p>
-      <p>An open source schematic and PCB editor for Altium Designer files.</p>
-      <p className="selectable">https://github.com/sirchatalot/altidumb</p>
-      <p>Licensed under MIT or Apache 2.0, as you like.</p>
-      <p className="hint">
-        An independent project. It is not affiliated with or endorsed by Altium. Altium Designer is a trademark of its
-        owner.
-      </p>
+      {isOpen ? (
+        <DuelView />
+      ) : (
+        <>
+          <p>An open source schematic and PCB editor for Altium Designer files.</p>
+          <p className="selectable">https://github.com/sirchatalot/altidumb</p>
+          <p>Licensed under MIT or Apache 2.0, as you like.</p>
+          <p className="hint">
+            An independent project. It is not affiliated with or endorsed by Altium. Altium Designer is a trademark of
+            its owner.
+          </p>
+        </>
+      )}
     </Dialog>
   );
 }

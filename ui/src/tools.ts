@@ -25,6 +25,7 @@ import {
 import { motionsOf, type ArrayLayout } from "./arrays";
 import { attempt, change, reason, showPanel, step } from "./app";
 import { askForText, askYesNo } from "./dialogs";
+import { play } from "./sounds";
 import {
   angle,
   box,
@@ -558,6 +559,7 @@ export async function routeTracks(space: Space) {
     const begin = "Interactive Routing: choose where to start";
     const start = await space.choose(begin, { snap: true, electrical: true });
     if (!start) break;
+    play("start");
     const { net, layers, width } = await api.routeStart(space.place, start);
     if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
     // A pad on one side can only be left on that side.
@@ -670,6 +672,7 @@ async function routeFrom(
     if (back) {
       const last = earlier.pop();
       if (!last) return;
+      play("back");
       await step(true);
       from = last.from;
       space.setLayer(last.layer);
@@ -681,8 +684,13 @@ async function routeFrom(
     const target = await api.routeStart(space.place, to);
     const route = await api.route(space.place, wanted);
     const end = route.points.at(-1);
-    if (!end || route.points.length < 2) continue;
+    if (!end || route.points.length < 2) {
+      play("refused");
+      continue;
+    }
     await change(space, () => ({ type: "route", request: wanted }), false);
+    const isDone = !route.via && route.reached && net !== null && target.net === net;
+    play(route.via ? "via" : isDone ? "done" : "corner");
     await show();
     earlier.push({ from, layer, corners: route.points.slice(1) });
     from = end;
@@ -691,7 +699,7 @@ async function routeFrom(
     if (!route.via) space.setLayer(layer);
     if (route.via) continue;
     // Done where it meets something of its own net.
-    if (route.reached && net && target.net === net) return;
+    if (isDone) return;
   }
 }
 

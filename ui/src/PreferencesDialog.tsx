@@ -116,12 +116,14 @@ function LayerDrawingOrder({ now, change }: Pick<Form, "now" | "change">) {
 const PAGES: PageOf[] = [
   {
     name: "System - General",
-    keys: ["leftRightSelection", "clickClears", "units"],
+    keys: ["leftRightSelection", "clickClears", "units", "sounds"],
     show: ({ flag, choice }) => (
       <>
         {flag("leftRightSelection", "Use Left/Right Selection")}
         {flag("clickClears", "Click Clears Selection")}
         {choice("units", "Units of documents", UNITS)}
+        {/* Not in Altium. */}
+        {flag("sounds", "Sound effects while routing")}
       </>
     ),
   },

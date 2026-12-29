@@ -1334,3 +1334,11 @@ dialog .tabs button[aria-selected="true"] {
 .empty li:hover {
   text-decoration: underline;
 }
+
+.duel {
+  width: 100%;
+  background: #0e2a16;
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}

@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| *Nothing at the moment* | | | | |
+| The plan for 0.5.0, step by step | the main agent | `next` | 2026-12-29 | Take a later step if you like, and say so here |
 
 ## First: what users ask for
 
@@ -22,13 +22,30 @@ the issue in the row. If a request belongs to a task further down, move that tas
 |---|---|---|---|---|
 | **Flicker on Windows** when the window changes its size: see what the reporter says about 0.3.0 | | S | `attach` in `space.ts` | #6. The drawing is no longer empty for a frame, but nobody has looked at it on Windows |
 
+## Plan for 0.5.0: getting a design safely out of the door
+
+In this order. Reports from users still go first. A step is done when it has tests, was seen in the window, and is in
+`docs/releases/v0.5.0.md`.
+
+| # | Step | Size | Where | Done when |
+|---|---|---|---|---|
+| 2 | **Keepouts.** Choose what a keepout keeps out. The rule check finds what is in one, and polygons pour again when keepouts, cutouts or the board's shape change | S to M | `keepouts` in `board.rs`, `board/drc.rs`, `repour_near` in `board_file.rs` | Vias, tracks, copper and pads each have a box in Properties |
+| 3 | **More rules in the check:** silkscreen to the board's edge, hole to hole for pads, acute angles, height, polygons that changed since they were poured | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | Each is compared with violations that Altium stored, where samples have some |
+| 4 | **Before you order.** One command that looks for what usually goes wrong: rule violations, unrouted nets, polygons not poured, parts outside the board, missing drill or outline | M | new, next to `board/information.rs` | It runs before Gerber files are written, and can be skipped |
+| 5 | **Taking out personal information.** Remove names, paths and leftovers from files, with a list of what goes | M | `privacy.rs`, `PrivacyDialog.tsx` | A cleaned file has none of what the list showed, and is otherwise the same |
+| 6 | **Printing** sheets and boards, with page size and scale | S to M | `print.rs`, `PdfDialog.tsx` | File, Print works on all three systems |
+| 7 | **Find Component:** search all libraries of the project and a folder, and place what is found | M | `ui/src/PartDialog.tsx`, `library.rs` | It finds by name, description and parameters |
+| 8 | **Cutting tracks in footprints,** and copying rooms and dimensions | S | `pcb/slice.rs`, `pcb/copy.rs`, `footprint_library.rs` | They work as on boards |
+| 9 | **Old files:** texts in Cyrillic and Japanese | S | `encoding::decode_local` | Samples or made-up files show the right letters |
+
+**Size:** the downloads stay about as large as those of 0.4.0 (Windows 6.0 MB, Mac 16.9 MB). Avoid new libraries, and don't add sounds or
+pictures as files.
+
 ## Good first tasks
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
-| A quick click still finds the pad or wire under it. Now it is looked for while the pointer rests, so a fast click ends on the grid | S | `lookForConnection` and `finishPick` in `space.ts` | A click right after a large movement ends in the middle of a pad |
 | More preferences: Smart Component Snap, Repour All Dependent Polygons After Editing, cursor types on sheets | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
-| What a keepout keeps out can be chosen, and the rule check finds what is in one | S | `keepouts` in `board.rs`, `set_keepout` in `footprint/shape.rs`, `board/drc.rs` | Vias, tracks, copper and pads each have a box in Properties. The router tells tracks from vias |
 | Work with the Windows version, and fix what is wrong | M | [PORTING.md](PORTING.md#windows) says what to look at | It does what the macOS version does |
 
 ## Boards
