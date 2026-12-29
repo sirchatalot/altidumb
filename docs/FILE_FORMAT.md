@@ -36,7 +36,8 @@ missing field usually means that the file is older than the field.
 ## Schematics
 
 - `/FileHeader` has all records of a sheet. `/Additional` has harnesses and blankets. Harnesses refer only to each
-  other. `/Storage` has embedded pictures.
+  other. `/Storage` has embedded pictures: always bitmaps
+  (BMP) packed with zlib, by the file name in the record that places them. Altium writes the whole path there. We write only the name.
 - `RECORD` is the kind: 1 component, 2 pin, 15 sheet symbol, 16 sheet entry, 17 power port, 18 port,
   22 No ERC, 25 net label, 26 bus, 27 wire, 29 junction, 31 sheet settings, 34 designator,
   41 parameter, 43 parameter set, 225 blanket. An off-sheet connector is a power port with

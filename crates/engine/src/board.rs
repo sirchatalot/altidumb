@@ -2331,6 +2331,24 @@ impl PageContent for Board {
         self.facts(page)
     }
 
+    fn length_of(&self, object: u32) -> Option<f64> {
+        match *self.items.get(object as usize)? {
+            Item::Track(i) => {
+                let track = &self.parts.tracks[i];
+                let [dx, dy] = [track.end.x - track.start.x, track.end.y - track.start.y];
+                Some(dx.to_mils().hypot(dy.to_mils()))
+            }
+            Item::Arc(i) => {
+                let arc = &self.parts.arcs[i];
+                let sweep = (arc.end_angle - arc.start_angle).rem_euclid(360.0);
+                // A circle ends where it starts.
+                let sweep = if sweep < 1e-9 { 360.0 } else { sweep };
+                Some(arc.radius.to_mils() * sweep.to_radians())
+            }
+            _ => None,
+        }
+    }
+
     fn is_route(&self, page: &Page, object: u32) -> bool {
         // Boards inside a panel are finished, and have no records here.
         let has_net = page

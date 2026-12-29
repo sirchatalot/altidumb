@@ -185,3 +185,84 @@ fn pads_in_an_array_count_up() {
     board.undo().unwrap();
     assert_eq!(objects(&board.pages()[0], "Via").len(), 1);
 }
+
+#[test]
+fn a_broken_track_keeps_its_ends_and_its_net() {
+    let none = Clipboard::default();
+    let mut board = Editor::create(Path::new("a.PcbDoc")).unwrap();
+    let ends = vec![[1000.0, 1000.0], [2000.0, 1000.0]];
+    let track = place(&mut board, ItemKind::Track, ends, Vec::new());
+    let before = board.pages()[0].clone();
+    assert_eq!(before.length_of(&[track]), (1000.0, 1));
+    let cut = |board: &mut Editor, object: u32, to: [f64; 2]| {
+        board.apply(0, &Edit::BreakTrack { object, to }, &none)
+    };
+    let done = cut(&mut board, track, [1500.0, 1500.0]).unwrap();
+    assert_eq!(done.objects.len(), 2);
+    let after = board.pages()[0].clone();
+    assert_eq!(objects(&after, "Track").len(), 2);
+    let mut ends: Vec<[f64; 2]> = done
+        .objects
+        .iter()
+        .flat_map(|&o| board.handles(0, o))
+        .collect();
+    ends.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let [left, middle, right] = [[1000.0, 1000.0], [1500.0, 1500.0], [2000.0, 1000.0]];
+    assert_eq!(ends, [left, middle, middle, right]);
+    let (length, count) = after.length_of(&done.objects);
+    assert!((length - 1000.0 * 2f64.sqrt()).abs() < 0.001 && count == 2);
+    // At an end there is nothing to cut.
+    let same = cut(&mut board, done.objects[0], left).unwrap();
+    assert_eq!(same.objects.len(), 1);
+    assert_eq!(objects(&board.pages()[0], "Track").len(), 2);
+    // Anything else isn't a track.
+    let mut board = Editor::create(Path::new("a.PcbDoc")).unwrap();
+    let via = place(&mut board, ItemKind::Via, vec![[0.0, 0.0]], Vec::new());
+    assert!(
+        board
+            .apply(
+                0,
+                &Edit::BreakTrack {
+                    object: via,
+                    to: [5.0, 5.0]
+                },
+                &none
+            )
+            .is_err()
+    );
+    assert_eq!(board.pages()[0].length_of(&[via]), (0.0, 0));
+}
+
+/// Arcs are as long as Altium's angles say, also across zero, and circles are whole.
+#[test]
+fn arcs_are_measured_along_their_middle() {
+    let tried = AtomicUsize::new(0);
+    let small: Vec<_> = libraries("PcbLib").into_iter().collect();
+    check_all(&small, |path| {
+        let (_, board) = open(path);
+        for page in board.pages() {
+            for arc in objects(&page, "Arc") {
+                let sections = page.properties(arc);
+                let value = |name: &str| {
+                    let mut rows = sections.iter().flat_map(|s| &s.rows);
+                    match rows.find(|r| r.name == name).map(|r| &r.value) {
+                        Some(Value::Length(v) | Value::Angle(v)) => *v,
+                        other => panic!("{name}: {other:?}"),
+                    }
+                };
+                let mut sweep = value("End Angle") - value("Start Angle");
+                while sweep <= 0.0 {
+                    sweep += 360.0;
+                }
+                let wanted = value("Radius") * std::f64::consts::PI * sweep / 180.0;
+                let (length, _) = page.length_of(&[arc]);
+                if (length - wanted).abs() > 0.01 {
+                    return Err(format!("{length} instead of {wanted}"));
+                }
+                tried.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        Ok(())
+    });
+    assert!(tried.into_inner() > 100);
+}

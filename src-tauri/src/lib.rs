@@ -31,6 +31,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::pins,
             commands::component_problems,
             commands::board_information,
+            commands::length_of,
             commands::nearest,
             commands::export_step,
             commands::border,

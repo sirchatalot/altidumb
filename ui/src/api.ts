@@ -449,6 +449,7 @@ export type Edit =
   | { type: "removeRecord"; record: number }
   | { type: "pasteArray"; each: Motion[][]; how: PasteOptions; step: number }
   | { type: "breakWire"; object: number; at: Point }
+  | { type: "breakTrack"; object: number; to: Point }
   | { type: "slice"; from: Point; to: Point; layer: number | null }
   | { type: "partValues"; values: PartValue[] }
   | { type: "placeSheetSymbol"; file: string; name: string; ports: SheetPort[]; motions: Motion[] }
@@ -1069,6 +1070,8 @@ export const api = {
   /** Writes a board as a STEP file, and returns warnings. Lengths are in mils. */
   exportStep: (place: Place, to: string, how: { parts: boolean; smallestHole: number }) =>
     invoke<string[]>("export_step", { place, to, how }),
+  /** How long tracks and arcs are together, and how many of the objects are one. */
+  lengthOf: (place: Place, objects: readonly number[]) => invoke<[number, number]>("length_of", { place, objects }),
   /** The nearest points of the copper of two objects. */
   nearest: (place: Place, one: number, other: number) => invoke<[Point, Point]>("nearest", { place, one, other }),
   /** The texts of sheets that would change, with the path of each. */

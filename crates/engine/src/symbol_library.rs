@@ -321,6 +321,7 @@ impl Format for Symbols {
             | Edit::PlacePicture { .. }
             | Edit::PasteArray { .. }
             | Edit::BreakWire { .. }
+            | Edit::BreakTrack { .. }
             | Edit::Slice { .. }
             | Edit::PartValues { .. }
             | Edit::PlaceSheetSymbol { .. }

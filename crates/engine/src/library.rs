@@ -279,6 +279,7 @@ pub(crate) fn objects_of(edit: &Edit) -> &[u32] {
         | Edit::SplitSide { object, .. }
         | Edit::RemoveCorner { object, .. }
         | Edit::BreakWire { object, .. }
+        | Edit::BreakTrack { object, .. }
         | Edit::AddParameter {
             object: Some(object),
             ..

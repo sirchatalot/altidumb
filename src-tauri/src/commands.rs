@@ -540,6 +540,16 @@ pub fn export_step(
     Ok(warnings)
 }
 
+/// How long the tracks and arcs among some objects are together, in mils, and how many there are.
+#[tauri::command(async)]
+pub fn length_of(
+    workspace: State<Workspace>,
+    place: Place,
+    objects: Vec<u32>,
+) -> Result<(f64, usize)> {
+    Ok(place.open(&workspace)?.pages[place.page].length_of(&objects))
+}
+
 /// The nearest points of the copper of two objects.
 #[tauri::command(async)]
 pub fn nearest(

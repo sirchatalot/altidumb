@@ -136,6 +136,8 @@ export class Space {
   readonly pending = new Signal<Pending | null>(null);
   /** Mils between the points of the snap grid. */
   readonly snapPitch: Signal<number>;
+  /** Whether points go to the snap grid. */
+  readonly snapOn = new Signal(true);
   /** Position of the pointer relative to the scene's origin. */
   readonly pointer = new Signal<Point>([0, 0]);
   /** Where the pointer was last clicked, for the distances in the heads-up display. */
@@ -760,6 +762,7 @@ export class Space {
     if (this.editor !== "sch") return;
     const at = SNAPS.indexOf(this.snapPitch.value);
     this.snapPitch.value = SNAPS[(at + 1) % SNAPS.length];
+    this.snapOn.value = true;
     this.redraw();
   }
 
@@ -789,12 +792,21 @@ export class Space {
 
   setSnap(mils: number) {
     this.snapPitch.value = mils;
+    this.snapOn.value = true;
     this.redraw();
   }
 
-  /** The nearest point on the snap grid, which starts at the document's origin. */
+  toggleSnap() {
+    this.snapOn.value = !this.snapOn.value;
+    this.redraw();
+  }
+
+  /**
+   * The nearest point on the snap grid, which starts at the document's origin. Without the grid, it is the
+   * nearest whole mil.
+   */
   snapped(at: Point): Point {
-    const pitch = this.snapPitch.value;
+    const pitch = this.snapOn.value ? this.snapPitch.value : 1;
     const [x, y] = this.toUser(at);
     return this.fromUser([Math.round(x / pitch) * pitch, Math.round(y / pitch) * pitch]);
   }

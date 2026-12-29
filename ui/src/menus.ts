@@ -174,10 +174,10 @@ const move = (editor: "sch" | "pcb"): Entry[] =>
     : [
         item("&Move", "edit.move"),
         item("&Drag", "edit.drag"),
-        item("&Component"),
+        item("&Component", "edit.moveComponent"),
         item("&Re-Route"),
-        item("&Break Track"),
-        item("Drag Track &End"),
+        item("&Break Track", "edit.breakTrack"),
+        item("Drag Track &End", "edit.dragTrackEnd"),
         "-",
         item("Move &Selection", "edit.moveSelection"),
         item("Move Selection by &X, Y...", "edit.moveBy"),
@@ -299,7 +299,7 @@ const view = (editor: "sch" | "pcb", library = false): Item =>
     menu(
       "&Grids",
       item("Toggle &Visible Grid", "view.grid"),
-      item("Toggle Snap Grid"),
+      item("Toggle S&nap Grid", "view.snap"),
       item("&Set Snap Grid...", "grid.set"),
     ),
     ...(editor === "sch" && library ? [item("Show &Hidden Pins", "view.hiddenPins")] : []),
@@ -595,7 +595,7 @@ const reports = (editor: "sch" | "pcb"): Item =>
     ...(editor === "pcb" ? [item("Board &Information...", "reports.board")] : []),
     "-",
     item("&Measure Distance", "reports.measure"),
-    ...(editor === "pcb" ? [item("Measure &Primitives", "reports.measureObjects"), item("Measure &Selected Objects")] : []),
+    ...(editor === "pcb" ? [item("Measure &Primitives", "reports.measureObjects"), item("Measure &Selected Objects", "reports.measureSelected")] : []),
   );
 
 const windowMenu = menu(

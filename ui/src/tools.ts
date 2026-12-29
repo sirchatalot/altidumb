@@ -1522,13 +1522,40 @@ export async function reshape(space: Space, object: number, handle: number, cont
   else if (at && (at[0] !== start[0] || at[1] !== start[1])) await change(space, () => edit(at));
 }
 
-/** Edit, Move, Move: takes one object after another. */
-export async function moveOne(space: Space, keepWires = false) {
+/**
+ * Edit, Move, Break Track and Drag Track End: takes one track after another. It is broken where it is held, or
+ * the end that is nearer moves. Its other ends stay.
+ */
+export async function moveTrack(space: Space, breaks: boolean) {
+  const name = breaks ? "Break Track" : "Drag Track End";
   const going = space.startTool();
   while (going()) {
-    const at = await space.choose(`Choose Object to ${keepWires ? "Drag" : "Move"}`);
+    const at = await space.choose(`${name}: Choose a Track`);
     if (!at) break;
-    const object = await space.objectAt(at);
+    const object = (await space.hit(at)).find((o) => o.kind === "Track")?.object;
+    if (object === undefined || !going() || !(await mayChange(space, [object]))) continue;
+    await space.select([object]);
+    const ends = space.selection.value?.handles ?? [];
+    if (ends.length < 2) continue;
+    const far = ends.map(([x, y]) => Math.hypot(x - at[0], y - at[1]));
+    const handle = far[0] <= far[1] ? 0 : 1;
+    const edit = (to: Point): Edit =>
+      breaks ? { type: "breakTrack", object, to } : { type: "reshape", object, handle, to };
+    const start = breaks ? space.snapped(at) : ends[handle];
+    const to = await live(space, name, start, edit, { hide: [object], electrical: true });
+    if (to) await attempt(change(space, () => edit(to)), name);
+  }
+  if (going()) space.stopTool();
+}
+
+/** Edit, Move, Move: takes one object after another, of one kind or of any. */
+export async function moveOne(space: Space, keepWires = false, kind?: string) {
+  const going = space.startTool();
+  while (going()) {
+    const at = await space.choose(`Choose ${kind ?? "Object"} to ${keepWires ? "Drag" : "Move"}`);
+    if (!at) break;
+    const hits = await space.hit(at);
+    const object = hits.find((o) => !kind || o.kind === kind)?.object ?? null;
     if (object !== null && going()) await moveObjects(space, [object], at, keepWires);
   }
 }

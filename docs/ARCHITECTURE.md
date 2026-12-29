@@ -121,6 +121,12 @@ Each shape in a file can have units of its own, which `step/mod.rs` reads for ea
 **Between sheets.** `sheet/hierarchy.rs` makes a symbol from ports and the other way around. `sheet/values.rs` is the table of
 parts for the Parameter Manager and the Footprint Manager, and `sheet/replace.rs` Replace Text.
 
+**Pictures on sheets.** The window reads a picture and turns it into a bitmap (`bitmaps.ts`). `sheet/pictures.rs` puts that in
+`/Storage`, once for each picture, and takes it out when nothing shows it any more.
+
+**Cross Select Mode.** `selectElsewhere` in `app.ts` runs after each selection, and asks the command `counterparts` what is the same
+in the other open documents.
+
 **From a project back to libraries.** `sheet/library.rs` makes a symbol from a part, and `pcb/library.rs` a footprint
 from a component. Both give a `Clipboard` that `Editor::library_of` pastes into a new library. What a component needs from
 its file goes along in `Carried`: 3D models, and what the numbers of fonts mean.

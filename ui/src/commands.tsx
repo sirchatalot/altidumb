@@ -556,6 +556,14 @@ async function measureObjects(space: Space) {
   }
 }
 
+/** Says how long the selected tracks and arcs are together. */
+async function measureSelected(space: Space) {
+  const [mils, count] = await api.lengthOf(space.place, space.selectedObjects);
+  if (count === 0) return tell("Measure Selected Objects", "Select tracks or arcs first.");
+  const what = count === 1 ? "The selected object is" : `The ${count} selected tracks and arcs are`;
+  tell("Measure Selected Objects", `${what} ${length(mils, "mil")} (${length(mils, "mm")}) long.`);
+}
+
 async function setOrigin(space: Space) {
   const at = await space.choose("Choose Origin", { snap: true, electrical: true });
   if (at) await change(space, () => ({ type: "origin", at }));
@@ -648,6 +656,7 @@ export const commands: Record<string, Command> = {
       dialog.value = <BoardInformationDialog facts={await api.boardInformation(space.place)} />;
     },
   },
+  "reports.measureSelected": { editor: "pcb", run: measureSelected },
   "reports.measureObjects": { editor: "pcb", run: measureObjects },
   "reports.components": { edits: "library", run: checkComponents },
   "edit.setOrigin": { edits: "board", run: setOrigin },
@@ -718,6 +727,7 @@ export const commands: Record<string, Command> = {
     checked: () => shownOf()?.hiddenPins ?? false,
     run: (space) => show(space, { hiddenPins: !shownOf()?.hiddenPins }),
   },
+  "view.snap": { checked: (space) => space?.snapOn.value ?? false, run: (space) => space.toggleSnap() },
   "view.grid": { checked: (space) => space?.gridShown ?? false, run: (space) => space.toggleGrid() },
   "file.exportStep": {
     edits: "board",
@@ -821,6 +831,9 @@ export const commands: Record<string, Command> = {
   "edit.duplicate": { edits: true, run: tools.duplicate },
   "edit.stamp": { edits: true, run: tools.stamp },
   "edit.move": { edits: true, run: (space) => tools.moveOne(space) },
+  "edit.moveComponent": { edits: "board", run: (space) => tools.moveOne(space, false, "Component") },
+  "edit.breakTrack": { edits: "board", run: (space) => tools.moveTrack(space, true) },
+  "edit.dragTrackEnd": { edits: "copper", run: (space) => tools.moveTrack(space, false) },
   "edit.moveSelection": { edits: true, run: (space) => tools.moveSelection(space) },
   "edit.drag": { edits: "design", run: (space) => tools.moveOne(space, true) },
   "edit.dragSelection": { edits: "schematic", run: (space) => tools.moveSelection(space, true) },
@@ -850,7 +863,7 @@ export const commands: Record<string, Command> = {
     },
   },
   "edit.breakWire": { edits: "schematic", run: tools.breakWire },
-  "edit.sliceTracks": { edits: "copper", run: tools.sliceTracks },
+  "edit.sliceTracks": { edits: "board", run: tools.sliceTracks },
   "edit.pasteSpecial": {
     edits: "board",
     run: (space) => {

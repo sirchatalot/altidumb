@@ -325,6 +325,11 @@ pub enum Edit {
         object: u32,
         at: [f64; 2],
     },
+    /// Cuts a track in two, and moves the ends that were cut to a point.
+    BreakTrack {
+        object: u32,
+        to: [f64; 2],
+    },
     /// Cuts tracks in two where a line crosses them: on one layer, or on all.
     Slice {
         from: [f64; 2],
@@ -436,6 +441,7 @@ impl Edit {
             Self::Paste { .. } | Self::PasteSpecial { .. } => "Paste",
             Self::PasteArray { .. } => "Paste Array",
             Self::BreakWire { .. } => "Break Wire",
+            Self::BreakTrack { .. } => "Break Track",
             Self::Slice { .. } => "Slice Tracks",
             Self::PlaceComponent { .. } => "Place Component",
             Self::PlacePart { .. } => "Place Part",

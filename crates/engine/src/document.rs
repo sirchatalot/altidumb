@@ -255,6 +255,11 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    /// How long a track or an arc is along its middle, in mils.
+    fn length_of(&self, _: u32) -> Option<f64> {
+        None
+    }
+
     /// The components that belong to a room, except those that are locked.
     fn components_of_room(&self, _: &Page, _: u32) -> Vec<u32> {
         Vec::new()
@@ -750,7 +755,6 @@ impl Page {
         self.content.checks()
     }
 
-    /// The copper of a board as geometry. Empty for anything else.
     /// What there is on a board, for a report.
     pub fn facts(&self) -> Vec<crate::Fact> {
         self.content.facts(self)
@@ -761,6 +765,14 @@ impl Page {
         crate::board::nearest(&self.copper(), a, b)
     }
 
+    /// How long the tracks and arcs among some objects are together, in mils, and how many of them there are.
+    pub fn length_of(&self, objects: &[u32]) -> (f64, usize) {
+        let lengths = objects.iter().filter(|o| self.object(**o).is_some());
+        let lengths = lengths.filter_map(|o| self.content.length_of(*o));
+        lengths.fold((0.0, 0), |(sum, count), length| (sum + length, count + 1))
+    }
+
+    /// The copper of a board as geometry. Empty for anything else.
     pub fn copper(&self) -> Vec<crate::copper::Copper> {
         self.content.copper(self)
     }

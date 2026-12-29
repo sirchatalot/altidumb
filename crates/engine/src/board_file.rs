@@ -317,6 +317,7 @@ impl BoardFile {
                 }
                 added
             }
+            Edit::BreakTrack { to, .. } => board.break_track(ids[0], *to)?,
             Edit::Slice { from, to, layer } => board.slice(*from, *to, *layer)?,
             Edit::PlaceComponent {
                 designator,
