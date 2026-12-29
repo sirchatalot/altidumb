@@ -736,6 +736,9 @@ fn read_document_records(document: &mut Document, data: &[u8]) -> Result<()> {
     read_record_stream(document, data, false)
 }
 
+/// Marks the `source_index` of a blanket in the `Additional` stream.
+pub const ADDITIONAL: i32 = 1 << 30;
+
 /// Dispatch one record stream into `document`. `additional` selects the
 /// `Additional` stream, whose header block is kept separately so it can be
 /// written back with its own record count.
@@ -1060,7 +1063,13 @@ fn read_record_stream(document: &mut Document, data: &[u8], additional: bool) ->
                     .push(codec::parameter_set_from_params(&params));
             }
             Some(SchRecordType::Blanket) => {
-                document.blankets.push(codec::blanket_from_params(&params));
+                let mut blanket = codec::blanket_from_params(&params);
+                if additional {
+                    // Both streams count from 0, and blankets could be in either.
+                    let index = blanket.common.source_index;
+                    blanket.common.source_index = index.map(|i| i | ADDITIONAL);
+                }
+                document.blankets.push(blanket);
             }
             Some(SchRecordType::Implementation) => {
                 if let Some(ci) = owner_component {

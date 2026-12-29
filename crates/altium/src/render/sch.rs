@@ -2268,6 +2268,10 @@ pub fn render_document_with_style<C: RenderContext>(
         render_sheet(ctx, &s, &sheet, grid);
     }
 
+    for (i, blanket) in document.blankets.iter().enumerate() {
+        ctx.set_item(SchItem::Blanket(i));
+        render_blanket(ctx, &s, blanket);
+    }
     // Drawings and components in the order of the file, behind everything electrical. Without that:
     // filled shapes first, then components, then strokes.
     let mut order: Vec<(Option<i32>, SchItem)> = Vec::new();
@@ -2283,7 +2287,6 @@ pub fn render_document_with_style<C: RenderContext>(
         polygons => SchItem::Polygon,
         ellipses => SchItem::Ellipse,
         pies => SchItem::Pie,
-        blankets => SchItem::Blanket,
         text_frames => SchItem::TextFrame,
         images => SchItem::Image,
     );
@@ -2303,7 +2306,6 @@ pub fn render_document_with_style<C: RenderContext>(
             SchItem::Component(i) => {
                 render_component_in(ctx, &s, &document.components[i], i, false)
             }
-            SchItem::Blanket(i) => render_blanket(ctx, &s, &document.blankets[i]),
             SchItem::Rectangle(i) => render_rectangle(ctx, &s, &document.rectangles[i]),
             SchItem::RoundedRectangle(i) => render_rounded_rect(ctx, &s, &document.rounded_rectangles[i]),
             SchItem::Polygon(i) => render_polygon(ctx, &s, &document.polygons[i]),

@@ -56,8 +56,11 @@ pub(crate) mod kind {
     pub const SIGNAL_HARNESS: i32 = 218;
 }
 
+/// Whether a record goes into the second stream, which has blankets as well.
 fn is_harness(item: &Item) -> bool {
+    const BLANKET: i32 = 225;
     (kind::HARNESS_CONNECTOR..=kind::SIGNAL_HARNESS).contains(&item.kind())
+        || item.kind() == BLANKET
 }
 
 /// Records that belong together. The first owns the others, directly or not, and owners are
@@ -366,6 +369,7 @@ impl Sheet {
     /// Puts something with what it owns in front of all others or behind them, or next to one. What
     /// comes later is drawn over the rest. Returns its new position.
     pub fn restack(&mut self, record: usize, front: bool, of: Option<usize>) -> Outcomes<usize> {
+        const TEMPLATE: i32 = 39;
         let root = |record: usize| self.roots(&[record]).into_iter().next();
         let record = root(record).ok_or(Fault::Missing)?;
         let of = of.map(|o| root(o).ok_or(Fault::Missing)).transpose()?;
@@ -388,7 +392,11 @@ impl Sheet {
             (Some(of), true) => left(self.group(of).end),
             (Some(of), false) => left(of),
             (None, true) => left(self.own - dots).max(1),
-            (None, false) => 1,
+            // The template and its texts stay behind everything.
+            (None, false) => match self.items.get(1).map(Item::kind) {
+                Some(TEMPLATE) => self.group(1).end,
+                _ => 1,
+            },
         };
         let place = |old: usize| moved_place(old, group.clone(), to);
         for item in &mut self.items {

@@ -544,3 +544,160 @@ fn parts_of_integrated_libraries_can_be_placed() {
     }
     assert!(count > 10, "{count}");
 }
+
+/// What there is, with what each thing belongs to and is connected with, whatever its number.
+fn relations(page: &Page) -> Vec<String> {
+    let name = |o: u32| &page.objects[o as usize].name;
+    let mut all: Vec<_> = page
+        .objects
+        .iter()
+        .map(|o| {
+            let net = o.net.map(|n| &page.nets[n as usize].name);
+            format!(
+                "{} {} of {:?} on {net:?}",
+                o.kind,
+                o.name,
+                o.owner.map(name)
+            )
+        })
+        .collect();
+    all.sort_unstable();
+    all
+}
+
+/// Parts and drawings go in front of others and behind them with all that they own. Nothing else changes,
+/// and there is a way back to the last byte.
+#[test]
+fn things_go_in_front_and_behind() {
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    for_each(|path| {
+        let (bytes, mut editor) = open(path);
+        let original = streams(bytes);
+        let records = records(&original);
+        let none = Clipboard::default();
+        let page = editor.pages()[0].clone();
+        let before = relations(&page);
+        let is_moved = |o: &&u32| {
+            let object = &page.objects[**o as usize];
+            let kinds = [
+                "Part",
+                "Rectangle",
+                "Line",
+                "Text Frame",
+                "Text String",
+                "Polygon",
+            ];
+            // Texts of a template belong to that.
+            let main = |r: u32| r < 1 << 24 && owner(&records[r as usize + 1]).is_none();
+            object.owner.is_none()
+                && object.record.is_some_and(main)
+                && kinds.contains(&object.kind)
+        };
+        let all: Vec<u32> = (0..page.objects.len() as u32).collect();
+        let mut own: Vec<u32> = all.iter().filter(is_moved).copied().collect();
+        own.sort_by_key(|o| page.objects[*o as usize].record);
+        let restack = |objects: Vec<u32>, front: bool| Edit::Restack { objects, front };
+        for pair in own.windows(2).step_by(own.len().div_ceil(5)) {
+            let record = |page: &Page, object: u32| page.objects[object as usize].record.unwrap();
+            for front in [true, false] {
+                let edit = restack(vec![pair[0]], front);
+                let done = editor.apply(0, &edit, &none).map_err(|e| e.to_string())?;
+                check_rules(&streams(editor.to_bytes().unwrap()))?;
+                let now = editor.pages()[0].clone();
+                if relations(&now) != before {
+                    return Err(format!("{:?} changed more", page.objects[pair[0] as usize]));
+                }
+                let [moved] = done.objects[..] else {
+                    let all = done.objects.iter().map(|o| &now.objects[*o as usize]);
+                    return Err(format!("{:?} are selected", all.collect::<Vec<_>>()));
+                };
+                let same = |o: &&engine::Object| o.owner.is_none() && o.kind == "Part";
+                let parts = now.objects.iter().filter(same).filter_map(|o| o.record);
+                let at = record(&now, moved);
+                let is_there = match front {
+                    true => parts.max().is_none_or(|last| last <= at),
+                    false => parts.min().is_none_or(|first| first >= at),
+                };
+                assert!(is_there, "{}: {at}", path.display());
+                editor.undo().unwrap();
+            }
+            // Past the next one, and back. What is between them stays where it is.
+            let first = record(&page, pair[0]);
+            let done = editor
+                .apply(0, &restack(pair.to_vec(), true), &none)
+                .unwrap();
+            let now = editor.pages()[0].clone();
+            let moved = record(&now, done.objects[0]);
+            assert!(moved > first, "{}: {moved} and {first}", path.display());
+            // The thing that came right after it before.
+            let next = now.objects.iter().enumerate().filter(|(_, o)| {
+                o.owner.is_none() && o.record.is_some_and(|r| r >= first && r < moved)
+            });
+            let next = next.min_by_key(|(_, o)| o.record).unwrap().0 as u32;
+            if record(&now, next) == first {
+                let back = restack(vec![done.objects[0], next], false);
+                editor.apply(0, &back, &none).unwrap();
+                let changes = changed(&original, &streams(editor.to_bytes().unwrap()));
+                if !changes.is_empty() {
+                    return Err(format!(
+                        "{changes:?} after {:?}",
+                        page.objects[pair[0] as usize]
+                    ));
+                }
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                editor.undo().unwrap();
+            }
+            editor.undo().unwrap();
+        }
+        Ok(())
+    });
+    println!("{count:?} things there and back");
+    assert!(count.into_inner() > 80);
+}
+
+/// Blankets are in the second stream of a sheet, where other records have the same numbers as in the first.
+#[test]
+fn blankets_are_changed_and_nothing_else() {
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    for_each(|path| {
+        let (bytes, mut editor) = open(path);
+        let original = streams(bytes);
+        let none = Clipboard::default();
+        let page = editor.pages()[0].clone();
+        let main = records(&original).len();
+        for blanket in objects(&page, "Blanket") {
+            let delete = Edit::Delete {
+                objects: vec![blanket],
+            };
+            editor.apply(0, &delete, &none).unwrap();
+            let now = streams(editor.to_bytes().unwrap());
+            check_rules(&now)?;
+            assert_eq!(records(&now).len(), main);
+            assert_eq!(
+                changed(&original, &now),
+                ["/Additional"],
+                "{}",
+                path.display()
+            );
+            let left = editor.pages()[0].objects.len();
+            assert_eq!(left, page.objects.len() - 1);
+            editor.undo().unwrap();
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        // New ones go there as well.
+        let outline = [[1000.0, 1000.0], [2000.0, 1000.0], [2000.0, 3000.0]];
+        editor
+            .apply(0, &place(ItemKind::Blanket, &outline), &none)
+            .unwrap();
+        let now = streams(editor.to_bytes().unwrap());
+        check_rules(&now)?;
+        assert_eq!(
+            changed(&original, &now),
+            ["/Additional"],
+            "{}",
+            path.display()
+        );
+        Ok(())
+    });
+    assert_eq!(count.into_inner(), 9);
+}
