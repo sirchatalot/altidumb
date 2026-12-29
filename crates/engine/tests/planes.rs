@@ -627,3 +627,28 @@ fn lines_split_a_plane() {
     assert_eq!(editor.pages()[0].planes().len(), 1);
     drop(placed);
 }
+
+/// Altium also has lines around the cutouts in a plane. They stay when something else about a plane changes.
+#[test]
+fn lines_around_cutouts_stay() {
+    let path = common::libraries("PcbDoc")
+        .into_iter()
+        .find(|p| p.ends_with("1fach_Nutzen.PcbDoc"))
+        .expect("the board is in the samples");
+    let (_, mut board) = common::open(&path);
+    let tracks = |board: &engine::Editor| common::objects(&board.pages()[0], "Track").len();
+    let before = tracks(&board);
+    assert!(before > 1000);
+    let layer = board.pages()[0].planes().first().expect("a plane").layer;
+    let item = engine::NewItem {
+        kind: engine::ItemKind::Track,
+        points: vec![[0.0, 0.0], [100.0, 0.0]],
+        motions: Vec::new(),
+        fields: vec![("Layer".into(), engine::Value::Choice(layer))],
+    };
+    let none = engine::Clipboard::default();
+    board
+        .apply(0, &engine::Edit::Place { item }, &none)
+        .unwrap();
+    assert_eq!(tracks(&board), before + 1);
+}

@@ -19,6 +19,7 @@ mod polygon;
 mod room;
 mod rule;
 mod shape;
+mod slice;
 mod source;
 mod stack;
 mod stack_xml;

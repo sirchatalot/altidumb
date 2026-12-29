@@ -180,7 +180,7 @@ const edit = (editor: "sch" | "pcb", library = false): Item =>
     item("&Paste", "edit.paste"),
     ...(editor === "sch"
       ? [item("Smart Paste...", "edit.smartPaste")]
-      : [item("P&aste Special...", "edit.pasteSpecial")]),
+      : [item("P&aste Special...", "edit.pasteSpecial"), item("Paste Array...", "edit.pasteArray")]),
     item("Clear", "edit.clear"),
     "-",
     ...(editor === "sch"
@@ -194,7 +194,7 @@ const edit = (editor: "sch" | "pcb", library = false): Item =>
     menu("&Select", ...select(editor)),
     menu("D&eSelect", ...deselect(editor)),
     item("&Delete", "edit.delete"),
-    ...(editor === "sch" ? [item("Break &Wire")] : [item("Slice Tracks")]),
+    ...(editor === "sch" ? [item("Break &Wire", "edit.breakWire")] : [item("Slice Tracks", "edit.sliceTracks")]),
     item("Duplicate", "edit.duplicate"),
     item("Rubber Stamp", "edit.stamp"),
     "-",

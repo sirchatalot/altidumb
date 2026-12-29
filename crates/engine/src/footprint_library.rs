@@ -113,6 +113,15 @@ fn decode(streams: Streams) -> Result<altium::pcb::Component> {
     Ok(altium::pcb::Component::from_streams(streams)?.ok_or(Fault::Unreadable)?)
 }
 
+/// `A9` some numbers further. What has no number at its end stays as it is.
+fn counted(name: &str, by: i32) -> String {
+    let start = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    match name[start.len()..].parse::<i64>() {
+        Ok(number) => format!("{start}{}", (number + i64::from(by)).max(0)),
+        Err(_) => name.to_owned(),
+    }
+}
+
 /// Adds a 3D model to the library, unless it has it.
 fn add_model(
     transaction: &mut Transaction,
@@ -254,6 +263,25 @@ impl Format for Footprints {
                 let mut objects = clipboard.shapes.clone();
                 for object in &mut objects {
                     motions.iter().for_each(|m| object.shape.apply(*m));
+                }
+                footprint.draw(objects)?
+            }
+            Edit::PasteArray { each, step, .. } => {
+                if clipboard.shapes.is_empty() {
+                    return Err(Fault::NothingCopied);
+                }
+                let mut objects = Vec::new();
+                for (motions, copy) in each.iter().zip(1..) {
+                    for object in &clipboard.shapes {
+                        let mut object = object.clone();
+                        motions.iter().for_each(|m| object.shape.apply(*m));
+                        if object.shape.kind() == crate::footprint::kind::PAD {
+                            let number = object.shape.number();
+                            let next = counted(&number, step.saturating_mul(copy));
+                            object.set_field("Designator", &FieldValue::Text(next))?;
+                        }
+                        objects.push(object);
+                    }
                 }
                 footprint.draw(objects)?
             }

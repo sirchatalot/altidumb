@@ -43,7 +43,7 @@ import { boardOrder, sheetOrder } from "./differences";
 import { DifferencesDialog } from "./DifferencesDialog";
 import { candidates, ClassesDialog } from "./ClassesDialog";
 import { PartDialog } from "./PartDialog";
-import { PasteSpecialDialog } from "./PasteSpecialDialog";
+import { PasteArrayDialog, PasteSpecialDialog } from "./PasteSpecialDialog";
 import { PdfDialog } from "./PdfDialog";
 import { PolygonDialog } from "./PolygonDialog";
 import { VariantsDialog } from "./VariantsDialog";
@@ -823,6 +823,15 @@ export const commands: Record<string, Command> = {
     edits: "board",
     run: (space) => tools.transformSelection(space, (around) => ({ type: "flipX", around }), true),
   },
+  "edit.pasteArray": {
+    edits: "copper",
+    run: (space) => {
+      const how = { layer: null, keepNets: true, sameDesignators: false, joinClasses: false };
+      dialog.value = <PasteArrayDialog space={space} how={how} />;
+    },
+  },
+  "edit.breakWire": { edits: "schematic", run: tools.breakWire },
+  "edit.sliceTracks": { edits: "copper", run: tools.sliceTracks },
   "edit.pasteSpecial": {
     edits: "board",
     run: (space) => {

@@ -84,7 +84,7 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("sch", "XA"), "select.none");
   assert.equal(follow("sch", "PW"), "place.wire");
   assert.equal(follow("sch", "PP"), "place.part");
-  assert.equal(follow("sch", "EW"), "Break &Wire");
+  assert.equal(follow("sch", "EW"), "edit.breakWire");
   assert.equal(follow("sch", "MM"), "edit.move");
   assert.equal(follow("sch", "ED"), "edit.delete");
   assert.equal(follow("sch", "PN"), "place.netLabel");

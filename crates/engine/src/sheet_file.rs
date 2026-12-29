@@ -165,6 +165,10 @@ fn change(
             sheet.set_part_values(values)?;
             Vec::new()
         }
+        Edit::BreakWire { at, .. } => {
+            let record = *records.first().ok_or(Fault::NoWire)?;
+            sheet.break_wire(record, (raw(at[0]), raw(at[1])))?
+        }
         Edit::AddPorts { ports } => sheet.add(sheet::hierarchy::ports(ports)?),
         Edit::Annotate { designators } => {
             for (record, text) in designators {

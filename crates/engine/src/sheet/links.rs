@@ -41,7 +41,7 @@ pub(super) fn entry_point(symbol: &Params, entry: &Params) -> Option<At> {
 }
 
 /// The points of a wire or bus.
-fn path(params: &Params) -> Vec<At> {
+pub(super) fn path(params: &Params) -> Vec<At> {
     let at = |key: String| fields::length(params, &key);
     let count = fields::int(params, "LocationCount");
     (1..=count)

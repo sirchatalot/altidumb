@@ -4,6 +4,7 @@
 //! their owner by position. Positions of everything on a sheet are absolute, so moving a part
 //! moves everything it owns.
 
+mod cut;
 pub(crate) mod hierarchy;
 mod library;
 mod links;

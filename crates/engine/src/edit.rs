@@ -28,6 +28,10 @@ pub enum Fault {
     Points,
     #[error("on sheets and in symbols, things turn by quarters only")]
     Angle,
+    #[error("there is no wire here")]
+    NoWire,
+    #[error("no track is crossed")]
+    NoTrack,
     #[error("the model of this 3D body can't be read")]
     NoModel,
     #[error("no library has the footprint for {0}")]
@@ -305,6 +309,24 @@ pub enum Edit {
         motions: Vec<Motion>,
         how: crate::PasteOptions,
     },
+    /// Adds what was last copied several times, each with motions of its own.
+    PasteArray {
+        each: Vec<Vec<Motion>>,
+        how: crate::PasteOptions,
+        /// How far the numbers of pads go up from one copy to the next, in a footprint.
+        step: i32,
+    },
+    /// Takes the side of a wire, bus or harness away that is nearest to a point.
+    BreakWire {
+        object: u32,
+        at: [f64; 2],
+    },
+    /// Cuts tracks in two where a line crosses them: on one layer, or on all.
+    Slice {
+        from: [f64; 2],
+        to: [f64; 2],
+        layer: Option<i32>,
+    },
     /// Adds the footprint last chosen from a library to a board, as a component.
     PlaceComponent {
         designator: String,
@@ -407,6 +429,9 @@ impl Edit {
             Self::Delete { .. } => "Delete",
             Self::Place { .. } => "Place",
             Self::Paste { .. } | Self::PasteSpecial { .. } => "Paste",
+            Self::PasteArray { .. } => "Paste Array",
+            Self::BreakWire { .. } => "Break Wire",
+            Self::Slice { .. } => "Slice Tracks",
             Self::PlaceComponent { .. } => "Place Component",
             Self::PlacePart { .. } => "Place Part",
             Self::AddParameter { .. } => "Add Parameter",

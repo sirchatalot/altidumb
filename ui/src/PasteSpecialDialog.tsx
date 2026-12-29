@@ -5,7 +5,9 @@ import type { PasteOptions } from "./api";
 import { attempt, dialog } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
-import { paste } from "./tools";
+import type { ArrayLayout } from "./arrays";
+import { paste, pasteArray } from "./tools";
+import { parseLength } from "./units";
 
 type Flag = "onLayer" | "keepNets" | "sameDesignators" | "joinClasses";
 
@@ -17,15 +19,94 @@ let last: Record<Flag, boolean> = {
   joinClasses: false,
 };
 
+/** What was typed last for an array. */
+let lastArray = { isCircular: false, count: "8", step: "1", rotate: true, x: "100mil", y: "0mil", degrees: "45" };
+
+export function PasteArrayDialog({ space, how }: { space: Space; how: PasteOptions }) {
+  const units = space.units.use();
+  const [now, setNow] = useState(lastArray);
+  const [count, step, degrees] = [now.count, now.step, now.degrees].map((text) => Number(text.trim() || "NaN"));
+  const [x, y] = [now.x, now.y].map((text) => parseLength(text, units));
+  const problem = () => {
+    if (!Number.isInteger(count) || count < 1 || count > 1000) return "Item Count has to be from 1 to 1000";
+    if (!Number.isInteger(step)) return "Text Increment has to be a whole number";
+    if (now.isCircular) return Number.isFinite(degrees) && degrees !== 0 ? "" : "The spacing has to be an angle";
+    if (x === null || y === null) return "A spacing isn't a length";
+    return x === 0 && y === 0 && count > 1 ? "All copies would be in the same place" : "";
+  };
+  const wrong = problem();
+  const accept = () => {
+    if (wrong) return;
+    lastArray = now;
+    dialog.value = null;
+    const layout: ArrayLayout = now.isCircular
+      ? { type: "circular", count, degrees, rotate: now.rotate }
+      : { type: "linear", count, spacing: [x!, y!] };
+    attempt(pasteArray(space, layout, how, step), "Paste Array");
+  };
+  const field = (key: "count" | "step" | "x" | "y" | "degrees", label: string) => (
+    <label>
+      {label}
+      <input value={now[key]} onChange={(event) => setNow({ ...now, [key]: event.target.value })} />
+    </label>
+  );
+  const kind = (label: string, isCircular: boolean) => (
+    <label className="option">
+      <input type="radio" checked={now.isCircular === isCircular} onChange={() => setNow({ ...now, isCircular })} />
+      {label}
+    </label>
+  );
+  return (
+    <Dialog title="Setup Paste Array" accept={accept}>
+      {field("count", "Item Count")}
+      {field("step", "Text Increment")}
+      {kind("Linear", false)}
+      {kind("Circular", true)}
+      {now.isCircular ? (
+        <>
+          {field("degrees", "Spacing (degrees)")}
+          <label className="option">
+            <input
+              type="checkbox"
+              checked={now.rotate}
+              onChange={(event) => setNow({ ...now, rotate: event.target.checked })}
+            />
+            Rotate Item to Match
+          </label>
+        </>
+      ) : (
+        <>
+          {field("x", "X-Spacing")}
+          {field("y", "Y-Spacing")}
+        </>
+      )}
+      <p className={wrong ? "wrong" : "hint"}>{wrong || "The increment is for the numbers of pads in a footprint."}</p>
+    </Dialog>
+  );
+}
+
 export function PasteSpecialDialog({ space }: { space: Space }) {
   const [now, setNow] = useState(last);
-  const accept = () => {
+  const options = (): PasteOptions => {
     last = now;
-    dialog.value = null;
     const { onLayer, ...others } = now;
-    const how: PasteOptions = { ...others, layer: onLayer ? space.currentLayer : null };
-    attempt(paste(space, false, how));
+    return { ...others, layer: onLayer ? space.currentLayer : null };
   };
+  const accept = () => {
+    dialog.value = null;
+    attempt(paste(space, false, options()));
+  };
+  const array = (
+    <button
+      key="array"
+      type="button"
+      onClick={() => {
+        dialog.value = <PasteArrayDialog space={space} how={options()} />;
+      }}
+    >
+      Paste Array...
+    </button>
+  );
   const flag = (key: Flag, label: string) => (
     <label className="option">
       <input
@@ -37,7 +118,7 @@ export function PasteSpecialDialog({ space }: { space: Space }) {
     </label>
   );
   return (
-    <Dialog title="Paste Special" accept={accept}>
+    <Dialog title="Paste Special" accept={accept} buttons={["Paste", array]}>
       <h3>Paste Attributes</h3>
       {flag("onLayer", "Paste on current layer")}
       {flag("keepNets", "Keep net name")}

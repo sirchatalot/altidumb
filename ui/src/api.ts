@@ -447,6 +447,9 @@ export type Edit =
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
+  | { type: "pasteArray"; each: Motion[][]; how: PasteOptions; step: number }
+  | { type: "breakWire"; object: number; at: Point }
+  | { type: "slice"; from: Point; to: Point; layer: number | null }
   | { type: "partValues"; values: PartValue[] }
   | { type: "placeSheetSymbol"; file: string; name: string; ports: SheetPort[]; motions: Motion[] }
   | { type: "replaceText"; how: Replacement; records: number[] }

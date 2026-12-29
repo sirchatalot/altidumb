@@ -770,6 +770,16 @@ impl Shape {
         flags & UNLOCKED == 0
     }
 
+    /// Both ends of a track, in mils.
+    pub(crate) fn ends(&self) -> [[f64; 2]; 2] {
+        let point = |at: usize| [self.int(at), self.int(at + 4)].map(|v| f64::from(v) / 10_000.0);
+        [point(13), point(21)]
+    }
+
+    pub(crate) fn set_end(&mut self, end: usize, at: [f64; 2]) {
+        self.put_point(13 + 8 * end, at);
+    }
+
     /// The object as something to line up: its position, first end or first corner goes on the
     /// grid.
     pub fn unit(&self) -> Unit {

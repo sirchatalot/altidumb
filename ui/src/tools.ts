@@ -22,6 +22,7 @@ import {
   type SheetPort,
   type Stance,
 } from "./api";
+import { motionsOf, type ArrayLayout } from "./arrays";
 import { attempt, change, reason, showPanel, step } from "./app";
 import { askForText, askYesNo } from "./dialogs";
 import {
@@ -1681,6 +1682,43 @@ export async function paste(space: Space, again = false, how?: PasteOptions) {
     await change(space, () => pasted);
     if (!again) break;
   }
+}
+
+/** Edit, Paste Special, Paste Array: after the dialog, asks where. */
+export async function pasteArray(space: Space, layout: ArrayLayout, how: PasteOptions, step: number) {
+  const going = space.startTool();
+  const center = layout.type === "circular" ? await space.choose("Select Center of Circular Array", { snap: true }) : null;
+  if (going() && (center || layout.type === "linear")) {
+    const start = await space.choose("Select Starting Point for Array", { snap: true });
+    if (start) await change(space, () => ({ type: "pasteArray", each: motionsOf(layout, held, start, center), how, step }));
+  }
+  if (going()) space.stopTool();
+}
+
+/** Edit, Break Wire: takes away the side of a wire that is clicked on, one after another. */
+export async function breakWire(space: Space) {
+  const going = space.startTool();
+  while (going()) {
+    const at = await space.choose("Select Wire to Break");
+    if (!at) break;
+    const object = await space.objectAt(at);
+    if (object === null) continue;
+    await attempt(change(space, () => ({ type: "breakWire", object, at }), false), "Break Wire");
+  }
+  if (going()) space.stopTool();
+}
+
+/** Edit, Slice Tracks: along lines, one after another. */
+export async function sliceTracks(space: Space) {
+  const going = space.startTool();
+  while (going()) {
+    const from = await space.choose("Slice Tracks: Start of the Line");
+    if (!from) break;
+    const to = await space.choose("Slice Tracks: End of the Line", { preview: (at) => [[from, at]] });
+    if (!to) break;
+    await attempt(change(space, () => ({ type: "slice", from, to, layer: null }), false), "Slice Tracks");
+  }
+  if (going()) space.stopTool();
 }
 
 /** Edit, Smart Paste, after the dialog. */

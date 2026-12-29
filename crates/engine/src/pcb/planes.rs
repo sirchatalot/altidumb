@@ -148,10 +148,22 @@ impl Board<'_> {
         Ok(Some(state))
     }
 
+    /// What the lines along the edges of planes are made from: the planes with their pullback, and the
+    /// border.
+    pub fn edge_state(&mut self) -> Outcomes<String> {
+        let planes = self.planes()?;
+        let fields = self.fields(BOARD, 0)?;
+        Ok(format!("{planes:?} {:?}", Contour::read(&fields).corners))
+    }
+
     /// Makes the records about planes fit the parts that there are now. Returns the objects and
-    /// polygons that are gone.
-    pub fn sync_planes(&mut self, parts: &[PlanePart]) -> Outcomes<Vec<Id>> {
-        let mut gone = self.sync_edges()?;
+    /// polygons that are gone. The lines along the edges are only made again if `has_other_edges`, because
+    /// Altium also has some around cutouts, which we don't make.
+    pub fn sync_planes(&mut self, parts: &[PlanePart], has_other_edges: bool) -> Outcomes<Vec<Id>> {
+        let mut gone = match has_other_edges {
+            true => self.sync_edges()?,
+            false => Vec::new(),
+        };
         let mut stale: BTreeSet<usize> = BTreeSet::new();
         for (at, fields) in self.polygons()?.iter().enumerate() {
             if !Self::is_pour(fields) && !parts.iter().any(|p| p.polygon == Some(at)) {

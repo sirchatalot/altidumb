@@ -310,6 +310,14 @@ impl BoardFile {
                 self.paste(board, clipboard, motions, &PasteOptions::default())?
             }
             Edit::PasteSpecial { motions, how } => self.paste(board, clipboard, motions, how)?,
+            Edit::PasteArray { each, how, .. } => {
+                let mut added = Vec::new();
+                for motions in each {
+                    added.extend(self.paste(board, clipboard, motions, how)?);
+                }
+                added
+            }
+            Edit::Slice { from, to, layer } => board.slice(*from, *to, *layer)?,
             Edit::PlaceComponent {
                 designator,
                 comment,
@@ -844,6 +852,7 @@ impl Editable for BoardFile {
     ) -> Outcomes<(Place, Vec<usize>)> {
         let mut board = Board::new(transaction.package);
         let before = board.plane_state()?;
+        let edges = board.edge_state()?;
         let mut select = self.change(&mut board, edit, clipboard, None)?;
         let has_planes_to_change = before != board.plane_state()?;
         let had_drops = !self.page.teardrops_on(None).is_empty();
@@ -878,7 +887,8 @@ impl Editable for BoardFile {
                 drop(&stale);
             }
             if has_planes_to_change {
-                drop(&board.sync_planes(&page.planes())?);
+                let has_other_edges = edges != board.edge_state()?;
+                drop(&board.sync_planes(&page.planes(), has_other_edges)?);
             }
             now.pour(&mut board, &crowded, &BTreeSet::new())?;
         }
