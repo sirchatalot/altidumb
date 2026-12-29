@@ -86,23 +86,34 @@ impl StepModel {
     pub(crate) fn fields(&self) -> Params {
         // Nobody has found out what the checksum is made of. One sample has 0 for a model that it also has
         // with another one.
-        let text = format!(
-            "EMBED=TRUE|MODELSOURCE=Undefined|ID={}|ROTX=0.000|ROTY=0.000|ROTZ=0.000|DZ=0|CHECKSUM=0|NAME={}\0",
-            self.id, self.name
-        );
-        Params::parse(&altium::encoding::encode(&text))
+        let mut fields = Params::parse(b"EMBED=TRUE|MODELSOURCE=Undefined\0");
+        for (key, value) in [
+            ("ID", self.id.as_str()),
+            ("ROTX", "0.000"),
+            ("ROTY", "0.000"),
+            ("ROTZ", "0.000"),
+            ("DZ", "0"),
+            ("CHECKSUM", "0"),
+            // Letters that the old encoding doesn't have are written in both.
+            ("NAME", self.name.as_str()),
+        ] {
+            fields.set(key, value);
+        }
+        fields
     }
 
     /// A body with this model, whose origin is at the origin.
     pub(crate) fn body(&self, stance: &Stance) -> Outcomes<Object> {
         let [x, y, z] = stance.rotation;
         let tail = format!(
-            "MODELID={}|MODEL.CHECKSUM=0|MODEL.EMBED=TRUE|MODEL.NAME={}|MODEL.2D.X=0mil|MODEL.2D.Y=0mil\
+            "MODELID={}|MODEL.CHECKSUM=0|MODEL.EMBED=TRUE|MODEL.NAME=|MODEL.2D.X=0mil|MODEL.2D.Y=0mil\
              |MODEL.2D.ROTATION=0.000|MODEL.3D.ROTX={x:.3}|MODEL.3D.ROTY={y:.3}|MODEL.3D.ROTZ={z:.3}\
              |MODEL.3D.DZ=0mil|MODEL.MODELTYPE=1|MODEL.MODELSOURCE=Undefined",
-            self.id, self.name
+            self.id
         );
         let mut body = new::body(&[[0.0; 2]; 4], [0.0; 2], 8_421_504, &tail);
+        body.shape
+            .change_params(|p| p.set("MODEL.NAME", &self.name));
         if !body.shape.settle(&self.points, stance.standoff) {
             return Err(Fault::Unreadable);
         }

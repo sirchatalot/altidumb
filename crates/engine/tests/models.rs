@@ -9,7 +9,7 @@ use common::{objects, open, streams};
 use engine::{Clipboard, Edit, Editor, Page, Stance, StepModel, Value};
 
 fn chosen() -> Clipboard {
-    let model = StepModel::read("box.step", common::step_box().as_bytes()).expect("a box");
+    let model = StepModel::read("Würfel 方.step", common::step_box().as_bytes()).expect("a box");
     Clipboard::default().with_model(model)
 }
 
@@ -36,7 +36,7 @@ fn is_near(found: [f64; 6], wanted: [f64; 6]) {
 
 /// Goes through placing, turning, raising and saving, on a page of a library or a board. Panels need their real
 /// path, because they show the boards beside them.
-fn check(editor: &mut Editor, name: &Path) {
+fn check(editor: &mut Editor, file: &Path) {
     let clipboard = chosen();
     let count = |editor: &Editor| editor.pages()[0].solid().bodies.len();
     let before = streams(editor.to_bytes().unwrap());
@@ -104,9 +104,19 @@ fn check(editor: &mut Editor, name: &Path) {
     );
     assert_eq!(models(editor), kept);
 
+    // Its name is there as it was, with any letters.
+    let name_of = |page: &Page, object: u32| {
+        let rows = page.properties(object).into_iter().flat_map(|s| s.rows);
+        rows.filter(|r| r.name == "Model")
+            .map(|r| r.value.clone())
+            .next()
+    };
+    let name = name_of(&editor.pages()[0], done.objects[0]);
+    assert_eq!(name, Some(Value::Text("Würfel 方.step".into())));
+
     // It is all there after saving.
     let bytes = editor.to_bytes().unwrap();
-    let again = Editor::open(name, bytes);
+    let again = Editor::open(file, bytes);
     let again = again.unwrap().unwrap();
     // Objects have other numbers then.
     let page = &again.pages()[0];
