@@ -104,7 +104,9 @@ git push origin 'vX.Y.Z^{commit}:refs/heads/mac/vX.Y.Z'
 
 Take the disk image from the artifacts of the job at https://app.circleci.com/pipelines/gh/sirchatalot/altidumb, add it
 with `scripts/publish.sh vX.Y.Z FILE`, and delete the branch. The free plan has 30,000 credits a month, and a minute takes 200, so
-use it when GitHub has had no Mac for a while. Nobody has tried it yet.
+use it only when GitHub has had no Mac for hours. It compiles everything from scratch. If we need it often, let it keep
+`~/.cargo/registry`, `corpus` and the `target` of the checks between builds (`save_cache` and `restore_cache`), but never what
+the published program is built from.
 
 Never put programs there that weren't built by one of these two. If something is wrong with a version that is out, fix it and
 make the next one. A tag may only be moved as long as its release doesn't exist.
