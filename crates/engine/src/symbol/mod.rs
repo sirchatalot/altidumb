@@ -1,5 +1,6 @@
 //! A library symbol as its records, which is what editing changes.
 
+mod check;
 pub mod fields;
 mod motion;
 mod new;

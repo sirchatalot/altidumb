@@ -99,6 +99,11 @@ pub(crate) trait Format: Send + 'static {
         Ok(())
     }
 
+    /// What a Component Rule Check finds in it.
+    fn problems(_: &Self::Component) -> Vec<String> {
+        Vec::new()
+    }
+
     /// A symbol's pins.
     fn pins(_: &Self::Component) -> Outcomes<Vec<crate::PinEntry>> {
         Err(Fault::ReadOnly)
@@ -152,6 +157,10 @@ pub(crate) trait Editable: Send {
     /// The layer stack, which only boards have.
     fn stack(&self, _: &Package) -> Outcomes<Vec<crate::StackLayer>> {
         Err(Fault::ReadOnly)
+    }
+    /// What is wrong with the components of a library, with the page of each.
+    fn problems(&self, _: &Package) -> Vec<(usize, String)> {
+        Vec::new()
     }
     /// The pins of a symbol, which only symbol libraries have.
     fn pins(&self, _: &Package, _page: usize) -> Outcomes<Vec<crate::PinEntry>> {
@@ -590,6 +599,19 @@ impl<F: Format> Editable for Library<F> {
             page,
             objects: objects.unwrap_or_default(),
         }
+    }
+
+    fn problems(&self, package: &Package) -> Vec<(usize, String)> {
+        let mut page = 0;
+        let mut found = Vec::new();
+        for entry in &self.entries {
+            if let Ok(component) = F::load(&streams_of(package, &entry.storage)) {
+                let own = F::problems(&component).into_iter();
+                found.extend(own.map(|text| (page, text)));
+            }
+            page += self.built[&entry.storage].len();
+        }
+        found
     }
 
     fn pins(&self, package: &Package, page: usize) -> Outcomes<Vec<crate::PinEntry>> {

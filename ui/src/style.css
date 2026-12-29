@@ -1245,3 +1245,18 @@ dialog .tabs button[aria-selected="true"] {
 .pins tr.chosen td {
   background: var(--accent);
 }
+
+.shortcuts {
+  height: 55vh;
+}
+.shortcuts kbd {
+  margin-right: 8px;
+  padding: 1px 6px;
+  font: inherit;
+  background: var(--raised);
+  border: 1px solid #555;
+  border-radius: 3px;
+}
+.selectable {
+  user-select: text;
+}

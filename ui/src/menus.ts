@@ -202,7 +202,7 @@ const edit = (editor: "sch" | "pcb", library = false): Item =>
     menu("Ali&gn", ...align),
     ...(editor === "pcb"
       ? [
-          library ? reference : menu("&Origin", item("&Set"), item("&Reset")),
+          library ? reference : menu("&Origin", item("&Set", "edit.setOrigin"), item("&Reset", "edit.resetOrigin")),
           menu("&Jump", ...jump(editor)),
         ]
       : [menu("&Jump", ...jump(editor))]),
@@ -330,6 +330,7 @@ const placeSheet = menu(
     item("&Parameter Set", "place.parameterSet"),
     item("&Blanket", "place.blanket"),
   ),
+  menu("Not&es", item("&Note", "place.note")),
   "-",
   item("&Text String", "place.text"),
   item("Text &Frame", "place.textFrame"),
@@ -527,7 +528,7 @@ const toolsSymbol = menu(
   item("Add &Parameter...", "tools.addParameter"),
   item("Add &Footprint...", "tools.addFootprint"),
   "-",
-  item("Component Rule &Check..."),
+  item("Component Rule &Check...", "reports.components"),
   item("&Update Schematic Sheets"),
   "-",
   item("&Document Options...", "tools.documentOptions"),
@@ -551,7 +552,13 @@ const route = menu(
   item("Interactive &Length Tuning", "route.tune"),
   "-",
   item("&Fanout"),
-  menu("&Un-Route", item("&All"), item("&Net"), item("&Connection"), item("Co&mponent")),
+  menu(
+    "&Un-Route",
+    item("&All", "route.unrouteAll"),
+    item("&Net", "route.unrouteNet"),
+    item("&Connection", "route.unrouteConnection"),
+    item("Co&mponent", "route.unrouteComponent"),
+  ),
   item("Gloss Selected"),
 );
 
@@ -559,10 +566,10 @@ const reports = (editor: "sch" | "pcb"): Item =>
   menu(
     "&Reports",
     item("&Bill of Materials", "reports.bill"),
-    ...(editor === "pcb" ? [item("Board &Information")] : []),
+    ...(editor === "pcb" ? [item("Board &Information...", "reports.board")] : []),
     "-",
     item("&Measure Distance", "reports.measure"),
-    ...(editor === "pcb" ? [item("Measure &Primitives"), item("Measure &Selected Objects")] : []),
+    ...(editor === "pcb" ? [item("Measure &Primitives", "reports.measureObjects"), item("Measure &Selected Objects")] : []),
   );
 
 const windowMenu = menu(
@@ -572,7 +579,7 @@ const windowMenu = menu(
   item("&Close Document", "file.close"),
 );
 
-const help = menu("&Help", item("&Shortcut Keys"), item("&About Altidumb"));
+const help = menu("&Help", item("&Shortcut Keys...", "help.shortcuts"), item("&About Altidumb", "help.about"));
 
 /** The menu bar when no document is open. */
 const empty = [

@@ -12,12 +12,12 @@ use engine::wizard::package::Package;
 use engine::wizard::symbol::SymbolPlan;
 use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
-    Copied, DesignRule, Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo,
-    ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page,
-    Pair, PairRequest, PairRoute, PdfOptions, PinEntry, PlanePart, PolygonEntry, Preview, Printed,
-    Privacy, Project, ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section, Shown,
-    Sizes, Solid, StackLayer, StepModel, TeardropOptions, TuneRequest, Tuned, Variant, Violation,
-    back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
+    Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
+    LayerInfo, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind,
+    Page, Pair, PairRequest, PairRoute, PdfOptions, PinEntry, PlanePart, PolygonEntry, Preview,
+    Printed, Privacy, Project, ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section,
+    Shown, Sizes, Solid, StackLayer, StepModel, TeardropOptions, TuneRequest, Tuned, Variant,
+    Violation, back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -505,6 +505,35 @@ pub fn matching(workspace: State<Workspace>, place: Place, scope: String) -> Res
 pub fn stack(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<StackLayer>> {
     let stack = workspace.ask(&path, Editor::stack).map_err(text)?;
     stack.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// What a Component Rule Check finds, with the page of each component.
+#[tauri::command(async)]
+pub fn component_problems(
+    workspace: State<Workspace>,
+    path: PathBuf,
+) -> Result<Vec<(usize, String)>> {
+    let found = workspace.ask(&path, Editor::problems).map_err(text)?;
+    found.ok_or(READ_ONLY.to_owned())
+}
+
+/// What there is on a board.
+#[tauri::command(async)]
+pub fn board_information(workspace: State<Workspace>, place: Place) -> Result<Vec<Fact>> {
+    Ok(place.open(&workspace)?.pages[place.page].facts())
+}
+
+/// The nearest points of the copper of two objects.
+#[tauri::command(async)]
+pub fn nearest(
+    workspace: State<Workspace>,
+    place: Place,
+    one: u32,
+    other: u32,
+) -> Result<([f64; 2], [f64; 2])> {
+    let document = place.open(&workspace)?;
+    let found = document.pages[place.page].nearest(one, other);
+    found.ok_or_else(|| "Only distances between copper can be measured".to_owned())
 }
 
 /// The pins of a symbol in a library, and how many parts it has.

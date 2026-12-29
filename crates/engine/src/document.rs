@@ -72,6 +72,9 @@ pub enum Group {
     Locked,
     /// What is within the shape of the board.
     Board,
+    /// The tracks, arcs and vias of the nets that some objects are on, or of all nets. A component stands
+    /// for its pads.
+    Routes { objects: Option<Vec<u32>> },
     /// What is connected to some objects.
     Connected {
         objects: Vec<u32>,
@@ -234,6 +237,16 @@ pub(crate) trait PageContent: Send + Sync {
 
     /// The copper of a board, by what it is connected to.
     fn copper(&self, _: &Page) -> Vec<crate::copper::Copper> {
+        Vec::new()
+    }
+
+    /// Whether something is a track, an arc or a via of a net, that may be taken away.
+    fn is_route(&self, _: &Page, _: u32) -> bool {
+        false
+    }
+
+    /// What there is on a board, for a report.
+    fn facts(&self, _: &Page) -> Vec<crate::Fact> {
         Vec::new()
     }
 
@@ -729,6 +742,16 @@ impl Page {
     }
 
     /// The copper of a board as geometry. Empty for anything else.
+    /// What there is on a board, for a report.
+    pub fn facts(&self) -> Vec<crate::Fact> {
+        self.content.facts(self)
+    }
+
+    /// The nearest points of the copper of two objects, in mils. `None` if one of them has no copper.
+    pub fn nearest(&self, a: u32, b: u32) -> Option<([f64; 2], [f64; 2])> {
+        crate::board::nearest(&self.copper(), a, b)
+    }
+
     pub fn copper(&self) -> Vec<crate::copper::Copper> {
         self.content.copper(self)
     }
@@ -973,6 +996,19 @@ impl Page {
                         fits && crate::copper::inside(shape, [(a + c) / 2.0, (b + d) / 2.0])
                     })
                 });
+            }
+            Group::Routes { objects } => {
+                let nets = objects.as_ref().map(|objects| {
+                    let own = objects.iter().flat_map(|&o| self.members(o));
+                    let nets = own.filter_map(|o| self.object(o)?.net);
+                    nets.collect::<std::collections::BTreeSet<_>>()
+                });
+                let is_wanted = |o: &u32| {
+                    let net = self.object(*o).and_then(|o| o.net);
+                    let is_on = net.is_some_and(|n| nets.as_ref().is_none_or(|w| w.contains(&n)));
+                    is_on && self.content.is_route(self, *o)
+                };
+                return (0..self.objects.len() as u32).filter(is_wanted).collect();
             }
             // On layers that aren't on show too: a connection doesn't end there.
             Group::Connected { objects, reach } => {

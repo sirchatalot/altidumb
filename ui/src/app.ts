@@ -509,6 +509,20 @@ export async function validate() {
   if (showViolations(await api.validate(path), path, "Compiler", none)) showPanel("messages");
 }
 
+/** Reports, Component Rule Check: looks for what is missing or twice in the symbols of a library. */
+export async function checkComponents({ place: { path } }: Space) {
+  const source = "Component Rule Check";
+  const names = documents.value.find((d) => d.path === path)?.info.pages.map((p) => p.name) ?? [];
+  const found = await api.componentProblems(path);
+  const about = found.map(([page, text]): Message => {
+    const place = { path, page };
+    return { kind: "Warning", text: `${names[page]}: ${text}`, source, document: fileName(path), place };
+  });
+  const none: Message = { kind: "Info", text: "No problems were found.", source, document: fileName(path) };
+  messages.value = [...(about.length > 0 ? about : [none]), ...messages.value.filter((m) => m.source !== source)];
+  showPanel("messages");
+}
+
 /** Checks the board in front against its design rules. */
 export async function checkRules(space: Space) {
   const { path } = space.place;

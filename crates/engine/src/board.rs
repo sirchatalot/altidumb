@@ -29,6 +29,7 @@ mod attached;
 mod drc;
 mod fabrication;
 mod gerber;
+mod information;
 mod length;
 mod mask;
 mod pairs;
@@ -42,6 +43,8 @@ mod spacing;
 mod teardrops;
 
 pub use fabrication::{Output, OutputFile};
+pub use information::Fact;
+pub(crate) use information::nearest;
 pub use length::{NetLength, TuneRequest, Tuned};
 pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use planes::PlanePart;
@@ -2316,6 +2319,25 @@ impl PageContent for Board {
 
     fn edges(&self) -> &[Vec<[f64; 2]>] {
         &self.edges
+    }
+
+    fn facts(&self, page: &Page) -> Vec<Fact> {
+        self.facts(page)
+    }
+
+    fn is_route(&self, page: &Page, object: u32) -> bool {
+        // Boards inside a panel are finished, and have no records here.
+        let has_net = page
+            .object(object)
+            .is_some_and(|o| o.net.is_some() && o.record.is_some());
+        let is_arc = match self.items.get(object as usize) {
+            Some(item @ &Item::Arc(i)) => {
+                let is_alone = page.object(object).is_some_and(|o| o.owner.is_none());
+                is_alone && !self.parts.arcs[i].is_locked && self.parts.polygon_of(item).is_none()
+            }
+            _ => false,
+        };
+        has_net && (is_arc || self.part_of_route(page, object).is_some())
     }
 
     fn copper(&self, page: &Page) -> Vec<Copper> {

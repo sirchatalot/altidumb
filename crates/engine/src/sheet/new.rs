@@ -172,6 +172,18 @@ pub(crate) fn build(new: &NewItem) -> Outcomes<Group> {
             fields::set_length(&mut p, "YSize", high.1 - low.1);
             return finish(new, with_names(&p, (low.0, high.1)));
         }
+        ItemKind::Note => {
+            // As in the samples, except that they all say "Author" and nobody's name.
+            let mut p = record(
+                "|RECORD=209|IndexInSheet=1|OwnerPartId=-1|AreaColor=9895935|FontID=1|IsSolid=T\
+                 |ShowBorder=T|Alignment=1|WordWrap=T|ClipToRect=T|Text=Note|TextMargin=5|Author=Author",
+            );
+            let (a, b) = (point(0)?, point(1)?);
+            put(&mut p, (a.0.min(b.0), a.1.min(b.1)));
+            fields::set_length(&mut p, "Corner.X", a.0.max(b.0));
+            fields::set_length(&mut p, "Corner.Y", a.1.max(b.1));
+            p
+        }
         // Drawings are as in symbols, but belong to no part.
         _ => {
             let mut item = new.shape(-1)?;

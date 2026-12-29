@@ -43,6 +43,8 @@ pub enum ItemKind {
     /// A string on a board, which isn't like one on a sheet.
     PcbText,
     // On sheets, along with lines, shapes and texts.
+    /// A sheet of paper with a text, for what readers should know.
+    Note,
     Wire,
     Bus,
     BusEntry,

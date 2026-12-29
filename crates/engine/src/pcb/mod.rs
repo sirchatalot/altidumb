@@ -455,6 +455,18 @@ impl<'a> Board<'a> {
     }
 
     /// Keeps the sizes in files that have them already.
+    /// Where positions on the board are counted from.
+    pub fn set_datum(&mut self, [x, y]: [f64; 2]) -> Outcomes<()> {
+        self.change_fields("Board6", 0, |fields| {
+            for (key, value) in [("ORIGINX", x), ("ORIGINY", y)] {
+                match fields.has(key) {
+                    true => stack::put(fields, key, &mil(value)),
+                    false => fields.set(key, &mil(value)),
+                }
+            }
+        })
+    }
+
     pub fn keep_teardrop_options(&mut self, options: &crate::TeardropOptions) -> Outcomes<()> {
         let sizes = [
             ("VIAS", options.vias),

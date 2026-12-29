@@ -235,6 +235,10 @@ pub enum Edit {
     BoardCutout {
         objects: Vec<u32>,
     },
+    /// Moves the point that positions on a board are counted from, or puts it back to the corner.
+    Origin {
+        at: Option<[f64; 2]>,
+    },
     /// Changes corners and sides of the board's border. Handles are as in [`Editor::border`].
     Border {
         change: BorderChange,
@@ -358,6 +362,7 @@ impl Edit {
             Self::Polygons { .. } => "Polygon Pour Manager",
             Self::PlaneNet { .. } => "Split Plane",
             Self::AddDesigned { .. } => "Component Wizard",
+            Self::Origin { .. } => "Set Origin",
             Self::PlaceModel { .. } => "Place 3D Body",
             Self::Pins { .. } => "Change Pins",
             Self::NetColors { .. } => "Change Net Color",
@@ -731,6 +736,11 @@ impl Editor {
     /// The layer stack of a board.
     pub fn stack(&self) -> Result<Vec<crate::StackLayer>> {
         Ok(self.library.stack(&self.package)?)
+    }
+
+    /// What a Component Rule Check finds in a library, with the page of each component.
+    pub fn problems(&self) -> Vec<(usize, String)> {
+        self.library.problems(&self.package)
     }
 
     /// How many parts the component of a page in a library has.

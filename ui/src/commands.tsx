@@ -14,6 +14,7 @@ import {
   documents,
   goTo,
   makeOutput,
+  checkComponents,
   fileName,
   newDocument,
   openDocument,
@@ -60,6 +61,8 @@ import * as tools from "./tools";
 import { length, parseLength } from "./units";
 import { FootprintWizard } from "./FootprintWizard";
 import { addExisting, addNew, newProject, removeFile } from "./projectfiles";
+import { AboutDialog, BoardInformationDialog, ShortcutsDialog } from "./HelpDialogs";
+import { unrouteAll, unrouteComponent, unrouteConnection, unrouteNet } from "./unroute";
 import { BodyDialog } from "./BodyDialog";
 import { PinsDialog } from "./PinsDialog";
 import { SymbolWizard } from "./SymbolWizard";
@@ -525,6 +528,33 @@ const align = (horizontal: Along | null, vertical: Along | null): Command => ({
 /** The layer of connection lines: see crates/engine/src/layers.rs. */
 const CONNECTIONS = 85;
 
+/** Measures between the edges of objects, until the user cancels. */
+async function measureObjects(space: Space) {
+  for (;;) {
+    const ask = async (which: string) => {
+      const at = await space.choose(`Select ${which} Primitive to Measure`);
+      return at && space.objectAt(at);
+    };
+    const one = await ask("First");
+    if (one === null) return;
+    const other = await ask("Second");
+    if (other === null) return;
+    const [from, to] = await api.nearest(space.place, one, other);
+    await new Promise<void>((done) => {
+      const close = () => {
+        dialog.value = null;
+        done();
+      };
+      dialog.value = <MeasureDialog from={from} to={to} close={close} />;
+    });
+  }
+}
+
+async function setOrigin(space: Space) {
+  const at = await space.choose("Choose Origin", { snap: true, electrical: true });
+  if (at) await change(space, () => ({ type: "origin", at }));
+}
+
 const shape = (kind: ItemKind) => (space: Space) => tools.placeShape(space, kind);
 
 const panels = Object.fromEntries(
@@ -575,6 +605,33 @@ export const commands: Record<string, Command> = {
       dialog.value = <SmartPasteDialog space={space} copied={await api.copied()} />;
     },
   },
+  "help.shortcuts": {
+    always: true,
+    run: () => {
+      dialog.value = <ShortcutsDialog />;
+    },
+  },
+  "help.about": {
+    always: true,
+    run: () => {
+      dialog.value = <AboutDialog />;
+    },
+  },
+  "reports.board": {
+    editor: "pcb",
+    run: async (space) => {
+      dialog.value = <BoardInformationDialog facts={await api.boardInformation(space.place)} />;
+    },
+  },
+  "reports.measureObjects": { editor: "pcb", run: measureObjects },
+  "reports.components": { edits: "symbolLibrary", run: checkComponents },
+  "edit.setOrigin": { edits: "board", run: setOrigin },
+  "edit.resetOrigin": { edits: "board", run: (space) => change(space, () => ({ type: "origin", at: null })) },
+  "route.unrouteAll": { edits: "board", run: unrouteAll },
+  "route.unrouteNet": { edits: "board", run: unrouteNet },
+  "route.unrouteConnection": { edits: "board", run: unrouteConnection },
+  "route.unrouteComponent": { edits: "board", run: unrouteComponent },
+  "place.note": { edits: "schematic", run: shape("note") },
   "reports.bill": { always: true, run: showBill },
   "design.makeSymbols": { edits: "schematic", run: makeSymbols },
   "design.makeFootprints": { edits: "board", run: makeFootprints },

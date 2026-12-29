@@ -297,6 +297,7 @@ export type ItemKind =
   | "bezier"
   | "text"
   | "textFrame"
+  | "note"
   // In footprints, along with arcs and full circles.
   | "pad"
   | "via"
@@ -404,6 +405,7 @@ export type Edit =
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
+  | { type: "origin"; at: Point | null }
   | { type: "placeModel"; stance: Stance; motions: Motion[] }
   | { type: "pins"; pins: PinEntry[] }
   | { type: "addDesigned"; name: string; edits: Edit[] }
@@ -850,7 +852,9 @@ export type Group =
   | { type: "free" }
   | { type: "locked" }
   | { type: "board" }
-  | { type: "connected"; objects: number[]; reach: Reach };
+  | { type: "connected"; objects: number[]; reach: Reach }
+  /** The tracks, arcs and vias of the nets that some objects are on, or of all nets. */
+  | { type: "routes"; objects: number[] | null };
 
 /** How far to follow a connection: see `Reach` in crates/engine/src/copper.rs. */
 export type Reach = "copper" | "physical" | "physicalOnLayer" | "component" | "componentNets";
@@ -998,6 +1002,12 @@ export const api = {
   /** What files on the disk say about people. Null for those that can't be read. */
   personalInformation: (paths: string[]) =>
     invoke<[string, Privacy | null][]>("personal_information", { paths }),
+  /** What a Component Rule Check finds, with the page of each component. */
+  componentProblems: (path: string) => invoke<[number, string][]>("component_problems", { path }),
+  /** Sections, names and values. */
+  boardInformation: (place: Place) => invoke<[string, string, Value][]>("board_information", { place }),
+  /** The nearest points of the copper of two objects. */
+  nearest: (place: Place, one: number, other: number) => invoke<[Point, Point]>("nearest", { place, one, other }),
   pins: (place: Place) => invoke<[PinEntry[], number]>("pins", { place }),
   designFootprint: (own: Package) => invoke<Designed>("design_footprint", { package: own }),
   designSymbol: (plan: SymbolPlan) => invoke<Designed>("design_symbol", { plan }),

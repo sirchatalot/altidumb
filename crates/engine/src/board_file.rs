@@ -370,6 +370,10 @@ impl BoardFile {
                 let things = place(board, &item)?;
                 board.add(things)?
             }
+            Edit::Origin { at } => {
+                board.set_datum(at.unwrap_or_default())?;
+                Vec::new()
+            }
             Edit::Border { change } => {
                 board.change_border(|border| change_border(border, change))?;
                 Vec::new()

@@ -318,6 +318,7 @@ impl Format for Symbols {
             | Edit::PasteSpecial { .. }
             | Edit::PlaceComponent { .. }
             | Edit::PlaceModel { .. }
+            | Edit::Origin { .. }
             | Edit::Route { .. }
             | Edit::Drag { .. }
             | Edit::Checks { .. }
@@ -388,6 +389,10 @@ impl Format for Symbols {
             };
         }
         Ok(streams)
+    }
+
+    fn problems(symbol: &Symbol) -> Vec<String> {
+        symbol.problems()
     }
 
     fn pins(symbol: &Symbol) -> Outcomes<Vec<PinEntry>> {

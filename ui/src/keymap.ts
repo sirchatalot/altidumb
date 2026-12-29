@@ -4,7 +4,7 @@
 type Editor = "sch" | "pcb";
 
 /** Keys, command, and the only editor it works in, if it doesn't work in both. */
-const SHORTCUTS: [string, string, Editor?][] = [
+export const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+O", "file.open"],
   ["Ctrl+F4", "file.close"],
   ["Ctrl+Tab", "window.next"],

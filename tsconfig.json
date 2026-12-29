@@ -15,6 +15,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "noEmit": true,
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true
