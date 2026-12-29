@@ -1,12 +1,18 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { Kind, ProjectFile } from "../api";
-import { active, attempt, documents, fileName, hierarchy, openPath, project } from "../app";
+import { active, attempt, close, documents, fileName, hierarchy, openPath, project, save } from "../app";
+import { openAt } from "../menu";
+import { projectMenu, type Entry } from "../menus";
+import { addTo, removeFrom } from "../projectfiles";
+import { recent, recentDocuments, recentProjects } from "../recent";
 import { run } from "../commands";
 import { chooseVariant, NO_VARIATIONS, variant, variants } from "../variants";
 
 export function ProjectsPanel() {
   const open = project.use();
   const inside = hierarchy.use();
+  recent.use();
+  const lately = [...recentProjects(), ...recentDocuments()];
   const loose = documents.use().filter((d) => !open?.documents.some((p) => p.path === d.path));
   if (!open && loose.length === 0) {
     return (
@@ -14,13 +20,26 @@ export function ProjectsPanel() {
         <p>No project is open.</p>
         <button onClick={() => run("file.openProject")}>Open Project</button>
         <button onClick={() => run("file.open")}>Open File</button>
+        <button onClick={() => run("file.newProject")}>New Project</button>
+        {lately.length > 0 && <h3>Recent</h3>}
+        <ul>
+          {lately.map((path) => (
+            <li key={path} title={path} onClick={() => attempt(openPath(path), fileName(path))}>
+              {fileName(path)}
+            </li>
+          ))}
+        </ul>
       </div>
     );
   }
   return (
     <div className="panel tree" role="tree">
       {open && (
-        <Branch label={fileName(open.path)} strong>
+        <Branch
+          label={fileName(open.path)}
+          strong
+          onContextMenu={(event) => openAt(projectMenu, { x: event.clientX, y: event.clientY })}
+        >
           <ProjectFiles files={open.documents} inside={inside} />
           <Variants />
         </Branch>
@@ -120,14 +139,15 @@ interface BranchProps {
   label: string;
   strong?: boolean;
   closed?: boolean;
+  onContextMenu?: (event: MouseEvent) => void;
   children: ReactNode;
 }
 
-function Branch({ label, strong, closed, children }: BranchProps) {
+function Branch({ label, strong, closed, onContextMenu, children }: BranchProps) {
   const [open, setOpen] = useState(!closed);
   return (
     <div role="treeitem" aria-expanded={open}>
-      <div className={`row${strong ? " strong" : ""}`} onClick={() => setOpen(!open)}>
+      <div className={`row${strong ? " strong" : ""}`} onClick={() => setOpen(!open)} onContextMenu={onContextMenu}>
         <span className="fold">{open ? "\u25be" : "\u25b8"}</span>
         {label}
       </div>
@@ -143,6 +163,23 @@ const ICONS: Record<Kind, string> = {
   footprintLibrary: "pcb",
   integratedLibrary: "lib",
 };
+
+/** What can be done with a file, depending on whether it is open and in the project. */
+function menuFor(path: string, usable: boolean): Entry[] {
+  const document = documents.value.find((d) => d.path === path);
+  const own = project.value;
+  const isInProject = own?.documents.some((d) => d.path === path) ?? false;
+  const entry = (label: string, act: () => Promise<unknown>): Entry => ({ label, act: () => attempt(act()) });
+  const entries: Entry[] = [];
+  if (!document && usable) entries.push(entry("&Open", () => openPath(path)));
+  if (document?.info.state) entries.push(entry("&Save", () => save(path)));
+  if (document) entries.push(entry("&Close", () => close(path)));
+  if (own && isInProject) entries.push("-", entry("&Remove from Project", () => removeFrom(own.path, path)));
+  // One that was never saved has no place that a project could name.
+  const isSaved = /[\\/]/.test(path);
+  if (own && !isInProject && isSaved) entries.push("-", entry("&Add to Project", () => addTo(own.path, [path])));
+  return entries[0] === "-" ? entries.slice(1) : entries;
+}
 
 interface LeafProps {
   path: string;
@@ -163,6 +200,7 @@ function Leaf({ path, name, kind, exists, children }: LeafProps) {
         className={`row leaf${state}`}
         title={exists ? path : `${path} is missing`}
         onClick={() => usable && attempt(openPath(path), name)}
+        onContextMenu={(event) => openAt(menuFor(path, usable), { x: event.clientX, y: event.clientY })}
       >
         <i className={`file ${kind ? ICONS[kind] : ""}`} />
         {name}

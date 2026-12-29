@@ -3,6 +3,8 @@
 import type { DockviewApi } from "dockview-react";
 import { save as askWhere } from "@tauri-apps/plugin-dialog";
 import type { ReactNode } from "react";
+import { forget as forgetRecent, remember } from "./recent";
+import { settings } from "./settings";
 import {
   api,
   type BackChange,
@@ -154,7 +156,8 @@ export const reopenProject = async () => {
 };
 
 async function openProject(path: string) {
-  const opened = await api.openProject(path);
+  const opened = await openOrForget(path, api.openProject);
+  remember(path);
   project.value = opened;
   setColorProject(path);
   void active.value?.readColors();
@@ -188,8 +191,17 @@ export async function openDocument(path: string): Promise<OpenDocument> {
 
 const opening = new Map<string, Promise<OpenDocument>>();
 
+/** A file that can't be opened any more leaves the list of recent ones. */
+async function openOrForget<T>(path: string, open: (path: string) => Promise<T>): Promise<T> {
+  return open(path).catch((error) => {
+    forgetRecent(path);
+    throw error;
+  });
+}
+
 async function showDocument(path: string): Promise<OpenDocument> {
-  const info = await api.openDocument(path);
+  const info = await openOrForget(path, api.openDocument);
+  remember(path);
   const document = { path, name: fileName(path), info, page: new Signal(0) };
   documents.value = [...documents.value, document];
   report(
@@ -537,6 +549,26 @@ export async function checkRules(space: Space) {
   showFound(space, found);
   showPanel("messages");
 }
+
+/** More objects than this are an area, and not something to look for elsewhere. */
+const MOST_TO_FIND = 500;
+
+/** Cross Select Mode: what is selected in front is selected in the other open documents of the design, too. */
+async function selectElsewhere(space: Space) {
+  if (!settings.value.crossSelect || space !== active.value) return;
+  const other = space.kind === "schematic" ? "board" : space.kind === "board" ? "schematic" : null;
+  const objects = [...space.selectedObjects];
+  if (!other || objects.length > MOST_TO_FIND) return;
+  const inProject = new Set(searchablePaths());
+  for (const there of await openSpaces()) {
+    if (there.kind !== other || !inProject.has(there.place.path)) continue;
+    const found = objects.length > 0 ? await api.counterparts(space.place, objects, there.place) : [];
+    // Something else may have been selected meanwhile.
+    if (space !== active.value || String(objects) !== String(space.selectedObjects)) return;
+    if (found.length > 0 || there.selectedObjects.length > 0) await there.select(found);
+  }
+}
+Space.selected = (space) => void attempt(selectElsewhere(space), "Cross Select");
 
 /** Shows what a selected object is on the other side of the design. */
 export async function crossProbe(space: Space, object: number) {

@@ -1311,3 +1311,20 @@ dialog .tabs button[aria-selected="true"] {
   width: 100%;
   box-sizing: border-box;
 }
+
+.empty h3 {
+  margin: 18px 0 6px;
+}
+.empty ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.empty li {
+  padding: 4px 0;
+  color: var(--text);
+  cursor: pointer;
+}
+.empty li:hover {
+  text-decoration: underline;
+}

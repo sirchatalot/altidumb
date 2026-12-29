@@ -63,6 +63,7 @@ import { FootprintWizard } from "./FootprintWizard";
 import { addExisting, addNew, newProject, removeFile, sheetFromSymbol, symbolFromSheet } from "./projectfiles";
 import { AboutDialog, BoardInformationDialog, ShortcutsDialog } from "./HelpDialogs";
 import { unrouteAll, unrouteComponent, unrouteConnection, unrouteNet } from "./unroute";
+import { forgetAll, recentDocuments, recentProjects } from "./recent";
 import { StepDialog } from "./StepDialog";
 import { set as setPreferences, settings } from "./settings";
 import { BodyDialog } from "./BodyDialog";
@@ -1189,6 +1190,20 @@ export const commands: Record<string, Command> = {
     },
   },
   "tools.crossProbe": { run: probe },
+  "tools.crossSelect": {
+    checked: () => settings.value.crossSelect,
+    run: (space) => {
+      setPreferences({ crossSelect: !settings.value.crossSelect });
+      void space.select(space.selectedObjects);
+    },
+  },
+  "recent.clear": { always: true, run: forgetAll },
+  ...Object.fromEntries(
+    Array.from({ length: 9 }, (_, i): [string, Command][] => [
+      [`recent.document.${i}`, { always: true, run: () => openPath(recentDocuments()[i]) }],
+      [`recent.project.${i}`, { always: true, run: () => openPath(recentProjects()[i]) }],
+    ]).flat(),
+  ),
   "reports.measure": { run: measure },
 };
 

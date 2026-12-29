@@ -2,6 +2,7 @@
 // command aren't built yet and show grayed out, so that everything is where Altium has it.
 
 import { NET_COLORS } from "./colors.ts";
+import { recent, recentDocuments, recentProjects } from "./recent.ts";
 
 export interface Item {
   label: string;
@@ -16,6 +17,24 @@ export type Entry = Item | "-";
 
 const item = (label: string, command?: string): Item => ({ label, command });
 const menu = (label: string, ...items: Entry[]): Item => ({ label, items });
+
+/** A menu of files that were open lately. It stays the same list until that changes. */
+function recentMenu(label: string, command: string, list: () => string[]): Item {
+  let from: string[] | null = null;
+  let items: Entry[] = [];
+  return {
+    label,
+    get items() {
+      if (from !== recent.value) {
+        from = recent.value;
+        // An "and" in a name isn't a mark for a letter.
+        const names = list().map((path, i) => item(`&${i + 1} ${path.replaceAll("&", "\uFF06")}`, `${command}.${i}`));
+        items = names.length > 0 ? [...names, "-", item("&Clear Recent", "recent.clear")] : [];
+      }
+      return items;
+    },
+  };
+}
 
 const file = menu(
   "&File",
@@ -48,6 +67,9 @@ const file = menu(
   item("Smart P&DF...", "file.smartPdf"),
   // Not in Altium.
   item("Personal &Information...", "file.privacy"),
+  "-",
+  recentMenu("&Recent Documents", "recent.document", recentDocuments),
+  recentMenu("Recent Projects", "recent.project", recentProjects),
   "-",
   item("&Print..."),
 );
@@ -452,7 +474,7 @@ const toolsSheet = menu(
   "&Tools",
   item("&Find Component..."),
   item("&Cross Probe", "tools.crossProbe"),
-  item("Cross Select &Mode"),
+  item("Cross Select &Mode", "tools.crossSelect"),
   "-",
   menu(
     "&Annotation",
@@ -499,7 +521,7 @@ const toolsBoard = menu(
   item("Un-&Route"),
   item("T&eardrops...", "tools.teardrops"),
   item("&Cross Probe", "tools.crossProbe"),
-  item("Cross Select Mode"),
+  item("Cross Select Mode", "tools.crossSelect"),
   "-",
   item("&Preferences...", "tools.preferences"),
 );
@@ -694,6 +716,26 @@ export const contextMenu = (editor: "sch" | "pcb"): Entry[] => [
 ];
 
 /** Splits a label into the parts around its letter. */
+/** For a project in the Projects panel. */
+export const projectMenu: Entry[] = [
+  item("Valida&te PCB Project", "project.validate"),
+  "-",
+  menu(
+    "&Add New to Project",
+    item("&Schematic", "project.addSheet"),
+    item("&PCB", "project.addBoard"),
+    item("Schematic &Library", "project.addSymbols"),
+    item("PCB Librar&y", "project.addFootprints"),
+  ),
+  item("Add E&xisting to Project...", "project.addExisting"),
+  item("&Remove from Project...", "project.remove"),
+  "-",
+  item("Show &Differences...", "project.differences"),
+  item("&Variants...", "project.variants"),
+  item("&Bill of Materials", "reports.bill"),
+  item("Project &Options...", "project.options"),
+];
+
 export function splitLabel(label: string): [before: string, letter: string, after: string] {
   const at = label.indexOf("&");
   return at < 0 ? [label, "", ""] : [label.slice(0, at), label[at + 1], label.slice(at + 2)];

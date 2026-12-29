@@ -1716,6 +1716,21 @@ pub fn cross_probe(
     Ok(None)
 }
 
+/// What stands for some objects on another page.
+#[tauri::command(async)]
+pub fn counterparts(
+    workspace: State<Workspace>,
+    place: Place,
+    objects: Vec<u32>,
+    to: Place,
+) -> Result<Vec<u32>> {
+    let (from, other) = (place.open(&workspace)?, to.open(&workspace)?);
+    let (from, other) = (&*from.pages[place.page], &*other.pages[to.page]);
+    let found = objects.iter().flat_map(|o| counterpart(from, *o, other));
+    let found: std::collections::BTreeSet<u32> = found.collect();
+    Ok(found.into_iter().collect())
+}
+
 #[derive(Serialize)]
 pub struct Startup {
     /// Files given on the command line.

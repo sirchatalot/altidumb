@@ -35,7 +35,7 @@ export async function addNew(name: string, extension: string) {
   });
   if (!file) return;
   await api.createFile(file);
-  await add(path, [file]);
+  await addTo(path, [file]);
   await openPath(file);
 }
 
@@ -46,10 +46,10 @@ export async function addExisting() {
     defaultPath: folderOf(path),
     filters: [{ name: "Altium designs", extensions: FILES }],
   });
-  if (files?.length) await add(path, files);
+  if (files?.length) await addTo(path, files);
 }
 
-async function add(path: string, files: string[]) {
+export async function addTo(path: string, files: string[]) {
   await api.addToProject(path, files);
   await reopenProject();
 }
@@ -102,8 +102,13 @@ export async function sheetFromSymbol(space: Space) {
   const file = folderOf(space.place.path) + (/\.schdoc$/i.test(name) ? name : `${name}.SchDoc`);
   await api.createSheet(file, symbol.entries);
   const own = project.value;
-  if (own?.documents.some((d) => d.path === space.place.path)) await add(own.path, [file]);
+  if (own?.documents.some((d) => d.path === space.place.path)) await addTo(own.path, [file]);
   await openPath(file);
+}
+
+export async function removeFrom(path: string, file: string) {
+  await api.removeFromProject(path, file);
+  await reopenProject();
 }
 
 export function removeFile() {
@@ -117,7 +122,7 @@ function RemoveDialog({ project, files }: { project: string; files: { name: stri
   const [file, setFile] = useState(files.find((f) => f.path === own)?.path ?? files[0].path);
   const accept = () => {
     dialog.value = null;
-    attempt(api.removeFromProject(project, file).then(reopenProject), "Remove from Project");
+    attempt(removeFrom(project, file), "Remove from Project");
   };
   return (
     <Dialog title="Remove from Project" accept={accept} buttons={["Remove"]}>

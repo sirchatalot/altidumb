@@ -204,6 +204,9 @@ export class Space {
   /** Done when what the last click selects is known. */
   settled: Promise<unknown> = Promise.resolve();
 
+  /** Called after something else was selected. */
+  static selected: ((space: Space) => void) | null = null;
+
   static async open(place: Place, kind: Kind, editable: boolean): Promise<Space> {
     const [info, scene] = await Promise.all([api.pageInfo(place), api.pageScene(place)]);
     return new Space(place, kind, info, scene, editable);
@@ -863,6 +866,7 @@ export class Space {
     this.selection.value = description;
     this.updateStates();
     this.redraw();
+    Space.selected?.(this);
     return description;
   }
 

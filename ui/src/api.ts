@@ -1110,6 +1110,9 @@ classes: (path: string) => invoke<ObjectClass[]>("classes", { path }),
     invoke<Description>("describe", { place, objects }),
   netObjects: (place: Place, net: string) => invoke<number[]>("net_objects", { place, net }),
   findText: (text: string, paths: string[]) => invoke<Found[]>("find_text", { text, paths }),
+  /** What stands for some objects on another page. */
+  counterparts: (place: Place, objects: number[], to: Place) =>
+    invoke<number[]>("counterparts", { place, objects, to }),
   crossProbe: (place: Place, object: number, paths: string[]) =>
     invoke<{ place: Place; objects: number[] } | null>("cross_probe", { place, object, paths }),
   startup: () => invoke<{ paths: string[]; benchmark: boolean }>("startup"),

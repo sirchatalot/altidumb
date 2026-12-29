@@ -1,4 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
@@ -9,6 +10,8 @@ import { MainWindow } from "./MainWindow";
 import { handleKey, isTyping } from "./menu";
 import "dockview-react/dist/styles/dockview.css";
 import "./style.css";
+
+const DESIGN = /\.(prjpcb|schdoc|pcbdoc|schlib|pcblib|intlib)$/i;
 
 window.addEventListener("keydown", handleKey);
 // A box that was ticked or a list that was used with the mouse gives the keys back, so that Space
@@ -46,6 +49,15 @@ if (isTauri()) {
     await attempt(closeAll().then((all) => (mayClose = all)));
     asking = false;
     if (!mayClose) event.preventDefault();
+  });
+}
+
+// Files that are dropped on the window are opened.
+if (isTauri()) {
+  void getCurrentWebview().onDragDropEvent(({ payload }) => {
+    if (payload.type !== "drop") return;
+    const designs = payload.paths.filter((path) => DESIGN.test(path));
+    void attempt(designs.reduce((before, path) => before.then(() => openPath(path)), Promise.resolve()));
   });
 }
 
