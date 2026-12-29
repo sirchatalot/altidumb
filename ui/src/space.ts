@@ -419,10 +419,16 @@ export class Space {
     }
     if (this.pick) {
       for (const [a, b] of this.pick.preview?.(at) ?? []) lines.line(a, b, 1.5 * pixel, color);
-      const far = 1e6;
-      const cross = this.editor === "sch" ? [90, 90, 90, 255] : WHITE;
-      lines.line([at[0] - far, at[1]], [at[0] + far, at[1]], pixel, cross);
-      lines.line([at[0], at[1] - far], [at[0], at[1] + far], pixel, cross);
+      const isSheet = this.editor === "sch";
+      const cross = isSheet ? [90, 90, 90, 255] : WHITE;
+      const cursor = isSheet ? "large90" : settings.value.cursor;
+      const far = cursor === "large90" ? 1e6 : 12 * pixel;
+      const [x, y] = at;
+      const ends: [Point, Point][] =
+        cursor === "small45"
+          ? [[[x - far, y - far], [x + far, y + far]], [[x - far, y + far], [x + far, y - far]]]
+          : [[[x - far, y], [x + far, y]], [[x, y - far], [x, y + far]]];
+      for (const [from, to] of ends) lines.line(from, to, pixel, cross);
       if (this.hot) {
         const size = 6 * pixel;
         lines.line([at[0] - size, at[1] - size], [at[0] + size, at[1] + size], 2 * pixel, RED);

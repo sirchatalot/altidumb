@@ -13,4 +13,6 @@ test("what makes no sense is left out", () => {
   assert.deepEqual(read("not JSON"), DEFAULTS);
   assert.deepEqual(read("null"), DEFAULTS);
   assert.deepEqual(read('{"boardSnap":0,"sheetSnap":"x","clickClears":1,"other":true}'), DEFAULTS);
+  assert.deepEqual(read('{"cursor":"huge"}'), DEFAULTS);
+  assert.equal(read('{"cursor":"large90"}').cursor, "large90");
 });

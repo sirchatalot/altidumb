@@ -4,6 +4,9 @@ import type { Conflicts } from "./api";
 import { Signal } from "./signal.ts";
 import type { Units } from "./units";
 
+/** The cross at the pointer while a tool is in use: small, across the window, or small and slanted. */
+export type Cursor = "small90" | "large90" | "small45";
+
 export interface Settings {
   /** Whether boards are checked after each change. */
   onlineCheck: boolean;
@@ -19,6 +22,10 @@ export interface Settings {
   pickUpWidth: boolean;
   /** Whether what is moved is held where it is known to be, so that it lands on the grid. */
   snapToCenter: boolean;
+  /** Whether what is locked stays where it is when it is moved with others, instead of asking. */
+  protectLocked: boolean;
+  /** On boards and in footprints. */
+  cursor: Cursor;
   /** How far Space turns things on boards and in footprints, in degrees. */
   rotationStep: number;
   /** The snap grids of documents that are opened, in mils. */
@@ -28,6 +35,13 @@ export interface Settings {
   units: Units | "document";
 }
 
+/** With the names that Altium has for them. */
+export const CURSORS: [Cursor, string][] = [
+  ["small90", "Small 90"],
+  ["large90", "Large 90"],
+  ["small45", "Small 45"],
+];
+
 export const DEFAULTS: Readonly<Settings> = {
   onlineCheck: true,
   leftRightSelection: true,
@@ -36,6 +50,8 @@ export const DEFAULTS: Readonly<Settings> = {
   removeLoops: true,
   pickUpWidth: true,
   snapToCenter: true,
+  protectLocked: false,
+  cursor: "small90",
   rotationStep: 90,
   sheetSnap: 100,
   boardSnap: 5,
@@ -56,7 +72,8 @@ export function read(text: string | null): Settings {
   for (const [key, value] of Object.entries(kept ?? {})) {
     const usual = found[key];
     const isSize = typeof value !== "number" || (Number.isFinite(value) && value > 0);
-    if (typeof value === typeof usual && isSize) found[key] = value;
+    const isKnown = key !== "cursor" || CURSORS.some(([cursor]) => cursor === value);
+    if (typeof value === typeof usual && isSize && isKnown) found[key] = value;
   }
   return found as unknown as Settings;
 }

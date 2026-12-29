@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { active, attempt, dialog, openSpaces } from "./app";
 import { Dialog } from "./dialogs";
-import { DEFAULTS, set, settings, type Settings } from "./settings";
+import { CURSORS, DEFAULTS, set, settings, type Settings } from "./settings";
 import { CONFLICTS } from "./tools";
 import { length, parseLength, type Units } from "./units";
 import { watch } from "./violations";
@@ -15,7 +15,7 @@ type Size = "sheetSnap" | "boardSnap" | "rotationStep";
 
 interface Form {
   flag: (key: Flag, label: string) => ReactNode;
-  choice: <K extends "conflicts" | "units">(
+  choice: <K extends "conflicts" | "units" | "cursor">(
     key: K,
     label: string,
     choices: [Settings[K], string][],
@@ -54,12 +54,14 @@ const PAGES: PageOf[] = [
   },
   {
     name: "PCB Editor - General",
-    keys: ["onlineCheck", "snapToCenter", "rotationStep", "boardSnap"],
-    show: ({ flag, size }) => (
+    keys: ["onlineCheck", "snapToCenter", "protectLocked", "rotationStep", "cursor", "boardSnap"],
+    show: ({ flag, choice, size }) => (
       <>
         {flag("onlineCheck", "Online DRC")}
         {flag("snapToCenter", "Snap To Center")}
+        {flag("protectLocked", "Protect Locked Objects")}
         {size("rotationStep", "Rotation Step")}
+        {choice("cursor", "Cursor Type", CURSORS)}
         {size("boardSnap", "Snap Grid")}
       </>
     ),

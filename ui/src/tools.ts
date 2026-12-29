@@ -434,8 +434,8 @@ export async function placeComponent(
 
 /** Edit, Move, Rotate Selection: around a point that the user chooses. */
 export async function rotateSelection(space: Space, degrees: number) {
-  const objects = [...space.selectedObjects];
-  if (objects.length === 0 || !(await mayChange(space, objects))) return;
+  const objects = await movable(space, space.selectedObjects);
+  if (objects.length === 0) return;
   const going = space.startTool();
   const around = await space.choose("Choose Reference Point", { snap: true });
   if (going()) space.stopTool();
@@ -1148,8 +1148,8 @@ export async function moveObjects(
   keepWires = false,
   grabbed = false,
 ) {
-  const wanted = [...objects];
-  if (!(await mayChange(space, wanted))) return;
+  const wanted = await movable(space, objects);
+  if (wanted.length === 0) return;
   const same = wanted.every((o) => space.selectedObjects.includes(o));
   if (!same || space.selectedObjects.length !== wanted.length) attempt(space.select(wanted));
   if (keepWires && space.kind === "schematic") return dragObjects(space, wanted, at);
@@ -1215,6 +1215,16 @@ async function mayChange(space: Space, objects: number[]): Promise<boolean> {
   // The button may have been let go while the question was open.
   space.forgetEarly();
   return answer;
+}
+
+/** Those of some objects that are to be moved: what is locked stays, or the user is asked about it. */
+async function movable(space: Space, objects: readonly number[]): Promise<number[]> {
+  const all = [...objects];
+  if (space.kind === "board" && settings.value.protectLocked && all.length > 0) {
+    const locked = new Set(await api.locked(space.place, all));
+    return all.filter((o) => !locked.has(o));
+  }
+  return (await mayChange(space, all)) ? all : [];
 }
 
 /** Moves objects while wires or tracks stay attached, which change shape with every step. */
@@ -1430,8 +1440,8 @@ export function transformSelection(
 ) {
   return change(space, async () => {
     const { bounds, sections } = space.selection.value ?? {};
-    const objects = [...space.selectedObjects];
-    if (objects.length === 0 || !bounds || !(await mayChange(space, objects))) return null;
+    const objects = bounds ? await movable(space, space.selectedObjects) : [];
+    if (!bounds || objects.length === 0) return null;
     let middle = space.snapped([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2]);
     // One object stays where it is, by the position it is known by.
     if (objects.length === 1) middle = ownPlace(space, sections) ?? middle;
