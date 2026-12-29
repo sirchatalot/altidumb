@@ -221,6 +221,10 @@ const KINDS: &[Kind] = kinds![
     "MatchedLengths" 4 27 "High Speed" "Matched Lengths" false &[
         ("TOLERANCE", "Tolerance", Length, "1000mil"),
     ];
+    "Length" 3 26 "High Speed" "Length" false &[
+        ("MINLIMIT", "Minimum", Length, "0mil"),
+        ("MAXLIMIT", "Maximum", Length, "100000mil"),
+    ];
     "ComponentClearance" 24 47 "Placement" "Component Clearance" true &[
         ("GAP", "Minimum Horizontal Clearance", Length, "10mil"),
         ("VERTICALGAP", "Minimum Vertical Clearance", Length, "10mil"),

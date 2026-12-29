@@ -240,7 +240,9 @@ impl<'a> Distances<'a> {
         known.unwrap_or_else(|| {
             let first = self.subject(pair.0);
             let clearance = if pair.1 == EDGE {
-                self.check.edge_clearance(&first).unwrap_or(f64::MIN)
+                // Which edge it is isn't known here, so the larger distance counts.
+                let edges = [false, true].map(|c| self.check.edge_clearance(&first, c));
+                edges.into_iter().flatten().fold(f64::MIN, f64::max)
             } else {
                 let second = self.subject(pair.1);
                 let rule = self.check.rule_among("Clearance", &first, &second);

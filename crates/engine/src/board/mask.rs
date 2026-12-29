@@ -105,7 +105,7 @@ impl Check<'_> {
     }
 
     /// Tracks, arcs, fills and regions on a layer without copper, by their objects.
-    fn drawn(&self, layer: i32) -> Vec<(u32, Outline)> {
+    pub fn drawn(&self, layer: i32) -> Vec<(u32, Outline)> {
         let parts = &self.board.parts;
         let mut found = Vec::new();
         for (object, item) in self.board.items.iter().enumerate() {
@@ -156,7 +156,7 @@ impl Check<'_> {
     }
 
     /// The strokes and letters of texts on a layer, by their objects.
-    fn letters(&self, layer: i32) -> Vec<(u32, Outline)> {
+    pub fn letters(&self, layer: i32) -> Vec<(u32, Outline)> {
         let shapes = self.page.scene.layers.iter().filter(|l| l.id == layer);
         let shapes = shapes.flat_map(|l| &l.shapes).filter(|shape| {
             let object = shape.object as usize;

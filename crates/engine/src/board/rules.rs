@@ -326,7 +326,15 @@ impl Rule {
 
     /// The clearance between two objects. Rules can have other values for some kinds of objects.
     pub fn clearance(&self, a: &Subject, b: &Subject) -> Option<f64> {
-        let (a, b) = (a.clearance_name(), b.clearance_name());
+        self.clearance_of(a.clearance_name(), b.clearance_name())
+    }
+
+    /// The distance between an object and a kind of edge, such as `CutoutEdge`.
+    pub fn edge_clearance(&self, a: &Subject, edge: &str) -> Option<f64> {
+        self.clearance_of(a.clearance_name(), edge)
+    }
+
+    fn clearance_of(&self, a: &str, b: &str) -> Option<f64> {
         let special = self.special_clearances().find_map(|(pair, value)| {
             let (first, second) = pair.split_once('-')?;
             let name = |text: &'_ str| text.trim_start_matches("ClearanceObj_").to_owned();

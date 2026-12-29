@@ -690,8 +690,8 @@ fn filled(
         grown(&copper.outline, gap, precision, &mut away);
     }
     away.extend(cutouts.iter().map(|c| turned(c.clone(), true)));
-    if let Some(gap) = check.edge_clearance(&subject) {
-        for edge in edges {
+    for (number, edge) in edges.iter().enumerate() {
+        if let Some(gap) = check.edge_clearance(&subject, number > 0) {
             let mut line = edge.clone();
             line.extend(edge.first());
             grown(&Outline::line(line, 0.0), gap + more, precision, &mut away);

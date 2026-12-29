@@ -51,14 +51,14 @@ impl Stack {
 
 /// The routed length of a net, and how long a signal takes in picoseconds if that is known.
 #[derive(Debug, Clone, Copy, Default)]
-struct Measure {
-    length: f64,
+pub(super) struct Measure {
+    pub length: f64,
     delay: Option<f64>,
 }
 
 impl Check<'_> {
     /// The lengths of all nets that have tracks, by their numbers.
-    fn measured(&self, pieces: &[Copper]) -> BTreeMap<u32, Measure> {
+    pub(super) fn measured(&self, pieces: &[Copper]) -> BTreeMap<u32, Measure> {
         let (parts, stack) = (&self.board.parts, &self.board.stack);
         let mut lengths: BTreeMap<u32, Measure> = BTreeMap::new();
         for piece in pieces {

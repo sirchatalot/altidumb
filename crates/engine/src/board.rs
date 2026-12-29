@@ -33,6 +33,7 @@ mod fabrication;
 mod gerber;
 mod information;
 mod length;
+mod limits;
 mod mask;
 mod pairs;
 mod planes;

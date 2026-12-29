@@ -68,7 +68,7 @@ pub(super) const SLACK: f64 = 0.002;
 const CURVE_SLACK: f64 = 0.05;
 
 /// The kinds of rule that are checked here.
-pub(crate) const CHECKED: [&str; 14] = [
+pub(crate) const CHECKED: [&str; 18] = [
     "Clearance",
     "ShortCircuit",
     "UnRoutedNet",
@@ -83,6 +83,10 @@ pub(crate) const CHECKED: [&str; 14] = [
     "ComponentClearance",
     "DiffPairsRouting",
     "MatchedLengths",
+    "BoardOutlineClearance",
+    "Height",
+    "Length",
+    "UnpouredPolygon",
 ];
 
 /// More of one kind than this helps nobody.
@@ -177,6 +181,10 @@ pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> V
     check.silkscreen(&pieces);
     check.component_clearance(&pieces);
     check.matched_lengths(&pieces);
+    check.board_edge(&pieces);
+    check.heights();
+    check.lengths(&pieces);
+    check.unpoured();
     check.connections(&pieces, &index);
     let mut found = std::mem::take(&mut check.found);
     // What someone looked at and accepted isn't shown again.
@@ -306,13 +314,15 @@ impl<'a> Check<'a> {
         self.board.info.name(layer)
     }
 
-    /// How far something new has to stay from the edge of the board, if a rule says so.
-    pub fn edge_clearance(&self, new: &Subject) -> Option<f64> {
-        let design = &self.board.design;
-        let mut rules = design.rules.iter();
-        let fits =
-            |r: &&Rule| r.kind == "BoardOutlineClearance" && r.scopes[0].fits(new, &design.classes);
-        rules.find(fits)?.length("GAP")
+    /// How far something has to stay from the edge of the board, or from that of a cutout, if a rule says so.
+    pub fn edge_clearance(&self, new: &Subject, is_cutout: bool) -> Option<f64> {
+        let rule = self.rule_of("BoardOutlineClearance", new)?;
+        let edge = if is_cutout {
+            "CutoutEdge"
+        } else {
+            "OutlineEdge"
+        };
+        rule.edge_clearance(new, edge)
     }
 
     /// The first rule of a kind that applies between two things.

@@ -443,14 +443,14 @@ fn fits(check: &Check, site: &Site, area: Outline, pieces: &[Copper], index: &In
         let distance = own.distance(other, limit);
         distance.is_none_or(|d| d > 0.0 && d >= wanted.unwrap_or(0.0) - super::drc::SLACK)
     });
-    let edge = check.edge_clearance(&subject);
     is_clear
-        && edge.is_none_or(|gap| {
-            check.board.edges.iter().all(|ring| {
-                let sides = ring.iter().zip(ring.iter().cycle().skip(1));
-                let mut sides = sides.map(|(a, b)| Outline::line(vec![*a, *b], 0.0));
-                sides.all(|side| own.outline.distance(&side, gap + 1.0) >= gap - super::drc::SLACK)
-            })
+        && check.board.edges.iter().enumerate().all(|(number, ring)| {
+            let Some(gap) = check.edge_clearance(&subject, number > 0) else {
+                return true;
+            };
+            let sides = ring.iter().zip(ring.iter().cycle().skip(1));
+            let mut sides = sides.map(|(a, b)| Outline::line(vec![*a, *b], 0.0));
+            sides.all(|side| own.outline.distance(&side, gap + 1.0) >= gap - super::drc::SLACK)
         })
 }
 

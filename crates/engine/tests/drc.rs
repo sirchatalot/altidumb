@@ -124,6 +124,192 @@ fn violations_are_those_that_altium_found() {
     assert!(count > 1100, "{count}");
 }
 
+/// Altium found five regions too close to the edge of one board, all of which were accepted. Poured copper keeps
+/// its distance on all boards, apart from the corners of curves.
+#[test]
+fn distances_to_the_edge_are_those_that_altium_found() {
+    let mut boards = 0;
+    for path in checked_boards() {
+        let package = Package::open(std::fs::read(&path).unwrap()).unwrap();
+        let rules = package.records("/Rules6/Data").unwrap().items;
+        let is_edge = |r: &altium_io::Record| {
+            let kind = r.params().and_then(|p| p.get("RULEKIND"));
+            kind.is_some_and(|k| k == "BoardOutlineClearance")
+        };
+        if !rules.iter().any(is_edge) {
+            continue;
+        }
+        let document = Document::open(&path).unwrap();
+        let page = &document.pages[0];
+        let found = page.check_rules().into_iter();
+        let own = found.filter(|v| v.rule == "BoardOutlineClearance");
+        let copper = own.filter(|v| !v.text.ends_with("Overlay")).count();
+        // Two fills there are 7.9 mil from the edge, where the rule wants 10. That board has no list.
+        let is_known = path.ends_with("Port Deployable Solar Panel.PcbDoc");
+        assert_eq!(copper, if is_known { 2 } else { 0 }, "{}", path.display());
+        boards += 1;
+    }
+    assert!(boards >= 5, "{boards}");
+
+    // Without what was accepted, exactly those five are back.
+    let paths = checked_boards();
+    let path = paths.iter().find(|p| p.ends_with("EL6905.PcbDoc")).unwrap();
+    let mut package = Package::open(std::fs::read(path).unwrap()).unwrap();
+    assert!(found(path, "BoardOutlineClearance").is_empty());
+    package.put("/WaivedViolations/Data", Some(Vec::new()));
+    let theirs = stored(&package, "TBoardOutlineClearanceViolation");
+    let file = std::env::temp_dir().join(format!("altidumb-edge-{}.PcbDoc", std::process::id()));
+    std::fs::write(&file, package.save().unwrap()).unwrap();
+    let own = found(&file, "BoardOutlineClearance");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!((own, theirs.len()), (theirs, 5));
+}
+
+/// A board with rules, and what the check says about it: texts, without the places.
+#[test]
+fn heights_lengths_edges_and_missing_copper() {
+    use engine::{Clipboard, DesignRule, Edit, Editor, ItemKind, NewItem, Value};
+    let none = Clipboard::default();
+    let mut board = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let square = |side: f64| vec![[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]];
+    let shape = Edit::BoardShape {
+        objects: Vec::new(),
+        points: square(2000.0),
+    };
+    board.apply(0, &shape, &none).unwrap();
+    let rule = |kind: &str, fields: &[(&str, f64)]| DesignRule {
+        position: None,
+        kind: kind.to_owned(),
+        name: kind.to_owned(),
+        comment: String::new(),
+        unique_id: String::new(),
+        enabled: true,
+        priority: 1,
+        scopes: ["All".to_owned(), "All".to_owned()],
+        fields: fields
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), Value::Length(*value)))
+            .collect(),
+    };
+    let mut rules = board.rules().unwrap();
+    rules.retain(|r| r.kind != "UnpouredPolygon");
+    rules.push(rule("BoardOutlineClearance", &[("GAP", 20.0)]));
+    rules.push(rule("UnpouredPolygon", &[]));
+    board.apply(0, &Edit::Rules { rules }, &none).unwrap();
+    let place = |board: &mut Editor, kind, points: Vec<[f64; 2]>, layer| {
+        let item = NewItem {
+            kind,
+            points,
+            fields: vec![("Layer".to_owned(), Value::Choice(layer))],
+            motions: Vec::new(),
+        };
+        board.apply(0, &Edit::Place { item }, &none).unwrap();
+    };
+    let said = |board: &Editor, rule: &str| -> Vec<String> {
+        let found = board.pages()[0].check_rules().into_iter();
+        let own = found.filter(|v| v.rule == rule);
+        let head = |text: String| {
+            text.split(") Between")
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        own.map(|v| head(v.text)).collect()
+    };
+    let edge = "BoardOutlineClearance";
+    // 10 mil wide, so 25 mil from the edge is exactly enough, on any layer.
+    place(
+        &mut board,
+        ItemKind::Track,
+        vec![[25.0, 100.0], [25.0, 900.0]],
+        1,
+    );
+    assert!(said(&board, edge).is_empty());
+    place(
+        &mut board,
+        ItemKind::Track,
+        vec![[24.0, 1000.0], [24.0, 1900.0]],
+        32,
+    );
+    assert_eq!(
+        said(&board, edge),
+        ["Board Clearance Constraint: (19mil < 20mil"]
+    );
+    // Silkscreen counts as well, and what goes across. Mechanical layers don't.
+    place(
+        &mut board,
+        ItemKind::Track,
+        vec![[500.0, -50.0], [500.0, 50.0]],
+        33,
+    );
+    place(
+        &mut board,
+        ItemKind::Track,
+        vec![[600.0, -50.0], [600.0, 50.0]],
+        57,
+    );
+    let mut both = said(&board, edge);
+    both.sort();
+    assert_eq!(
+        both,
+        [
+            "Board Clearance Constraint: (0mil < 20mil",
+            "Board Clearance Constraint: (19mil < 20mil"
+        ]
+    );
+    // Too small for its neck, so nothing is poured.
+    assert!(said(&board, "UnpouredPolygon").is_empty());
+    let sliver = vec![[1000.0, 1000.0], [1100.0, 1000.0], [1100.0, 1001.0]];
+    place(&mut board, ItemKind::PolygonPour, sliver, 1);
+    let found = said(&board, "UnpouredPolygon");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("Modified Polygon: Polygon Not Poured"));
+
+    // On a real board: the highest part, and the longest net.
+    let paths = common::libraries("PcbDoc");
+    let path = paths
+        .iter()
+        .find(|p| p.ends_with("USB2CAN.PcbDoc"))
+        .unwrap();
+    let (_, mut board) = common::open(path);
+    let base: Vec<_> = board.rules().unwrap();
+    let limited = |board: &mut Editor, new: DesignRule| {
+        let mut rules = base.clone();
+        rules.retain(|r| r.kind != new.kind);
+        let kind = new.kind.clone();
+        rules.push(new);
+        board
+            .apply(0, &Edit::Rules { rules }, &Clipboard::default())
+            .unwrap();
+        let count = said(board, &kind).len();
+        board.undo().unwrap();
+        count
+    };
+    let height = |low, high| rule("Height", &[("MINHEIGHT", low), ("MAXHEIGHT", high)]);
+    let all = common::objects(&board.pages()[0], "Component").len();
+    assert_eq!(limited(&mut board, height(0.0, 5000.0)), 0);
+    let over: Vec<_> = [10.0, 50.0, 100.0]
+        .map(|h| limited(&mut board, height(0.0, h)))
+        .into();
+    assert!(
+        over[0] >= over[1] && over[1] >= over[2] && over[0] > 0,
+        "{over:?}"
+    );
+    let under = limited(&mut board, height(50.001, 5000.0));
+    assert_eq!(under + over[1], all, "each is higher or lower than 50 mil");
+    let length = |low, high| rule("Length", &[("MINLIMIT", low), ("MAXLIMIT", high)]);
+    assert_eq!(limited(&mut board, length(0.0, 100_000.0)), 0);
+    let (long, short) = (
+        limited(&mut board, length(0.0, 300.0)),
+        limited(&mut board, length(300.001, 100_000.0)),
+    );
+    let nets = limited(&mut board, length(100_000.0, 200_000.0));
+    assert!(
+        long > 5 && short > 5 && long + short == nets,
+        "{long}, {short}, {nets}"
+    );
+}
+
 /// Our letters differ from Altium's, so only what has no text has to be the same.
 #[test]
 fn silkscreen_is_checked_as_altium_does() {
