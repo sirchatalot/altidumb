@@ -3,6 +3,7 @@
 // The layers are the same shapes as in 2D, drawn on the face of the board, so they are as sharp from close
 // by. What is seen of the board is marked in the stencil buffer, so nothing is drawn over a cutout.
 
+import type { Look } from "./looks";
 import { CORNER, HOLE, type Camera, type Mesh, type Model, type Models, type Part, type Vector } from "./solid";
 
 const VERTEX = `#version 300 es
@@ -14,23 +15,27 @@ uniform vec3 right;
 uniform vec3 up;
 uniform vec3 toward;
 out float light;
+out float shine;
 void main() {
   // From above and a bit to the left, as seen on the screen, wherever the board is turned.
   vec3 way = mat3(place) * normal;
   vec3 seen = vec3(dot(way, right), dot(way, up), dot(way, toward));
   light = 0.45 + 0.55 * max(dot(seen, normalize(vec3(-0.35, 0.55, 0.9))), 0.0);
+  // Halfway between the light and the eye.
+  shine = 0.3 * pow(max(dot(seen, normalize(vec3(-0.2, 0.31, 1.0))), 0.0), 40.0);
   gl_Position = matrix * place * vec4(at, 1.0);
 }`;
 
 const FRAGMENT = `#version 300 es
 precision highp float;
 in float light;
+in float shine;
 uniform vec4 paint;
 uniform bool plain; // not lit, for what layers are drawn on
 out vec4 result;
 void main() {
   // Many parts are black. Without some light of their own, their sides would look the same.
-  vec3 color = plain ? paint.rgb : paint.rgb * light + 0.14 * (light - 0.45);
+  vec3 color = plain ? paint.rgb : paint.rgb * light + 0.14 * (light - 0.45) + shine;
   result = vec4(color * paint.a, paint.a);
 }`;
 
@@ -186,12 +191,7 @@ const IN_HOLE = 0x80;
 
 type Color = [number, number, number];
 
-/** A green board with gold on its pads, which is what most look like. */
-const MASK: Color = [0.03, 0.27, 0.13];
-const COVERED_COPPER: Color = [0.07, 0.38, 0.18];
 const LAMINATE: Color = [0.55, 0.5, 0.33];
-const GOLD: Color = [0.85, 0.68, 0.32];
-const PRINT: Color = [0.94, 0.94, 0.92];
 const BACKGROUND: Color = [0.33, 0.36, 0.4];
 
 /** Numbers of layers, on each side. */
@@ -312,7 +312,7 @@ export class Stage {
    * Opens the holes on the side that is seen. Where they are, the board is taken away again, so that what is
    * on the other side can be seen through them, and then their walls and floors are drawn.
    */
-  private drawHoles(mesh: Mesh, camera: Camera, matrix: Float32Array) {
+  private drawHoles(mesh: Mesh, camera: Camera, matrix: Float32Array, metal: Color) {
     const { gl } = this.back;
     const { mouths, walls } = this;
     const { vertices, count } = this.holes[camera.isBelow ? "bottom" : "top"];
@@ -322,7 +322,7 @@ export class Stage {
     gl.uniformMatrix4fv(mouths.at("matrix"), false, matrix);
     gl.uniform1f(mouths.at("scale"), camera.scale);
     gl.uniform1f(mouths.at("thickness"), mesh.thickness);
-    gl.uniform3f(mouths.at("metal"), ...GOLD);
+    gl.uniform3f(mouths.at("metal"), ...metal);
     const draw = (paint: Color, sharp: boolean, floors: boolean) => {
       gl.uniform3f(mouths.at("paint"), ...paint);
       gl.uniform1i(mouths.at("sharp"), sharp ? 1 : 0);
@@ -350,12 +350,12 @@ export class Stage {
     gl.uniform3f(walls.at("up"), ...camera.up);
     gl.uniform3f(walls.at("toward"), ...camera.toward);
     gl.uniform3f(walls.at("paint"), ...LAMINATE);
-    gl.uniform3f(walls.at("metal"), ...GOLD);
+    gl.uniform3f(walls.at("metal"), ...metal);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, WALL_CORNERS, count);
     gl.disable(gl.DEPTH_TEST);
   }
 
-  draw(mesh: Mesh, models: Models, camera: Camera, reach: number, dim: number) {
+  draw(mesh: Mesh, models: Models, camera: Camera, reach: number, dim: number, look: Look) {
     const { gl } = this.back;
     this.load(mesh);
     const { width, height } = gl.canvas;
@@ -372,7 +372,7 @@ export class Stage {
     gl.enable(gl.STENCIL_TEST);
     gl.stencilFunc(gl.ALWAYS, 1, 0xff);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-    this.drawSection(face, [...MASK, 1], true);
+    this.drawSection(face, [...look.mask, 1], true);
     gl.disable(gl.STENCIL_TEST);
     this.drawSection(mesh.sides, [...LAMINATE, 1]);
 
@@ -394,16 +394,16 @@ export class Stage {
     };
     const copper = [side.copper, THROUGH];
     gl.stencilFunc(gl.EQUAL, 1, 0xff);
-    paint(copper, COVERED_COPPER, dim);
+    paint(copper, look.over, dim);
     // Where the mask is open is marked, because only there is copper bare.
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
     paint([side.openings], LAMINATE, 0, true);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
     gl.stencilFunc(gl.EQUAL, 2, 0xff);
-    paint(copper, GOLD, dim);
+    paint(copper, look.metal, dim);
     gl.stencilFunc(gl.LEQUAL, 1, 0xff);
-    paint([side.overlay], PRINT);
-    this.drawHoles(mesh, camera, matrix);
+    paint([side.overlay], look.print);
+    this.drawHoles(mesh, camera, matrix, look.metal);
     gl.disable(gl.STENCIL_TEST);
 
     this.startSolids(matrix, camera);

@@ -16,3 +16,9 @@ test("what makes no sense is left out", () => {
   assert.deepEqual(read('{"cursor":"huge"}'), DEFAULTS);
   assert.equal(read('{"cursor":"large90"}').cursor, "large90");
 });
+
+test("a board can only have colors that there are", () => {
+  assert.equal(read('{"maskColor":"blue","finish":"silver"}').maskColor, "blue");
+  const wrong = read('{"maskColor":"plaid","finish":"cheese"}');
+  assert.deepEqual([wrong.maskColor, wrong.finish], ["green", "gold"]);
+});

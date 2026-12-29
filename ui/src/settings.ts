@@ -1,6 +1,7 @@
 // What the user set in Preferences. It belongs to the program, not to a document.
 
 import type { Conflicts } from "./api";
+import { FINISHES, MASK_COLORS, type Finish, type MaskColor } from "./looks.ts";
 import { DEFAULT_ORDER, isOrder, type LayerOrder } from "./layerorder.ts";
 import { Signal } from "./signal.ts";
 import type { Units } from "./units";
@@ -32,6 +33,9 @@ export interface Settings {
   rotationStep: number;
   /** Which layers of a board are drawn over which. */
   layerOrder: LayerOrder;
+  /** What boards look like in 3D. */
+  maskColor: MaskColor;
+  finish: Finish;
   /** Whether nets are shown in their own colors, on sheets and on boards. */
   sheetNetColors: boolean;
   boardNetColors: boolean;
@@ -70,6 +74,8 @@ export const DEFAULTS: Readonly<Settings> = {
   cursor: "small90",
   rotationStep: 90,
   layerOrder: DEFAULT_ORDER,
+  maskColor: "green",
+  finish: "gold",
   sheetNetColors: true,
   boardNetColors: true,
   sheetSnap: 100,
@@ -100,6 +106,8 @@ export function read(text: string | null): Settings {
     const isSize = typeof value !== "number" || (Number.isFinite(value) && value > 0);
     const isKnown =
       (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
+      (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
+      (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
       (key !== "layerOrder" || isOrder(value)) &&
       (!key.startsWith("wheel") || isHeld(value));
     if (typeof value === typeof usual && isSize && isKnown) found[key] = value;

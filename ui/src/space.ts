@@ -22,6 +22,7 @@ import {
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { inOrder } from "./layerorder";
 import { areColorsShown, coloredNets } from "./netcolors";
+import { lookOf } from "./looks";
 import { DEFAULTS, settings } from "./settings";
 import { Signal } from "./signal";
 import { Camera, mesh, unpack, type Mesh, type Model, type Vector } from "./solid";
@@ -316,7 +317,8 @@ export class Space {
       const away = Math.hypot(x - (left + right) / 2, y - (bottom + top) / 2, z);
       // Room for the board and for parts of up to a few inches, however it is turned.
       const reach = away + Math.hypot(right - left, top - bottom) + 5000;
-      renderer.drawSolid(this.mesh, this.models, camera, reach, this.highlight.value ? 0.8 : 0);
+      const dim = this.highlight.value ? 0.8 : 0;
+      renderer.drawSolid(this.mesh, this.models, camera, reach, dim, lookOf(settings.value));
       return;
     }
     this.drawOverlay(renderer);

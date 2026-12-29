@@ -1,5 +1,6 @@
 // Tools, Preferences. The pages and names are Altium's, as far as we have what they are about.
 
+import { FINISHES, MASK_COLORS } from "./looks";
 import { useState, type ReactNode } from "react";
 import { active, attempt, dialog, openSpaces } from "./app";
 import { Dialog } from "./dialogs";
@@ -17,7 +18,7 @@ type Size = "sheetSnap" | "boardSnap" | "rotationStep";
 
 interface Form {
   flag: (key: Flag, label: string) => ReactNode;
-  choice: <K extends "conflicts" | "units" | "cursor">(
+  choice: <K extends "conflicts" | "units" | "cursor" | "maskColor" | "finish">(
     key: K,
     label: string,
     choices: [Settings[K], string][],
@@ -164,6 +165,16 @@ const PAGES: PageOf[] = [
     show: ({ now, change }) => <LayerDrawingOrder now={now} change={change} />,
   },
   {
+    name: "PCB Editor - 3D View",
+    keys: ["maskColor", "finish"],
+    show: ({ choice }) => (
+      <>
+        {choice("maskColor", "Solder Mask", MASK_COLORS)}
+        {choice("finish", "Surface Finish", FINISHES)}
+      </>
+    ),
+  },
+  {
     name: "PCB Editor - Interactive Routing",
     keys: ["conflicts", "removeLoops", "pickUpWidth"],
     show: ({ flag, choice }) => (
@@ -268,7 +279,8 @@ export function PreferencesDialog() {
     set(now);
     dialog.value = null;
     if (before.onlineCheck !== now.onlineCheck) attempt(startOrStopChecks(now.onlineCheck));
-    if (before.layerOrder !== now.layerOrder) {
+    const looks = ["layerOrder", "maskColor", "finish"] as const;
+    if (looks.some((key) => before[key] !== now[key])) {
       attempt(openSpaces().then((spaces) => spaces.forEach((space) => space.redraw())));
     }
   };
