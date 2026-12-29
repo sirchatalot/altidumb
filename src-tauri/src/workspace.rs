@@ -52,11 +52,21 @@ impl Workspace {
 
     /// Starts a new document, and returns the name it has until it is saved.
     pub fn create(&self, name: &str, extension: &str) -> Result<PathBuf> {
+        let names = (1..).map(|n: u32| format!("{name}{n}.{extension}"));
+        self.start(names, Editor::create)
+    }
+
+    /// The same with a document that is made in another way, under the first name that is free.
+    pub fn start(
+        &self,
+        names: impl IntoIterator<Item = String>,
+        make: impl FnOnce(&Path) -> Result<Editor>,
+    ) -> Result<PathBuf> {
         let mut files = lock(&self.files);
-        let names = (1..).map(|n: u32| PathBuf::from(format!("{name}{n}.{extension}")));
+        let names = names.into_iter().map(PathBuf::from);
         let path = names.into_iter().find(|p| !files.contains_key(p));
         let path = path.unwrap_or_default();
-        let editor = Editor::create(&path)?;
+        let editor = make(&path)?;
         let file = Open {
             document: Arc::new(editor.document()),
             editor: Some(Arc::new(Mutex::new(editor))),

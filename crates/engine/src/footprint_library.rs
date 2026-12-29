@@ -9,7 +9,8 @@ use crate::align::Unit;
 use crate::edit::{Clipboard, Edit, Fault, FieldValue, Transaction};
 use crate::footprint::{Footprint, build, guid_text, model};
 use crate::handles::At;
-use crate::library::{Entry, Format, Outcomes, Streams};
+use crate::library::{Carried, Entry, Format, Outcomes, Streams};
+use crate::pcb::models;
 use crate::symbol::{raw, unique_id};
 use crate::{Kind, Page, Result, Shown, board};
 
@@ -110,6 +111,24 @@ fn load(transaction: &Transaction, storage: &str) -> Outcomes<Footprint> {
 
 fn decode(streams: Streams) -> Result<altium::pcb::Component> {
     Ok(altium::pcb::Component::from_streams(streams)?.ok_or(Fault::Unreadable)?)
+}
+
+/// Adds a 3D model to the library, unless it has it.
+fn add_model(
+    transaction: &mut Transaction,
+    id: &str,
+    fields: &Params,
+    packed: &[u8],
+) -> Outcomes<()> {
+    let list = transaction.stream(MODELS_LIST).unwrap_or_default();
+    let Some((list, number)) = model::listed(list, id, fields)? else {
+        return Ok(());
+    };
+    let count = (number as u32 + 1).to_le_bytes().to_vec();
+    transaction.put(MODELS_LIST, Some(list));
+    transaction.put(&format!("{MODELS}/{number}"), Some(packed.to_vec()));
+    transaction.put(&format!("{MODELS}/Header"), Some(count));
+    Ok(())
 }
 
 impl Format for Footprints {
@@ -247,15 +266,30 @@ impl Format for Footprints {
         let (Edit::PlaceModel { .. }, Some(model)) = (edit, &clipboard.model) else {
             return Ok(());
         };
-        let list = transaction.stream(MODELS_LIST).unwrap_or_default();
-        let Some((list, number)) = model::listed(list, &model.id, &model.fields())? else {
-            return Ok(());
-        };
-        let count = (number as u32 + 1).to_le_bytes().to_vec();
-        transaction.put(MODELS_LIST, Some(list));
-        transaction.put(&format!("{MODELS}/{number}"), Some(model.packed.to_vec()));
-        transaction.put(&format!("{MODELS}/Header"), Some(count));
-        Ok(())
+        add_model(transaction, &model.id, &model.fields(), &model.packed)
+    }
+
+    fn carried(package: &Package, streams: &Streams) -> Carried {
+        let footprint = Footprint::load(streams);
+        let objects = footprint.map(|f| f.objects).unwrap_or_default();
+        let used: HashSet<_> = objects.iter().filter_map(|o| o.shape.model()).collect();
+        let mut models = models(package, MODELS);
+        models.retain(|id, _| used.contains(id));
+        Carried {
+            models,
+            ..Carried::default()
+        }
+    }
+
+    fn adopt(
+        transaction: &mut Transaction,
+        streams: Streams,
+        carried: &Carried,
+    ) -> Outcomes<Streams> {
+        for (id, (fields, packed)) in &carried.models {
+            add_model(transaction, id, fields, packed)?;
+        }
+        Ok(streams)
     }
 
     /// A model that was turned or raised has another outline and other heights.

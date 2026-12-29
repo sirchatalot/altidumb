@@ -9,8 +9,8 @@ use altium_io::{Layout, Package, Params, Records};
 use crate::align::Unit;
 use crate::edit::{Clipboard, Edit, Fault, Transaction};
 use crate::handles::At;
-use crate::library::{Entry, Format, Outcomes, Streams};
-use crate::sheet::LibraryPart;
+use crate::library::{Carried, Entry, Format, Outcomes, Streams};
+use crate::sheet::{self, LibraryPart};
 use crate::symbol::{Item, PinEntry, Symbol, fields, kind, raw, unique_id};
 use crate::{Kind, Page, Result, Shown, schematic};
 
@@ -347,6 +347,49 @@ impl Format for Symbols {
         Ok((part, select))
     }
 
+    fn carried(package: &Package, _: &Streams) -> Carried {
+        let fonts = header(package).ok().map(|h| h.params);
+        Carried {
+            fonts,
+            ..Carried::default()
+        }
+    }
+
+    /// Fonts have other numbers in another library.
+    fn adopt(
+        transaction: &mut Transaction,
+        mut streams: Streams,
+        carried: &Carried,
+    ) -> Outcomes<Streams> {
+        let Some(fonts) = &carried.fonts else {
+            return Ok(streams);
+        };
+        let mut header = header(transaction.package)?;
+        let before = header.to_bytes();
+        let old = Symbol::load(&streams)?;
+        let mut symbol = old.clone();
+        for item in &mut symbol.items {
+            item.change(|p| {
+                let id = fields::int(p, "FontID");
+                if id > 0 {
+                    let id = sheet::font_in(&mut header.params, fonts, id);
+                    fields::set(p, "FontID", &id.to_string());
+                }
+            });
+        }
+        let after = header.to_bytes();
+        if after != before {
+            transaction.put(HEADER, Some(after));
+        }
+        for (stream, data) in symbol.changes(&old) {
+            match data {
+                Some(data) => streams.insert(stream, data),
+                None => streams.remove(&stream),
+            };
+        }
+        Ok(streams)
+    }
+
     fn pins(symbol: &Symbol) -> Outcomes<Vec<PinEntry>> {
         Ok(symbol.pins())
     }
@@ -454,7 +497,7 @@ fn remove_part(symbol: &mut Symbol, part: i32) -> Outcomes<()> {
 
 /// A symbol with nothing drawn: a component, its designator, its comment and an empty list of
 /// models, as Altium creates it.
-fn blank_symbol(name: &str) -> Streams {
+pub(crate) fn blank_symbol(name: &str) -> Streams {
     let mut component = Params::parse(b"|RECORD=1\0");
     component.set("LibReference", name);
     for (key, value) in [

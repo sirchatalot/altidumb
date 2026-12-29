@@ -1030,6 +1030,29 @@ pub fn new_document(workspace: State<Workspace>, kind: Kind) -> Result<PathBuf> 
     workspace.create(name, extension).map_err(text)
 }
 
+/// Makes a library from the parts of sheets or of a board. Returns the name it has until it is saved.
+#[tauri::command(async)]
+pub fn make_library(
+    workspace: State<Workspace>,
+    documents: Vec<PathBuf>,
+    name: String,
+) -> Result<PathBuf> {
+    let mut parts = Vec::new();
+    for path in &documents {
+        let own = workspace.ask(path, Editor::library_parts).map_err(text)?;
+        parts.extend(own.ok_or(READ_ONLY)?.map_err(text)?);
+    }
+    let is_board = documents.first().and_then(|p| Kind::of(p)) == Some(Kind::Board);
+    let extension = if is_board { "PcbLib" } else { "SchLib" };
+    let first = std::iter::once(format!("{name}.{extension}"));
+    let names = first.chain((1..).map(|n: u32| format!("{name}{n}.{extension}")));
+    let made = workspace.start(names, |path| Editor::library_of(path, &parts));
+    made.map_err(|error| match parts.is_empty() {
+        true => "There are no components to make a library from".to_owned(),
+        false => text(error),
+    })
+}
+
 /// Saves a document, under another name if one is given.
 #[tauri::command(async)]
 pub fn save(

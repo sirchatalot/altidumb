@@ -1,6 +1,6 @@
 //! Changes the user can make, and undoing them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -477,6 +477,8 @@ pub struct Clipboard {
     pub(crate) model: Option<crate::StepModel>,
     /// A whole component: the kind of library it is from, its name and its streams.
     pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
+    /// What that component needs from its file.
+    pub(crate) carried: crate::library::Carried,
 }
 
 impl Clipboard {
@@ -559,6 +561,32 @@ impl Editor {
         };
         let mut editor = Self::open(path, bytes)?.ok_or(Fault::ReadOnly)?;
         (editor.is_new, editor.saved) = (true, None);
+        Ok(editor)
+    }
+
+    /// The parts of a sheet or a board as components of a library, in the order of the file.
+    pub fn library_parts(&self) -> Result<Vec<Clipboard>> {
+        Ok(self.library.library_parts(&self.package)?)
+    }
+
+    /// A new library with the first of `parts` that has each name.
+    pub fn library_of(path: &Path, parts: &[Clipboard]) -> Result<Self> {
+        let mut editor = Self::create(path)?;
+        let mut names = BTreeSet::new();
+        for part in parts {
+            let name = part.component.as_ref().map(|(_, name, _)| name.trim());
+            let name = name.filter(|n| !n.is_empty());
+            if name.is_some_and(|n| names.insert(n.to_uppercase())) {
+                editor.apply(0, &Edit::PasteComponent, part)?;
+            }
+        }
+        if names.is_empty() {
+            return Err(Fault::NothingCopied.into());
+        }
+        // A new library has an empty component, because there has to be one.
+        editor.apply(0, &Edit::RemoveComponent, &Clipboard::default())?;
+        (editor.done, editor.undone) = (Vec::new(), Vec::new());
+        editor.saved = None;
         Ok(editor)
     }
 

@@ -57,6 +57,15 @@ impl Item {
         }
     }
 
+    /// A pin, with the parts of its lengths that aren't whole units.
+    pub fn pin_record(own: &Pin, rests: [i32; 3]) -> Self {
+        let mut record = Record::binary(own.to_bytes());
+        record.blocks[0].flag = 1;
+        let mut extras = Extras::new();
+        pin::set_fractions(&mut extras, rests);
+        Self { record, extras }
+    }
+
     pub fn from_record(record: Record) -> Self {
         Self {
             record,
@@ -408,6 +417,13 @@ impl Symbol {
         place(&[kind::DESIGNATOR])
             .or_else(|| place(&[kind::MODEL_LIST]))
             .unwrap_or(self.items.len())
+    }
+
+    /// The same symbol with other records, which know where they are.
+    pub fn with_items(mut self, items: Vec<Item>) -> Self {
+        self.items = items;
+        self.count_pins();
+        self
     }
 
     /// Adds drawn objects and returns their positions.

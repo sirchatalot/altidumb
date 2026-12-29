@@ -971,6 +971,8 @@ export const api = {
     invoke<Listing>("list_objects", { place, objects }),
   show: (place: Place, shown: Shown) => invoke<Changed>("show", { place, shown }),
   copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
+  /** Makes a library from the parts of sheets or of a board, and returns its name. */
+  makeLibrary: (documents: string[], name: string) => invoke<string>("make_library", { documents, name }),
   newDocument: (kind: Kind) => invoke<string>("new_document", { kind }),
   connection: (place: Place, at: Point, reach: number) =>
     invoke<Point | null>("connection", { place, at, reach }),

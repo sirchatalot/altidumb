@@ -38,8 +38,8 @@ fn font(settings: &Params, id: i32) -> [Option<String>; 7] {
     FONT.map(|key| settings.get(&format!("{key}{id}")))
 }
 
-/// The number of a font on a sheet, which is added if it isn't there yet.
-fn font_on_sheet(sheet: &mut Params, library: &Params, id: i32) -> i32 {
+/// The number that a font of another file has in a sheet or a library, which is added if it isn't there yet.
+pub(crate) fn font_in(sheet: &mut Params, library: &Params, id: i32) -> i32 {
     let wanted = font(library, id);
     if wanted.iter().all(Option::is_none) {
         return 1;
@@ -159,7 +159,7 @@ pub(crate) fn from_library(sheet: &mut Sheet, from: &LibraryPart, part: i32) -> 
     let mut mapped = |id: i32| {
         *fonts
             .entry(id)
-            .or_insert_with(|| font_on_sheet(&mut settings, &from.settings, id))
+            .or_insert_with(|| font_in(&mut settings, &from.settings, id))
     };
     for (position, item) in symbol.items.iter().enumerate() {
         places.insert(position, group.len());

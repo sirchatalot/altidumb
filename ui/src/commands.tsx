@@ -14,6 +14,7 @@ import {
   documents,
   goTo,
   makeOutput,
+  fileName,
   newDocument,
   openDocument,
   openPath,
@@ -532,6 +533,19 @@ const panels = Object.fromEntries(
   ]),
 );
 
+const withoutEnding = (path: string) => fileName(path).replace(/\.[^.]*$/, "");
+
+/** Design, Make Schematic Library: from all sheets of the project, or from this one if it is in none. */
+async function makeSymbols({ place }: Space) {
+  const own = project.value?.documents.some((d) => d.path === place.path) ? project.value : null;
+  const sheets = own?.documents.filter((d) => d.exists && d.kind === "schematic").map((d) => d.path);
+  await openDocument(await api.makeLibrary(sheets ?? [place.path], withoutEnding(own?.path ?? place.path)));
+}
+
+async function makeFootprints({ place }: Space) {
+  await openDocument(await api.makeLibrary([place.path], withoutEnding(place.path)));
+}
+
 /** Colors nets on sheets with one of those that the menu has. */
 const inNetColor = (at: number): Command => ({
   edits: "schematic",
@@ -554,6 +568,8 @@ export const commands: Record<string, Command> = {
     },
   },
   "reports.bill": { always: true, run: showBill },
+  "design.makeSymbols": { edits: "schematic", run: makeSymbols },
+  "design.makeFootprints": { edits: "board", run: makeFootprints },
   "design.updateBoard": { always: true, run: compareBoard },
   "design.updateSchematics": { editor: "pcb", run: compareSchematic },
   "project.validate": { always: true, run: validate },

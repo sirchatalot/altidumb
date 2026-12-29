@@ -268,6 +268,10 @@ impl Editable for SheetFile {
         Err(Fault::NothingCopied)
     }
 
+    fn library_parts(&self, package: &Package) -> Outcomes<Vec<Clipboard>> {
+        Sheet::load(package)?.symbols()
+    }
+
     fn handles(&self, package: &Package, _: usize, object: u32) -> Vec<[f64; 2]> {
         let Ok(sheet) = Sheet::load(package) else {
             return Vec::new();

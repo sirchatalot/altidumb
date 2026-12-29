@@ -395,7 +395,7 @@ const placeSymbol = menu(
 const designSheet = menu(
   "&Design",
   item("&Update PCB Document", "design.updateBoard"),
-  item("&Make Schematic Library"),
+  item("&Make Schematic Library", "design.makeSymbols"),
   "-",
   menu("&Rename/Move Files"),
   menu("&Netlist for Project", item("&Protel")),
@@ -436,7 +436,7 @@ const designBoard = menu(
     item("&Arrange Rooms"),
     item("&Copy Room Formats..."),
   ),
-  item("Make &PCB Library"),
+  item("Make &PCB Library", "design.makeFootprints"),
 );
 
 const toolsSheet = menu(

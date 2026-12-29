@@ -73,6 +73,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::list_objects,
             commands::save,
             commands::new_document,
+            commands::make_library,
             commands::connection,
             commands::followers,
             commands::choose_part,

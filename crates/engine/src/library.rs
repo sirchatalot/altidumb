@@ -34,6 +34,15 @@ pub(crate) struct Entry {
 }
 
 /// How a kind of library is written.
+/// What a component needs that its library keeps for all of them.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Carried {
+    /// 3D models by their ids.
+    pub models: BTreeMap<String, crate::pcb::Model>,
+    /// The settings that say what the numbers of fonts mean.
+    pub fonts: Option<altium_io::Params>,
+}
+
 pub(crate) trait Format: Send + 'static {
     const KIND: Kind;
     /// A component, taken apart for changing it.
@@ -74,6 +83,16 @@ pub(crate) trait Format: Send + 'static {
     fn prepare(_: &mut Transaction, _: &Edit, _: &Clipboard) -> Outcomes<()> {
         Ok(())
     }
+
+    /// What goes along when a component is copied.
+    fn carried(package: &Package, streams: &Streams) -> Carried;
+
+    /// Makes a component from another file fit into this library.
+    fn adopt(
+        transaction: &mut Transaction,
+        streams: Streams,
+        carried: &Carried,
+    ) -> Outcomes<Streams>;
 
     /// Finishes a change of some records with what else is in the library.
     fn finish(_: &Package, _: &mut Self::Component, _: &Edit, _: &[usize]) -> Outcomes<()> {
@@ -116,6 +135,10 @@ pub(crate) trait Editable: Send {
     fn outcome(&self, place: &Place, records: &[usize]) -> Outcome;
     fn copy(&self, package: &Package, page: usize, objects: &[u32]) -> Outcomes<Clipboard>;
     fn copy_component(&self, package: &Package, page: usize) -> Outcomes<Clipboard>;
+    /// The parts of a sheet or a board as components of a library, in the order of the file.
+    fn library_parts(&self, _: &Package) -> Outcomes<Vec<Clipboard>> {
+        Err(Fault::ReadOnly)
+    }
     /// The points an object can be reshaped by, in mils.
     fn handles(&self, package: &Package, page: usize, object: u32) -> Vec<[f64; 2]>;
     /// Other objects that change shape when some are dragged with their wires.
@@ -584,8 +607,10 @@ impl<F: Format> Editable for Library<F> {
         let (storage, _) = self.place(page).ok_or(Fault::Missing)?;
         let entry = self.entries.iter().find(|e| e.storage == storage);
         let name = entry.ok_or(Fault::Missing)?.name.clone();
+        let streams = streams_of(package, &storage);
         Ok(Clipboard {
-            component: Some((F::KIND, name, streams_of(package, &storage))),
+            carried: F::carried(package, &streams),
+            component: Some((F::KIND, name, streams)),
             ..Clipboard::default()
         })
     }
@@ -640,6 +665,7 @@ impl<F: Format> Editable for Library<F> {
                 let numbered = (1..).map(|n: u32| format!("{name}_{n}"));
                 let mut names = std::iter::once(name.clone()).chain(numbered);
                 let free = names.find(|n| self.check_name(n, None).is_ok());
+                let streams = F::adopt(transaction, streams, &clipboard.carried)?;
                 Some(self.add(transaction, &free.unwrap_or(name), streams)?)
             }
             Edit::RemoveComponent => Some(self.remove(transaction, &place.0)?),

@@ -13,7 +13,7 @@ use crate::footprint_library::Footprints;
 use crate::library::{Entry, entries, streams_of};
 
 /// A 3D model that bodies refer to: its record and its contents.
-pub(super) type Model = (Params, Vec<u8>);
+pub(crate) type Model = (Params, Vec<u8>);
 
 /// A footprint as its library has it.
 #[derive(Debug, Clone)]
@@ -64,7 +64,7 @@ fn read(path: &Path) -> Option<Library> {
 }
 
 /// Models by their ids.
-pub(super) fn models(package: &Package, folder: &str) -> BTreeMap<String, Model> {
+pub(crate) fn models(package: &Package, folder: &str) -> BTreeMap<String, Model> {
     let streams = &package.contents().streams;
     let list = streams.get(&format!("{folder}/Data"));
     let records = list.and_then(|l| Records::parse(Layout::Blocks, l));

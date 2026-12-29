@@ -286,3 +286,56 @@ pub fn check_lists(streams: &Streams) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// A box in a STEP file, as other programs write it: 2 by 1 by 0.5 mm, from 0.
+pub fn step_box() -> String {
+    let mut text = String::from(
+        "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n\
+         #1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n\
+         #2=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n\
+         #3=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2))REPRESENTATION_CONTEXT('',''));\n",
+    );
+    let mut next = 10;
+    let mut add = |what: String| {
+        next += 1;
+        text.push_str(&format!("#{next}={what};\n"));
+        next
+    };
+    let size = [2.0, 1.0, 0.5];
+    let corner = |i: usize| [0, 1, 2].map(|axis| if i >> axis & 1 == 1 { size[axis] } else { 0.0 });
+    let point = |[x, y, z]: [f64; 3]| format!("CARTESIAN_POINT('',({x:?},{y:?},{z:?}))");
+    let corners: Vec<u32> = (0..8).map(|i| add(point(corner(i)))).collect();
+    let mut faces = Vec::new();
+    // Counterclockwise as seen from outside.
+    for (ring, out) in [
+        ([0, 2, 3, 1], [0.0, 0.0, -1.0]),
+        ([4, 5, 7, 6], [0.0, 0.0, 1.0]),
+        ([0, 1, 5, 4], [0.0, -1.0, 0.0]),
+        ([2, 6, 7, 3], [0.0, 1.0, 0.0]),
+        ([0, 4, 6, 2], [-1.0, 0.0, 0.0]),
+        ([1, 3, 7, 5], [1.0, 0.0, 0.0]),
+    ] {
+        let ids: Vec<_> = ring.iter().map(|&i| format!("#{}", corners[i])).collect();
+        let ring_id = add(format!("POLY_LOOP('',({}))", ids.join(",")));
+        let bound = add(format!("FACE_OUTER_BOUND('',#{ring_id},.T.)"));
+        let [x, y, z] = out;
+        let normal = add(format!("DIRECTION('',({x:?},{y:?},{z:?}))"));
+        let along = if x == 0.0 { "1.,0.,0." } else { "0.,1.,0." };
+        let along = add(format!("DIRECTION('',({along}))"));
+        let frame = add(format!(
+            "AXIS2_PLACEMENT_3D('',#{},#{normal},#{along})",
+            corners[ring[0]]
+        ));
+        let plane = add(format!("PLANE('',#{frame})"));
+        faces.push(format!(
+            "#{}",
+            add(format!("ADVANCED_FACE('',(#{bound}),#{plane},.T.)"))
+        ));
+    }
+    let shell = add(format!("CLOSED_SHELL('',({}))", faces.join(",")));
+    let solid = add(format!("MANIFOLD_SOLID_BREP('',#{shell})"));
+    add(format!(
+        "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{solid}),#3)"
+    ));
+    text + "ENDSEC;\nEND-ISO-10303-21;\n"
+}

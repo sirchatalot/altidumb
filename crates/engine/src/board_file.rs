@@ -785,6 +785,10 @@ impl Editable for BoardFile {
         Err(Fault::NothingCopied)
     }
 
+    fn library_parts(&self, package: &Package) -> Outcomes<Vec<Clipboard>> {
+        Board::new(package).footprints()
+    }
+
     fn handles(&self, package: &Package, _: usize, object: u32) -> Vec<[f64; 2]> {
         let mut board = Board::new(package);
         let own = self.ids(&[object]);

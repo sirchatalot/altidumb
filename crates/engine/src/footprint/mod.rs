@@ -275,6 +275,12 @@ impl Footprint {
         }
     }
 
+    /// Gives a new footprint its objects, with everything that is known about them.
+    pub fn fill(&mut self, objects: Vec<Object>) {
+        self.has[1] = objects.iter().any(|o| !o.extended.is_empty());
+        self.objects = objects;
+    }
+
     /// Adds objects on top of the others and returns their records.
     pub fn draw(&mut self, objects: Vec<Object>) -> Outcomes<Vec<usize>> {
         self.check_objects_can_change()?;
@@ -355,6 +361,15 @@ fn new_id(object: &str) -> Vec<u8> {
 }
 
 impl Object {
+    /// An object of a board, with what the board says about it in its list of other settings.
+    pub(crate) fn from_board(shape: Shape, text: Option<String>, extended: &[Params]) -> Self {
+        Self {
+            extended: extended.iter().map(Params::to_bytes).collect(),
+            text,
+            ..Self::new(shape)
+        }
+    }
+
     fn new(shape: Shape) -> Self {
         Self {
             shape,

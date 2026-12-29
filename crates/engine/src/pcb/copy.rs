@@ -42,9 +42,9 @@ impl Default for PasteOptions {
 /// the solder mask.
 #[derive(Debug, Clone)]
 pub(crate) struct CopiedThing {
-    thing: Thing,
+    pub(super) thing: Thing,
     net: Option<String>,
-    extended: Vec<Params>,
+    pub(super) extended: Vec<Params>,
 }
 
 #[derive(Debug, Clone)]

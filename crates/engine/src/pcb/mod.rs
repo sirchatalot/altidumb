@@ -9,6 +9,7 @@ mod array;
 mod compare;
 mod contour;
 mod copy;
+mod library;
 mod lists;
 mod outline;
 mod pair;
@@ -47,6 +48,7 @@ pub(crate) use room::KIND as ROOM_RULE;
 pub use room::ObjectClass;
 pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
+pub(crate) use source::{Model, models};
 pub use stack::{LayerKind, StackLayer, old_number, read_all};
 pub use sync::{Change, Target, Wanted, wanted};
 
