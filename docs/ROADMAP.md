@@ -26,6 +26,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
+| A quick click still finds the pad or wire under it. Now it is looked for while the pointer rests, so a fast click ends on the grid | S | `lookForConnection` and `finishPick` in `space.ts` | A click right after a large movement ends in the middle of a pad |
 | More preferences: Smart Component Snap, Repour All Dependent Polygons After Editing, cursor types on sheets | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
 | What a keepout keeps out can be chosen, and the rule check finds what is in one | S | `keepouts` in `board.rs`, `set_keepout` in `footprint/shape.rs`, `board/drc.rs` | Vias, tracks, copper and pads each have a box in Properties. The router tells tracks from vias |
 | Work with the Windows version, and fix what is wrong | M | [PORTING.md](PORTING.md#windows) says what to look at | It does what the macOS version does |
