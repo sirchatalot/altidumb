@@ -116,6 +116,14 @@ pub(crate) trait Editable: Send {
     fn stack(&self, _: &Package) -> Outcomes<Vec<crate::StackLayer>> {
         Err(Fault::ReadOnly)
     }
+    /// The border of a board, after a change if there is one.
+    fn border(
+        &self,
+        _: &Package,
+        _: Option<&crate::BorderChange>,
+    ) -> Outcomes<crate::pcb::Contour> {
+        Err(Fault::ReadOnly)
+    }
     /// The classes of objects, which only boards have.
     fn classes(&self, _: &Package) -> Outcomes<Vec<crate::ObjectClass>> {
         Err(Fault::ReadOnly)
@@ -199,6 +207,7 @@ pub(crate) fn objects_of(edit: &Edit) -> &[u32] {
         Edit::Repour {
             objects: Some(objects),
         }
+        | Edit::BoardCutout { objects }
         | Edit::BoardShape { objects, .. } => objects,
         Edit::Reshape { object, .. }
         | Edit::SplitSide { object, .. }

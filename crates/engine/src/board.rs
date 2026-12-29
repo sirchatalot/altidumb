@@ -781,6 +781,9 @@ impl Builder {
         if region.is_board_cutout {
             self.area(layers::BOARD, object)
                 .draw_area(&outline, &[], opaque(OUTSIDE));
+            // Copper stays over it until polygons are poured again.
+            let rim = opaque(layers::color(layers::KEEP_OUT));
+            self.draw_outline(layers::KEEP_OUT, object, &outline, 4.0, rim);
         } else if region.kind == RegionKind::Copper {
             let holes: Vec<Vec<_>> = region
                 .holes

@@ -25,7 +25,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Size | Where | Hints |
 |---|---|---|---|
-| **Board shape, the rest:** cutouts, moving its corners, boards with flexible parts | M | `pcb/shape.rs` | How Altium stores board cutouts isn't known: no sample has one |
+| **Board shape, the rest:** Modify Board Shape, Move Board with all that is on it, primitives from the shape, a shape from a 3D body, rounding a corner while it is dragged, boards with flexible parts | M | `pcb/shape.rs`, `pcb/contour.rs`, `reshapeBorder` in `tools.ts` | The border has the same handles as a polygon. Cutouts work, and are regions |
 | **Layer stack, the rest:** kinds of vias, impedance, the library of materials, reading and writing `.stackup` files, flexible parts | M | `pcb/stack.rs`, `pcb/stack_xml.rs`, `StackDialog.tsx` | Our presets aren't taken from Altium, which doesn't document its own. Impedance profiles aren't worked out again after a change |
 | **More rules in the check:** height, routing layers, hole clearances of pads, silkscreen to the board's edge, acute angles, modified polygons, courtyards and real 3D shapes for component clearance | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
 | **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |

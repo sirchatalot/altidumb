@@ -145,6 +145,22 @@ fn draw(item: &NewItem) -> Outcomes<Object> {
             }
             record(kind::REGION, vec![out.0])
         }
+        ItemKind::BoardCutout => {
+            if item.points.len() < 3 {
+                return Err(Fault::Points);
+            }
+            // As in all of the 189 cutouts in the boards that this was compared with.
+            let fields = "V7_LAYER=MULTILAYER|NAME= |LAYER=KEEPOUT|KEEPOUT=TRUE|ISBOARDCUTOUT=TRUE|KIND=0\
+                 |SUBPOLYINDEX=-1|UNIONINDEX=0|ARCRESOLUTION=0.5mil|ISSHAPEBASED=FALSE|CAVITYHEIGHT=0mil\0";
+            let mut out = Bytes(start(layers::KEEP_OUT));
+            out.until(18).ints(&[fields.len() as i32]);
+            out.bytes(fields.as_bytes())
+                .ints(&[item.points.len() as i32]);
+            for [x, y] in &item.points {
+                out.double(f64::from(raw(*x))).double(f64::from(raw(*y)));
+            }
+            record(kind::REGION, vec![out.0])
+        }
         ItemKind::PcbText => {
             out.point(point(0)?).ints(&[60 * MIL]);
             // Stroke font 1, not turned or mirrored.

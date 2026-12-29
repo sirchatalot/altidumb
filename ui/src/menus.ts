@@ -390,7 +390,11 @@ const designBoard = menu(
   menu(
     "Board &Shape",
     item("&Redefine Board Shape", "board.redefineShape"),
+    item("&Edit Board Shape", "board.editShape"),
+    item("&Move Board Shape", "board.moveShape"),
+    "-",
     item("&Define Board Shape from Selected Objects", "board.shapeFromSelection"),
+    item("Define Board &Cutout", "board.cutout"),
   ),
   menu("&Netlist", item("Edit &Nets..."), item("&Clean All Nets...")),
   "-",
@@ -454,6 +458,10 @@ const toolsBoard = menu(
   ),
   menu("C&omponent Placement"),
   "-",
+  menu(
+    "Con&vert",
+    item("Create &Board Cutout from Selected Primitives", "board.cutoutFromSelection"),
+  ),
   item("Un-&Route"),
   item("T&eardrops...", "tools.teardrops"),
   item("&Cross Probe", "tools.crossProbe"),

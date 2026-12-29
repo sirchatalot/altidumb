@@ -119,6 +119,12 @@ export interface PageInfo {
   sections: Section[];
 }
 
+/** How to change the border of a board. Handles are its corners, and then the middles of its sides. */
+export type BorderChange =
+  | { type: "reshape" | "split"; handle: number; to: Point }
+  | { type: "remove"; handle: number }
+  | { type: "transform"; motions: Motion[] };
+
 /** A flat shape: x and y of the points of its outline and of its holes, and of triangles that fill it. */
 export interface Flat {
   rings: number[][];
@@ -217,6 +223,7 @@ export type ItemKind =
   | "region"
   | "polygonPour"
   | "polygonCutout"
+  | "boardCutout"
   | "pcbText"
   // On sheets, along with lines, shapes and texts.
   | "wire"
@@ -296,6 +303,8 @@ export type Edit =
   | { type: "removeCorner"; object: number; handle: number }
   /** Gives a board the shape of tracks and arcs, or one with corners at some points. */
   | { type: "boardShape"; objects: number[]; points: Point[] }
+  | { type: "boardCutout"; objects: number[] }
+  | { type: "border"; change: BorderChange }
   | { type: "annotate"; designators: [number, string][] }
   | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }
@@ -828,6 +837,10 @@ export const api = {
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
   pageScene: (place: Place) => invoke<ArrayBuffer>("page_scene", { place }),
+  border: (place: Place) => invoke<Point[]>("border", { place }),
+  /** Points around the border of a board after a change. */
+  borderAfter: (place: Place, change: BorderChange) =>
+    invoke<Point[]>("border_after", { place, change }),
   boardSolid: (place: Place) => invoke<Solid>("board_solid", { place }),
   /** Packed 3D models. See `unpack` in solid.ts. */
   boardModels: (place: Place, ids: string[]) =>

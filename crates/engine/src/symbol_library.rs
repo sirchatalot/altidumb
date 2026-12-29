@@ -324,6 +324,8 @@ impl Format for Symbols {
             | Edit::Tune { .. }
             | Edit::Rules { .. }
             | Edit::BoardShape { .. }
+            | Edit::BoardCutout { .. }
+            | Edit::Border { .. }
             | Edit::Teardrops { .. }
             | Edit::Classes { .. }
             | Edit::Room { .. }

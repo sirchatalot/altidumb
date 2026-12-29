@@ -78,6 +78,29 @@ pub enum Fault {
     Missing,
 }
 
+/// How to change the border of a board. Handles are corners first, and then the middles of sides.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum BorderChange {
+    /// Moves a corner, or a side with those beside it keeping their directions.
+    Reshape {
+        handle: usize,
+        to: [f64; 2],
+    },
+    /// Puts a corner into a side.
+    Split {
+        handle: usize,
+        to: [f64; 2],
+    },
+    Remove {
+        handle: usize,
+    },
+    /// Moves, turns or mirrors all of it. What is on the board stays.
+    Transform {
+        motions: Vec<Motion>,
+    },
+}
+
 /// A change to one page of a library. Objects are named by their numbers on the page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -179,6 +202,14 @@ pub enum Edit {
         objects: Vec<u32>,
         #[serde(default)]
         points: Vec<[f64; 2]>,
+    },
+    /// Makes a hole in a board, with the shape that tracks and arcs have.
+    BoardCutout {
+        objects: Vec<u32>,
+    },
+    /// Changes corners and sides of the board's border. Handles are as in [`Editor::border`].
+    Border {
+        change: BorderChange,
     },
     /// Gives parts on a sheet other designators.
     Annotate {
@@ -289,7 +320,8 @@ impl Edit {
             Self::LayerStack { .. } => "Layer Stack",
             Self::Checks { .. } => "Rules To Check",
             Self::Rules { .. } => "Change Rules",
-            Self::BoardShape { .. } => "Board Shape",
+            Self::BoardShape { .. } | Self::Border { .. } => "Board Shape",
+            Self::BoardCutout { .. } => "Board Cutout",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Arrange { .. } => "Align",
@@ -603,6 +635,16 @@ impl Editor {
     /// The layer stack of a board.
     pub fn stack(&self) -> Result<Vec<crate::StackLayer>> {
         Ok(self.library.stack(&self.package)?)
+    }
+
+    /// The border of a board as handles: its corners, and then the middle of each side.
+    pub fn border(&self) -> Result<Vec<[f64; 2]>> {
+        Ok(self.library.border(&self.package, None)?.handles())
+    }
+
+    /// Points around the border of a board, as it would be after a change.
+    pub fn border_after(&self, change: &BorderChange) -> Result<Vec<[f64; 2]>> {
+        Ok(self.library.border(&self.package, Some(change))?.points())
     }
 
     /// The classes of objects of a board.

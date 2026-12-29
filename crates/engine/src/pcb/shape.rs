@@ -3,6 +3,7 @@
 
 use altium_io::{Layout, Params, Records};
 
+use super::contour::{self, Contour};
 use super::{Board, Id, data};
 use crate::edit::Fault;
 use crate::footprint::{kind, mil, scientific};
@@ -42,6 +43,20 @@ fn gap(a: At, b: At) -> f64 {
 }
 
 impl Arc {
+    /// Counterclockwise from one point to another.
+    fn between(center: At, from: At, to: At) -> Self {
+        let angle = |p: At| {
+            let degrees = (p[1] - center[1]).atan2(p[0] - center[0]).to_degrees();
+            degrees.rem_euclid(360.0)
+        };
+        Self {
+            center,
+            radius: gap(center, from),
+            start: angle(from),
+            end: angle(to),
+        }
+    }
+
     fn point(&self, degrees: f64) -> At {
         let (sin, cos) = degrees.to_radians().sin_cos();
         [
@@ -65,6 +80,15 @@ impl Arc {
         }
         points
     }
+}
+
+/// Points around the sides, with short lines instead of arcs.
+fn points(sides: &[Side]) -> Vec<At> {
+    let all = sides.iter().flat_map(|side| {
+        let between = side.arc.map(|a| a.points(side.from)).unwrap_or_default();
+        std::iter::once(side.from).chain(between)
+    });
+    all.collect()
 }
 
 impl Side {
@@ -110,6 +134,49 @@ impl Board<'_> {
 
     /// Gives the board the shape that tracks and arcs have, along their middles.
     pub fn set_shape_from(&mut self, ids: &[Id]) -> Outcomes<()> {
+        let sides = self.sides_of(ids)?;
+        self.put_shape(&sides)
+    }
+
+    /// The points around the shape that tracks and arcs have.
+    pub fn points_of(&mut self, ids: &[Id]) -> Outcomes<Vec<At>> {
+        Ok(points(&self.sides_of(ids)?))
+    }
+
+    /// The border as it is, with its corners and sides.
+    pub fn border(&mut self) -> Outcomes<Contour> {
+        Ok(Contour::read(&self.fields(BOARD, 0)?))
+    }
+
+    /// Changes corners and sides of the border. What stays keeps its digits.
+    pub fn change_border(
+        &mut self,
+        change: impl FnOnce(&mut Contour) -> Outcomes<()>,
+    ) -> Outcomes<()> {
+        let mut border = self.border()?;
+        change(&mut border)?;
+        if border.corners.len() < 2 {
+            return Err(Fault::Points);
+        }
+        let sides = border.corners.iter().zip(border.sides());
+        let next = border.corners.iter().cycle().skip(1);
+        let sides = sides.zip(next).map(|((corner, side), next)| Side {
+            from: corner.at,
+            to: next.at,
+            arc: match side {
+                contour::Side::Line(..) => None,
+                contour::Side::Arc { center, from, to } => Some(Arc::between(center, from, to)),
+            },
+        });
+        let region = self.shaped_region(&sides.collect::<Vec<_>>())?;
+        self.change_fields(BOARD, 0, |fields| border.write(fields))?;
+        if let Some(bytes) = region {
+            self.streams.insert(data(REGIONS), bytes);
+        }
+        Ok(())
+    }
+
+    fn sides_of(&mut self, ids: &[Id]) -> Outcomes<Vec<Side>> {
         let mut sides = Vec::new();
         for &id in ids {
             let shape = self.thing(id)?.shape;
@@ -156,7 +223,7 @@ impl Board<'_> {
                 _ => return Err(Fault::Shape),
             }
         }
-        self.put_shape(&ring(sides).ok_or(Fault::Shape)?)
+        ring(sides).ok_or(Fault::Shape)
     }
 
     fn put_shape(&mut self, sides: &[Side]) -> Outcomes<()> {
@@ -193,13 +260,7 @@ impl Board<'_> {
         if main.len() < outline || main[14..16] != [0, 0] {
             return Err(Fault::ReadOnly);
         }
-        let points: Vec<At> = sides
-            .iter()
-            .flat_map(|side| {
-                let between = side.arc.map(|a| a.points(side.from)).unwrap_or_default();
-                std::iter::once(side.from).chain(between)
-            })
-            .collect();
+        let points = points(sides);
         main.truncate(outline);
         main.extend((points.len() as u32).to_le_bytes());
         for value in points.iter().flatten() {

@@ -8,6 +8,7 @@ use super::place::number;
 use crate::edit::Fault;
 use crate::footprint::{mil, scientific};
 use crate::library::Outcomes;
+use crate::symbol::Motion;
 
 type At = [f64; 2];
 
@@ -272,6 +273,21 @@ impl Contour {
             }
         }
         Ok(())
+    }
+
+    /// Moves, turns or mirrors all of it.
+    pub fn transform(&mut self, motions: &[Motion]) {
+        const UNITS: f64 = 10_000.0;
+        for motion in motions {
+            for corner in &mut self.corners {
+                let (x, y) = motion.exact((corner.at[0] * UNITS, corner.at[1] * UNITS));
+                corner.at = [x / UNITS, y / UNITS];
+                // In a mirror, everything goes around the other way.
+                if matches!(motion, Motion::FlipX { .. } | Motion::FlipY { .. }) {
+                    corner.sweep = -corner.sweep;
+                }
+            }
+        }
     }
 
     /// Puts a corner into a side, given by its handle. Both parts are straight.

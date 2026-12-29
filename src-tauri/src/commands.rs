@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use engine::copper::{Copper, Outline};
 use engine::{
-    Annotation, BackChange, BomLine, Change, Checks, Clipboard, Condition, Copied, DesignRule,
-    Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo, ListedPart,
-    NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest, PairRoute,
-    PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Project, ProjectSettings, Request,
-    Route, RuleKind, RuleSet, Section, Sizes, Solid, StackLayer, TeardropOptions, TuneRequest,
-    Tuned, Variant, Violation, back_changes, check, compile, counterpart, print, rule_kinds,
-    wanted,
+    Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Condition, Copied,
+    DesignRule, Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo,
+    ListedPart, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest,
+    PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Project, ProjectSettings,
+    Request, Route, RuleKind, RuleSet, Section, Sizes, Solid, StackLayer, TeardropOptions,
+    TuneRequest, Tuned, Variant, Violation, back_changes, check, compile, counterpart, print,
+    rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -432,6 +432,24 @@ pub fn matching(workspace: State<Workspace>, place: Place, scope: String) -> Res
 pub fn stack(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<StackLayer>> {
     let stack = workspace.ask(&path, Editor::stack).map_err(text)?;
     stack.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// The corners of a board's border, and then the middle of each side.
+#[tauri::command(async)]
+pub fn border(workspace: State<Workspace>, place: Place) -> Result<Vec<[f64; 2]>> {
+    let border = workspace.ask(&place.path, Editor::border).map_err(text)?;
+    border.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// Points around the border as it would be after a change.
+#[tauri::command(async)]
+pub fn border_after(
+    workspace: State<Workspace>,
+    place: Place,
+    change: BorderChange,
+) -> Result<Vec<[f64; 2]>> {
+    let after = workspace.ask(&place.path, |editor| editor.border_after(&change));
+    after.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// What was copied from a sheet, for Smart Paste.

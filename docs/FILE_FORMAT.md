@@ -159,9 +159,16 @@ Text fields start at byte 18, after their length. Then comes the outline: a coun
 polygon cutout (`MAX5719 Breakout.PcbDoc` has real ones). The twin in `ShapeBased...` has an outline with real arcs, 37 bytes a corner, and
 repeats the first corner at the end. `V7_LAYER` is `TOP` or `BOTTOM`, not `TOPLAYER`.
 
+A hole in the board is a region as well: `LAYER` is `KEEPOUT` (56 in the first byte), `V7_LAYER` is
+`MULTILAYER`, and `KEEPOUT` and `ISBOARDCUTOUT` are `TRUE`. All of 189 in 55 boards by Altium have the same
+fields in the same order. `ISSHAPEBASED` is `TRUE` for those that were made from arcs. The border of the board
+is only in `Board6` and `BoardRegions`, and says nothing of its holes. `BoardRegions` has one region that says
+`ISBOARDCUTOUT=TRUE` too, which is the board itself.
+
 ### Turning and flipping
 
-- **To the other side:** mirror x, swap paired layers, and negate the rotation.
+- **To the other side:** mirror x, swap paired layers, and negate the rotation. Mechanical layers are pairs by
+  `MECHPAIR0L1` and `MECHPAIR0L2` and so on, whose last value has a line end behind it, or by their `MECHKIND`.
 - Models of 3D bodies (`MODEL.MODELTYPE` 1) are turned around X, Y and then Z by `MODEL.3D.ROTX` and so on,
   and raised by `MODEL.3D.DZ`. On the bottom side they are then turned over around X. Last come
   `MODEL.2D.ROTATION` and the place, `MODEL.2D.X` and `Y`. `Models/Data` has their ids, in the order of

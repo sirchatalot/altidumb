@@ -878,6 +878,18 @@ export const commands: Record<string, Command> = {
     },
   },
   "board.redefineShape": { edits: "board", run: tools.redrawBoard },
+  "board.editShape": {
+    edits: "board",
+    checked: (space) => !!space?.border,
+    run: (space) => space.editBorder(),
+  },
+  "board.moveShape": { edits: "board", run: tools.moveBorder },
+  "board.cutout": { edits: "board", run: (space) => tools.placePath(space, "boardCutout") },
+  "board.cutoutFromSelection": {
+    edits: "board",
+    run: (space) =>
+      change(space, () => ({ type: "boardCutout", objects: [...space.selectedObjects] })),
+  },
   "board.shapeFromSelection": {
     edits: "board",
     run: (space) =>

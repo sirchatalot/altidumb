@@ -33,7 +33,7 @@ export const KEEP_OUT_LAYER = 56;
 const BOTTOM = 32;
 const BOTTOM_LABELS = 84;
 /** Layers that stay on top of the current layer. */
-const ALWAYS_ABOVE = new Set([MULTI_LAYER, 81, 82, 83]);
+const ALWAYS_ABOVE = new Set([KEEP_OUT_LAYER, MULTI_LAYER, 81, 82, 83]);
 /** Pixels (of the page, not the screen) the pointer may move during a click. */
 const CLICK_SLACK = 4;
 /** How close to an object a click has to be, in the same pixels. */
@@ -43,6 +43,8 @@ const YELLOW = [255, 255, 0, 255];
 const GREEN = [0, 160, 0, 255];
 const WHITE = [255, 255, 255, 255];
 const RED = [220, 0, 0, 255];
+/** The border of a board while it is edited. */
+const BORDER = [80, 255, 120, 255];
 
 interface Pick {
   resolve: (at: Point | null) => void;
@@ -167,6 +169,8 @@ export class Space {
   private overlayDrawn = false;
   /** Places on a sheet with a cross over them. */
   private crossed: Rect[] = [];
+  /** The handles of the board's border while it is edited: its corners, and the middles of its sides. */
+  border: Point[] | null = null;
   /** Whether something is being looked for: what to connect to, and what is under the pointer. */
   private hovering = false;
   private looking = false;
@@ -205,6 +209,7 @@ export class Space {
     ]);
     const description = objects.length > 0 ? await api.describe(this.place, [...objects]) : null;
     this.mesh = this.camera ? await this.readMesh() : null;
+    if (this.border) await this.readBorder();
     // The first object on a layer adds it. The user's choice of layers stays.
     const shown = new Map(this.layers.map((l) => [l.id, l.shown]));
     this.layers = this.info.layers.map((l) => ({ ...l, shown: shown.get(l.id) ?? l.shown }));
@@ -391,12 +396,13 @@ export class Space {
       }
     }
     if (this.editable && !pick) {
-      const { handles = [], sides = 0 } = this.selection.value ?? {};
+      const { handles, sides } = this.handles();
       // Its copper may be somewhere else, or there may be none, so the border of a polygon is shown.
       for (let i = 0; i < sides; i++) {
         const [corner, middle] = [handles[i], handles[sides + i]];
-        lines.line(corner, middle, pixel, WHITE);
-        lines.line(middle, handles[(i + 1) % sides], pixel, WHITE);
+        const color = this.border ? BORDER : WHITE;
+        lines.line(corner, middle, pixel, color);
+        lines.line(middle, handles[(i + 1) % sides], pixel, color);
       }
       handles.forEach(([x, y], i) => {
         const half = 3.5 * pixel;
@@ -919,6 +925,7 @@ export class Space {
   /** Ends whatever is waiting for a point. Returns whether the new tool may still go on. */
   startTool(): () => boolean {
     this.stopTool();
+    this.leaveBorder();
     this.working = true;
     this.isTool = true;
     const mine = this.tool;
@@ -1048,6 +1055,7 @@ export class Space {
         return;
       }
       const handle = this.pick || event.button !== 0 ? -1 : this.handleAt(this.pointer.value);
+      if (handle < 0 && event.button === 0) this.leaveBorder();
       if (handle >= 0) {
         down.moved = true;
         const control = event.ctrlKey || event.metaKey;
@@ -1168,10 +1176,40 @@ export class Space {
     return left !== this.view.mirrored;
   }
 
-  /** Which of the selected object's handles is at a point, or -1. */
+  /** What can be taken hold of: the board's border while it is edited, or the selected object. */
+  private handles(): { handles: Point[]; sides: number } {
+    if (this.border) return { handles: this.border, sides: this.border.length / 2 };
+    const { handles = [], sides = 0 } = (this.editable && this.selection.value) || {};
+    return { handles, sides };
+  }
+
+  /** Shows the handles of the board's border, until there is a click on nothing or on something else. */
+  async editBorder() {
+    this.stopTool();
+    this.show2d();
+    await this.select([]);
+    await this.readBorder();
+    this.redraw();
+    this.bump();
+  }
+
+  private async readBorder() {
+    this.border = await api.border(this.place);
+    this.mode.value = "Board shape: drag corners or sides, Ctrl adds a corner, Delete removes one";
+  }
+
+  leaveBorder() {
+    if (!this.border) return;
+    this.border = null;
+    this.mode.value = null;
+    this.redraw();
+    this.bump();
+  }
+
+  /** Which of the handles is at a point, or -1. */
   private handleAt(at: Point): number {
     const reach = (6 * devicePixelRatio) / this.view.scale;
-    const handles = (this.editable && this.selection.value?.handles) || [];
+    const { handles } = this.handles();
     const away = handles.map(([x, y]) => Math.hypot(x - at[0], y - at[1]));
     const nearest = Math.min(...away);
     return nearest <= reach ? away.indexOf(nearest) : -1;

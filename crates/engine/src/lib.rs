@@ -51,7 +51,7 @@ pub use document::{
     Condition, Document, Group, Kind, LayerGroup, LayerInfo, Net, Object, OutputKind, Page,
     RuleSet, Zone,
 };
-pub use edit::{Clipboard, Edit, Editor, Fault, Outcome, Preview};
+pub use edit::{BorderChange, Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{
     Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair, PasteOptions,
     PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted, rule_kinds, wanted,

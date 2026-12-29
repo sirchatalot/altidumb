@@ -8,7 +8,7 @@ use altium_io::Package;
 
 use crate::align::{self, Arrangement, Unit};
 use crate::board::pour::Settings;
-use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
+use crate::edit::{BorderChange, Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::footprint::{Shape, kind};
 use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
@@ -28,6 +28,18 @@ pub(crate) struct BoardFile {
     /// Where files that the board refers to are.
     folder: PathBuf,
     page: Arc<Page>,
+}
+
+fn change_border(border: &mut Contour, change: &BorderChange) -> Outcomes<()> {
+    match change {
+        BorderChange::Reshape { handle, to } => border.reshape(*handle, *to),
+        BorderChange::Split { handle, to } => border.split(*handle, *to),
+        BorderChange::Remove { handle } => border.remove(*handle),
+        BorderChange::Transform { motions } => {
+            border.transform(motions);
+            Ok(())
+        }
+    }
 }
 
 impl BoardFile {
@@ -341,6 +353,21 @@ impl BoardFile {
                     ids => board.set_shape_from(ids)?,
                 }
                 ids
+            }
+            Edit::BoardCutout { .. } => {
+                let points = board.points_of(&ids)?;
+                let item = NewItem {
+                    kind: ItemKind::BoardCutout,
+                    points,
+                    fields: Vec::new(),
+                    motions: Vec::new(),
+                };
+                let things = place(board, &item)?;
+                board.add(things)?
+            }
+            Edit::Border { change } => {
+                board.change_border(|border| change_border(border, change))?;
+                Vec::new()
             }
             Edit::Pairs { pairs } => {
                 board.set_pairs(pairs)?;
@@ -771,6 +798,14 @@ impl Editable for BoardFile {
 
     fn stack(&self, package: &Package) -> Outcomes<Vec<crate::StackLayer>> {
         Board::new(package).stack()
+    }
+
+    fn border(&self, package: &Package, change: Option<&BorderChange>) -> Outcomes<Contour> {
+        let mut border = Board::new(package).border()?;
+        if let Some(change) = change {
+            change_border(&mut border, change)?;
+        }
+        Ok(border)
     }
 
     fn apply(

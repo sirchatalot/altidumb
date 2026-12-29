@@ -7,7 +7,7 @@ import { openAt } from "./menu";
 import { contextMenu, type Entry } from "./menus";
 import { choosePlaneNet, isPlane } from "./planes";
 import { SPHERE, type Space, type Turning } from "./space";
-import { moveObjects, reshape } from "./tools";
+import { moveObjects, reshape, reshapeBorder } from "./tools";
 import { length } from "./units";
 import { violationsHere } from "./violations";
 
@@ -74,7 +74,7 @@ function Canvas({ space }: { space: Space }) {
     space.onOpen = () => attempt(openHere(space));
     space.onGrab = (objects, at, keep) => attempt(moveObjects(space, objects, at, keep, true));
     space.onHandle = (object, handle, control) =>
-      attempt(reshape(space, object, handle, control));
+      attempt(space.border ? reshapeBorder(space, handle, control) : reshape(space, object, handle, control));
     space.onMenu = (at) => {
       const found = violationsHere(space);
       const violations: Entry[] = found.length > 0 ? [{ label: "V&iolations", items: found }, "-"] : [];

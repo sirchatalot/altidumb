@@ -19,6 +19,7 @@ pub const TOP_PASTE: i32 = 35;
 pub const BOTTOM_PASTE: i32 = 36;
 pub const TOP_SOLDER: i32 = 37;
 pub const BOTTOM_SOLDER: i32 = 38;
+pub const KEEP_OUT: i32 = 56;
 pub const MULTI: i32 = 74;
 
 /// Whether what is on a layer is an opening in the solder mask or paste.

@@ -198,7 +198,8 @@ export function handleKey(event: KeyboardEvent) {
     return;
   }
   if (key === "Esc") {
-    space?.cancelPick();
+    if (space?.choosing) space.cancelPick();
+    else space?.leaveBorder();
     return;
   }
   if (command) {
