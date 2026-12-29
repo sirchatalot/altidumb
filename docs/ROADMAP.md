@@ -13,6 +13,16 @@ Add yourself when you start, and take yourself out when it is merged.
 |---|---|---|---|---|
 | *Nothing at the moment* | | | | |
 
+## First: what users ask for
+
+What people report or ask for in [issues](https://github.com/sirchatalot/altidumb/issues) goes before everything below. Name
+the issue in the row. If a request belongs to a task further down, move that task up here.
+
+| Task | For | Size | Where | Hints |
+|---|---|---|---|---|
+| **Live highlighting:** the net under the pointer lights up on a board, all the time or only with `Shift` | 0.4.0 | M | `lookUnder` and `highlightNet` in `space.ts`, `settings.ts` | Asked for along with #5. Highlighting with `Ctrl` and a click works, `[` and `]` set how dark the rest gets |
+| **Flicker on Windows** when the window changes its size | 0.3.0 | S | `attach` in `space.ts` | #6. The drawing is no longer empty for a frame, but nobody has looked at it on Windows |
+
 ## Good first tasks
 
 | Task | Size | Where | Done when |

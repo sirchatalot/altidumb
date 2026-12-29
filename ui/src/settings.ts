@@ -38,6 +38,8 @@ export interface Settings {
   finish: Finish;
   /** Whether what is nearer looks larger in 3D. */
   perspective: boolean;
+  /** How dark a board gets around a net that is highlighted, up to 1. */
+  dimming: number;
   /** Whether what is selected on a sheet is selected on the board as well, and the other way around. */
   crossSelect: boolean;
   /** Whether nets are shown in their own colors, on sheets and on boards. */
@@ -81,6 +83,7 @@ export const DEFAULTS: Readonly<Settings> = {
   maskColor: "green",
   finish: "gold",
   perspective: false,
+  dimming: 0.8,
   crossSelect: false,
   sheetNetColors: true,
   boardNetColors: true,
@@ -114,6 +117,7 @@ export function read(text: string | null): Settings {
       (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
       (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
       (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
+      (key !== "dimming" || (value as number) <= 1) &&
       (key !== "layerOrder" || isOrder(value)) &&
       (!key.startsWith("wheel") || isHeld(value));
     if (typeof value === typeof usual && isSize && isKnown) found[key] = value;

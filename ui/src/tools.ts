@@ -197,6 +197,8 @@ async function showPending(space: Space, what: Placed, changed: () => void) {
 
 interface Floating {
   prompt: string;
+  /** From the pointer to where the objects are held, if that isn't the same place. */
+  hold?: Point;
   /** Where the pointer holds the objects. */
   from: () => Point;
   /** The change to make, given how the objects were turned and moved. */
@@ -273,6 +275,7 @@ async function float(space: Space, options: Floating): Promise<Edit | null> {
     electrical: options.electrical,
     keys,
     hide,
+    hold: options.hold,
     ghost: () => (shapes ? { shapes, from: options.from() } : null),
   });
   latest = -1;
@@ -1320,12 +1323,13 @@ export async function moveObjects(
     if (keepWires || (wanted.length === 1 && (await isVia()))) return dragObjects(space, wanted, at);
   }
   const from = await heldAt(space, wanted, at);
-  // On a board, what belongs to a component moves with all of it.
-  const hide = board ? await api.followers(space.place, wanted) : wanted;
-  const { objects: chosen } = await api.describe(space.place, wanted);
+  const { objects: chosen, members } = await api.describe(space.place, wanted);
+  // On a board, what belongs to a component moves with all of it. On a sheet, pins and texts go with their part.
+  const hide = board ? await api.followers(space.place, wanted) : members;
   const moved = await float(space, {
     prompt: board ? "Move: Space rotates, L flips to the other side" : "Move: Space rotates, X and Y flip",
     from: () => from,
+    hold: heldFrom(at, from),
     edit: (motions, side) => ({ type: "transform", objects: wanted, motions, side }),
     hide,
     sides: board,
@@ -1335,6 +1339,12 @@ export async function moveObjects(
 }
 
 /**
+ * Altium moves the pointer to where an object is held. We can't, so the object stays where it is, and the
+ * distance between the two stays the same.
+ */
+const heldFrom = (at: Point, from: Point): Point => [from[0] - at[0], from[1] - at[1]];
+
+/**
  * Where the pointer holds what is moved. With Snap To Center, a component is held where it is known
  * to be, and a pad or via in its middle, so that these land on the grid.
  */
@@ -1342,14 +1352,16 @@ async function heldAt(space: Space, objects: number[], at: Point): Promise<Point
   const usual = space.snapped(at);
   if (space.kind !== "board" || !settings.value.snapToCenter || objects.length !== 1) return usual;
   let found = await api.describe(space.place, objects);
-  const owner = found.objects[0]?.owner ?? null;
-  if (owner !== null) {
+  const { owner = null, kind = "" } = found.objects[0] ?? {};
+  const isText = ["Designator", "Comment", "Text"].includes(kind);
+  // Texts of a component move by themselves.
+  if (owner !== null && !isText) {
     // A pad takes its component along.
     const components = await api.named(space.place, ["Component"]);
     const all = components.find(([, name]) => name === owner);
     if (all) found = await api.describe(space.place, [all[0]]);
   }
-  if (!["Component", "Pad", "Via"].includes(found.objects[0]?.kind)) return usual;
+  if (!isText && !["Component", "Pad", "Via"].includes(found.objects[0]?.kind)) return usual;
   return ownPlace(space, found.sections) ?? usual;
 }
 
@@ -1395,13 +1407,15 @@ async function dragObjects(space: Space, objects: number[], at: Point) {
     return { type: "transform", objects, motions, keep: true };
   };
   const wires = api.followers(space.place, objects);
+  const { members } = await api.describe(space.place, objects);
   const turn = (way: 1 | -1) => () => {
     turns.push((around) => spaceTurn(space, way, around));
     changed = true;
   };
   let changed = false;
   const to = await live(space, "Drag: Space rotates", from, edit, {
-    hide: [...objects, ...(await wires)],
+    hide: [...members, ...(await wires)],
+    hold: heldFrom(at, from),
     keys: { Space: turn(1), "Shift+Space": turn(-1) },
     changed: () => {
       const now = changed;
@@ -1460,6 +1474,8 @@ async function dragTrack(space: Space, object: number, at: Point): Promise<boole
 
 interface Live {
   hide: readonly number[];
+  /** From the pointer to where the objects are held. */
+  hold?: Point;
   /** Whether to draw it like something selected, so that it stands out from copper of its layer. */
   bright?: boolean;
   layerChanged?: () => void;
@@ -1478,7 +1494,7 @@ async function live(
   prompt: string,
   start: Point,
   edit: (to: Point) => Edit,
-  { hide, bright, layerChanged, keys, electrical, changed = () => false, failed }: Live,
+  { hide, hold, bright, layerChanged, keys, electrical, changed = () => false, failed }: Live,
 ): Promise<Point | null> {
   let shapes: Ghost | null = null;
   let shown = start;
@@ -1509,6 +1525,7 @@ async function live(
     snap: true,
     electrical,
     hide,
+    hold,
     layerChanged,
     keys,
     ghost: (at) => {

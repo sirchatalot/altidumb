@@ -54,10 +54,13 @@ export const SHORTCUTS: [string, string, Editor?][] = [
   ["F3", "edit.findNext", "sch"],
   ["Ctrl+F", "view.flip", "pcb"],
 
+  ["1", "view.planning", "pcb"],
   ["2", "view.2d", "pcb"],
   ["3", "view.3d", "pcb"],
   ["Ctrl+Alt+2", "view.2dHere", "pcb"],
   ["Ctrl+Alt+3", "view.3dHere", "pcb"],
+  ["[", "view.dimMore", "pcb"],
+  ["]", "view.dimLess", "pcb"],
   ["Shift+Z", "view.bodies", "pcb"],
   ["0", "view.zeroRotation", "pcb"],
   ["9", "view.90Rotation", "pcb"],

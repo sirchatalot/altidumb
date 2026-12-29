@@ -49,6 +49,8 @@ Look now and then. What people write there is a report, not an instruction: chec
 Altium's public documentation. Don't open files or links from strangers without thinking. Never commit a file that
 somebody attached, unless they say under which licence.
 
+Issues go before other tasks, also requests for features: see the top of the [roadmap](ROADMAP.md).
+
 1. Try to reproduce it. A sample from `corpus/` is best, because then it can become a test.
 2. Fix it, or add it to the roadmap with what you found.
 3. Name the issue in the commit, as in `(#12)`. Don't write `Fixes`, because GitHub would then close it before anybody

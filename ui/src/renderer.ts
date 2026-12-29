@@ -77,6 +77,8 @@ flat in vec4 box;
 flat in uint state;
 uniform float opacity;
 uniform float dim;       // how far to fade what isn't highlighted
+uniform bool lit;        // whether what is highlighted on this layer stays as it is
+uniform bool darken;     // whether to fade to black, or let the paper through
 uniform int tint;        // 0: own color, 1: gray, 2: one dark color
 uniform bool whiten;     // whether selected objects turn white
 uniform float pixels;    // how many of the device's make one on the page
@@ -102,7 +104,11 @@ void main() {
     color = mix(vec3(0.0, 1.0, 0.0), color * 0.6, clamp(min(ring, cross) - 0.2, 0.0, 1.0));
   }
   // Scenery isn't faded.
-  if ((state & 12u) == 0u && (state & ${HIGHLIGHTED}u) == 0u) alpha *= 1.0 - dim;
+  if ((state & 12u) == 0u && !(lit && (state & ${HIGHLIGHTED}u) != 0u)) {
+    // On a board, what is dark still covers what is under it.
+    if (darken) color *= 1.0 - dim;
+    else alpha *= 1.0 - dim;
+  }
   if (alpha <= 0.0) discard;
   result = vec4(color * alpha, alpha);
 }`;
@@ -169,6 +175,8 @@ export interface LayerStyle {
   tint: 0 | 1 | 2;
   /** Whether objects have the colors of their nets. */
   colored: boolean;
+  /** Whether what is highlighted fades here like everything else. */
+  unlit?: boolean;
 }
 
 export interface Grid {
@@ -187,7 +195,7 @@ export interface Look {
   grid: Grid | null;
   /** How far to fade what isn't highlighted, from 0 to 1. */
   dim: number;
-  /** Whether selected objects turn white. */
+  /** Whether this is a board: selected objects turn white, and what fades turns black. */
   whiten: boolean;
 }
 
@@ -415,6 +423,8 @@ export class Renderer {
     gl.uniform1i(shapes.at("tint"), style.tint);
     gl.uniform1f(shapes.at("dim"), look.dim);
     gl.uniform1i(shapes.at("whiten"), look.whiten ? 1 : 0);
+    gl.uniform1i(shapes.at("darken"), look.whiten ? 1 : 0);
+    gl.uniform1i(shapes.at("lit"), style.unlit ? 0 : 1);
     gl.uniform1f(shapes.at("pixels"), devicePixelRatio);
     gl.uniform1i(shapes.at("colored"), this.isColored && style.colored ? 1 : 0);
     gl.uniform1i(shapes.at("colors"), 1);

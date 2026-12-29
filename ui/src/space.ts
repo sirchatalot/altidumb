@@ -48,6 +48,8 @@ const YELLOW = [255, 255, 0, 255];
 const GREEN = [0, 160, 0, 255];
 const WHITE = [255, 255, 255, 255];
 const RED = [220, 0, 0, 255];
+/** How far everything fades in Board Planning Mode. */
+const PLANNING = 0.75;
 /** The border of a board while it is edited. */
 const BORDER = [80, 255, 120, 255];
 
@@ -67,6 +69,8 @@ interface Pick {
   keys?: Record<string, () => void>;
   /** What moves along with the pointer, and where the pointer holds it. */
   ghost?: (at: Point) => { shapes: Ghost; from: Point } | null;
+  /** From the pointer to the point that is chosen, for what isn't held at its own place. */
+  hold?: Point;
   /** Objects not to draw meanwhile, because the ghost stands for them. */
   hide?: readonly number[];
 }
@@ -178,6 +182,8 @@ export class Space {
   private crossed: Rect[] = [];
   /** The handles of the board's border while it is edited: its corners, and the middles of its sides. */
   border: Point[] | null = null;
+  /** Board Planning Mode: the shape of the board can be changed, and the rest is dark. */
+  planning = false;
   /** Whether something is being looked for: what to connect to, and what is under the pointer. */
   private hovering = false;
   private looking = false;
@@ -286,10 +292,14 @@ export class Space {
     this.updateStates();
     const resize = () => {
       if (canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
-      canvas.width = Math.round(canvas.clientWidth * devicePixelRatio);
-      canvas.height = Math.round(canvas.clientHeight * devicePixelRatio);
+      const width = Math.round(canvas.clientWidth * devicePixelRatio);
+      const height = Math.round(canvas.clientHeight * devicePixelRatio);
+      if (canvas.width === width && canvas.height === height) return;
+      canvas.width = width;
+      canvas.height = height;
       if (!this.fitted) this.fit();
-      this.redraw();
+      // A new size empties the canvas. Drawing in the next frame would show it empty first.
+      this.drawNow();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
@@ -323,7 +333,7 @@ export class Space {
       const away = Math.hypot(x - (left + right) / 2, y - (bottom + top) / 2, z);
       // Room for the board and for parts of up to a few inches, however it is turned.
       const reach = away + Math.hypot(right - left, top - bottom) + 5000;
-      const dim = this.highlight.value ? 0.8 : 0;
+      const dim = this.highlight.value ? settings.value.dimming : 0;
       renderer.drawSolid(this.mesh, this.models, camera, reach, dim, lookOf(settings.value));
       return;
     }
@@ -331,7 +341,7 @@ export class Space {
     renderer.draw(this.view, this.styles(), {
       background: this.editor === "sch" ? this.paper() : [0.2, 0.2, 0.2],
       grid: this.gridShown ? this.grid() : null,
-      dim: this.highlight.value ? 0.8 : 0,
+      dim: this.planning ? PLANNING : this.highlight.value ? settings.value.dimming : 0,
       whiten: this.editor === "pcb",
     });
   }
@@ -378,11 +388,20 @@ export class Space {
         const plain = l.id === 0 || front.includes(l.id) || ALWAYS_SHOWN.has(l.id);
         // Only copper has the colors of nets.
         const own = colored && (l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER);
-        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own }];
+        const unlit = this.isUnlit(l);
+        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit }];
         if (this.singleLayer === "hide") return [];
         const tint = this.singleLayer === "gray" ? 1 : 2;
-        return [{ id: l.id, opacity: 1, tint, colored: false }];
+        return [{ id: l.id, opacity: 1, tint, colored: false, unlit }];
       });
+  }
+
+  /** As in Altium, a net that is highlighted is only bright on the current layer, if that has copper. */
+  private isUnlit(layer: { id: number; group: string }): boolean {
+    const isCopper = (group?: string) => group === "signal" || group === "plane";
+    const current = this.layers.find((l) => l.id === this.currentLayer);
+    if (!isCopper(current?.group) || this.front().includes(layer.id)) return false;
+    return isCopper(layer.group) || layer.id === BOTTOM_LABELS;
   }
 
   /** Ids of the layers that can be clicked, from the one that is drawn first. */
@@ -675,6 +694,7 @@ export class Space {
   async show3d(here = false) {
     if (this.editor !== "pcb" || this.camera) return;
     this.stopTool();
+    this.leavePlanning();
     this.mesh ??= await this.readMesh();
     // Another key may have come meanwhile.
     if (this.camera) return;
@@ -769,7 +789,9 @@ export class Space {
   /** Where a click at a point would go for the tool in use. */
   private aimed(at: Point): Point {
     if (this.pick?.electrical && this.hot) return this.hot;
-    return this.pick?.snap ? this.snapped(at) : at;
+    const [x, y] = this.pick?.hold ?? [0, 0];
+    const held: Point = [at[0] + x, at[1] + y];
+    return this.pick?.snap ? this.snapped(held) : held;
   }
 
   /** Looks for something to connect to near the pointer. */
@@ -1293,8 +1315,29 @@ export class Space {
     this.mode.value = "Board shape: drag corners or sides, Ctrl adds a corner, Delete removes one";
   }
 
+  /** Board Planning Mode. The place and scale of the view stay, also from 3D. */
+  async planBoard() {
+    if (this.kind !== "board" || this.planning) return;
+    this.stopTool();
+    this.show2d(true);
+    this.setHighlight(null);
+    this.planning = true;
+    await this.select([]);
+    await this.readBorder();
+    this.redraw();
+    this.bump();
+  }
+
+  leavePlanning() {
+    if (!this.planning) return;
+    this.planning = false;
+    this.leaveBorder();
+    this.redraw();
+    this.bump();
+  }
+
   leaveBorder() {
-    if (!this.border) return;
+    if (!this.border || this.planning) return;
     this.border = null;
     this.mode.value = null;
     this.redraw();
@@ -1316,6 +1359,8 @@ export class Space {
 
   /** The objects at a point, with the one a click selects first. */
   hit(at: Point): Promise<Summary[]> {
+    // Only the shape of the board can be changed then.
+    if (this.planning) return Promise.resolve([]);
     const part = this.partAt(at);
     if (part) return Promise.resolve([part]);
     const reach = REACH * this.pixel;

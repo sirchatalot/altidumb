@@ -72,6 +72,8 @@ const file = menu(
   recentMenu("Recent Projects", "recent.project", recentProjects),
   "-",
   item("&Print..."),
+  "-",
+  item("E&xit", "file.exit"),
 );
 
 const panels = (editor: "sch" | "pcb"): Entry[] => [
@@ -290,11 +292,11 @@ const view = (editor: "sch" | "pcb", library = false): Item =>
   menu(
     "&View",
     ...(editor === "pcb"
-      ? [item("Board Planning Mode"), item("&2D Layout Mode", "view.2d"), item("&3D Layout Mode", "view.3d"), "-" as const]
+      ? [item("Board Planning Mode", "view.planning"), item("&2D Layout Mode", "view.2d"), item("&3D Layout Mode", "view.3d"), "-" as const]
       : []),
     ...zoom(editor),
     "-",
-    ...(editor === "pcb" ? [item("Flip &Board", "view.flip"), view3d, "-" as const] : []),
+    ...(editor === "pcb" ? [item("Flip &Board", "view.flip"), view3d, item("Increase Mask Level", "view.dimLess"), item("Decrease Mask Level", "view.dimMore"), "-" as const] : []),
     menu("Pane&ls", ...panels(editor)),
     menu(
       "&Grids",

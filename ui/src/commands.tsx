@@ -1,5 +1,6 @@
 // Everything the menus and shortcuts can do, by name.
 
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { ReactNode } from "react";
 import { api, type Along, type Annotation, type Comparison, type Edit, type ItemKind, type Kind, type Point, type Reach, type Rect } from "./api";
@@ -564,6 +565,13 @@ async function measureSelected(space: Space) {
   tell("Measure Selected Objects", `${what} ${length(mils, "mil")} (${length(mils, "mm")}) long.`);
 }
 
+/** Makes a board darker or lighter around what is highlighted, in tenths. */
+function dim(space: Space, by: 1 | -1) {
+  const dimming = Math.round(settings.value.dimming * 10 + by) / 10;
+  setPreferences({ dimming: Math.max(0.1, Math.min(1, dimming)) });
+  space.redraw();
+}
+
 async function setOrigin(space: Space) {
   const at = await space.choose("Choose Origin", { snap: true, electrical: true });
   if (at) await change(space, () => ({ type: "origin", at }));
@@ -770,17 +778,34 @@ export const commands: Record<string, Command> = {
     run: (space) => space.flip(),
   },
 
+  "view.planning": {
+    edits: "board",
+    checked: (space) => space?.planning ?? false,
+    run: (space) => space.planBoard(),
+  },
+  // Altium's documentation: a higher mask level dims less.
+  "view.dimMore": { editor: "pcb", run: (space) => dim(space, 1) },
+  "view.dimLess": { editor: "pcb", run: (space) => dim(space, -1) },
   "view.2d": {
     editor: "pcb",
-    checked: (space) => !space?.camera,
-    run: (space) => space.show2d(),
+    checked: (space) => !space?.camera && !space?.planning,
+    run: (space) => {
+      space.leavePlanning();
+      space.show2d();
+    },
   },
   "view.3d": {
     editor: "pcb",
     checked: (space) => !!space?.camera,
     run: (space) => space.show3d(),
   },
-  "view.2dHere": { editor: "pcb", run: (space) => space.show2d(true) },
+  "view.2dHere": {
+    editor: "pcb",
+    run: (space) => {
+      space.leavePlanning();
+      space.show2d(true);
+    },
+  },
   "view.3dHere": { editor: "pcb", run: (space) => space.show3d(true) },
   "view.perspective": {
     in3d: true,
@@ -1213,6 +1238,8 @@ export const commands: Record<string, Command> = {
       void space.select(space.selectedObjects);
     },
   },
+  // Asks about changes, as closing the window does.
+  "file.exit": { always: true, run: () => getCurrentWindow().close() },
   "recent.clear": { always: true, run: forgetAll },
   ...Object.fromEntries(
     Array.from({ length: 9 }, (_, i): [string, Command][] => [
