@@ -1,0 +1,70 @@
+# Builds the Mac part of a release when GitHub has no Mac free. It does the same as the Mac job in
+# .github/workflows/release-system.yml, and gives the disk image as an artifact. See docs/MAINTAINING.md.
+#
+# Nothing runs by itself, because the free minutes are few: start a pipeline with the parameter `tag`.
+version: 2.1
+
+parameters:
+  tag:
+    type: string
+    default: ""
+
+jobs:
+  mac:
+    macos:
+      xcode: "26.6"
+    resource_class: m4pro.medium
+    environment:
+      TAG: << pipeline.parameters.tag >>
+    steps:
+      - checkout
+      - run:
+          name: The tag, which is the version
+          command: |
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$TAG is no version"; exit 1; }
+            git fetch -q --tags --force origin
+            git checkout -q "$TAG"
+            grep -q "\"version\": \"${TAG#v}\"" src-tauri/tauri.conf.json || { echo "The version isn't $TAG"; exit 1; }
+      - run:
+          name: Rust and Node
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal \
+              --component clippy,rustfmt --target aarch64-apple-darwin,x86_64-apple-darwin
+            echo 'source "$HOME/.cargo/env"' >> "$BASH_ENV"
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install node@24
+            echo 'export PATH="$(brew --prefix node@24)/bin:$PATH"' >> "$BASH_ENV"
+      - run: npm ci
+      - run:
+          name: Build
+          command: |
+            mkdir -p src-tauri/gen && node scripts/licenses.mjs src-tauri/gen/THIRD-PARTY.txt
+            npm run tauri build -- --target universal-apple-darwin --config src-tauri/release.conf.json
+            mkdir out
+            cp target/universal-apple-darwin/release/bundle/dmg/*.dmg "out/Altidumb-$TAG-macos-universal.dmg"
+      - run:
+          name: It starts, and stays open
+          command: |
+            built=target/universal-apple-darwin/release
+            codesign --verify --deep --strict "$built/bundle/macos/Altidumb.app"
+            program="$built/bundle/macos/Altidumb.app/Contents/MacOS/altidumb"
+            lipo "$program" -verify_arch arm64 x86_64
+            "$program" & process=$!
+            sleep 20
+            kill -0 $process || { echo "It closed by itself"; exit 1; }
+            kill $process
+      # After the build, and without what it left. If a check fails, there is no artifact.
+      - run:
+          name: Checks
+          no_output_timeout: 20m
+          command: |
+            rm -rf target
+            scripts/fetch-corpus.sh
+            npm run build
+            scripts/check.sh
+      - store_artifacts:
+          path: out
+
+workflows:
+  release:
+    when: << pipeline.parameters.tag >>
+    jobs: [mac]
