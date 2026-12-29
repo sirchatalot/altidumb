@@ -98,3 +98,55 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Finds the fonts of the system, which otherwise happens when the first text is drawn.
+pub fn load_fonts() {
+    let _ = altium::render::text::font_system();
+}
+
+/// Frees something large without waiting for that, such as a page that was replaced by a newer one.
+pub fn let_go<T: Send + 'static>(old: T) {
+    #[cfg(not(target_family = "wasm"))]
+    std::thread::spawn(move || drop(old));
+    #[cfg(target_family = "wasm")]
+    drop(old);
+}
+
+/// Does something for each of many numbers with several threads, and gives all results in order.
+pub(crate) fn in_parallel<T: Send>(
+    count: usize,
+    work: impl Fn(std::ops::Range<usize>) -> Vec<T> + Sync,
+) -> Vec<T> {
+    // Fewer than this are done sooner than threads are started.
+    const FEW: usize = 500;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    if cfg!(target_family = "wasm") || threads == 1 || count < FEW {
+        return work(0..count);
+    }
+    // Small portions, because some take much longer than others.
+    let portion = count.div_ceil(threads * 8);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let own = || {
+        let mut found = Vec::new();
+        loop {
+            let from = next.fetch_add(portion, std::sync::atomic::Ordering::Relaxed);
+            if from >= count {
+                return found;
+            }
+            found.push((from, work(from..count.min(from + portion))));
+        }
+    };
+    let mut found = std::thread::scope(|scope| {
+        let others: Vec<_> = (1..threads).map(|_| scope.spawn(own)).collect();
+        let mut found = own();
+        for other in others {
+            match other.join() {
+                Ok(more) => found.extend(more),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        found
+    });
+    found.sort_unstable_by_key(|(from, _)| *from);
+    found.into_iter().flat_map(|(_, part)| part).collect()
+}

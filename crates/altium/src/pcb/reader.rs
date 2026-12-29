@@ -1764,18 +1764,35 @@ impl Document {
         let mut document = Self::default();
         let mut diagnostics = Vec::new();
 
-        let wide_strings = read_doc_wide_strings(&mut cf)?;
-        read_board(&mut cf, &mut document)?;
-        read_nets(&mut cf, &mut document)?;
-        read_components(&mut cf, &mut document)?;
-        read_doc_primitive_streams(&mut cf, &mut document, &wide_strings, &mut diagnostics)?;
-        let modeled_shapes = attach_shape_outlines(&mut cf, &mut document, &mut diagnostics)?;
-        read_polygons(&mut cf, &mut document)?;
-        read_rules(&mut cf, &mut document)?;
-        read_classes(&mut cf, &mut document)?;
-        read_differential_pairs(&mut cf, &mut document)?;
-        read_rooms(&mut cf, &mut document)?;
-        read_embedded_boards(&mut cf, &mut document)?;
+        // These don't need each other, so large boards are read by several threads at once.
+        let twins = match (cf.shared()?, cf.shared()?, cf.shared()?) {
+            (Some(mut for_lists), Some(mut for_outlines), Some(mut for_twins)) => {
+                std::thread::scope(|threads| {
+                    let lists = threads.spawn(move || {
+                        let mut document = Self::default();
+                        read_lists(&mut for_lists, &mut document).map(|()| document)
+                    });
+                    let outlines = threads.spawn(move || {
+                        let mut document = Self::default();
+                        read_doc_outlines(&mut for_outlines, &mut document).map(|()| document)
+                    });
+                    let twins = threads.spawn(move || Twins::read(&mut for_twins));
+                    read_objects(&mut cf, &mut document, &mut diagnostics)?;
+                    document.take_lists(joined(lists)?);
+                    let outlines = joined(outlines)?;
+                    document.regions = outlines.regions;
+                    document.component_bodies = outlines.component_bodies;
+                    joined(twins)
+                })?
+            }
+            _ => {
+                read_lists(&mut cf, &mut document)?;
+                read_objects(&mut cf, &mut document, &mut diagnostics)?;
+                read_doc_outlines(&mut cf, &mut document)?;
+                Twins::read(&mut cf)?
+            }
+        };
+        let modeled_shapes = attach_shape_outlines(twins, &mut document, &mut diagnostics);
         resolve_net_names(&mut document);
         resolve_region_pads(&mut document);
         assign_primitives_to_components(&mut document);
@@ -1794,6 +1811,19 @@ impl Document {
 
         document.diagnostics = diagnostics;
         Ok(document)
+    }
+
+    /// Takes over what `read_lists` reads.
+    fn take_lists(&mut self, lists: Self) {
+        self.board_parameters = lists.board_parameters;
+        self.nets = lists.nets;
+        self.components = lists.components;
+        self.polygons = lists.polygons;
+        self.rules = lists.rules;
+        self.classes = lists.classes;
+        self.differential_pairs = lists.differential_pairs;
+        self.rooms = lists.rooms;
+        self.embedded_boards = lists.embedded_boards;
     }
 
     /// Read a `.PcbDoc` from disk.
@@ -1815,6 +1845,32 @@ impl Document {
         reader.read_to_end(&mut bytes).await?;
         Self::from_bytes(bytes)
     }
+}
+
+fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, Result<T>>) -> Result<T> {
+    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// Everything whose records are only texts with parameters.
+fn read_lists(cf: &mut CompoundFile, document: &mut Document) -> Result<()> {
+    read_board(cf, document)?;
+    read_nets(cf, document)?;
+    read_components(cf, document)?;
+    read_polygons(cf, document)?;
+    read_rules(cf, document)?;
+    read_classes(cf, document)?;
+    read_differential_pairs(cf, document)?;
+    read_rooms(cf, document)?;
+    read_embedded_boards(cf, document)
+}
+
+fn read_objects(
+    cf: &mut CompoundFile,
+    document: &mut Document,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<()> {
+    let wide_strings = read_doc_wide_strings(cf)?;
+    read_doc_primitive_streams(cf, document, &wide_strings, diagnostics)
 }
 
 /// The shape-based twin storages, in `[regions, component bodies]` order.
@@ -1855,6 +1911,33 @@ fn stale_why(gap: f64) -> String {
     }
 }
 
+/// The records of both twin storages, if they are there and can be read.
+#[derive(Default)]
+struct Twins {
+    records: [Option<Vec<super::primitives::ShapeBasedRegion>>; 2],
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Twins {
+    fn read(cf: &mut CompoundFile) -> Result<Self> {
+        let mut twins = Self::default();
+        let kinds = [ObjectId::Region, ObjectId::ComponentBody];
+        for ((storage, kind), records) in SHAPE_BASED_STORAGES.iter().zip(kinds).zip(&mut twins.records) {
+            let Some(data) = cf.try_read_stream(format!("{storage}/Data"))? else {
+                continue;
+            };
+            match read_shape_based_records(&data, kind) {
+                Ok(read) => *records = Some(read),
+                Err(e) => twins.diagnostics.push(Diagnostic::warning_in(
+                    format!("{e}; kept verbatim"),
+                    *storage,
+                )),
+            }
+        }
+        Ok(twins)
+    }
+}
+
 /// Pair `ShapeBasedRegions6` / `ShapeBasedComponentBodies6` with `Regions6` /
 /// `ComponentBodies6`. Altium writes one twin per primitive, in the same
 /// order, on the same layer and component, carrying the primitive's outline
@@ -1865,34 +1948,16 @@ fn stale_why(gap: f64) -> String {
 /// modelled (`[regions, bodies]`); one that doesn't pair is kept verbatim in
 /// `additional_streams`.
 fn attach_shape_outlines(
-    cf: &mut CompoundFile,
+    twins: Twins,
     document: &mut Document,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<[bool; 2]> {
+) -> [bool; 2] {
     let tolerance = super::primitives::SHAPE_OUTLINE_TOLERANCE;
     let mut modeled = [false, false];
+    diagnostics.extend(twins.diagnostics);
+    let [regions, bodies] = twins.records;
 
-    let twins = |cf: &mut CompoundFile,
-                 storage: &str,
-                 record: ObjectId,
-                 diagnostics: &mut Vec<Diagnostic>|
-     -> Result<Option<Vec<super::primitives::ShapeBasedRegion>>> {
-        let Some(data) = cf.try_read_stream(format!("{storage}/Data"))? else {
-            return Ok(None);
-        };
-        match read_shape_based_records(&data, record) {
-            Ok(twins) => Ok(Some(twins)),
-            Err(e) => {
-                diagnostics.push(Diagnostic::warning_in(
-                    format!("{e}; kept verbatim"),
-                    storage,
-                ));
-                Ok(None)
-            }
-        }
-    };
-
-    if let Some(twins) = twins(cf, SHAPE_BASED_STORAGES[0], ObjectId::Region, diagnostics)? {
+    if let Some(twins) = regions {
         let regions = &mut document.regions;
         let unpaired = (twins.len() != regions.len())
             .then(|| format!("{} records for {} regions", twins.len(), regions.len()))
@@ -1955,12 +2020,7 @@ fn attach_shape_outlines(
         }
     }
 
-    if let Some(twins) = twins(
-        cf,
-        SHAPE_BASED_STORAGES[1],
-        ObjectId::ComponentBody,
-        diagnostics,
-    )? {
+    if let Some(twins) = bodies {
         let bodies = &mut document.component_bodies;
         let unpaired = (twins.len() != bodies.len())
             .then(|| format!("{} records for {} bodies", twins.len(), bodies.len()))
@@ -2016,7 +2076,7 @@ fn attach_shape_outlines(
             }
         }
     }
-    Ok(modeled)
+    modeled
 }
 
 fn read_doc_wide_strings(cf: &mut CompoundFile) -> Result<Vec<String>> {
@@ -2181,6 +2241,11 @@ fn read_doc_primitive_streams(
         }
     }
 
+    Ok(())
+}
+
+/// Regions and 3D bodies, which take the longest, because their records have texts with parameters.
+fn read_doc_outlines(cf: &mut CompoundFile, document: &mut Document) -> Result<()> {
     if let Some(data) = cf.try_read_stream("Regions6/Data")? {
         let mut br = BinaryReader::new(Cursor::new(data))?;
         while br.has_more()? {

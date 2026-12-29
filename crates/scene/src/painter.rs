@@ -1,5 +1,8 @@
 //! Builds shapes from drawing commands.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
 use altium::Color as AltiumColor;
 use altium::render::{FontFace, RenderContext, SchItem, TextAnchorH, TextAnchorV, TextStyle, text};
 use lyon_tessellation::FillOptions;
@@ -54,7 +57,50 @@ impl Transform {
     }
 }
 
-fn fill<'a>(rings: impl Iterator<Item = &'a [Point]>) -> Vec<[Point; 3]> {
+type Triangles = Arc<Vec<[Point; 3]>>;
+
+/// The triangles of areas with many corners, from the last time they were drawn. Pages are drawn again after each
+/// change, and most of their areas are the same then.
+#[derive(Default)]
+struct Areas {
+    known: HashMap<Vec<u32>, Triangles>,
+    /// How many triangles that is.
+    size: usize,
+}
+
+fn fill<'a>(rings: impl Iterator<Item = &'a [Point]>) -> Triangles {
+    static AREAS: OnceLock<Mutex<Areas>> = OnceLock::new();
+    // About 24 MB. Once it is full, it starts again with what is still drawn.
+    const MOST: usize = 1_000_000;
+    // Others are cut up as quickly as they are found.
+    const FEW: usize = 8;
+    let rings: Vec<_> = rings.collect();
+    let corners = rings.iter().map(|r| r.len()).sum::<usize>();
+    if corners < FEW {
+        return Arc::new(cut(&rings));
+    }
+    let mut key = Vec::with_capacity(2 * corners + rings.len());
+    for ring in &rings {
+        key.push(ring.len() as u32);
+        key.extend(ring.iter().flatten().map(|v| v.to_bits()));
+    }
+    let areas = AREAS.get_or_init(Mutex::default);
+    let known = areas.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(triangles) = known.known.get(&key) {
+        return Arc::clone(triangles);
+    }
+    drop(known);
+    let triangles = Arc::new(cut(&rings));
+    let mut areas = areas.lock().unwrap_or_else(PoisonError::into_inner);
+    if areas.size > MOST {
+        *areas = Areas::default();
+    }
+    areas.size += triangles.len();
+    areas.known.insert(key, Arc::clone(&triangles));
+    triangles
+}
+
+fn cut(rings: &[&[Point]]) -> Vec<[Point; 3]> {
     let mut path = Path::builder();
     for ring in rings {
         if ring.len() < 3 || ring.iter().flatten().any(|v| !v.is_finite()) {
@@ -71,7 +117,8 @@ fn fill<'a>(rings: impl Iterator<Item = &'a [Point]>) -> Vec<[Point; 3]> {
 
 /// The area inside the first ring and outside the others, as triangles.
 pub fn triangles(rings: &[Vec<Point>]) -> Vec<[Point; 3]> {
-    fill(rings.iter().map(Vec::as_slice))
+    let triangles = fill(rings.iter().map(Vec::as_slice));
+    Arc::unwrap_or_clone(triangles)
 }
 
 impl Painter {
@@ -140,8 +187,8 @@ impl<F: FnMut(SchItem) -> u32> Painter<F> {
     /// Fills the area inside `outline` and outside `holes`.
     pub fn draw_area(&mut self, outline: &[Point], holes: &[Vec<Point>], color: Color) {
         let rings = std::iter::once(outline).chain(holes.iter().map(Vec::as_slice));
-        for triangle in fill(rings) {
-            self.push(Shape::triangle(triangle, color, self.object));
+        for triangle in fill(rings).iter() {
+            self.push(Shape::triangle(*triangle, color, self.object));
         }
     }
 

@@ -377,7 +377,7 @@ mod tests {
                 sum / 2.0
             };
             let old = outline(&package.contents().streams["/BoardRegions/Data"]);
-            let new = outline(&board.changes()["/BoardRegions/Data"]);
+            let new = outline(&board.changed()["/BoardRegions/Data"]);
             let (a, b) = (area(&old).abs(), area(&new).abs());
             // Altium's short lines are up to this far off themselves.
             assert!((a - b).abs() / a < 3e-4, "{file}: {a} and {b}");

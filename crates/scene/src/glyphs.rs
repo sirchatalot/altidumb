@@ -23,6 +23,60 @@ fn cache() -> &'static Mutex<HashMap<(fontdb::ID, u16), Glyph>> {
     CACHE.get_or_init(Mutex::default)
 }
 
+/// Text is always laid out at one size: the result scales exactly, and hinting can't distort it.
+const LAYOUT: f64 = 100.0;
+
+struct Letter {
+    x: f32,
+    y: f32,
+    size: f32,
+    glyph: Glyph,
+}
+
+/// A line of text at the size of `LAYOUT`.
+#[derive(Default)]
+struct Line {
+    letters: Vec<Letter>,
+    width: f64,
+}
+
+/// Lays out a line, or takes it from the last time. Pages are drawn again after each change, and nearly all of
+/// their texts are the same then.
+fn line(font: Font, content: &str) -> Arc<Line> {
+    static LINES: OnceLock<Mutex<HashMap<String, Arc<Line>>>> = OnceLock::new();
+    // Enough for several large boards. Once it is full, it starts again with what is still drawn.
+    const MOST: usize = 50_000;
+    let lines = LINES.get_or_init(Mutex::default);
+    let style = [font.bold, font.italic].map(|on| if on { "1" } else { "0" });
+    let key = [font.family, "\0", style[0], style[1], content].concat();
+    let known = lines.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(line) = { known }.get(&key) {
+        return Arc::clone(line);
+    }
+    let line = text::with_attrs(font, |fonts, attributes| {
+        let buffer = text::shape(fonts, attributes, LAYOUT, content);
+        let runs = buffer.layout_runs();
+        let glyphs = runs.flat_map(|run| run.glyphs.iter());
+        let letters = glyphs.map(|glyph| Letter {
+            x: glyph.x,
+            y: -glyph.y,
+            size: glyph.font_size,
+            glyph: glyph_triangles(fonts.db(), glyph.font_id, glyph.glyph_id),
+        });
+        Line {
+            letters: letters.collect(),
+            width: text::buffer_width(&buffer),
+        }
+    });
+    let line = Arc::new(line.unwrap_or_default());
+    let mut known = lines.lock().unwrap_or_else(PoisonError::into_inner);
+    if known.len() >= MOST {
+        known.clear();
+    }
+    known.insert(key, Arc::clone(&line));
+    line
+}
+
 /// Width of `content` for a font size of `em`.
 pub fn text_width(font: Font, em: f64, content: &str) -> f64 {
     text::measure(font, em, content)
@@ -34,23 +88,16 @@ pub(crate) fn outline(font: Font, em: f64, content: &str, mut draw: impl FnMut([
     if content.is_empty() || em <= 0.0 {
         return 0.0;
     }
-    text::with_attrs(font, |fonts, attributes| {
-        // Always laid out at one size: the result scales exactly, and hinting can't distort it.
-        const LAYOUT: f64 = 100.0;
-        let scale = (em / LAYOUT) as f32;
-        let buffer = text::shape(fonts, attributes, LAYOUT, content);
-        for run in buffer.layout_runs() {
-            for glyph in run.glyphs {
-                let (x, y) = (glyph.x * scale, -glyph.y * scale);
-                let size = glyph.font_size * scale;
-                for triangle in glyph_triangles(fonts.db(), glyph.font_id, glyph.glyph_id).iter() {
-                    draw(triangle.map(|p| [x + p[0] * size, y + p[1] * size]));
-                }
-            }
+    let line = line(font, content);
+    let scale = (em / LAYOUT) as f32;
+    for letter in &line.letters {
+        let (x, y) = (letter.x * scale, letter.y * scale);
+        let size = letter.size * scale;
+        for triangle in letter.glyph.iter() {
+            draw(triangle.map(|p| [x + p[0] * size, y + p[1] * size]));
         }
-        text::buffer_width(&buffer) * f64::from(scale)
-    })
-    .unwrap_or(0.0)
+    }
+    line.width * f64::from(scale)
 }
 
 /// The triangles of one line of text, starting at (0, 0) and running along X with Y up.

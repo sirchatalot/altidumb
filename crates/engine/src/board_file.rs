@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use altium_io::Package;
 
@@ -30,6 +30,15 @@ pub(crate) struct BoardFile {
     name: String,
     /// Where files that the board refers to are.
     folder: PathBuf,
+    page: Arc<Page>,
+    /// The board as it was last drawn during a change. Mostly that is also how it is afterwards, and then it isn't
+    /// read and drawn a second time.
+    drawn: Arc<Mutex<Option<Drawn>>>,
+}
+
+struct Drawn {
+    /// The streams that were different from those of the file at that time.
+    changed: BTreeMap<String, Vec<u8>>,
     page: Arc<Page>,
 }
 
@@ -59,6 +68,7 @@ impl BoardFile {
             name: name.into_owned(),
             folder,
             page,
+            drawn: Arc::default(),
         })
     }
 
@@ -498,11 +508,25 @@ impl BoardFile {
 
     /// The board as it is after some changes.
     fn after(&self, board: &Board) -> Outcomes<Self> {
-        let page = page(&self.name, &self.folder, board.whole(), true);
+        let changed = board.changed();
+        let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        let page = match &*drawn {
+            Some(last) if last.changed == changed => Arc::clone(&last.page),
+            _ => {
+                let page = page(&self.name, &self.folder, board.with(&changed), true);
+                let page = Arc::new(page.map_err(|_| Fault::Unreadable)?);
+                *drawn = Some(Drawn {
+                    changed,
+                    page: Arc::clone(&page),
+                });
+                page
+            }
+        };
         Ok(Self {
-            page: Arc::new(page.map_err(|_| Fault::Unreadable)?),
+            page,
             name: self.name.clone(),
             folder: self.folder.clone(),
+            drawn: Arc::clone(&self.drawn),
         })
     }
 
@@ -832,10 +856,22 @@ impl Editable for BoardFile {
     }
 
     fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
-        if !touched.is_empty() {
-            let streams = package.contents().streams.clone();
-            self.page = Arc::new(page(&self.name, &self.folder, streams, true)?);
+        let drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        let drawn = { drawn }.take();
+        if touched.is_empty() {
+            return Ok(());
         }
+        let streams = &package.contents().streams;
+        let is_now = |drawn: &Drawn| {
+            let is_same = |(path, bytes): (&String, &Vec<u8>)| streams.get(path) == Some(bytes);
+            touched.iter().all(|t| drawn.changed.contains_key(t))
+                && drawn.changed.iter().all(is_same)
+        };
+        let now = match drawn.filter(is_now) {
+            Some(drawn) => drawn.page,
+            None => Arc::new(page(&self.name, &self.folder, streams.clone(), true)?),
+        };
+        crate::let_go(std::mem::replace(&mut self.page, now));
         Ok(())
     }
 
@@ -954,15 +990,8 @@ impl Editable for BoardFile {
         let is_drops = matches!(edit, Edit::Teardrops { .. });
         if has_planes_to_change || had_drops && !is_drops || !crowded.is_empty() {
             // What belongs to planes and teardrops is worked out from the board after the change.
-            let mut streams = transaction.package.contents().streams.clone();
-            streams.extend(board.changed());
-            let page = page(&self.name, &self.folder, streams, true);
-            let page = Arc::new(page.map_err(|_| Fault::Unreadable)?);
-            let now = Self {
-                page: Arc::clone(&page),
-                name: self.name.clone(),
-                folder: self.folder.clone(),
-            };
+            let now = self.after(&board)?;
+            let page = Arc::clone(&now.page);
             let mut drop = |gone: &[Id]| {
                 let place = |id: Id| {
                     let before = gone.iter().filter(|g| g.0 == id.0 && g.1 < id.1);
@@ -988,7 +1017,7 @@ impl Editable for BoardFile {
         if clipboard.repours && !is_pouring {
             self.repour_near(&mut board, &mut select)?;
         }
-        for (path, bytes) in board.changes() {
+        for (path, bytes) in board.changed() {
             transaction.put(&path, Some(bytes));
         }
         let select = select.iter().map(|i| i.number() as usize).collect();

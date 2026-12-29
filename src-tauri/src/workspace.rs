@@ -94,7 +94,7 @@ impl Workspace {
         let document = Arc::new(held.document());
         // Saving under another name moves the file.
         let mut files = lock(&self.files);
-        files.remove(path);
+        engine::let_go(files.remove(path));
         files.insert(
             held.path().to_owned(),
             Open {

@@ -18,6 +18,10 @@ serde_json = { workspace = true }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 
+[target.'cfg(windows)'.dependencies]
+# Windows' own memory manager is slow with many small pieces. Edits of large boards take a quarter less time with this.
+mimalloc = { version = "0.1", default-features = false }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # For the one thing that Tauri can't do: asking before macOS ends the app.
 objc2 = "0.6"

@@ -193,10 +193,30 @@ impl Outline {
                 && a[1].max(b[1]) + margin >= bounds[1]
                 && a[1].min(b[1]) - margin <= bounds[3]
         };
-        let others: Vec<_> = other.sides().filter(|s| near(own_bounds, s)).collect();
+        let mut others: Vec<_> = other.sides().filter(|s| near(own_bounds, s)).collect();
+        // Of many sides, only those that begin near one's own have to be looked at, from left to right.
+        const MANY: usize = 32;
+        let left = |(a, b): &(At, At)| a[0].min(b[0]);
+        let mut widest = f64::INFINITY;
+        if others.len() > MANY {
+            others.sort_unstable_by(|a, b| left(a).total_cmp(&left(b)));
+            let widths = others.iter().map(|(a, b)| (a[0] - b[0]).abs());
+            widest = widths.fold(0.0, f64::max);
+        }
+        let margin = limit + reach;
         let mut least = f64::MAX;
         for own in self.sides().filter(|s| near(other_bounds, s)) {
-            for side in &others {
+            let first = left(&own) - margin - widest;
+            let last = own.0[0].max(own.1[0]) + margin;
+            let start = others.partition_point(|s| left(s) < first);
+            for side in &others[start..] {
+                if left(side) > last {
+                    // Without an order, there may be more.
+                    if widest.is_finite() {
+                        break;
+                    }
+                    continue;
+                }
                 least = least.min(between(own, *side));
                 if least <= reach {
                     return 0.0;
@@ -374,6 +394,17 @@ impl Index {
 
     /// Everything that may be within `limit` of some bounds, each once and in order.
     pub fn near(&self, bounds: [f64; 4], limit: f64, found: &mut Vec<u32>) {
+        self.near_among(bounds, limit, found, |_| true);
+    }
+
+    /// The same, for only some of the pieces. Leaving out the others here is quicker than doing it afterwards.
+    pub fn near_among(
+        &self,
+        bounds: [f64; 4],
+        limit: f64,
+        found: &mut Vec<u32>,
+        counts: impl Fn(u32) -> bool,
+    ) {
         let grown = [
             bounds[0] - limit,
             bounds[1] - limit,
@@ -396,6 +427,7 @@ impl Index {
                 }
             }
         }
+        found.retain(|piece| counts(*piece));
         found.sort_unstable();
         found.dedup();
     }
@@ -418,13 +450,12 @@ pub fn groups(pieces: &[Copper], index: &Index) -> Vec<usize> {
         if i > 0 && pieces[i - 1].object == piece.object {
             groups.join(i, i - 1);
         }
-        index.near(piece.bounds, TOUCH, &mut close);
-        for &j in close.iter().take_while(|j| (**j as usize) < i) {
+        index.near_among(piece.bounds, TOUCH, &mut close, |j| {
+            (j as usize) < i && pieces[j as usize].net == piece.net
+        });
+        for &j in &close {
             let other = &pieces[j as usize];
-            if other.net == piece.net
-                && groups.root(i) != groups.root(j as usize)
-                && piece.touches(other)
-            {
+            if groups.root(i) != groups.root(j as usize) && piece.touches(other) {
                 groups.join(i, j as usize);
             }
         }

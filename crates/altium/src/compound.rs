@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 pub struct CompoundFile {
     inner: cfb::CompoundFile<Cursor<Vec<u8>>>,
     /// Streams that take the place of those in the file, by path.
-    streams: Option<std::collections::BTreeMap<String, Vec<u8>>>,
+    streams: Option<std::sync::Arc<std::collections::BTreeMap<String, Vec<u8>>>>,
 }
 
 /// Information about a single entry inside a storage.
@@ -49,8 +49,20 @@ impl CompoundFile {
     /// Streams that aren't in a file, by paths such as `/Board6/Data`. For reading only.
     pub fn from_streams(streams: std::collections::BTreeMap<String, Vec<u8>>) -> Result<Self> {
         let mut file = Self::create()?;
-        file.streams = Some(streams);
+        file.streams = Some(std::sync::Arc::new(streams));
         Ok(file)
+    }
+
+    /// The same streams for another thread to read, if there are so many that this is worth its while.
+    pub(crate) fn shared(&self) -> Result<Option<Self>> {
+        const MANY: usize = 1 << 20;
+        let Some(streams) = &self.streams else { return Ok(None) };
+        if cfg!(target_family = "wasm") || streams.values().map(Vec::len).sum::<usize>() < MANY {
+            return Ok(None);
+        }
+        let mut file = Self::create()?;
+        file.streams = Some(std::sync::Arc::clone(streams));
+        Ok(Some(file))
     }
 
     /// The path as [`from_streams`](Self::from_streams) has it.
@@ -132,7 +144,7 @@ impl CompoundFile {
                 key => format!("{key}/"),
             };
             let mut entries: Vec<EntryInfo> = Vec::new();
-            for (key, data) in streams {
+            for (key, data) in streams.iter() {
                 let Some(rest) = key.strip_prefix(&inside) else {
                     continue;
                 };

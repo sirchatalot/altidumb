@@ -260,29 +260,13 @@ impl<'a> Board<'a> {
     }
 
     /// The streams that are different now, with the counts that go with them.
-    /// The streams that are different now, without being done.
     pub fn changed(&self) -> BTreeMap<String, Vec<u8>> {
-        let now = Self {
-            package: self.package,
-            lists: self.lists.clone(),
-            streams: self.streams.clone(),
-            measured: None,
-        };
-        now.changes()
-    }
-
-    /// All streams as they are now.
-    pub fn whole(&self) -> BTreeMap<String, Vec<u8>> {
-        let mut streams = self.package.contents().streams.clone();
-        streams.extend(self.changed());
-        streams
-    }
-
-    pub fn changes(self) -> BTreeMap<String, Vec<u8>> {
         let before = &self.package.contents().streams;
-        let mut changes = self.streams;
-        for (storage, records) in self.lists {
-            let path = data(&storage);
+        let own = self.streams.iter();
+        let own = own.map(|(path, bytes)| (path.clone(), bytes.clone()));
+        let mut changes: BTreeMap<_, _> = own.collect();
+        for (storage, records) in &self.lists {
+            let path = data(storage);
             let bytes = records.to_bytes();
             if before.get(&path) != Some(&bytes) {
                 let count = records.items.len() as u32;
@@ -292,6 +276,15 @@ impl<'a> Board<'a> {
         }
         changes.retain(|path, bytes| before.get(path) != Some(bytes));
         changes
+    }
+
+    /// All streams, with these instead of those of the file.
+    pub fn with(&self, changed: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
+        let old = self.package.contents().streams.iter();
+        let kept = old.filter(|(path, _)| !changed.contains_key(*path));
+        let all = kept.chain(changed);
+        all.map(|(path, bytes)| (path.clone(), bytes.clone()))
+            .collect()
     }
 
     // Objects.

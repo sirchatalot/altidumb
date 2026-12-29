@@ -118,6 +118,8 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
 }
 
 pub fn run() {
+    // Finding all fonts takes Windows a second or two, which the first file would have to wait for.
+    std::thread::spawn(engine::load_fonts);
     let builder = builder(tauri::Builder::default()).plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
     let builder = menu::add(builder).setup(|app| {

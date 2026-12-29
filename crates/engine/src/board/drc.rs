@@ -558,78 +558,83 @@ impl<'a> Check<'a> {
     fn clearance(&mut self, pieces: &[Copper], index: &Index) {
         let limit = self.largest_clearance();
         let page = self.page;
-        let mut close = Vec::new();
-        let mut seen = HashSet::new();
-        for (i, piece) in pieces.iter().enumerate() {
-            index.near(piece.bounds, limit, &mut close);
-            for &j in close.iter().take_while(|j| (**j as usize) < i) {
-                let other = &pieces[j as usize];
+        // The distances take the longest, and don't need each other.
+        let near = crate::in_parallel(pieces.len(), |range| {
+            let (mut close, mut found) = (Vec::new(), Vec::new());
+            for i in range {
+                let piece = &pieces[i];
                 // Altium reports things without a net that touch each other.
-                let same_net = piece.net.is_some() && piece.net == other.net;
-                if same_net || piece.object == other.object {
-                    continue;
-                }
-                let Some(distance) = piece.distance(other, limit) else {
-                    continue;
-                };
-                let (a, b) = (other.object, piece.object);
-                if self.is_tie(a) || self.is_tie(b) || !seen.insert((a, b)) {
-                    continue;
-                }
-                let owner = |o: u32| page.objects[o as usize].owner;
-                let is_own = owner(a).is_some() && owner(a) == owner(b);
-                // Only worked out for what is wrong.
-                let mark = |limit| {
-                    let (from, to) = other.outline.nearest_points(&piece.outline);
-                    let layer = layer_of(piece.layers & other.layers);
-                    Some(Mark {
-                        from,
-                        to,
-                        layer,
-                        limit,
-                    })
-                };
-                if distance <= SLACK {
-                    let short = self.rule_between("ShortCircuit", a, b);
-                    if short.is_some_and(|r| !r.flag("ALLOWED")) {
-                        let text = format!(
-                            "Short-Circuit Constraint: Between {} And {}",
-                            self.name(a),
-                            self.name(b)
-                        );
-                        self.add("ShortCircuit", text, vec![a, b], mark(None));
-                    }
-                    if short.is_some() {
-                        continue;
-                    }
-                }
-                let rule = self.rule_between("Clearance", a, b);
-                let kind = |o: u32| page.objects[o as usize].kind;
-                let are_pads = is_own && kind(a) == "Pad" && kind(b) == "Pad";
-                // Older files don't have the choice, and pads of one component aren't checked.
-                const CHOICE: &str = "IGNOREPADTOPADCLEARANCEINFOOTPRINT";
-                let ignores = |r: &Rule| r.flag(CHOICE) || !r.has(CHOICE);
-                if are_pads && rule.is_some_and(ignores) {
-                    continue;
-                }
-                let is_curved = |o: u32| matches!(kind(o), "Arc" | "Region");
-                let slack = if is_curved(a) || is_curved(b) {
-                    CURVE_SLACK
-                } else {
-                    SLACK
-                };
-                let subjects = [a, b].map(|o| &self.subjects[&o]);
-                let wanted = rule.and_then(|r| r.clearance(subjects[0], subjects[1]));
-                if let Some(wanted) = wanted.filter(|w| distance < w - slack) {
+                index.near_among(piece.bounds, limit, &mut close, |j| {
+                    let other = &pieces[j as usize];
+                    let same_net = piece.net.is_some() && piece.net == other.net;
+                    (j as usize) < i && !same_net && piece.object != other.object
+                });
+                let distance =
+                    |j: &u32| Some((i, *j, piece.distance(&pieces[*j as usize], limit)?));
+                found.extend(close.iter().filter_map(distance));
+            }
+            found
+        });
+        let mut seen = HashSet::new();
+        for (i, j, distance) in near {
+            let (piece, other) = (&pieces[i], &pieces[j as usize]);
+            let (a, b) = (other.object, piece.object);
+            if self.is_tie(a) || self.is_tie(b) || !seen.insert((a, b)) {
+                continue;
+            }
+            let owner = |o: u32| page.objects[o as usize].owner;
+            let is_own = owner(a).is_some() && owner(a) == owner(b);
+            // Only worked out for what is wrong.
+            let mark = |limit| {
+                let (from, to) = other.outline.nearest_points(&piece.outline);
+                let layer = layer_of(piece.layers & other.layers);
+                Some(Mark {
+                    from,
+                    to,
+                    layer,
+                    limit,
+                })
+            };
+            if distance <= SLACK {
+                let short = self.rule_between("ShortCircuit", a, b);
+                if short.is_some_and(|r| !r.flag("ALLOWED")) {
                     let text = format!(
-                        "Clearance Constraint: ({} < {}) Between {} And {}",
-                        mil(distance),
-                        mil(wanted),
+                        "Short-Circuit Constraint: Between {} And {}",
                         self.name(a),
                         self.name(b)
                     );
-                    self.add("Clearance", text, vec![a, b], mark(Some((wanted, false))));
+                    self.add("ShortCircuit", text, vec![a, b], mark(None));
                 }
+                if short.is_some() {
+                    continue;
+                }
+            }
+            let rule = self.rule_between("Clearance", a, b);
+            let kind = |o: u32| page.objects[o as usize].kind;
+            let are_pads = is_own && kind(a) == "Pad" && kind(b) == "Pad";
+            // Older files don't have the choice, and pads of one component aren't checked.
+            const CHOICE: &str = "IGNOREPADTOPADCLEARANCEINFOOTPRINT";
+            let ignores = |r: &Rule| r.flag(CHOICE) || !r.has(CHOICE);
+            if are_pads && rule.is_some_and(ignores) {
+                continue;
+            }
+            let is_curved = |o: u32| matches!(kind(o), "Arc" | "Region");
+            let slack = if is_curved(a) || is_curved(b) {
+                CURVE_SLACK
+            } else {
+                SLACK
+            };
+            let subjects = [a, b].map(|o| &self.subjects[&o]);
+            let wanted = rule.and_then(|r| r.clearance(subjects[0], subjects[1]));
+            if let Some(wanted) = wanted.filter(|w| distance < w - slack) {
+                let text = format!(
+                    "Clearance Constraint: ({} < {}) Between {} And {}",
+                    mil(distance),
+                    mil(wanted),
+                    self.name(a),
+                    self.name(b)
+                );
+                self.add("Clearance", text, vec![a, b], mark(Some((wanted, false))));
             }
         }
     }

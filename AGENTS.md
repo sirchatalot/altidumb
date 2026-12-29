@@ -90,7 +90,9 @@ These have all cost someone time.
   mask openings. Round before you move anything by them, or parts leave their grid.
 - **A test that prints isn't a test.** Count what was compared, and assert the count. Twice here, a
   loop compared nothing, or its limits had never been put in.
-- **`crates/engine/examples/draw.rs` is a tool, not a leftover.** Name scratch examples
+- **Each edit draws the whole page again.** What takes 10 ms on one board is felt on a large one. Measure with
+  `cargo run --release -p engine --example speed -- a.PcbDoc`, before and after. Windows takes about twice as long as a Mac.
+- **`draw.rs` and `speed.rs` in `crates/engine/examples` are tools, not leftovers.** Name scratch examples
   `scratch_*.rs` and delete only those.
 - **What only one system uses is dead code on the others,** and `clippy` fails there, not here. Give it the
   same `#[cfg(target_os = "macos")]` as what uses it. It has stopped a release twice.

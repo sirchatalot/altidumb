@@ -1,6 +1,6 @@
 //! How long the tracks of nets are, whether that fits the rules, and making them longer.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +96,12 @@ impl Check<'_> {
                 .map(|(all, speed)| all + length * speed);
         }
         // Through vias, as far as the tracks go that end there.
+        let mut ends: HashMap<u32, Vec<&Copper>> = HashMap::new();
+        for piece in pieces.iter().filter(|p| p.anchors.len() == 2) {
+            if let Some(net) = piece.net {
+                ends.entry(net).or_default().push(piece);
+            }
+        }
         for via in pieces {
             let is_via = matches!(
                 self.board.items.get(via.object as usize),
@@ -104,10 +110,8 @@ impl Check<'_> {
             let Some(net) = via.net.filter(|_| is_via) else {
                 continue;
             };
-            let ends = pieces
-                .iter()
-                .filter(|p| p.net == Some(net) && p.anchors.len() == 2);
-            let touches = |p: &&Copper| {
+            let ends = ends.get(&net).into_iter().flatten();
+            let touches = |p: &&&Copper| {
                 let is_on = |at: &At| gap(*at, via.anchors[0]) <= via.outline.radius;
                 p.layers.count_ones() == 1 && p.anchors.iter().any(is_on)
             };
