@@ -193,7 +193,7 @@ fn connected_copper_is_the_whole_net_once_it_is_routed() {
 /// Physical connections end at pads, and those of a component are those of its pads.
 #[test]
 fn physical_connections_go_from_pad_to_pad() {
-    let (mut tracks, mut parts, mut shorter) = (0, 0, 0);
+    let (mut tracks, mut parts, mut shorter, mut pads) = (0, 0, 0, 0);
     for path in common::libraries("PcbDoc") {
         let (_, editor) = common::open(&path);
         let page = editor.pages()[0].clone();
@@ -234,6 +234,16 @@ fn physical_connections_go_from_pad_to_pad() {
             assert_eq!(found, slowly(&[track], &["Pad"]), "{}", path.display());
             let on_layer = connected(&page, track, Reach::PhysicalOnLayer);
             assert_eq!(on_layer, slowly(&[track], &["Pad", "Via"]));
+            // The pads at its ends, and nothing beyond them.
+            let with_pads = connected(&page, track, Reach::PhysicalWithPads);
+            let is_end = |c: &&Copper| kind(c.object) == "Pad";
+            let of_track = |c: &&Copper| found.contains(&c.object);
+            let own: Vec<_> = copper.iter().filter(of_track).collect();
+            let touched = copper.iter().filter(is_end);
+            let touched = touched.filter(|c| own.iter().any(|f| f.net == c.net && f.touches(c)));
+            let expected: BTreeSet<_> = touched.map(|c| c.object).chain(found.clone()).collect();
+            pads += expected.len() - found.len();
+            assert_eq!(with_pads, expected, "{}", path.display());
             shorter += usize::from(on_layer.len() < found.len());
             tracks += 1;
         }
@@ -254,7 +264,10 @@ fn physical_connections_go_from_pad_to_pad() {
         }
     }
     println!("{tracks} tracks, {parts} components, {shorter} shorter on one layer");
-    assert!(tracks > 50 && parts > 40 && shorter > 5);
+    assert!(
+        tracks > 50 && parts > 40 && shorter > 5 && pads > 50,
+        "{pads}"
+    );
 }
 
 #[test]

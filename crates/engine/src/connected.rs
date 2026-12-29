@@ -17,6 +17,8 @@ pub enum Reach {
     Physical,
     /// The same, but vias end it too.
     PhysicalOnLayer,
+    /// The same as `Physical`, with the pads where it ends.
+    PhysicalWithPads,
     /// The physical connections of all pads of the component.
     Component,
     /// Everything on the nets of the component, connected or not.
@@ -72,6 +74,11 @@ pub(crate) fn connected(page: &Page, objects: &[u32], reach: Reach) -> Vec<u32> 
             found.insert(piece.object);
         }
         index.near(piece.bounds, TOUCH, &mut close);
+        if reach == Reach::PhysicalWithPads && !ends(piece) {
+            let near = close.iter().map(|&i| &pieces[i as usize]);
+            let pads = near.filter(|p| ends(p) && p.net == piece.net && piece.touches(p));
+            found.extend(pads.map(|p| p.object));
+        }
         // The other pieces of a pad are joined by its hole.
         let own = of_object[&piece.object].iter().copied();
         let touching = close.iter().map(|&i| i as usize).filter(|&i| {

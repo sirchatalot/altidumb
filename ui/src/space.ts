@@ -18,9 +18,11 @@ import {
   type Summary,
   type Value,
   type Violation,
+  type Reach,
 } from "./api";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { distance } from "./geometry";
+import { grow, type Growth } from "./grow";
 import { inOrder } from "./layerorder";
 import { areColorsShown, coloredNets } from "./netcolors";
 import { lookOf } from "./looks";
@@ -33,6 +35,9 @@ import { actionFor, heldIn, Trackpad, zoomBy } from "./wheel";
 import { covered, drawMarks } from "./violations";
 
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
+
+/** What Tab selects more of. */
+const ROUTE_KINDS = new Set(["Track", "Arc", "Via", "Pad"]);
 
 export const MULTI_LAYER = 74;
 export const KEEP_OUT_LAYER = 56;
@@ -136,6 +141,8 @@ export class Space {
   readonly editor: "sch" | "pcb";
   /** Changes when anything the panels show has changed. */
   readonly version = new Signal(0);
+  private growth: Growth | null = null;
+  private growing: Promise<void> = Promise.resolve();
   /** Violations of design rules that are marked. */
   readonly violations = new Signal<Violation[]>([]);
   readonly selection = new Signal<Description | null>(null);
@@ -260,6 +267,7 @@ export class Space {
     this.selected = [...objects];
     this.highlight.value = null;
     this.live = null;
+    this.growth = null;
     this.liveLater++;
     this.netsSeen.clear();
     this.selection.value = description;
@@ -949,6 +957,23 @@ export class Space {
   /** Selects a group of objects, as far as they are on layers on show. */
   async selectGroup(group: Group) {
     await this.select(await api.selectGroup(this.place, group, this.clickable()));
+  }
+
+  /** Selects more of the selected tracks, or what was selected first again: see grow.ts. */
+  selectMore() {
+    // One after the other, because the next step depends on what this one selects.
+    this.growing = this.growing.catch(() => {}).then(async () => {
+      const kinds = Object.keys(this.selection.value?.kinds ?? {});
+      if (kinds.length === 0 || !kinds.every((kind) => ROUTE_KINDS.has(kind))) return;
+      const version = this.version.value;
+      const find = (objects: number[], reach: Reach) =>
+        api.selectGroup(this.place, { type: "connected", objects, reach }, this.clickable());
+      const growth = await grow(this.growth, this.selected, find);
+      if (this.version.value !== version) return;
+      this.growth = growth;
+      await this.select(growth.shown);
+    });
+    return this.growing;
   }
 
   /** Selects the next object where the last click was. */

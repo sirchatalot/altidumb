@@ -84,6 +84,7 @@ export const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+A", "select.all"],
   ["Ctrl+H", "select.copper", "pcb"],
   ["Shift+Tab", "select.next"],
+  ["Tab", "select.more", "pcb"],
   ["Shift+C", "filter.clear"],
   ["Shift+F", "edit.similar"],
 

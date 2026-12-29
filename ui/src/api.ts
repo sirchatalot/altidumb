@@ -917,7 +917,13 @@ export type Group =
   | { type: "routes"; objects: number[] | null };
 
 /** How far to follow a connection: see `Reach` in crates/engine/src/copper.rs. */
-export type Reach = "copper" | "physical" | "physicalOnLayer" | "component" | "componentNets";
+export type Reach =
+  | "copper"
+  | "physical"
+  | "physicalOnLayer"
+  | "physicalWithPads"
+  | "component"
+  | "componentNets";
 
 /** A document after a change, and where to look. */
 export interface Changed {

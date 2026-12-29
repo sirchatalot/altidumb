@@ -116,6 +116,7 @@ const select = (editor: "sch" | "pcb"): Entry[] => [
         item("Connected Co&pper", "select.copper"),
         item("Physical &Connection", "select.physical"),
         item("Physical Connection &Single Layer", "select.physicalOnLayer"),
+        item("E&xtend to Whole Track", "select.more"),
         item("Co&mponent Connections", "select.component"),
         item("Component Nets", "select.componentNets"),
         "-" as const,

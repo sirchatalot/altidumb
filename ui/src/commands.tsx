@@ -289,6 +289,7 @@ const CONNECTED: Record<Reach, string> = {
   copper: "Choose Connected Copper",
   physical: "Choose Physical Connection",
   physicalOnLayer: "Choose Physical Connection",
+  physicalWithPads: "Choose Physical Connection",
   component: "Choose Component",
   componentNets: "Choose Component",
 };
@@ -1108,6 +1109,7 @@ export const commands: Record<string, Command> = {
   "select.locked": { editor: "pcb", run: (space) => space.selectGroup({ type: "locked" }) },
   "select.net": { run: selectNet },
   "select.layer": { editor: "pcb", run: selectLayer },
+  "select.more": { editor: "pcb", run: (space) => space.selectMore() },
   "select.next": { run: (space) => space.selectNext() },
   "deselect.inside": { run: (space) => deselectArea(space, false) },
   "deselect.outside": { run: (space) => deselectArea(space, true, true) },
