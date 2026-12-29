@@ -1,0 +1,144 @@
+# The part of a release for one system: checks it, builds it, and adds it to the release. See release.yml.
+name: Release for one system
+
+on:
+  workflow_call:
+    inputs:
+      tag: {type: string, required: true}
+      os: {type: string, required: true}
+      target: {type: string, required: true}
+      rust: {type: string, required: true}
+      checked: {type: string, default: ""}
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  # Whether an earlier run has checked the same source on the same system.
+  before:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.checked }}
+          OS: ${{ inputs.os }}
+        run: |
+          passed=false
+          if [ -n "$RUN" ]; then
+            source=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+            checked=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .head_sha)
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" \
+              --jq "[.jobs[] | select(.conclusion == \"success\" and (.name | endswith(\"check / $OS\")))] | length")
+            [ "$source" = "$checked" ] && [ "$found" != 0 ] && passed=true
+          fi
+          echo "Checked before: $passed"
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: before
+    if: needs.before.outputs.passed != 'true'
+    uses: ./.github/workflows/check.yml
+    with:
+      systems: '["${{ inputs.os }}"]'
+      ref: ${{ inputs.tag }}
+
+  build:
+    needs: [before, check]
+    # Only if the checks passed, now or before.
+    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.before.outputs.passed == 'true') }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - name: The tag is the version
+        run: |
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          [ "v$version" = "$TAG" ] || { echo "tag $TAG, version $version"; exit 1; }
+      - name: Libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy libwebkit2gtk-4.1-dev librsvg2-dev
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --target ${{ inputs.rust }} && rustup default stable
+      - run: npm ci
+      - run: mkdir -p src-tauri/gen && node scripts/licenses.mjs src-tauri/gen/THIRD-PARTY.txt
+      - run: npm run tauri build -- --target ${{ inputs.target }} --config src-tauri/release.conf.json
+      - name: Collect
+        run: |
+          mkdir out
+          built=target/${{ inputs.target }}/release
+          if [ "$RUNNER_OS" = macOS ]; then
+            cp "$built"/bundle/dmg/*.dmg "out/Altidumb-$TAG-macos-universal.dmg"
+          elif [ "$RUNNER_OS" = Linux ]; then
+            cp "$built"/bundle/deb/*.deb "out/Altidumb-$TAG-linux-x64.deb"
+            cp "$built"/bundle/rpm/*.rpm "out/Altidumb-$TAG-linux-x64.rpm"
+          else
+            cp "$built"/bundle/nsis/*-setup.exe "out/Altidumb-$TAG-windows-x64-setup.exe"
+            mkdir Altidumb
+            cp "$built/altidumb.exe" LICENSE-MIT LICENSE-APACHE src-tauri/gen/THIRD-PARTY.txt Altidumb/
+            7z a "out/Altidumb-$TAG-windows-x64-portable.zip" Altidumb
+          fi
+          ls -la out
+      - name: The packages install, and what is in them starts
+        if: runner.os == 'Linux'
+        run: |
+          for system in debian:12 ubuntu:22.04 ubuntu:latest; do
+            docker run --rm -v "$PWD:/here" -w /here $system scripts/try-package.sh out/*.deb
+          done
+          docker run --rm -v "$PWD:/here" -w /here fedora:latest scripts/try-package.sh out/*.rpm
+      - name: It starts, and stays open
+        if: runner.os != 'Linux'
+        run: |
+          built=target/${{ inputs.target }}/release
+          if [ "$RUNNER_OS" = macOS ]; then
+            codesign --verify --deep --strict "$built/bundle/macos/Altidumb.app"
+            program="$built/bundle/macos/Altidumb.app/Contents/MacOS/altidumb"
+            lipo "$program" -verify_arch arm64 x86_64
+          else
+            program="$built/altidumb.exe"
+          fi
+          "$program" & process=$!
+          sleep 20
+          kill -0 $process || { echo "It closed by itself"; exit 1; }
+          kill $process
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.os }}
+          path: out
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The notes are those of the branch, which may know more than the tag does.
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.os }}
+          path: out
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish.sh "$TAG" out/*

@@ -4,11 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Releases run this first.
+  # Releases run this first, for one system at a time.
   workflow_call:
+    inputs:
+      systems:
+        description: A list in JSON
+        type: string
+      ref:
+        description: What to check, if that isn't what started this
+        type: string
 
 concurrency:
-  group: check-${{ github.workflow }}-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ github.ref }}-${{ inputs.ref }}-${{ inputs.systems }}
   cancel-in-progress: true
 
 permissions:
@@ -21,7 +28,7 @@ jobs:
       fail-fast: false
       # GitHub often has no Mac with an Apple processor to spare, and then gives up after a while.
       matrix:
-        os: [macos-26-intel, windows-latest, ubuntu-22.04]
+        os: ${{ fromJSON(inputs.systems || '["macos-26-intel", "windows-latest", "ubuntu-22.04"]') }}
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -36,6 +43,8 @@ jobs:
       # The sample files have to arrive as they are.
       - run: git config --global core.autocrlf false && git config --global core.longpaths true
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - name: Libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -qy libwebkit2gtk-4.1-dev librsvg2-dev fonts-liberation

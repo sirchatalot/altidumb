@@ -71,13 +71,20 @@ Only when the owner says so.
    yet, and the downloads. Say plainly if a mistake could have damaged somebody's file.
 4. Look at both as a whole, run `scripts/check.sh`, and push to `main`.
 5. `git tag -a vX.Y.Z -m "Altidumb X.Y.Z"` and `git push origin vX.Y.Z`. `release.yml` then runs all tests again, builds
-   everything, and publishes it with those notes as a prerelease. It takes one to two hours. If anything fails, nothing is
-   published.
+   everything, and publishes it with those notes as a prerelease. Each system goes on its own, in one to two hours. If
+   something fails for one, nothing is published for that one, and the page says which systems are still missing.
 6. Look at what was published:
    - All files are there, and `shasum -a 256 -c SHA256SUMS.txt` passes.
    - The disk image opens, its program starts and stays open, `lipo -archs` names both kinds of processor, and the
      version is right.
    - The page is right for somebody who isn't signed in.
+
+**If GitHub has no Mac free,** the job for it ends as cancelled after 15 minutes. Start that system again by itself. What an
+earlier run has checked for the same tag isn't checked again if you give its number:
+
+```sh
+gh workflow run release.yml -f tag=vX.Y.Z -f systems=mac -f checked=RUN_ID
+```
 
 Never put programs there that weren't built by this workflow. If something is wrong with a version that is out, fix it and
 make the next one. A tag may only be moved as long as its release doesn't exist.

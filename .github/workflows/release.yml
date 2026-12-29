@@ -1,117 +1,72 @@
-# Makes a release from a tag such as v0.1.0: only if all checks pass, on all systems.
+# Makes a release from a tag such as v0.1.0. Each system is checked, built and published on its own, so that one
+# that GitHub has no machine for doesn't hold up the others.
+#
+# By hand, for some of the systems:
+#   gh workflow run release.yml -f tag=v0.1.0 -f systems="windows linux"
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to release, which has to be there
+        required: true
+      systems:
+        description: Any of mac, windows and linux
+        default: mac windows linux
+      mac:
+        description: Which of GitHub's Macs to use
+        default: macos-26-intel
+      checked:
+        description: The number of a run that has checked this tag already. What passed there isn't checked again
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    uses: ./.github/workflows/check.yml
-
-  build:
-    needs: check
-    strategy:
-      matrix:
-        include:
-          # For Macs with Apple's and with Intel's processors.
-          - os: macos-26-intel
-            target: universal-apple-darwin
-            rust: aarch64-apple-darwin,x86_64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            rust: x86_64-pc-windows-msvc
-          # An old one, because programs built on it also run on newer ones, but not the other way.
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            rust: x86_64-unknown-linux-gnu
-    name: build ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - name: The tag is the version
-        run: |
-          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, version $version"; exit 1; }
-      - name: Libraries
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -qy libwebkit2gtk-4.1-dev librsvg2-dev
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - name: Rust
-        run: rustup toolchain install stable --profile minimal --target ${{ matrix.rust }} && rustup default stable
-      - run: npm ci
-      - run: mkdir -p src-tauri/gen && node scripts/licenses.mjs src-tauri/gen/THIRD-PARTY.txt
-      - run: npm run tauri build -- --target ${{ matrix.target }} --config src-tauri/release.conf.json
-      - name: Collect
-        run: |
-          mkdir out
-          built=target/${{ matrix.target }}/release
-          if [ "$RUNNER_OS" = macOS ]; then
-            cp "$built"/bundle/dmg/*.dmg "out/Altidumb-$GITHUB_REF_NAME-macos-universal.dmg"
-          elif [ "$RUNNER_OS" = Linux ]; then
-            cp "$built"/bundle/deb/*.deb "out/Altidumb-$GITHUB_REF_NAME-linux-x64.deb"
-            cp "$built"/bundle/rpm/*.rpm "out/Altidumb-$GITHUB_REF_NAME-linux-x64.rpm"
-          else
-            cp "$built"/bundle/nsis/*-setup.exe "out/Altidumb-$GITHUB_REF_NAME-windows-x64-setup.exe"
-            mkdir Altidumb
-            cp "$built/altidumb.exe" LICENSE-MIT LICENSE-APACHE src-tauri/gen/THIRD-PARTY.txt Altidumb/
-            7z a "out/Altidumb-$GITHUB_REF_NAME-windows-x64-portable.zip" Altidumb
-          fi
-          ls -la out
-      - name: The packages install, and what is in them starts
-        if: runner.os == 'Linux'
-        run: |
-          for system in debian:12 ubuntu:22.04 ubuntu:latest; do
-            docker run --rm -v "$PWD:/here" -w /here $system scripts/try-package.sh out/*.deb
-          done
-          docker run --rm -v "$PWD:/here" -w /here fedora:latest scripts/try-package.sh out/*.rpm
-      - name: It starts, and stays open
-        if: runner.os != 'Linux'
-        run: |
-          built=target/${{ matrix.target }}/release
-          if [ "$RUNNER_OS" = macOS ]; then
-            codesign --verify --deep --strict "$built/bundle/macos/Altidumb.app"
-            program="$built/bundle/macos/Altidumb.app/Contents/MacOS/altidumb"
-            lipo "$program" -verify_arch arm64 x86_64
-          else
-            program="$built/altidumb.exe"
-          fi
-          "$program" & process=$!
-          sleep 20
-          kill -0 $process || { echo "It closed by itself"; exit 1; }
-          kill $process
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.os }}
-          path: out
-          if-no-files-found: error
-
-  publish:
-    needs: build
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      systems: ${{ steps.plan.outputs.systems }}
+    steps:
+      - id: plan
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SYSTEMS: ${{ inputs.systems || 'mac windows linux' }}
+          MAC: ${{ inputs.mac || 'macos-26-intel' }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$TAG is no version"; exit 1; }
+          [[ "$MAC" =~ ^macos-[0-9a-z-]+$ ]] || { echo "$MAC is no Mac"; exit 1; }
+          # Programs for Linux are built on an old one, because they also run on newer ones, but not the other way.
+          jq -nc --arg systems "$SYSTEMS" --arg mac "$MAC" '
+            [ {name: "mac", os: $mac, target: "universal-apple-darwin",
+               rust: "aarch64-apple-darwin,x86_64-apple-darwin"},
+              {name: "windows", os: "windows-latest", target: "x86_64-pc-windows-msvc", rust: "x86_64-pc-windows-msvc"},
+              {name: "linux", os: "ubuntu-22.04", target: "x86_64-unknown-linux-gnu", rust: "x86_64-unknown-linux-gnu"}
+            ] | map(select(.name as $n | $systems | split(" ") | index($n)))' > systems.json
+          cat systems.json
+          [ "$(jq length systems.json)" != 0 ] || { echo "No system was chosen"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "systems=$(cat systems.json)" >> "$GITHUB_OUTPUT"
+
+  system:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.plan.outputs.systems) }}
+    name: ${{ matrix.system.name }}
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          path: out
-          merge-multiple: true
-      - run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --prerelease \
-            --title "Altidumb ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+      actions: read
+    uses: ./.github/workflows/release-system.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+      os: ${{ matrix.system.os }}
+      target: ${{ matrix.system.target }}
+      rust: ${{ matrix.system.rust }}
+      checked: ${{ inputs.checked || '' }}
