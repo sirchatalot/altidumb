@@ -4,6 +4,7 @@
 // allow only a few WebGL canvases at a time.
 
 import {
+  type Colored,
   api,
   type Description,
   type Group,
@@ -20,6 +21,7 @@ import {
 } from "./api";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { inOrder } from "./layerorder";
+import { areColorsShown, coloredNets } from "./netcolors";
 import { DEFAULTS, settings } from "./settings";
 import { Signal } from "./signal";
 import { Camera, mesh, unpack, type Mesh, type Model, type Vector } from "./solid";
@@ -192,6 +194,7 @@ export class Space {
   /** Changes when a tool stops, so that it knows not to ask for more. */
   private tool = 0;
   /** Whether a tool is at work, though it may not be asking for a point just now. */
+  private colored: Colored[] = [];
   private working = false;
   /** A click that came while the tool was busy, for when it asks again. */
   private early: (EarlyClick | EarlyKey)[] = [];
@@ -207,9 +210,10 @@ export class Space {
 
   /** Reads the page again after a change, and selects some objects on it. */
   async reload(objects: readonly number[]) {
-    [this.info, this.scene] = await Promise.all([
+    [this.info, this.scene, this.colored] = await Promise.all([
       api.pageInfo(this.place),
       api.pageScene(this.place),
+      coloredNets(this.place, this.kind),
     ]);
     const description = objects.length > 0 ? await api.describe(this.place, [...objects]) : null;
     this.mesh = this.camera ? await this.readMesh() : null;
@@ -218,6 +222,7 @@ export class Space {
     const shown = new Map(this.layers.map((l) => [l.id, l.shown]));
     this.layers = this.info.layers.map((l) => ({ ...l, shown: shown.get(l.id) ?? l.shown }));
     this.renderer?.load(this.scene);
+    this.renderer?.setColors(this.colored);
     // Objects have other numbers now. The next check knows them.
     this.violations.value = this.violations.value.map((v) => ({ ...v, objects: [] }));
     this.under = [];
@@ -250,6 +255,16 @@ export class Space {
     this.snapPitch = new Signal(this.editor === "sch" ? sheetSnap : snap);
   }
 
+  /** Reads which nets have colors, after others were chosen. */
+  async readColors() {
+    const version = this.version.value;
+    const colored = await coloredNets(this.place, this.kind);
+    if (this.version.value !== version) return;
+    this.colored = colored;
+    this.renderer?.setColors(colored);
+    this.redraw();
+  }
+
   private bump() {
     this.version.value++;
   }
@@ -260,6 +275,7 @@ export class Space {
     const renderer = new Renderer(canvas);
     renderer.onLoad = () => this.redraw();
     renderer.load(this.scene);
+    renderer.setColors(this.colored);
     this.renderer = renderer;
     this.updateStates();
     const resize = () => {
@@ -334,9 +350,10 @@ export class Space {
 
   /** Every layer on show, bottom first, with the current one brought to the front. */
   private styles(): LayerStyle[] {
+    const colored = areColorsShown(this.editor);
     if (this.editor === "sch") {
       const layers = new DataView(this.scene).getUint32(0, true);
-      return Array.from({ length: layers }, (_, id) => ({ id, opacity: 1, tint: 0 }));
+      return Array.from({ length: layers }, (_, id) => ({ id, opacity: 1, tint: 0, colored }));
     }
     const front = this.front();
     const shown = new Map(this.layers.filter((l) => l.shown).map((l) => [l.id, l]));
@@ -351,9 +368,12 @@ export class Space {
       .filter((l) => l.group !== "labels" || labels)
       .flatMap((l): LayerStyle[] => {
         const plain = l.id === 0 || front.includes(l.id) || ALWAYS_SHOWN.has(l.id);
-        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0 }];
+        // Only copper has the colors of nets.
+        const own = colored && (l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER);
+        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own }];
         if (this.singleLayer === "hide") return [];
-        return [{ id: l.id, opacity: 1, tint: this.singleLayer === "gray" ? 1 : 2 }];
+        const tint = this.singleLayer === "gray" ? 1 : 2;
+        return [{ id: l.id, opacity: 1, tint, colored: false }];
       });
   }
 

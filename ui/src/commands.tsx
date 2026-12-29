@@ -57,6 +57,9 @@ import { TeardropsDialog } from "./TeardropsDialog";
 import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
+import { askForColor, clearNetColors, colorNets, toggleNetColors } from "./ColorDialog";
+import { NET_COLORS } from "./colors";
+import { areColorsShown } from "./netcolors";
 import { lastPlace, openAt } from "./menu";
 import { showViolation, violationsHere } from "./violations";
 
@@ -524,6 +527,12 @@ const panels = Object.fromEntries(
   ]),
 );
 
+/** Colors nets on sheets with one of those that the menu has. */
+const inNetColor = (at: number): Command => ({
+  edits: "schematic",
+  run: (space) => colorNets(space, NET_COLORS[at][1]),
+});
+
 export const commands: Record<string, Command> = {
   ...panels,
   "file.open": { always: true, run: () => openFiles(DESIGNS, "Altium designs") },
@@ -594,6 +603,26 @@ export const commands: Record<string, Command> = {
     run: (space) => show(space, { hiddenPins: !shownOf()?.hiddenPins }),
   },
   "view.grid": { checked: (space) => space?.gridShown ?? false, run: (space) => space.toggleGrid() },
+  "view.netColors": {
+    checked: (space) => space !== null && areColorsShown(space.editor),
+    run: toggleNetColors,
+  },
+  "netColor.0": inNetColor(0),
+  "netColor.1": inNetColor(1),
+  "netColor.2": inNetColor(2),
+  "netColor.3": inNetColor(3),
+  "netColor.4": inNetColor(4),
+  "netColor.5": inNetColor(5),
+  "netColor.6": inNetColor(6),
+  "netColor.custom": {
+    edits: "schematic",
+    run: async (space) => {
+      const color = await askForColor(NET_COLORS[0][1]);
+      if (color) await colorNets(space, color);
+    },
+  },
+  "netColor.clear": { edits: "schematic", run: (space) => colorNets(space, null) },
+  "netColor.clearAll": { edits: "schematic", run: clearNetColors },
   "view.units": { run: (space) => space.toggleUnits() },
   "view.flip": {
     editor: "pcb",

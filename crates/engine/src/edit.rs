@@ -189,6 +189,18 @@ pub enum Edit {
     Checks {
         checks: crate::Checks,
     },
+    /// Gives nets of a board a color, which its connection lines have, and says whether their copper
+    /// has it as well.
+    NetColors {
+        nets: Vec<String>,
+        /// `None` is the color that nets usually have.
+        #[serde(default)]
+        color: Option<crate::Rgb>,
+        #[serde(default)]
+        recolor: bool,
+        #[serde(default)]
+        shown: Option<bool>,
+    },
     /// Makes the differential pairs of a board what they are here.
     Pairs {
         pairs: Vec<crate::Pair>,
@@ -329,6 +341,7 @@ impl Edit {
             Self::UpdateParts { .. } => "Update From PCB",
             Self::Polygons { .. } => "Polygon Pour Manager",
             Self::PlaneNet { .. } => "Split Plane",
+            Self::NetColors { .. } => "Change Net Color",
             Self::SplitSide { .. } | Self::RemoveCorner { .. } => "Reshape",
             Self::Drag { .. } => "Drag Track",
             Self::Pairs { .. } => "Differential Pairs",
@@ -527,6 +540,16 @@ impl Editor {
             return Err(Fault::ReadOnly.into());
         }
         Ok(crate::pcb::Board::new(&self.package).compare(wanted)?)
+    }
+
+    /// Lists the nets that have another color on a project's sheets, which [`Project`](crate::Project)
+    /// has.
+    pub fn compare_colors(
+        &self,
+        wanted: &[crate::pcb::Wanted],
+        colors: &[(String, crate::Rgb)],
+    ) -> Result<Vec<crate::pcb::Change>> {
+        Ok(crate::pcb::Board::new(&self.package).compare_colors(wanted, colors)?)
     }
 
     pub fn is_new(&self) -> bool {

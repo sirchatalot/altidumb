@@ -32,6 +32,9 @@ export interface Settings {
   rotationStep: number;
   /** Which layers of a board are drawn over which. */
   layerOrder: LayerOrder;
+  /** Whether nets are shown in their own colors, on sheets and on boards. */
+  sheetNetColors: boolean;
+  boardNetColors: boolean;
   /** The snap grids of documents that are opened, in mils. */
   sheetSnap: number;
   boardSnap: number;
@@ -67,6 +70,8 @@ export const DEFAULTS: Readonly<Settings> = {
   cursor: "small90",
   rotationStep: 90,
   layerOrder: DEFAULT_ORDER,
+  sheetNetColors: true,
+  boardNetColors: true,
   sheetSnap: 100,
   boardSnap: 5,
   units: "document",

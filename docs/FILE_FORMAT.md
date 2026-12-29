@@ -44,8 +44,18 @@ missing field usually means that the file is older than the field.
 - `OWNERINDEX` is the **position** of the owner's record. Children follow their owner directly.
   Everything has absolute coordinates, so moving a part moves all it owns.
 - **Drawing order.** Altium draws a sheet strictly in the order of its records, whatever they are: PDFs that it exported
-  show so. A filled shape after a text covers it. What is in `/Additional` goes between the rest by `IndexInSheet`, which
+  show so. A filled shape after a text covers it. But shapes with `Transparent=T` come before everything else in their
+  part, and the last of those first. What is in `/Additional` goes between the rest by `IndexInSheet`, which
   counts through both streams.
+- 209 is a note, with the fields of a text frame, `Author` and `Collapsed`.
+- Designators and parameters have no display mode of their own, so they show in each. Whether a text `IsMirrored` changes
+  nothing: a text with `Justification=2` ends at its location, mirrored or not.
+- Sheet entries point by their `IOType`: 1 is an output and points away from the symbol, 2 an input, 3 both. Only without
+  one does `Style` count.
+- **Colors of nets** on sheets are in the project: `[NetInfos]` has lines such as `Net5=NetName=GND|NetColor=$001D7638`,
+  in hexadecimal as blue, green, red. Nets have the names there that they have in the whole project. Altium draws a band
+  50 mil wide behind their wires and bus entries. On boards, a net has `COLOR` as a decimal number, and
+  `OVERRIDECOLORFORDRAW` says whether its copper has it too.
 - In `/Additional`, 215 is a harness connector, 216 its entries, 217 its type, 218 a harness and 225 a blanket. Owners
   are positions in that stream, marked with `OWNERINDEXADDITIONALLIST=T`, and the first is left out.
 - A length is split into whole units of 10 mil and `<KEY>_FRAC`, in 1/100000 of that.

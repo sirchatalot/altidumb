@@ -759,3 +759,85 @@ fn everything_is_drawn_in_the_order_of_the_file() {
     assert!(count.into_inner() > 2000);
     assert!(harnesses.into_inner() > 50);
 }
+
+/// How things are drawn, compared with a PDF of this sheet that Altium exported.
+#[test]
+fn parts_in_other_display_modes_have_their_texts() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/lorabug/CC2650MCURadio.SchDoc");
+    let page = &open(&path).1.pages()[0].clone();
+    let bounds = |object: usize| page.scene.bounds_of(|o| o == object as u32);
+    let find = |kind: &str, name: &str| {
+        let is_it = |o: &engine::Object| o.kind == kind && o.name == name;
+        page.objects.iter().position(is_it)
+    };
+    // The capacitors have a second display mode. Their designators were left out.
+    for name in ["C25", "C48", "C64", "R12"] {
+        let object = find("Designator", name).unwrap_or_else(|| panic!("no {name}"));
+        assert!(bounds(object).is_some(), "{name} is not drawn");
+    }
+    // This one is mirrored. Its text begins where it is, and does not end there.
+    let antenna = find("Designator", "A1").and_then(bounds).unwrap();
+    assert!((antenna[0] - 13590.0).abs() < 20.0, "{antenna:?}");
+    // Two notes, with their shadows.
+    let notes = (0..page.objects.len()).filter(|&o| page.objects[o].kind == "Note");
+    let notes: Vec<_> = notes.filter_map(bounds).collect();
+    assert_eq!(notes.len(), 2);
+    assert!(
+        notes
+            .iter()
+            .any(|n| (n[0] - 9600.0).abs() < 10.0 && (n[2] - 10920.0).abs() < 10.0)
+    );
+}
+
+/// What can be seen through in a part is behind its pins and texts, wherever it is in the file. PDFs that
+/// Altium exported from these sheets show it.
+#[test]
+fn text_is_not_behind_what_can_be_seen_through() {
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    for_each(|path| {
+        let (bytes, editor) = open(path);
+        let main = records(&streams(bytes));
+        // Parts with a filled shape that comes after a pin.
+        let is = |r: &Params, key: &str| r.get(key).is_some_and(|v| v == "T");
+        let mut pins: BTreeSet<usize> = BTreeSet::new();
+        let mut late: BTreeSet<usize> = BTreeSet::new();
+        for record in &main[1..] {
+            let Some(owner) = owner(record) else { continue };
+            match number(record, "RECORD") {
+                2 => {
+                    pins.insert(owner);
+                }
+                7 | 8 | 9 | 10 | 14 if is(record, "Transparent") && is(record, "IsSolid") => {
+                    late.extend(pins.contains(&owner).then_some(owner));
+                }
+                _ => {}
+            }
+        }
+        let page = &editor.pages()[0];
+        for part in late {
+            let is_part = |o: &engine::Object| o.record == Some(part as u32);
+            let Some(object) = page.objects.iter().position(is_part) else {
+                continue;
+            };
+            let object = object as u32;
+            let shapes = page.scene.layers.iter().flat_map(|l| &l.shapes);
+            let mut seen_pin = false;
+            for shape in shapes {
+                let owner = page
+                    .objects
+                    .get(shape.object as usize)
+                    .and_then(|o| o.owner);
+                seen_pin |= owner == Some(object);
+                if shape.object == object && (1..255).contains(&shape.color[3]) && seen_pin {
+                    return Err(format!("part {part} covers its pins"));
+                }
+            }
+            assert!(seen_pin);
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        Ok(())
+    });
+    println!("{count:?} parts");
+    assert!(count.into_inner() > 15);
+}

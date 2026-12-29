@@ -294,15 +294,20 @@ impl Component {
         });
     }
 
-    /// Bounding box across every graphical primitive owned by the component.
     /// Whether a primitive owned by this component belongs to the part / display mode shown
     /// (shared primitives have `OWNERPARTID` <= 0).
     pub fn shows(&self, c: &super::primitives::PrimitiveCommon) -> bool {
-        let part = if self.current_part_id > 0 { self.current_part_id } else { 1 };
-        (c.owner_part_id <= 0 || c.owner_part_id == part)
+        self.shows_part(c)
             && (self.display_mode_count <= 1 || c.owner_part_display_mode == self.display_mode)
     }
 
+    /// Whether a primitive belongs to the part that is shown, in whatever display mode.
+    pub fn shows_part(&self, c: &super::primitives::PrimitiveCommon) -> bool {
+        let part = if self.current_part_id > 0 { self.current_part_id } else { 1 };
+        c.owner_part_id <= 0 || c.owner_part_id == part
+    }
+
+    /// Bounding box across every graphical primitive owned by the component.
     pub fn bounds(&self) -> CoordRect {
         let mut acc = CoordRect::EMPTY;
         for p in self.pins.iter().filter(|p| self.shows(&p.common)) {

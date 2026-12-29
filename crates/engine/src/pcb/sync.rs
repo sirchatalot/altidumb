@@ -92,6 +92,11 @@ pub enum Change {
         from: String,
         to: String,
     },
+    /// Gives a net the color that it has on the sheets.
+    NetColor {
+        net: String,
+        to: crate::Rgb,
+    },
     /// Puts a pad on a net. The component is a new one if it has no position yet.
     AddPin {
         component: Option<usize>,
@@ -250,6 +255,60 @@ impl Board<'_> {
         let nets = self.list(NETS)?.items.iter();
         let name = |r: &Record| r.params().and_then(|p| p.get("NAME")).unwrap_or_default();
         Ok(nets.map(name).collect())
+    }
+
+    /// Changes the color of a net, and whether its copper has it, if there is such a net.
+    pub fn set_net_color(
+        &mut self,
+        name: &str,
+        color: Option<Option<crate::Rgb>>,
+        shown: Option<bool>,
+    ) -> Outcomes<()> {
+        let Some(net) = self.net_named(name)? else {
+            return Ok(());
+        };
+        self.change_fields(NETS, net, |fields| {
+            if let Some(color) = color {
+                fields.set("COLOR", &crate::NetColor::number(color).to_string());
+            }
+            if let Some(shown) = shown {
+                let value = if shown { "TRUE" } else { "FALSE" };
+                fields.set("OVERRIDECOLORFORDRAW", value);
+            }
+        })
+    }
+
+    /// Lists the nets whose colors have to change, or get one. Those that have none on the sheets
+    /// keep theirs.
+    pub fn compare_colors(
+        &mut self,
+        wanted: &[Wanted],
+        colors: &[(String, crate::Rgb)],
+    ) -> Outcomes<Vec<Change>> {
+        let mut own: HashMap<String, Option<crate::Rgb>> = HashMap::new();
+        for record in &self.list(NETS)?.items {
+            let fields = record.params().ok_or(Fault::Unreadable)?;
+            let get = |key: &str| Some((key.to_owned(), fields.get(key)?));
+            let fields: Vec<_> = ["COLOR"].into_iter().filter_map(get).collect();
+            let name = record.params().and_then(|p| p.get("NAME"));
+            let color = crate::NetColor::of_board(&fields).color;
+            own.insert(name.unwrap_or_default().to_uppercase(), color);
+        }
+        // After the other changes, the board has the nets that pins are on.
+        let nets = wanted.iter().flat_map(|w| w.pads.values());
+        let nets: BTreeSet<_> = nets.map(|n| n.to_uppercase()).collect();
+        let is_new = |(name, color): &&(String, crate::Rgb)| {
+            let name = name.to_uppercase();
+            nets.contains(&name) && own.get(&name).copied().flatten() != Some(*color)
+        };
+        let changes = colors
+            .iter()
+            .filter(is_new)
+            .map(|(net, to)| Change::NetColor {
+                net: net.clone(),
+                to: *to,
+            });
+        Ok(changes.collect())
     }
 
     /// Lists what has to change on the board to match the schematic.
@@ -439,6 +498,10 @@ impl Board<'_> {
                     self.replace_footprint(target.component, footprint)?;
                 }
                 Change::AddNet { name } => self.add_net(name)?,
+                // A net without pins isn't added, so it may be missing.
+                Change::NetColor { net, to } => {
+                    self.set_net_color(net, Some(Some(*to)), Some(true))?
+                }
                 Change::RenameNet { net, from, to } => {
                     self.rename_member("0", from, to)?;
                     self.change_fields(NETS, *net, |f| f.set("NAME", to))?;
@@ -885,6 +948,7 @@ impl Change {
             Self::AddComponent { .. } => 8,
             Self::AddNet { .. } => 9,
             Self::AddPin { .. } => 10,
+            Self::NetColor { .. } => 11,
         }
     }
 }

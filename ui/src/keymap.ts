@@ -48,6 +48,7 @@ const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+G", "grid.set", "pcb"],
   ["Q", "view.units", "pcb"],
   ["Ctrl+Q", "view.units"],
+  ["F5", "view.netColors"],
   ["Ctrl+F", "edit.find", "sch"],
   ["Ctrl+F", "view.flip", "pcb"],
 

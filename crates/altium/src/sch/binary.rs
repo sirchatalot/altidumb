@@ -125,7 +125,8 @@ impl SchRecordType {
             25 => Self::NetLabel,
             26 => Self::Bus,
             27 => Self::Wire,
-            28 => Self::TextFrame,
+            // Notes have the same fields.
+            28 | 209 => Self::TextFrame,
             29 => Self::Junction,
             30 => Self::Image,
             34 => Self::Designator,

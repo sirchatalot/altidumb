@@ -40,6 +40,7 @@ fn drawn(sheets: &[(&str, Vec<NewItem>)]) -> Vec<String> {
         parameters: Vec::new(),
         options: Options::default(),
         variants: Vec::new(),
+        net_colors: Vec::new(),
     };
     let netlist = compile(&project, |path| documents.get(path).cloned());
     let found = check(&project.options, &netlist);

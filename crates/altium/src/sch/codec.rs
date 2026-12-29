@@ -1191,6 +1191,8 @@ pub fn text_frame_from_params(params: &ParameterMap) -> TextFrame {
         line_width: d.line_width,
         line_style: d.line_style,
         text_margin: d.text_margin,
+        is_note: params.get_i32("RECORD") == Some(209),
+        is_collapsed: params.get_bool("COLLAPSED"),
         common: d.extract_common(),
     }
 }

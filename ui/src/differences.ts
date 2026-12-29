@@ -1,4 +1,4 @@
-import type { BackChange, Change, Comparison, Difference } from "./api";
+import type { BackChange, Change, Comparison, Difference, Rgb } from "./api";
 import { fileName } from "./paths.ts";
 
 /** Which side takes over a difference. */
@@ -34,6 +34,7 @@ const GROUPS: Record<Change["type"], [heading: string, action: string]> = {
   comment: ["Change Component Comments", "Modify"],
   footprint: ["Change Component Footprints", "Modify"],
   renameNet: ["Change Net Names", "Modify"],
+  netColor: ["Change Net Colors", "Modify"],
   removeComponent: ["Remove Components", "Remove"],
   removeNet: ["Remove Nets", "Remove"],
   addComponent: ["Add Components", "Add"],
@@ -58,12 +59,15 @@ const KINDS: Record<Change["type"], string> = {
   comment: "Different Comments",
   footprint: "Different Footprints",
   renameNet: "Different Net Names",
+  netColor: "Changed Net Colors",
   removeComponent: "Extra Components",
   removeNet: "Extra Nets",
   addComponent: "Missing Components",
   addNet: "Missing Nets",
   addPin: "Different Pins on Nets",
 };
+
+const colorName = (color: Rgb) => `RGB(${color.join(", ")})`;
 
 export function affected(change: Change): string {
   switch (change.type) {
@@ -79,6 +83,8 @@ export function affected(change: Change): string {
       return `${change.target.designator}: ${change.from || "none"} -> ${change.to || "none"}`;
     case "renameNet":
       return `${change.from} -> ${change.to}`;
+    case "netColor":
+      return `${change.net} -> ${colorName(change.to)}`;
     case "addNet":
     case "removeNet":
       return change.name;
@@ -128,6 +134,8 @@ function sides(change: Change): [string, string] {
     }
     case "renameNet":
       return [change.to, change.from];
+    case "netColor":
+      return [`${change.net}: ${colorName(change.to)}`, change.net];
     case "addNet":
       return [change.name, "none"];
     case "removeNet":

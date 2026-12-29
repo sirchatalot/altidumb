@@ -135,6 +135,11 @@ const PAGES: PageOf[] = [
     ),
   },
   {
+    name: "Schematic - Graphical Editing",
+    keys: ["sheetNetColors"],
+    show: ({ flag }) => flag("sheetNetColors", "Net Color Override"),
+  },
+  {
     name: "Schematic - Grids",
     keys: ["sheetSnap"],
     show: ({ size }) => size("sheetSnap", "Snap Grid"),

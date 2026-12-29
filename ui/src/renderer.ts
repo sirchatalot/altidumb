@@ -1,12 +1,15 @@
 // Draws scenes packed by the `scene` crate with WebGL2.
 
-import type { Rect } from "./api";
+import type { Colored, Rect } from "./api";
 import type { Camera, Mesh, Models } from "./solid";
 import { Stage } from "./stage";
 
 const SHAPE_BYTES = 36;
 /** Width of the texture that holds the state of each object. */
 const STATE_WIDTH = 2048;
+
+/** How wide the color of a net is on sheets, in mils, as in PDFs that Altium exported. */
+const BAND = 50;
 
 export const SELECTED = 1;
 export const HIGHLIGHTED = 2;
@@ -27,6 +30,8 @@ uniform vec2 viewport;
 uniform float scale;
 uniform float mirror;
 uniform highp usampler2D states;
+uniform highp sampler2D colors; // of nets
+uniform bool colored;
 out vec2 local;
 out vec4 shade;
 flat out vec4 box; // half size, corner radius and hole radius, or zeros for a triangle
@@ -38,6 +43,10 @@ void main() {
     ? texelFetch(states, ivec2(object % ${STATE_WIDTH}u, object / ${STATE_WIDTH}u), 0).r
     : ${(SELECTED | HIGHLIGHTED) << 2}u | (object == 0xfffffffeu ? ${SELECTED}u : 0u);
   shade = color;
+  if (colored && real) {
+    vec4 own = texelFetch(colors, ivec2(object % ${STATE_WIDTH}u, object / ${STATE_WIDTH}u), 0);
+    if (own.a > 0.0) shade.rgb = own.rgb;
+  }
   vec2 at;
   if (hole < 0.0) {
     at = (gl_VertexID == 0 ? a : gl_VertexID == 1 ? b : c) - center;
@@ -157,6 +166,8 @@ export interface LayerStyle {
   opacity: number;
   /** 0: own color, 1: gray, 2: one dark color. */
   tint: 0 | 1 | 2;
+  /** Whether objects have the colors of their nets. */
+  colored: boolean;
 }
 
 export interface Grid {
@@ -200,8 +211,13 @@ export class Renderer {
   private batches: Batch[] = [];
   private pictures: Picture[] = [];
   private overlay: Batch;
+  /** Behind wires, in the colors of their nets. */
+  private bands: Batch;
   private states: WebGLTexture;
   private stateData = new Uint8Array(STATE_WIDTH);
+  /** Colors that objects have instead of their own. */
+  private colors: WebGLTexture;
+  private isColored = false;
   /** For boards in space, once one is shown. */
   private stage: Stage | null = null;
   /** Called when something finishes loading and the picture should be redrawn. */
@@ -215,8 +231,11 @@ export class Renderer {
     this.pictureProgram = new Program(gl, PICTURE_VERTEX, PICTURE_FRAGMENT);
     this.gridProgram = new Program(gl, PICTURE_VERTEX, GRID_FRAGMENT);
     this.overlay = this.createBatch(0);
+    this.bands = this.createBatch(0);
     this.states = this.createTexture(gl.NEAREST);
     this.uploadStates();
+    this.colors = this.createTexture(gl.NEAREST);
+    this.setColors([]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
@@ -297,6 +316,23 @@ export class Renderer {
     this.uploadStates();
   }
 
+  /** Gives objects other colors, instead of those that were given before. */
+  setColors(colored: readonly Colored[]) {
+    const { gl } = this;
+    const last = Math.max(0, ...colored.map((c) => c.objects.reduce((a, b) => Math.max(a, b), 0)));
+    const rows = Math.ceil((last + 1) / STATE_WIDTH);
+    const data = new Uint8Array(rows * STATE_WIDTH * 4);
+    const bands = new Lines();
+    for (const { color, objects, lines } of colored) {
+      for (const object of objects) data.set([...color, 255], object * 4);
+      for (const [a, b, c, d] of lines) bands.line([a, b], [c, d], BAND, [...color, 255]);
+    }
+    this.isColored = colored.length > 0;
+    this.fill(this.bands, bands.pack());
+    gl.bindTexture(gl.TEXTURE_2D, this.colors);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, STATE_WIDTH, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  }
+
   private uploadStates() {
     const { gl } = this;
     gl.bindTexture(gl.TEXTURE_2D, this.states);
@@ -308,9 +344,13 @@ export class Renderer {
 
   /** Sets shapes drawn on top of everything. */
   setOverlay(shapes: Uint8Array) {
-    const { gl, overlay } = this;
-    overlay.count = shapes.byteLength / SHAPE_BYTES;
-    gl.bindBuffer(gl.ARRAY_BUFFER, overlay.buffer);
+    this.fill(this.overlay, shapes);
+  }
+
+  private fill(batch: Batch, shapes: Uint8Array) {
+    const { gl } = this;
+    batch.count = shapes.byteLength / SHAPE_BYTES;
+    gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, shapes, gl.STREAM_DRAW);
   }
 
@@ -328,9 +368,13 @@ export class Renderer {
       this.drawPictures(view, found.index);
       this.drawBatch(found.batch, view, style, look);
       if (look.grid?.above === style.id) this.drawGrid(view, look.grid);
+      // The paper of a sheet is its first layer. On boards there are no bands.
+      if (style.id === 0 && style.colored) {
+        this.drawBatch(this.bands, view, { ...style, colored: false }, { ...look, dim: 0 });
+      }
     }
     this.drawPictures(view, this.batches.length);
-    this.drawBatch(this.overlay, view, { id: 0, opacity: 1, tint: 0 }, { ...look, dim: 0 });
+    this.drawBatch(this.overlay, view, { id: 0, opacity: 1, tint: 0, colored: false }, { ...look, dim: 0 });
   }
 
   /** Draws a board in space, with everything on it within `reach` of the middle of the screen. */
@@ -371,6 +415,11 @@ export class Renderer {
     gl.uniform1f(shapes.at("dim"), look.dim);
     gl.uniform1i(shapes.at("whiten"), look.whiten ? 1 : 0);
     gl.uniform1f(shapes.at("pixels"), devicePixelRatio);
+    gl.uniform1i(shapes.at("colored"), this.isColored && style.colored ? 1 : 0);
+    gl.uniform1i(shapes.at("colors"), 1);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.colors);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.states);
     gl.bindVertexArray(batch.vertices);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);

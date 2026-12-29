@@ -1,6 +1,7 @@
 //! Open files and the pages they show.
 
 use crate::board::pour::{Fill, Settings};
+use crate::net_color::NetColor;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -294,6 +295,8 @@ pub struct Object {
 pub struct Net {
     pub name: String,
     pub objects: Vec<u32>,
+    /// On boards. For sheets it is in the project: see [`crate::net_color`].
+    pub color: NetColor,
 }
 
 /// An object with its properties, each by a name of its own.

@@ -370,6 +370,17 @@ impl BoardFile {
                 board.change_border(|border| change_border(border, change))?;
                 Vec::new()
             }
+            Edit::NetColors {
+                nets,
+                color,
+                recolor,
+                shown,
+            } => {
+                for net in nets {
+                    board.set_net_color(net, recolor.then_some(*color), *shown)?;
+                }
+                Vec::new()
+            }
             Edit::Pairs { pairs } => {
                 board.set_pairs(pairs)?;
                 Vec::new()

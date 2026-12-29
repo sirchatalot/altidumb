@@ -22,6 +22,7 @@ import {
 import { Signal } from "./signal";
 import { Space } from "./space";
 import { inUnits } from "./units";
+import { setColorProject } from "./netcolors";
 import { loadVariants, markLeftOut, variant, variantFor } from "./variants";
 import { areaOf, forgetViolations, showFound, watch } from "./violations";
 import { fileName } from "./paths";
@@ -61,6 +62,10 @@ const showLeftOut = () => {
   if (active.value) void attempt(markLeftOut(active.value));
 };
 active.subscribe(showLeftOut);
+// Its project may have been opened or changed since it was last in front.
+active.subscribe(() => {
+  if (active.value) void attempt(active.value.readColors());
+});
 variant.subscribe(showLeftOut);
 /** A dialog on top of everything. */
 export const dialog = new Signal<ReactNode>(null);
@@ -151,6 +156,8 @@ export const reopenProject = async () => {
 async function openProject(path: string) {
   const opened = await api.openProject(path);
   project.value = opened;
+  setColorProject(path);
+  void active.value?.readColors();
   await loadVariants(path);
   hierarchy.value = new Map();
   showPanel("projects");

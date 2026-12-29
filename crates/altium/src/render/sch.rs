@@ -53,6 +53,7 @@ fn with_alpha(c: Color, a: u8) -> Color {
     Color::rgba(c.r, c.g, c.b, a)
 }
 
+/// Whether a text is mirrored changes nothing, as PDFs that Altium exported show.
 fn justification_anchors(j: TextJustification) -> (TextAnchorH, TextAnchorV) {
     use TextJustification as J;
     match j {
@@ -65,14 +66,6 @@ fn justification_anchors(j: TextJustification) -> (TextAnchorH, TextAnchorV) {
         J::TopLeft => (TextAnchorH::Left, TextAnchorV::Top),
         J::TopCenter => (TextAnchorH::Center, TextAnchorV::Top),
         J::TopRight => (TextAnchorH::Right, TextAnchorV::Top),
-    }
-}
-
-fn flip_h(h: TextAnchorH) -> TextAnchorH {
-    match h {
-        TextAnchorH::Left => TextAnchorH::Right,
-        TextAnchorH::Right => TextAnchorH::Left,
-        TextAnchorH::Center => TextAnchorH::Center,
     }
 }
 
@@ -827,8 +820,37 @@ fn render_signal_harness<C: RenderContext>(ctx: &mut C, s: &Scene, sh: &SignalHa
     if sh.vertices.len() < 2 {
         return;
     }
-    let pts: Vec<_> = sh.vertices.iter().map(|v| s.pt(*v)).collect();
-    ctx.polyline(&pts, bus_stroke(s, sh.line_width), bgr(sh.color));
+    // As in PDFs that Altium exported: a light band with a line in its middle, and slanted strokes every
+    // 10 units, which all lean the same way.
+    let dark = bgr(sh.color);
+    let brighter = |c: u8| c.saturating_add(30);
+    let light = Color::rgb(brighter(dark.r), brighter(dark.g), brighter(dark.b));
+    let width = bus_stroke(s, sh.line_width);
+    let size = width / s.u(5.0);
+    for pair in sh.vertices.windows(2) {
+        let (mut a, mut b) = (s.pt(pair[0]), s.pt(pair[1]));
+        ctx.polyline(&[a, b], width, light);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let is_flat = dx.abs() >= dy.abs();
+        // From the left, or from below.
+        if (is_flat && dx < 0.0) || (!is_flat && dy > 0.0) {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let length = dx.hypot(dy);
+        let along = ((b.0 - a.0) / length.max(1e-9), (b.1 - a.1) / length.max(1e-9));
+        // Up beside a flat line, and to the right of one that is steep.
+        let across = if is_flat { (along.1, -along.0) } else { (-along.1, along.0) };
+        let at = |u: f64, v: f64| {
+            let (u, v) = (s.u(u), s.u(v) * size);
+            (a.0 + along.0 * u + across.0 * v, a.1 + along.1 * u + across.1 * v)
+        };
+        for stroke in 0..(length / s.u(10.0) + 1e-6) as usize {
+            let start = 10.0 * stroke as f64;
+            let (from, to) = (at(start + 2.0, 1.75), at(start + 6.0, -1.75));
+            ctx.line(from.0, from.1, to.0, to.1, s.u(1.5) * size, dark);
+        }
+        ctx.polyline(&[a, b], s.u(1.0) * size, dark);
+    }
 }
 
 fn junction_diameter(index: i32) -> f64 {
@@ -859,10 +881,7 @@ fn render_label<C: RenderContext>(
     if l.is_hidden {
         return;
     }
-    let (mut h, v) = justification_anchors(l.justification);
-    if l.is_mirrored {
-        h = flip_h(h);
-    }
+    let (h, v) = justification_anchors(l.justification);
     let text = s.resolve(&l.text, component);
     let spec = TextSpec::new(l.font_id, bgr(l.color), h, v)
         .rotated(l.rotation)
@@ -871,10 +890,7 @@ fn render_label<C: RenderContext>(
 }
 
 fn render_net_label<C: RenderContext>(ctx: &mut C, s: &Scene, nl: &NetLabel) {
-    let (mut h, v) = justification_anchors(nl.justification);
-    if nl.is_mirrored {
-        h = flip_h(h);
-    }
+    let (h, v) = justification_anchors(nl.justification);
     let spec = TextSpec::new(nl.font_id, bgr(nl.color), h, v)
         .rotated(nl.orientation as f64 * 90.0)
         .overlined();
@@ -897,10 +913,7 @@ fn render_parameter<C: RenderContext>(
     if !p.is_visible {
         return;
     }
-    let (mut h, v) = justification_anchors(p.justification);
-    if p.is_mirrored {
-        h = flip_h(h);
-    }
+    let (h, v) = justification_anchors(p.justification);
     let mut value = s.resolve(&p.value, component).into_owned();
     if p.name.eq_ignore_ascii_case("Designator") {
         if let Some(sfx) = component.and_then(part_suffix) {
@@ -914,12 +927,49 @@ fn render_parameter<C: RenderContext>(
     draw_text_at(ctx, s, p.location, &value, spec);
 }
 
+/// The paper of a note: a sheet with a corner turned up, its shadow, and a red mark. Measured in a PDF
+/// that Altium exported.
+fn render_note_paper<C: RenderContext>(ctx: &mut C, s: &Scene, note: &TextFrame) {
+    const RIM: Color = Color::rgb(0xBF, 0xBD, 0xBA);
+    let (x, y, w, h) = screen_rect(s, note.corner1, note.corner2);
+    if !note.is_collapsed {
+        let fold = s.u(10.0).min(w).min(h);
+        let paper = |by: f64| {
+            [
+                (x + by, y + by),
+                (x + w + by, y + by),
+                (x + w + by, y + h - fold + by),
+                (x + w - fold + by, y + h + by),
+                (x + by, y + h + by),
+            ]
+        };
+        let thin = MIN_STROKE;
+        ctx.polygon(&paper(s.u(2.0)), thin, Some(RIM), Some(Color::rgb(0xF7, 0xF4, 0xE4)));
+        let rim = note.show_border.then_some(bgr(note.border_color));
+        let fill = fill_color(note.is_filled, note.is_transparent, note.fill_color);
+        ctx.polygon(&paper(0.0), thin, rim, fill);
+        let corner = [
+            (x + w - fold, y + h),
+            (x + w - fold, y + h - fold),
+            (x + w, y + h - fold),
+        ];
+        ctx.polygon(&corner, thin, Some(RIM), Some(Color::rgb(0xCC, 0xC9, 0xC1)));
+    }
+    let mark = [(3.0, 2.0), (5.0, 5.0), (1.0, 5.0)].map(|(u, v)| (x + s.u(u), y + s.u(v)));
+    ctx.polygon(&mark, 0.0, None, Some(Color::rgb(0xFF, 0x32, 0x32)));
+}
+
 fn render_text_frame<C: RenderContext>(ctx: &mut C, s: &Scene, tf: &TextFrame) {
     let (x, y, w, h) = screen_rect(s, tf.corner1, tf.corner2);
-    if let Some(fill) = fill_color(tf.is_filled, tf.is_transparent, tf.fill_color) {
+    if tf.is_note {
+        render_note_paper(ctx, s, tf);
+        if tf.is_collapsed {
+            return;
+        }
+    } else if let Some(fill) = fill_color(tf.is_filled, tf.is_transparent, tf.fill_color) {
         ctx.rectangle(x, y, w, h, 0.0, None, Some(fill));
     }
-    if tf.show_border {
+    if tf.show_border && !tf.is_note {
         let lw = s.stroke(tf.line_width);
         set_line_style(ctx, s, tf.line_style, lw);
         ctx.rectangle(x, y, w, h, lw, Some(bgr(tf.border_color)), None);
@@ -1269,10 +1319,19 @@ fn render_sheet_entry<C: RenderContext>(ctx: &mut C, s: &Scene, ss: &SheetSymbol
         .harness_type
         .as_deref()
         .is_some_and(|h| !h.trim().is_empty());
-    // Which ends are pointed comes from the style, whatever the I/O type: 1 left, 2 right,
-    // 3 both. On the right and bottom edges the outer end is the right one.
-    let (left, right) = (harness || e.style & 1 != 0, harness || e.style & 2 != 0);
-    let (outer, inner) = if matches!(e.side, 1 | 3) { (right, left) } else { (left, right) };
+    let (outer, inner) = match e.io_type {
+        _ if harness => (true, true),
+        // An output points away from the symbol, and an input into it.
+        1 => (true, false),
+        2 => (false, true),
+        3 => (true, true),
+        // Unspecified: the style decides, with 1 for left, 2 for right and 3 for both. On the right and
+        // bottom edges the outer end is the right one.
+        _ => {
+            let (left, right) = (e.style & 1 != 0, e.style & 2 != 0);
+            if matches!(e.side, 1 | 3) { (right, left) } else { (left, right) }
+        }
+    };
     let mut pts = Vec::new();
     if outer {
         pts.push(to_screen(0.0, 0.0));
@@ -1452,8 +1511,16 @@ fn render_parameter_set<C: RenderContext>(ctx: &mut C, s: &Scene, ps: &Parameter
     let lw = MIN_STROKE.max(s.u(0.5));
     let pair = |name: &str| ["DIFFPAIR", "DIFFERENTIALPAIR"].iter().any(|n| name.eq_ignore_ascii_case(n));
     if ps.name.as_deref().is_some_and(pair) || ps.parameters.iter().any(|p| pair(&p.name)) {
-        // Two lines that swing apart, on a stem from the wire. Always upright.
-        let at = |(u, v): (f64, f64)| (x + s.u(u), y - s.u(v));
+        // Two lines that swing apart, on a stem from the wire.
+        let at = |(u, v): (f64, f64)| {
+            let (u, v) = match ps.orientation.rem_euclid(4) {
+                0 => (u, v),
+                1 => (-v, u),
+                2 => (-u, -v),
+                _ => (v, -u),
+            };
+            (x + s.u(u), y - s.u(v))
+        };
         let lines: [&[(f64, f64)]; 2] = [
             &[(0.0, 0.0), (4.8, 4.5), (10.0, 4.5), (11.8, 2.8), (14.8, 2.8), (16.9, 4.5), (21.4, 4.5)],
             &[(4.3, 7.3), (10.0, 7.3), (11.8, 9.1), (14.8, 9.1), (16.9, 7.3), (21.4, 7.3)],
@@ -2107,6 +2174,13 @@ pub fn part_visible(c: &PrimitiveCommon, component: &Component) -> bool {
     component.shows(c)
 }
 
+/// Where a shape is in the drawing order, by its position in the file. What can be seen through is behind
+/// everything else, and the last of those furthest. PDFs that Altium exported show that for the shapes
+/// of components. For those on the sheet itself we assume the same.
+fn place_of(at: Option<i32>, is_transparent: bool) -> Option<i32> {
+    at.map(|at| if is_transparent { -1 - at } else { at })
+}
+
 /// Sorts by the position in the file, if that is known of all.
 fn in_file_order<T: Ord + Copy>(items: &mut [(Option<T>, SchItem)]) {
     if items.iter().all(|(at, _)| at.is_some()) {
@@ -2129,18 +2203,27 @@ fn render_component_in<C: RenderContext>(
     // In the order of the file, so that what comes later covers the rest. Without that: filled shapes
     // first, then strokes, then pins and text.
     let mut order: Vec<(Option<i32>, SchItem)> = Vec::new();
+    macro_rules! add_shapes {
+        ($($list:ident => $item:expr),* $(,)?) => {$(
+            let own = component.$list.iter().enumerate().filter(|(_, x)| vis(&x.common));
+            let place = |x: &PrimitiveCommon, clear| place_of(x.source_index, clear);
+            order.extend(own.map(|(i, x)| (place(&x.common, x.is_transparent), $item(i))));
+        )*};
+    }
     macro_rules! add {
         ($($list:ident => $item:expr),* $(,)?) => {$(
             let own = component.$list.iter().enumerate().filter(|(_, x)| vis(&x.common));
             order.extend(own.map(|(i, x)| (x.common.source_index, $item(i))));
         )*};
     }
-    add!(
+    add_shapes!(
         rectangles => SchItem::Rectangle,
         rounded_rectangles => SchItem::RoundedRectangle,
         polygons => SchItem::Polygon,
         ellipses => SchItem::Ellipse,
         pies => SchItem::Pie,
+    );
+    add!(
         text_frames => SchItem::TextFrame,
         images => SchItem::Image,
         elliptical_arcs => SchItem::EllipticalArc,
@@ -2152,10 +2235,13 @@ fn render_component_in<C: RenderContext>(
         junctions => SchItem::Junction,
         pins => |i| SchItem::Pin(index, i),
         labels => SchItem::Label,
-        parameters => |i| SchItem::ComponentParameter(index, i),
         net_labels => SchItem::NetLabel,
         power_objects => SchItem::PowerObject,
     );
+    // Texts are not part of a display mode, so all have them.
+    let texts = component.parameters.iter().enumerate();
+    let texts = texts.filter(|(_, p)| component.shows_part(&p.common));
+    order.extend(texts.map(|(i, p)| (p.common.source_index, SchItem::ComponentParameter(index, i))));
     in_file_order(&mut order);
     for (_, own) in order {
         ctx.set_item(match own {
@@ -2359,6 +2445,13 @@ fn sheet_items(document: &Document, shown_owners: &HashSet<i32>) -> Vec<SchItem>
         main(own.get("__SOURCEINDEX").and_then(|at| at.parse().ok()).map(|at: i32| at - 1))
     };
     let mut order: Vec<(Option<(i32, i32, i32)>, SchItem)> = Vec::new();
+    macro_rules! add_shapes {
+        ($($list:ident => $item:ident),* $(,)?) => {$(
+            let own = document.$list.iter().enumerate();
+            let place = |x: &PrimitiveCommon, clear| main(place_of(x.source_index, clear));
+            order.extend(own.map(|(i, x)| (place(&x.common, x.is_transparent), SchItem::$item(i))));
+        )*};
+    }
     macro_rules! add {
         ($($list:ident => $item:ident),* $(,)?) => {$(
             let own = document.$list.iter().enumerate();
@@ -2371,12 +2464,14 @@ fn sheet_items(document: &Document, shown_owners: &HashSet<i32>) -> Vec<SchItem>
         let at = if is_additional { additional(&b.common, 0) } else { main(b.common.source_index) };
         (at, SchItem::Blanket(i))
     }));
-    add!(
+    add_shapes!(
         rectangles => Rectangle,
         rounded_rectangles => RoundedRectangle,
         polygons => Polygon,
         ellipses => Ellipse,
         pies => Pie,
+    );
+    add!(
         text_frames => TextFrame,
         images => Image,
     );

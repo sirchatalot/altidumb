@@ -283,6 +283,7 @@ pub(crate) fn connect(contacts: &[Contact], objects: &mut [Object]) -> Vec<Net> 
         nets.push(Net {
             name: name.clone(),
             objects: parts,
+            color: Default::default(),
         });
     }
     nets

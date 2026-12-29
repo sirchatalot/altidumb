@@ -20,6 +20,7 @@ use crate::copper::{self, Copper, Outline};
 use crate::document::{PageContent, Zone};
 use crate::footprint::kind;
 use crate::layers::{self, BoardLayers};
+use crate::net_color::NetColor;
 use crate::{
     LayerInfo, Net, Object, OutputKind, Page, RuleSet, Section, Variant, pcb, stroke_font,
 };
@@ -271,6 +272,8 @@ pub(crate) fn board_page(
     let datum = document.board_origin();
     let metric = document.display_unit() == Some(0);
     let nets: Vec<_> = document.nets.iter().map(|n| n.name.clone()).collect();
+    let colors = document.nets.iter();
+    let colors = colors.map(|n| NetColor::of_board(&n.parameters)).collect();
     let design = Design::read(&document);
     let rooms = Room::read(&document);
     let stack = length::Stack { layers, delays };
@@ -295,6 +298,7 @@ pub(crate) fn board_page(
     builder.rooms = rooms;
     builder.arrays = arrays;
     builder.stack = stack;
+    builder.colors = colors;
     let page = builder.page(info, &nets, datum, metric);
     (page, diagnostics)
 }
@@ -479,6 +483,8 @@ struct Builder {
     /// On a board, how many objects of each kind are its own.
     own: HashMap<u8, usize>,
     own_nets: usize,
+    /// Of each net.
+    colors: Vec<NetColor>,
     /// Whether it is all of a board, and not some objects of one.
     whole: bool,
     design: Design,
@@ -504,6 +510,7 @@ impl Builder {
             footprint: None,
             own: HashMap::new(),
             own_nets: 0,
+            colors: Vec::new(),
             whole: true,
             design: Design::default(),
             rooms: Vec::new(),
@@ -816,8 +823,10 @@ impl Builder {
             return;
         }
         let pieces = copper_of(parts, &self.items, &self.objects);
+        let colors = std::mem::take(&mut self.colors);
         let painter = self.line(layers::CONNECTIONS, NO_OBJECT);
-        connection_lines(painter, &pieces, &[]);
+        connection_lines(painter, &pieces, &[], |net| color_of(colors.get(net)));
+        self.colors = colors;
     }
 
     fn draw_board_area(&mut self) {
@@ -1308,9 +1317,11 @@ impl Builder {
         };
         let mut members: Vec<Net> = nets
             .iter()
-            .map(|name| Net {
+            .enumerate()
+            .map(|(i, name)| Net {
                 name: name.clone(),
                 objects: Vec::new(),
+                color: self.colors.get(i).copied().unwrap_or_default(),
             })
             .collect();
         for (i, object) in self.objects.iter().enumerate() {
@@ -1378,12 +1389,23 @@ impl PageContent for Blank {
 }
 
 /// Draws lines for the connections that nothing makes.
-fn connection_lines(painter: &mut Painter, pieces: &[Copper], planes: &[planes::Part]) {
+/// The color of a net's connection lines.
+fn color_of(net: Option<&NetColor>) -> [u8; 4] {
+    let own = net.and_then(|n| n.color);
+    opaque(own.unwrap_or_else(|| layers::color(layers::CONNECTIONS)))
+}
+
+fn connection_lines(
+    painter: &mut Painter,
+    pieces: &[Copper],
+    planes: &[planes::Part],
+    color: impl Fn(usize) -> [u8; 4],
+) {
     let mut groups = copper::groups(pieces, &copper::Index::new(pieces));
     planes::join(pieces, &mut groups, planes);
-    let color = opaque(layers::color(layers::CONNECTIONS));
     let point = |at: copper::At| at.map(|v| v as f32);
     for line in copper::missing(pieces, &groups) {
+        let color = color(line.net as usize);
         painter.draw_line(point(line.from), point(line.to), 0.5, color);
     }
 }
@@ -1393,7 +1415,8 @@ fn connection_lines(painter: &mut Painter, pieces: &[Copper], planes: &[planes::
 fn draw_planes(board: &Board, page: &mut Page) {
     let mut lines = Painter::default();
     let pieces = copper_of(&board.parts, &board.items, &page.objects);
-    connection_lines(&mut lines, &pieces, &board.planes);
+    let color = |net: usize| color_of(page.nets.get(net).map(|n| &n.color));
+    connection_lines(&mut lines, &pieces, &board.planes, color);
     let mut lines = lines.into_shapes();
     for (layer, info) in page.scene.layers.iter_mut().zip(&mut page.layers) {
         if layer.id == layers::CONNECTIONS {

@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
-import { api, type NetLength, type Pair, type PlanePart } from "../api";
+import { api, type NetLength, type Pair, type PlanePart, type Rgb } from "../api";
 import { active, attempt, change, goTo } from "../app";
+import { changeNetColor, overrideNets } from "../ColorDialog";
 import { askForText } from "../dialogs";
+import { openAt } from "../menu";
+import type { Item } from "../menus";
+import { hex } from "../colors";
 import { pairsByName } from "../pairs";
 import { choosePlaneNet } from "../planes";
 import { Signal } from "../signal";
@@ -9,6 +13,9 @@ import type { Sorting } from "../sorting";
 import type { Space } from "../space";
 import { length } from "../units";
 import { Table, type Column } from "./Table";
+
+/** The color of nets that have none of their own. */
+const USUAL: Rgb = [158, 161, 117];
 
 /** How each list is sorted, which stays while others are looked at. */
 const orders = {
@@ -96,8 +103,39 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
       />
     );
   }
-  const columns: Column<(typeof info.nets)[number]>[] = [
-    { name: "Name", key: (net) => net.name },
+  const at = (event: { clientX: number; clientY: number }) => ({ x: event.clientX, y: event.clientY });
+  const menuFor = (net: string): Item[] => [
+    { label: "Change Net &Color...", act: () => attempt(changeNetColor(space, net)) },
+    {
+      label: "&Display Override",
+      items: [
+        { label: "Selected &On", act: () => attempt(overrideNets(space, [net], true)) },
+        { label: "Selected O&ff", act: () => attempt(overrideNets(space, [net], false)) },
+        "-",
+        {
+          label: "&All Off",
+          act: () => attempt(overrideNets(space, info.nets.filter((n) => n.shown).map((n) => n.name), false)),
+        },
+      ],
+    },
+  ];
+  type Net = (typeof info.nets)[number];
+  const named = ({ name, color, shown }: Net) => (
+    <span className="netcolor">
+      <input
+        type="checkbox"
+        title="Show its copper in this color"
+        aria-label={`Color of ${name}`}
+        checked={shown}
+        onClick={(event) => event.stopPropagation()}
+        onChange={() => attempt(overrideNets(space, [name], !shown))}
+      />
+      <i className="swatch" style={{ background: hex(color ?? USUAL) }} />
+      <span>{name}</span>
+    </span>
+  );
+  const columns: Column<Net>[] = [
+    { name: "Name", key: (net) => net.name, view: isRouted ? named : undefined },
     { name: "Nodes", key: (net) => net.nodes },
   ];
   if (isRouted) {
@@ -114,6 +152,7 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
       isChosen={(net) => highlight?.name === net.name}
       choose={(net) => attempt(space.highlightNet(net.name, true))}
       text={(net) => net.name}
+      onContextMenu={isRouted ? (net, event) => openAt(menuFor(net.name), at(event)) : undefined}
     />
   );
 }

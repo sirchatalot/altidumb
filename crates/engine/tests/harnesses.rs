@@ -63,6 +63,7 @@ fn compiled(sheets: &[&Editor]) -> Netlist {
         parameters: Vec::new(),
         options: Options::default(),
         variants: Vec::new(),
+        net_colors: Vec::new(),
     };
     compile(&project, |path| documents.get(path).cloned())
 }

@@ -18,6 +18,7 @@ mod footprint_library;
 mod handles;
 mod layers;
 mod library;
+mod net_color;
 mod nets;
 mod pcb;
 mod print;
@@ -53,6 +54,7 @@ pub use document::{
     OutputKind, Page, RuleSet, Zone,
 };
 pub use edit::{BorderChange, Clipboard, Edit, Editor, Fault, Outcome, Preview};
+pub use net_color::{Colored, NetColor, Rgb};
 pub use pcb::{
     BoardArray, Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair,
     PasteOptions, PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted, relative_name,

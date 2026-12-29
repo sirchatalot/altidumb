@@ -1,6 +1,8 @@
 // The menus of each editor. `&` comes before the letter that chooses an item. Items without a
 // command aren't built yet and show grayed out, so that everything is where Altium has it.
 
+import { NET_COLORS } from "./colors.ts";
+
 export interface Item {
   label: string;
   command?: string;
@@ -249,6 +251,15 @@ const view3d = menu(
   item("&Show 3D Bodies", "view.bodies"),
 );
 
+const netColors = menu(
+  "Set Net &Colors",
+  ...NET_COLORS.map(([name], at) => item(name, `netColor.${at}`)),
+  item("C&ustom...", "netColor.custom"),
+  "-",
+  item("&Clear Net Color", "netColor.clear"),
+  item("Clear &All Net Colors", "netColor.clearAll"),
+);
+
 const view = (editor: "sch" | "pcb", library = false): Item =>
   menu(
     "&View",
@@ -266,6 +277,8 @@ const view = (editor: "sch" | "pcb", library = false): Item =>
       item("&Set Snap Grid...", "grid.set"),
     ),
     ...(editor === "sch" && library ? [item("Show &Hidden Pins", "view.hiddenPins")] : []),
+    ...(library ? [] : [item("&Net Color Override Active", "view.netColors")]),
+    ...(editor === "sch" && !library ? [netColors] : []),
     item("Toggle &Units", "view.units"),
   );
 

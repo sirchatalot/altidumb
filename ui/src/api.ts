@@ -110,7 +110,8 @@ export interface PageInfo {
   metric: boolean;
   layers: LayerInfo[];
   components: { object: number; name: string }[];
-  nets: { name: string; nodes: number }[];
+  /** On boards, nets can have a color other than the usual one, and their copper may be shown in it. */
+  nets: { name: string; nodes: number; color: Rgb | null; shown: boolean }[];
   /** Designators of the pins or pads, in a library. */
   pins: string[];
   /** The pads of a footprint, and how many objects there are. */
@@ -132,6 +133,18 @@ export type BorderChange =
 export interface Flat {
   rings: number[][];
   triangles: number[];
+}
+
+/** Red, green and blue, up to 255. */
+export type Rgb = [number, number, number];
+
+/** What has the color of its net. */
+export interface Colored {
+  color: Rgb;
+  /** On boards, copper that is drawn in it. */
+  objects: number[];
+  /** On sheets, where a band of it is behind the wires. */
+  lines: Rect[];
 }
 
 /** What stands on a board. */
@@ -314,6 +327,7 @@ export type Edit =
   | { type: "rules"; rules: DesignRule[] }
   | { type: "checks"; checks: RuleSets }
   | { type: "layerStack"; layers: StackLayer[] }
+  | { type: "netColors"; nets: string[]; color?: Rgb | null; recolor?: boolean; shown?: boolean }
   | { type: "pairs"; pairs: Pair[] }
   | { type: "routePair"; request: PairRequest }
   | { type: "tune"; request: TuneRequest }
@@ -425,6 +439,7 @@ export type Change =
   | { type: "addNet"; name: string }
   | { type: "removeNet"; net: number; name: string }
   | { type: "renameNet"; net: number; from: string; to: string }
+  | { type: "netColor"; net: string; to: Rgb }
   | { type: "addPin"; pad: string; net: string; from: string; name: string }
   | { type: "removePin"; pad: string; net: string; name: string };
 
@@ -915,6 +930,14 @@ export const api = {
   /** Points around the border of a board after a change. */
   borderAfter: (place: Place, change: BorderChange) =>
     invoke<Point[]>("border_after", { place, change }),
+  coloredNets: (place: Place, project: string | null, pending: [string, Rgb | null][]) =>
+    invoke<Colored[]>("colored_nets", { place, project, pending }),
+  /** What the net of an object on a sheet is called in its project. */
+  projectNets: (project: string, path: string, object: number) =>
+    invoke<string[]>("project_nets", { project, path, object }),
+  setNetColors: (path: string, colors: [string, Rgb | null][]) =>
+    invoke<void>("set_net_colors", { path, colors }),
+  clearNetColors: (path: string) => invoke<void>("clear_net_colors", { path }),
   boardSolid: (place: Place) => invoke<Solid>("board_solid", { place }),
   /** Packed 3D models. See `unpack` in solid.ts. */
   boardModels: (place: Place, ids: string[]) =>

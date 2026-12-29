@@ -16,6 +16,8 @@ pub struct Project {
     pub parameters: Vec<(String, String)>,
     pub options: Options,
     pub variants: Vec<Variant>,
+    /// The names of nets that have a color of their own on sheets.
+    pub net_colors: Vec<(String, crate::net_color::Rgb)>,
 }
 
 /// How far names connect.
@@ -211,6 +213,7 @@ impl Project {
             parameters: Vec::new(),
             options: Options::default(),
             variants: Vec::new(),
+            net_colors: Vec::new(),
         }
     }
 
@@ -224,6 +227,7 @@ impl Project {
         let mut parameters = Vec::new();
         let mut options = Options::default();
         let mut is_project = false;
+        let mut net_colors = Vec::new();
         let mut section = String::new();
         let mut name = None;
         for line in text.lines().map(str::trim) {
@@ -234,6 +238,8 @@ impl Project {
             } else if let Some((key, value)) = line.split_once('=') {
                 if section == "design" {
                     options.set(key, value);
+                } else if crate::net_color::is_section(&section) {
+                    net_colors.extend(crate::net_color::read(value));
                 } else if section == "electrical rules check" {
                     options.set_level(key, value);
                 } else if section == "annotate" && key.eq_ignore_ascii_case("SortOrder") {
@@ -278,6 +284,7 @@ impl Project {
             parameters,
             options,
             variants: crate::variants::read(text),
+            net_colors,
         })
     }
 }

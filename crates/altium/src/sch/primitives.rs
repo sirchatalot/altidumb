@@ -465,6 +465,10 @@ sch_struct! {
         pub line_width: i32,
         pub line_style: i32,
         pub text_margin: i32,
+        // A note (`RECORD=209`), which looks like a sheet of paper.
+        pub is_note: bool,
+        // Of a note only its mark is shown.
+        pub is_collapsed: bool,
     }
 }
 

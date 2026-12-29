@@ -330,6 +330,20 @@ canvas:focus-visible {
   border: 1px solid #777;
 }
 
+.netcolor {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.netcolor input {
+  margin: 0;
+}
+.netcolor span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .layers .wide {
   width: calc(100% - 12px);
   margin: 6px;

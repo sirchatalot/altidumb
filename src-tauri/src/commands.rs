@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use engine::copper::{Copper, Outline};
 use engine::{
-    Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Condition, Copied,
-    DesignRule, Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo,
-    ListedPart, Listing, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair,
-    PairRequest, PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Project,
-    ProjectSettings, Request, Route, RuleKind, RuleSet, Section, Shown, Sizes, Solid, StackLayer,
-    TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check, compile,
-    counterpart, print, relative_name, rule_kinds, wanted,
+    Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
+    Copied, DesignRule, Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo,
+    ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page,
+    Pair, PairRequest, PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Project,
+    ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section, Shown, Sizes, Solid,
+    StackLayer, TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check,
+    compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -341,7 +341,11 @@ pub fn compare_board(
 ) -> Result<Comparison> {
     let (project, netlist) = compiled(&workspace, &path)?;
     let wanted = wanted(&project.options, &netlist);
-    let changes = workspace.ask(&board, |editor| editor.compare_with(&wanted));
+    let changes = workspace.ask(&board, |editor| {
+        let mut changes = editor.compare_with(&wanted)?;
+        changes.extend(editor.compare_colors(&wanted, &project.net_colors)?);
+        engine::Result::Ok(changes)
+    });
     let changes = changes.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
     let back = back_changes(&netlist, &project.options, &changes);
     let mut libraries = footprints(&workspace, &project);
@@ -376,6 +380,60 @@ pub fn update_board(
     let outcome = workspace.edit(&board, |editor| editor.apply(0, &edit, &clipboard));
     let outcome = outcome.map_err(text)?.ok_or(READ_ONLY)?;
     changed(workspace, board, outcome)
+}
+
+/// The nets of a page that are drawn in their own colors. Those of a sheet are in its project, and some may
+/// have been chosen since that was written.
+#[tauri::command(async)]
+pub fn colored_nets(
+    workspace: State<Workspace>,
+    place: Place,
+    project: Option<PathBuf>,
+    pending: Vec<(String, Option<Rgb>)>,
+) -> Result<Vec<Colored>> {
+    let document = place.open(&workspace)?;
+    if document.kind == Kind::Board {
+        return Ok(document.pages[place.page].colored_nets());
+    }
+    let Some(project) = project.filter(|_| document.kind == Kind::Schematic) else {
+        return Ok(Vec::new());
+    };
+    // Most projects have none, and then there is no need to look at the others' sheets.
+    let own = Project::open(&project).map_err(|e| format!("Can't open the project: {e}"))?;
+    if own.net_colors.is_empty() && pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (mut project, netlist) = compiled(&workspace, &project)?;
+    project.color_nets(&pending);
+    Ok(project.colored_nets(&netlist, &place.path))
+}
+
+/// The names that the net of an object on a sheet has in the project. There can be several, if the sheet is
+/// used more than once, or if it is a bus.
+#[tauri::command(async)]
+pub fn project_nets(
+    workspace: State<Workspace>,
+    project: PathBuf,
+    path: PathBuf,
+    object: u32,
+) -> Result<Vec<String>> {
+    let (_, netlist) = compiled(&workspace, &project)?;
+    Ok(netlist.nets_at(&path, object))
+}
+
+/// Gives nets of a project's sheets colors, or takes them away.
+#[tauri::command(async)]
+pub fn set_net_colors(path: PathBuf, colors: Vec<(String, Option<Rgb>)>) -> Result<()> {
+    let saved = Project::save_net_colors(&path, &colors);
+    saved.map_err(|e| format!("Can't change the project: {e}"))
+}
+
+/// Takes the colors away from all nets on a project's sheets.
+#[tauri::command(async)]
+pub fn clear_net_colors(path: PathBuf) -> Result<()> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    let all = project.net_colors.into_iter().map(|(name, _)| (name, None));
+    set_net_colors(path, all.collect())
 }
 
 /// Lists what a project's rules don't allow.
@@ -983,6 +1041,9 @@ pub struct NetEntry {
     name: String,
     /// Pins or pads on the net.
     nodes: usize,
+    /// Its color on boards, if it isn't the usual one, and whether its copper has it.
+    #[serde(flatten)]
+    color: NetColor,
 }
 
 #[tauri::command(async)]
@@ -1035,6 +1096,7 @@ pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply>
             .map(|n| NetEntry {
                 name: n.name.clone(),
                 nodes: nodes(n),
+                color: n.color,
             })
             .collect(),
     })

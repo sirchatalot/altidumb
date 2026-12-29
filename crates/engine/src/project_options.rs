@@ -249,6 +249,26 @@ impl Lines {
         Ok(())
     }
 
+    /// Puts lines into a section, in place of those that they replace.
+    pub fn set_lines(&mut self, section: &str, new: &[Vec<u8>], is_old: impl Fn(&[u8]) -> bool) {
+        let is_it = |title: &[u8]| title.eq_ignore_ascii_case(section.as_bytes());
+        let lines = match self.section(is_it) {
+            Some(lines) => lines,
+            None if new.is_empty() => return,
+            None => {
+                let at = self.add_section(section, self.lines.len());
+                at..at
+            }
+        };
+        let old: Vec<_> = lines.clone().filter(|&i| is_old(self.text(i))).collect();
+        for i in old.iter().rev() {
+            self.lines.remove(*i);
+        }
+        let at = old.first().copied().unwrap_or(lines.start);
+        self.make_room(at);
+        self.lines.splice(at..at, new.iter().cloned());
+    }
+
     fn set_parameters(&mut self, parameters: &[(String, String)]) -> Result<()> {
         let titles = |file: &Self| -> Vec<usize> {
             let numbers = (0..file.lines.len()).filter_map(|i| parameter_number(file.title(i)?));

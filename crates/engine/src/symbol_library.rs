@@ -320,6 +320,7 @@ impl Format for Symbols {
             | Edit::Checks { .. }
             | Edit::LayerStack { .. }
             | Edit::Pairs { .. }
+            | Edit::NetColors { .. }
             | Edit::RoutePair { .. }
             | Edit::Polygons { .. }
             | Edit::PlaneNet { .. }

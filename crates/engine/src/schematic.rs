@@ -388,6 +388,7 @@ fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>)
                 .unwrap_or_default(),
         ),
         SchItem::NoErc(_) => object("No ERC", ""),
+        SchItem::TextFrame(i) if document.text_frames[i].is_note => object("Note", ""),
         SchItem::TextFrame(_) => object("Text Frame", ""),
         SchItem::Image(i) => object(
             "Image",
