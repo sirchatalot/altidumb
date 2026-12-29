@@ -26,7 +26,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
-| More preferences: Smart Component Snap, Repour Polygons After Modification, cursor types on sheets | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
+| More preferences: Smart Component Snap, Repour All Dependent Polygons After Editing, cursor types on sheets | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
 | What a keepout keeps out can be chosen, and the rule check finds what is in one | S | `keepouts` in `board.rs`, `set_keepout` in `footprint/shape.rs`, `board/drc.rs` | Vias, tracks, copper and pads each have a box in Properties. The router tells tracks from vias |
 | Work with the Windows version, and fix what is wrong | M | [PORTING.md](PORTING.md#windows) says what to look at | It does what the macOS version does |
 
@@ -49,12 +49,13 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | **Differences, the rest:** the swap commands on the board (Tools, Pin/Part Swapping) with swap groups, comparing any two documents, Explore and Report Differences, making component links by hand, nets named after a renamed part in one go | M | `swap.rs`, `differences.ts` | Swaps go back to the schematic, however they were made on the board. After a designator went back, nets called after its pins differ until the next comparison |
 | **Panels, the rest:** boards on the other side (`MIRROR`), whether the layers of panel and boards fit, choosing another file or the origin link for an array, V-grooves and route tool paths | M | `pcb/array.rs`, `flatten.rs` in `crates/altium`, `ArrayDialog.tsx` | Arrays can be placed, moved, turned and changed. Their boards are always read from their file, and are where Altium has them |
 | **Board Insight, the rest:** the lens, and more about what is under the pointer | S | `insight` in `DocumentView.tsx` | `Ctrl` and a click with the wheel lists what is there |
-| **Rows in Properties:** texts, bodies and components have no Locked row in Properties, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
+| **Rows in Properties:** the kind of a region can't be changed | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
 | **Dimensions, the rest:** other kinds than linear, a standard dimension, holding on to vias, arcs and the edge of the board | M | `pcb/dimension.rs`, `board/dimensions.rs` | Files don't have the lines, so they are worked out. The samples have 38 linear ones and a baseline, whose boxes ours fill |
+| **Pouring by itself, the rest:** after changes to keepouts, cutouts and the board's shape, and while a track is dragged | S to M | `repour_near` in `board_file.rs`, `changed` in `board/information.rs` | It looks for copper that is different after a change |
 | **Rooms, the rest:** checking that components are in their room, moving what else is inside, orthogonal and polygonal rooms around components, slicing, arranging, copying formats, making them from the schematic | M | `pcb/room.rs`, `board.rs` | Rooms are drawn, placed, reshaped, and take their components along. Two rooms in the samples say `ConfineOut`, and all others `ConfineIn` |
 | **Classes, the rest:** structure classes, the generator, keeping `Top Side Components` and the like up to date | S | `pcb/room.rs`, `ClassesDialog.tsx` | Classes of nets, components, pads, pairs and polygons can be changed |
 | **Measuring, the rest:** objects without copper | S | `board/information.rs` | Measure Primitives works between copper, on any layers. Measure Selected Objects adds up tracks and arcs |
-| **Copying, the rest:** polygons and rooms | S to M | `pcb/copy.rs` | Components, and what belongs to none, can be copied within a board and to another one |
+| **Copying, the rest:** rooms and dimensions | S | `pcb/copy.rs` | Components, polygons, and what belongs to none, can be copied within a board and to another one |
 | **Teardrops, the rest:** at arcs, on tracks that go through a pad, a report as a file | S | `board/teardrops.rs` | Three quarters of ours are as good as the same as Altium's in `USB2CAN.PcbDoc`. The others are mostly at tracks that bend right after the pad, and where one was made smaller to keep clear |
 
 ## Schematics and libraries

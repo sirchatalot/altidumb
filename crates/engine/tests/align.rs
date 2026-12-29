@@ -105,6 +105,10 @@ fn components_of_boards_line_up() {
                 let (Some(old), Some(new)) = (old, new) else {
                     continue;
                 };
+                // Those that measure from a pad go along with it.
+                if before.objects[i].kind == "Dimension" {
+                    continue;
+                }
                 let owner = before.objects[i].owner;
                 let unit = all.iter().position(|&o| owner == Some(o));
                 let by = unit.map_or(0.0, |u| by[u]);

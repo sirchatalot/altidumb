@@ -13,7 +13,8 @@ use crate::footprint::{Shape, kind};
 use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
 use crate::pcb::{
-    ARRAY, Board, COMPONENT, Contour, DIMENSION, Id, POLYGON, PasteOptions, ROOM, Thing, build,
+    ARRAY, Board, COMPONENT, Contour, DIMENSION, Id, POLYGON, POLYGONS, PasteOptions, ROOM, Thing,
+    build,
 };
 use crate::symbol::{ItemKind, Motion, NewItem, raw};
 use crate::{Kind, Page, Pushed, Result, Shown, Value, board};
@@ -313,15 +314,20 @@ impl BoardFile {
                 board.add(things)?
             }
             Edit::Paste { motions } => {
-                self.paste(board, clipboard, motions, &PasteOptions::default())?
+                let how = PasteOptions::default();
+                let added = self.paste(board, clipboard, motions, &how)?;
+                self.fill(board, added, is_trial)?
             }
-            Edit::PasteSpecial { motions, how } => self.paste(board, clipboard, motions, how)?,
+            Edit::PasteSpecial { motions, how } => {
+                let added = self.paste(board, clipboard, motions, how)?;
+                self.fill(board, added, is_trial)?
+            }
             Edit::PasteArray { each, how, .. } => {
                 let mut added = Vec::new();
                 for motions in each {
                     added.extend(self.paste(board, clipboard, motions, how)?);
                 }
-                added
+                self.fill(board, added, is_trial)?
             }
             Edit::PlaceDimension { dimension } => vec![board.add_dimension(dimension)?],
             Edit::BreakTrack { to, .. } => board.break_track(ids[0], *to)?,
@@ -475,10 +481,77 @@ impl BoardFile {
         motions: &[Motion],
         how: &PasteOptions,
     ) -> Outcomes<Vec<Id>> {
-        if from.things.is_empty() && from.components.is_empty() {
+        let copied = [
+            from.things.is_empty(),
+            from.components.is_empty(),
+            from.polygons.is_empty(),
+        ];
+        if copied == [true; 3] {
             return Err(Fault::NothingCopied);
         }
-        board.paste(&from.things, &from.components, motions, how)
+        let mut added = board.paste(&from.things, &from.components, motions, how)?;
+        for polygon in &from.polygons {
+            added.push(board.paste_polygon(polygon, motions, how)?);
+        }
+        Ok(added)
+    }
+
+    /// The board as it is after some changes.
+    fn after(&self, board: &Board) -> Outcomes<Self> {
+        let page = page(&self.name, &self.folder, board.whole(), true);
+        Ok(Self {
+            page: Arc::new(page.map_err(|_| Fault::Unreadable)?),
+            name: self.name.clone(),
+            folder: self.folder.clone(),
+        })
+    }
+
+    /// Pours the polygons among what was just added, around everything that is there now.
+    fn fill(&self, board: &mut Board, added: Vec<Id>, is_trial: bool) -> Outcomes<Vec<Id>> {
+        let (polygons, mut others): (Vec<Id>, Vec<Id>) =
+            added.into_iter().partition(|id| id.0 == POLYGON);
+        if polygons.is_empty() || is_trial {
+            others.extend(polygons);
+            return Ok(others);
+        }
+        let new = polygons.iter().map(|id| id.1).collect();
+        others.extend(self.after(board)?.pour(board, &new, &new)?);
+        Ok(others)
+    }
+
+    /// Pours polygons again that are near copper which a change has added, moved or taken away.
+    fn repour_near(&self, board: &mut Board, select: &mut Vec<Id>) -> Outcomes<()> {
+        let has_rule = |r: &crate::DesignRule| r.enabled && r.kind == "Clearance";
+        if board.polygons()?.is_empty() || !board.rules()?.iter().any(has_rule) {
+            return Ok(());
+        }
+        let now = self.after(board)?;
+        let touched = crate::board::changed_copper(&self.page, &now.page);
+        if touched.is_empty() {
+            return Ok(());
+        }
+        let mut stale = BTreeSet::new();
+        for settings in now.settings(board)? {
+            let Some(polygon) = settings.polygon else {
+                continue;
+            };
+            // What isn't poured, or is shelved, is so because the user wants that.
+            let is_near = touched
+                .iter()
+                .any(|(area, layers)| settings.is_near(*area, *layers));
+            if is_near && !board.poured(&BTreeSet::from([polygon]))?.is_empty() {
+                stale.insert(polygon);
+            }
+        }
+        let stale = now.dependents(board, &stale)?;
+        let gone = board.poured(&stale)?;
+        now.pour(board, &stale, &BTreeSet::new())?;
+        // The copper that went was in the same lists.
+        select.retain(|id| !gone.contains(id));
+        for id in select {
+            id.1 -= gone.iter().filter(|g| g.0 == id.0 && g.1 < id.1).count();
+        }
+        Ok(())
     }
 
     /// Which components and other objects go where to line up.
@@ -783,20 +856,25 @@ impl Editable for BoardFile {
     fn copy(&self, package: &Package, _: usize, objects: &[u32]) -> Outcomes<Clipboard> {
         let mut board = Board::new(package);
         let (mut things, mut components) = (Vec::new(), Vec::new());
+        let mut polygons = Vec::new();
         for id in board.grouped(&self.ids(objects))? {
             match id {
                 Id(COMPONENT, at) => components.push(board.copy_component(at)?),
+                Id(POLYGON, at) if Board::is_pour(&board.fields(POLYGONS, at)?) => {
+                    polygons.push(board.copy_polygon(at)?);
+                }
                 Id(kind, _) if kind > COMPONENT => {}
                 _ if board.thing(id)?.component().is_none() => things.push(board.copy_thing(id)?),
                 _ => {}
             }
         }
-        if things.is_empty() && components.is_empty() {
+        if things.is_empty() && components.is_empty() && polygons.is_empty() {
             return Err(Fault::NothingCopied);
         }
         Ok(Clipboard {
             things,
             components,
+            polygons,
             ..Clipboard::default()
         })
     }
@@ -902,6 +980,11 @@ impl Editable for BoardFile {
                 drop(&board.sync_planes(&page.planes(), has_other_edges)?);
             }
             now.pour(&mut board, &crowded, &BTreeSet::new())?;
+        }
+        // These pour what they are about themselves.
+        let is_pouring = matches!(edit, Edit::Repour { .. } | Edit::Polygons { .. });
+        if clipboard.repours && !is_pouring {
+            self.repour_near(&mut board, &mut select)?;
         }
         for (path, bytes) in board.changes() {
             transaction.put(&path, Some(bytes));

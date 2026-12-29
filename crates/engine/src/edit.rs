@@ -550,9 +550,19 @@ pub struct Clipboard {
     pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
     /// What that component needs from its file.
     pub(crate) carried: crate::library::Carried,
+    /// Outlines and settings of polygons.
+    pub(crate) polygons: Vec<crate::pcb::CopiedPolygon>,
+    /// Whether polygons are poured again when copper near them changes. This is up to the user, and isn't
+    /// copied.
+    pub(crate) repours: bool,
 }
 
 impl Clipboard {
+    /// The same, but polygons are poured again after a change near them.
+    pub fn repouring(self, repours: bool) -> Self {
+        Self { repours, ..self }
+    }
+
     /// What was copied from a sheet, for Smart Paste.
     pub fn contents(&self) -> Vec<crate::Copied> {
         crate::sheet::smart::describe_all(&self.groups)

@@ -542,3 +542,156 @@ fn polygons_that_altium_shelved_have_no_copper() {
     println!("{count} boards");
     assert!(count > 3);
 }
+
+fn via(at: At, net: &str) -> Edit {
+    Edit::Place {
+        item: engine::NewItem {
+            kind: engine::ItemKind::Via,
+            points: vec![at],
+            motions: Vec::new(),
+            fields: vec![("Net".into(), Value::Text(net.into()))],
+        },
+    }
+}
+
+/// With the preference for it, a polygon makes way for what is put into it, and fills the place again.
+#[test]
+fn polygons_are_poured_again_around_what_changes() {
+    let mut tried = 0;
+    for name in [
+        "odrive/v3/PCB.PcbDoc",
+        "PCBFireflyCaseV4.PcbDoc",
+        "USB2CAN.PcbDoc",
+    ] {
+        let mut editor = board(name);
+        apply(&mut editor, &Edit::Repour { objects: None });
+        let page = editor.pages()[0].clone();
+        let bytes = streams(editor.to_bytes().unwrap());
+        let before = problems(&page);
+        // Somewhere in poured copper with room around it, for a net that isn't the polygon's.
+        let copper = page.copper();
+        let areas: Vec<_> = copper
+            .iter()
+            .filter(|c| page.polygon_of(c.object).is_some())
+            .collect();
+        let others: Vec<_> = copper
+            .iter()
+            .filter(|c| page.polygon_of(c.object).is_none())
+            .collect();
+        let places = areas.iter().flat_map(|c| {
+            let [left, bottom, right, top] = c.bounds;
+            let steps =
+                |from: f64, to: f64| (1..12).map(move |i| from + (to - from) * f64::from(i) / 12.0);
+            steps(left, right).flat_map(move |x| steps(bottom, top).map(move |y| ([x, y], c.net)))
+        });
+        let is_free = |(at, _): &(At, Option<u32>)| {
+            let disc = Outline::line(vec![*at], 50.0);
+            areas.iter().any(|c| c.outline.distance(&disc, 1.0) <= 0.0)
+                && others
+                    .iter()
+                    .all(|c| c.outline.distance(&disc, 60.0) > 40.0)
+        };
+        let Some((at, own)) = { places }.find(is_free) else {
+            continue;
+        };
+        tried += 1;
+        let other = page
+            .nets
+            .iter()
+            .enumerate()
+            .find(|(i, n)| Some(*i as u32) != own && n.objects.len() > 3);
+        let edit = via(at, &other.unwrap().1.name);
+        apply(&mut editor, &edit);
+        let plain = problems(&editor.pages()[0]).0;
+        assert!(plain > before.0, "{name}: {plain} violations, as before");
+        editor.undo().unwrap();
+
+        let repouring = Clipboard::default().repouring(true);
+        let done = editor.apply(0, &edit, &repouring).unwrap();
+        let now = editor.pages()[0].clone();
+        assert_eq!(problems(&now).0, before.0, "{name}");
+        // What was added is selected, although other copper has other numbers now.
+        let added = &now.objects[done.objects[0] as usize];
+        assert_eq!((added.kind, done.objects.len()), ("Via", 1), "{name}");
+        check_lists(&streams(editor.to_bytes().unwrap())).unwrap();
+        // Once it is gone, the copper is as it was. All of it is a single step to undo each time.
+        let gone = Edit::Delete {
+            objects: done.objects.clone(),
+        };
+        editor.apply(0, &gone, &repouring).unwrap();
+        let size = |page: &Page| -> f64 {
+            let pieces = page
+                .copper()
+                .into_iter()
+                .filter(|c| page.polygon_of(c.object).is_some());
+            pieces
+                .map(|c| {
+                    area(&c.outline.points) - c.outline.holes.iter().map(|h| area(h)).sum::<f64>()
+                })
+                .sum()
+        };
+        let (old, new) = (size(&page), size(&editor.pages()[0]));
+        assert!((old - new).abs() < 5.0, "{name}: {new} instead of {old}");
+        editor.undo().unwrap();
+        editor.undo().unwrap();
+        assert!(streams(editor.to_bytes().unwrap()) == bytes, "{name}");
+    }
+    assert_eq!(tried, 3);
+}
+
+#[test]
+fn polygons_are_copied_and_poured_where_they_go() {
+    let mut editor = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let square = Edit::Place {
+        item: engine::NewItem {
+            kind: engine::ItemKind::PolygonPour,
+            points: vec![
+                [1000.0, 1000.0],
+                [2000.0, 1000.0],
+                [2000.0, 2000.0],
+                [1000.0, 2000.0],
+            ],
+            motions: Vec::new(),
+            fields: Vec::new(),
+        },
+    };
+    let own = apply(&mut editor, &square);
+    // In the way of the copy.
+    apply(
+        &mut editor,
+        &Edit::Place {
+            item: engine::NewItem {
+                kind: engine::ItemKind::Pad,
+                points: vec![[4500.0, 1500.0]],
+                motions: Vec::new(),
+                fields: Vec::new(),
+            },
+        },
+    );
+    let page = editor.pages()[0].clone();
+    let object = object_of(&page, &page.polygons()[0]).unwrap();
+    assert_eq!(own.len(), 1);
+    let copied = editor.copy(0, &[object]).unwrap();
+    let motions = vec![engine::Motion::Move { by: [3000.0, 0.0] }];
+    let done = editor.apply(0, &Edit::Paste { motions }, &copied).unwrap();
+    let page = editor.pages()[0].clone();
+    let all = page.polygons();
+    assert_eq!(all.len(), 2);
+    assert!(
+        all[0].name != all[1].name && all[0].order != all[1].order,
+        "{all:?}"
+    );
+    assert_eq!(all[1].index, page.polygon_of(done.objects[0]).unwrap());
+    let copper = page.copper();
+    let new: Vec<_> = copper
+        .iter()
+        .filter(|c| page.polygon_of(c.object) == Some(1))
+        .collect();
+    assert_eq!(new.len(), 1);
+    let bounds = new[0].bounds.map(f64::round);
+    assert_eq!(bounds, [4000.0, 1000.0, 5000.0, 2000.0]);
+    assert_eq!(new[0].outline.holes.len(), 1, "it makes way for the pad");
+    check_lists(&streams(editor.to_bytes().unwrap())).unwrap();
+    editor.undo().unwrap();
+    assert_eq!(editor.pages()[0].polygons().len(), 1);
+}

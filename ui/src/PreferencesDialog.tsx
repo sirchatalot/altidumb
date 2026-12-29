@@ -147,11 +147,12 @@ const PAGES: PageOf[] = [
   },
   {
     name: "PCB Editor - General",
-    keys: ["onlineCheck", "snapToCenter", "protectLocked", "rotationStep", "cursor", "boardSnap"],
+    keys: ["onlineCheck", "snapToCenter", "repour", "protectLocked", "rotationStep", "cursor", "boardSnap"],
     show: ({ flag, choice, size }) => (
       <>
         {flag("onlineCheck", "Online DRC")}
         {flag("snapToCenter", "Snap To Center")}
+        {flag("repour", "Repour Polygons After Modification")}
         {flag("protectLocked", "Protect Locked Objects")}
         {size("rotationStep", "Rotation Step")}
         {choice("cursor", "Cursor Type", CURSORS)}

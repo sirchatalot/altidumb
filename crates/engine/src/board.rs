@@ -47,7 +47,7 @@ mod teardrops;
 pub use export::{StepOptions, export_step};
 pub use fabrication::{Output, OutputFile};
 pub use information::Fact;
-pub(crate) use information::nearest;
+pub(crate) use information::{changed as changed_copper, nearest};
 pub use length::{NetLength, TuneRequest, Tuned};
 pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use planes::PlanePart;
@@ -2528,7 +2528,9 @@ impl PageContent for Board {
                         .key("StrokeWidth")
                         .text("Font", font)
                         .flag("Mirrored", text.is_mirrored)
-                        .key("Mirrored"),
+                        .key("Mirrored")
+                        .flag("Locked", text.is_locked)
+                        .key("Locked"),
                 ]
             }
             Item::Fill(i) => {
@@ -2597,7 +2599,9 @@ impl PageContent for Board {
                         // It is as high as its model is.
                         true => s,
                         false => s.key("OVERALLHEIGHT"),
-                    });
+                    })
+                    .flag("Locked", body.is_locked)
+                    .key("Locked");
                 vec![general]
             }
         }
@@ -2816,7 +2820,9 @@ impl Board {
             .flag("Comment Visible", c.comment_on)
             .key("CommentOn")
             .flag("Primitives Locked", c.primitive_lock)
-            .key("PrimitivesLocked");
+            .key("PrimitivesLocked")
+            .flag("Locked", self.is_locked(object))
+            .key("Locked");
         let footprint = Section::new("Footprint")
             .some_text("Name", c.pattern.as_deref())
             .some_text("Library", c.source_footprint_library.as_deref())
@@ -2845,7 +2851,9 @@ impl Board {
             .point("Location", pad.location)
             .key("Location")
             .angle("Rotation", pad.rotation)
-            .key("Rotation");
+            .key("Rotation")
+            .flag("Locked", pad.is_locked)
+            .key("Locked");
         let shape = Section::new("Pad Stack")
             .choice("Shape", "Shape", pad.shape_top.into(), SHAPES)
             .length("Size X", pad.size_top.x)

@@ -11,7 +11,7 @@ use crate::board::pour::{Fill, Hatch, Settings, Style};
 use crate::edit::{Fault, FieldValue};
 use crate::footprint::{kind, mil, region_layer_name, scientific};
 use crate::library::Outcomes;
-use crate::symbol::raw;
+use crate::symbol::{Motion, raw};
 use crate::{ItemKind, NewItem};
 
 /// An outline and its holes, in mils.
@@ -55,6 +55,13 @@ fn flag(on: bool) -> &'static str {
 fn spelled(name: &str) -> String {
     let letters: Vec<_> = name.chars().map(|c| u32::from(c).to_string()).collect();
     letters.join(",")
+}
+
+/// A polygon without its copper, and the name of its net.
+#[derive(Debug, Clone)]
+pub(crate) struct CopiedPolygon {
+    fields: Params,
+    net: Option<String>,
 }
 
 impl Board<'_> {
@@ -113,6 +120,61 @@ impl Board<'_> {
         self.list(POLYGONS)?.items.push(record);
         self.add_guid(POLYGON, others.len());
         Ok(Id(POLYGON, others.len()))
+    }
+
+    pub fn copy_polygon(&mut self, at: usize) -> Outcomes<CopiedPolygon> {
+        let fields = self.fields(POLYGONS, at)?;
+        let net = fields.get("NET").and_then(|n| n.trim().parse().ok());
+        let net = match net {
+            Some(net) => self.fields(super::NETS, net)?.get("NAME"),
+            None => None,
+        };
+        Ok(CopiedPolygon { fields, net })
+    }
+
+    /// Adds a copy of a polygon. It has no copper yet.
+    pub fn paste_polygon(
+        &mut self,
+        copied: &CopiedPolygon,
+        motions: &[Motion],
+        how: &super::PasteOptions,
+    ) -> Outcomes<Id> {
+        let corners = Contour::read(&copied.fields).points();
+        let Id(_, at) = self.add_polygon(&corners)?;
+        // What a new one has of its own.
+        let new = self.fields(POLYGONS, at)?;
+        let mut fields = copied.fields.clone();
+        for key in ["NAME", "POURINDEX", "UNIONINDEX", "SHELVED"] {
+            if let Some(value) = new.get(key).filter(|_| fields.has(key)) {
+                fields.set(key, &value);
+            }
+        }
+        match copied.net.as_ref().filter(|_| how.keep_nets) {
+            Some(name) => {
+                let net = self.net_named(name)?.ok_or(Fault::Missing)?;
+                fields.set("NET", &net.to_string());
+            }
+            None => {
+                fields.remove("NET");
+            }
+        }
+        if let Some(layer @ 1..=32) = how.layer {
+            fields.set("LAYER", &region_layer_name(layer as u8));
+        }
+        for motion in motions {
+            super::place::move_polygon(&mut fields, *motion);
+        }
+        self.list(POLYGONS)?.items[at].set_params(&fields);
+        Ok(Id(POLYGON, at))
+    }
+
+    /// Which copper belongs to polygons.
+    pub fn poured(&mut self, polygons: &BTreeSet<usize>) -> Outcomes<Vec<Id>> {
+        let mut found = Vec::new();
+        for polygon in polygons {
+            found.extend(self.members(super::IN_POLYGON, *polygon)?);
+        }
+        Ok(found)
     }
 
     pub(super) fn set_polygon_field(

@@ -250,9 +250,18 @@ impl Settings {
 
     /// Whether the bounds of two outlines overlap, or nearly do.
     pub fn may_touch(&self, other: &Self) -> bool {
+        self.is_around(Outline::area(other.outline.clone(), Vec::new()).bounds())
+    }
+
+    /// Whether copper in an area, with a bit for each of its layers, can matter to it.
+    pub fn is_near(&self, area: [f64; 4], layers: u32) -> bool {
+        let own = u32::try_from(self.layer - super::layers::TOP).ok();
+        own.is_some_and(|l| l < 32 && layers >> l & 1 == 1) && self.is_around(area)
+    }
+
+    fn is_around(&self, its: [f64; 4]) -> bool {
         const NEAR: f64 = 50.0;
         let own = Outline::area(self.outline.clone(), Vec::new()).bounds();
-        let its = Outline::area(other.outline.clone(), Vec::new()).bounds();
         own[0] <= its[2] + NEAR
             && its[0] <= own[2] + NEAR
             && own[1] <= its[3] + NEAR

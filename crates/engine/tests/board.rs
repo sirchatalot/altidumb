@@ -450,3 +450,53 @@ fn fields_change_only_what_they_are_about() {
         board.check_original()
     });
 }
+
+/// Whatever can be locked says so in Properties, and can be changed there.
+#[test]
+fn everything_on_a_board_can_be_locked() {
+    let path = common::libraries("PcbDoc").into_iter();
+    let path = path
+        .into_iter()
+        .find(|p| p.ends_with("PCBFireflyCaseV4.PcbDoc"))
+        .unwrap();
+    let (_, mut editor) = common::open(&path);
+    let before = common::streams(editor.to_bytes().unwrap());
+    let locked = |page: &engine::Page, object: u32| {
+        let sections = page.properties(object);
+        let mut rows = sections.iter().flat_map(|s| &s.rows);
+        rows.find(|r| r.name == "Locked")
+            .map(|r| r.value == Value::Flag(true))
+    };
+    for kind in [
+        "Component",
+        "Designator",
+        "Text",
+        "Track",
+        "Via",
+        "Pad",
+        "Region",
+        "3D Body",
+    ] {
+        let page = editor.pages()[0].clone();
+        let all = common::objects(&page, kind);
+        let own = all
+            .into_iter()
+            .find(|&o| page.objects[o as usize].record.is_some() && page.polygon_of(o).is_none());
+        let Some(object) = own else {
+            assert!(!["Component", "Pad"].contains(&kind));
+            continue;
+        };
+        assert_eq!(locked(&page, object), Some(false), "{kind}");
+        let edit = Edit::Set {
+            objects: vec![object],
+            record: None,
+            key: "Locked".into(),
+            value: Value::Flag(true),
+        };
+        let done = editor.apply(0, &edit, &Clipboard::default()).unwrap();
+        let now = editor.pages()[0].clone();
+        assert_eq!(locked(&now, done.objects[0]), Some(true), "{kind}");
+        editor.undo().unwrap();
+    }
+    assert!(common::streams(editor.to_bytes().unwrap()) == before);
+}

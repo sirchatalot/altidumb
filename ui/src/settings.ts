@@ -25,6 +25,8 @@ export interface Settings {
   pickUpWidth: boolean;
   /** Whether what is moved is held where it is known to be, so that it lands on the grid. */
   snapToCenter: boolean;
+  /** Whether polygons are poured again after a change near them. */
+  repour: boolean;
   /** Whether what is locked stays where it is when it is moved with others, instead of asking. */
   protectLocked: boolean;
   /** On boards and in footprints. */
@@ -81,6 +83,7 @@ export const DEFAULTS: Readonly<Settings> = {
   removeLoops: true,
   pickUpWidth: true,
   snapToCenter: true,
+  repour: false,
   protectLocked: false,
   cursor: "small90",
   rotationStep: 90,

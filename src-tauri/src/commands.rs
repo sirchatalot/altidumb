@@ -901,8 +901,13 @@ fn changed(workspace: State<Workspace>, path: PathBuf, outcome: Outcome) -> Resu
 }
 
 #[tauri::command(async)]
-pub fn edit(workspace: State<Workspace>, place: Place, edit: Edit) -> Result<Changed> {
-    let clipboard = workspace.clipboard();
+pub fn edit(
+    workspace: State<Workspace>,
+    place: Place,
+    edit: Edit,
+    repour: Option<bool>,
+) -> Result<Changed> {
+    let clipboard = workspace.clipboard().repouring(repour == Some(true));
     let outcome = workspace
         .edit(&place.path, |editor| {
             editor.apply(place.page, &edit, &clipboard)

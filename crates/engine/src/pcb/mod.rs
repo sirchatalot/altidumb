@@ -46,6 +46,7 @@ pub(crate) use copy::{CopiedComponent, CopiedThing};
 pub use dimension::NewDimension;
 pub use pair::Pair;
 pub(crate) use planes::EDGE;
+pub(crate) use polygon::CopiedPolygon;
 pub use polygon::PolygonEntry;
 pub(crate) use room::KIND as ROOM_RULE;
 pub use room::ObjectClass;
@@ -85,7 +86,7 @@ const KINDS: [(u8, &str); 8] = [
 ];
 
 const COMPONENTS: &str = "Components6";
-const POLYGONS: &str = "Polygons6";
+pub(crate) const POLYGONS: &str = "Polygons6";
 const NETS: &str = "Nets6";
 const IDS: &str = "UniqueIDPrimitiveInformation";
 const EXTENDED: &str = "ExtendedPrimitiveInformation";
@@ -268,6 +269,13 @@ impl<'a> Board<'a> {
             measured: None,
         };
         now.changes()
+    }
+
+    /// All streams as they are now.
+    pub fn whole(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut streams = self.package.contents().streams.clone();
+        streams.extend(self.changed());
+        streams
     }
 
     pub fn changes(self) -> BTreeMap<String, Vec<u8>> {

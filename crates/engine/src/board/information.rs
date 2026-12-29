@@ -1,5 +1,7 @@
 //! Reports, Board Information, and measuring between objects.
 
+use std::collections::HashMap;
+
 use super::{Board, Item, layers};
 use crate::copper::{At, Copper, Index, bounds, groups, missing};
 use crate::{Page, Value};
@@ -84,6 +86,43 @@ impl Board {
 }
 
 /// The nearest points of the copper of two objects, whatever layers they are on.
+/// Where copper is different after a change, with its layers. That of polygons doesn't count, because it only
+/// follows the rest.
+pub(crate) fn changed(before: &Page, after: &Page) -> Vec<([f64; 4], u32)> {
+    let list = |page: &Page| {
+        let mut found: HashMap<_, (i32, [f64; 4], u32)> = HashMap::new();
+        let own = page.copper().into_iter();
+        for piece in own.filter(|c| page.polygon_of(c.object).is_none()) {
+            let round = |v: f64| (v * 100.0).round() as i64;
+            let net = piece.net.and_then(|n| page.nets.get(n as usize));
+            let points = piece.outline.points.iter().map(|p| p.map(round));
+            let key = (
+                points.collect::<Vec<_>>(),
+                round(piece.outline.radius),
+                piece.layers,
+                net.map(|n| n.name.clone()),
+            );
+            found
+                .entry(key)
+                .or_insert((0, piece.bounds, piece.layers))
+                .0 += 1;
+        }
+        found
+    };
+    let (mut old, new) = (list(before), list(after));
+    let mut changed = Vec::new();
+    for (key, (count, bounds, layers)) in new {
+        if old.remove(&key).is_none_or(|(n, ..)| n != count) {
+            changed.push((bounds, layers));
+        }
+    }
+    changed.extend(
+        old.into_values()
+            .map(|(_, bounds, layers)| (bounds, layers)),
+    );
+    changed
+}
+
 pub(crate) fn nearest(pieces: &[Copper], a: u32, b: u32) -> Option<(At, At)> {
     let of = |object: u32| pieces.iter().filter(move |p| p.object == object);
     let pairs =

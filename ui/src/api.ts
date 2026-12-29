@@ -1018,7 +1018,8 @@ export const api = {
     invoke<Changed>("update_board", { path, board, changes }),
   openDocument: (path: string) => invoke<DocumentInfo>("open_document", { path }),
   closeDocument: (path: string) => invoke<void>("close_document", { path }),
-  edit: (place: Place, edit: Edit) => invoke<Changed>("edit", { place, edit }),
+  /** Makes a change. With `repour`, polygons near it are poured again. */
+  edit: (place: Place, edit: Edit, repour = false) => invoke<Changed>("edit", { place, edit, repour }),
   step: (path: string, back: boolean) => invoke<Changed | null>("step", { path, back }),
   /** What a change would add or alter, and which objects that replaces. */
   preview: async (place: Place, edit: Edit) => {

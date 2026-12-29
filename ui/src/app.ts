@@ -296,7 +296,7 @@ export function change(
     await space.settled;
     const wanted = await edit();
     if (!wanted) return;
-    const changed = await api.edit(space.place, wanted);
+    const changed = await api.edit(space.place, wanted, settings.value.repour);
     await showChange(select ? changed : { ...changed, objects: [] });
   });
 }
