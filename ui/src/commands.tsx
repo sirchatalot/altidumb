@@ -59,6 +59,7 @@ import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
 import { FootprintWizard } from "./FootprintWizard";
+import { addExisting, addNew, newProject, removeFile } from "./projectfiles";
 import { BodyDialog } from "./BodyDialog";
 import { PinsDialog } from "./PinsDialog";
 import { SymbolWizard } from "./SymbolWizard";
@@ -559,6 +560,13 @@ export const commands: Record<string, Command> = {
   "file.newBoard": { always: true, run: () => newDocument("board") },
   "file.newSymbols": { always: true, run: () => newDocument("symbolLibrary") },
   "file.newFootprints": { always: true, run: () => newDocument("footprintLibrary") },
+  "file.newProject": { always: true, run: newProject },
+  "project.addSheet": { always: true, run: () => addNew("Sheet1", "SchDoc") },
+  "project.addBoard": { always: true, run: () => addNew("PCB1", "PcbDoc") },
+  "project.addSymbols": { always: true, run: () => addNew("Schlib1", "SchLib") },
+  "project.addFootprints": { always: true, run: () => addNew("PcbLib1", "PcbLib") },
+  "project.addExisting": { always: true, run: addExisting },
+  "project.remove": { always: true, run: removeFile },
   "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
   "edit.similar": { run: findSimilar },
   "edit.smartPaste": {

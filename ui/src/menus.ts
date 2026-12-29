@@ -21,7 +21,7 @@ const file = menu(
   "&File",
   menu(
     "&New",
-    item("&Project..."),
+    item("&Project...", "file.newProject"),
     item("&Schematic", "file.newSheet"),
     item("P&CB", "file.newBoard"),
     menu(
@@ -288,9 +288,15 @@ const project = menu(
   "Proje&ct",
   item("Valida&te PCB Project", "project.validate"),
   "-",
-  item("&Add New to Project"),
-  item("Add E&xisting to Project..."),
-  item("&Remove from Project..."),
+  menu(
+    "&Add New to Project",
+    item("&Schematic", "project.addSheet"),
+    item("&PCB", "project.addBoard"),
+    item("Schematic &Library", "project.addSymbols"),
+    item("PCB Librar&y", "project.addFootprints"),
+  ),
+  item("Add E&xisting to Project...", "project.addExisting"),
+  item("&Remove from Project...", "project.remove"),
   "-",
   item("Show &Differences...", "project.differences"),
   "-",

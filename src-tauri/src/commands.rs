@@ -1030,6 +1030,36 @@ pub fn new_document(workspace: State<Workspace>, kind: Kind) -> Result<PathBuf> 
     workspace.create(name, extension).map_err(text)
 }
 
+/// Writes a project that has no files yet.
+#[tauri::command(async)]
+pub fn create_project(path: PathBuf) -> Result<()> {
+    Project::create(&path).map_err(text)
+}
+
+/// Writes an empty document. A file that is there already isn't replaced.
+#[tauri::command(async)]
+pub fn create_file(path: PathBuf) -> Result<()> {
+    if path.exists() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return Err(format!(
+            "{name} is there already. Add it as an existing file instead"
+        ));
+    }
+    let mut editor = Editor::create(&path).map_err(text)?;
+    editor.save(Some(&path)).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn add_to_project(project: PathBuf, files: Vec<PathBuf>) -> Result<()> {
+    Project::add_files(&project, &files).map_err(text)
+}
+
+/// Takes a file out of a project, and leaves it on the disk.
+#[tauri::command(async)]
+pub fn remove_from_project(project: PathBuf, file: PathBuf) -> Result<()> {
+    Project::remove_file(&project, &file).map_err(text)
+}
+
 /// Makes a library from the parts of sheets or of a board. Returns the name it has until it is saved.
 #[tauri::command(async)]
 pub fn make_library(

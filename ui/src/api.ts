@@ -973,6 +973,11 @@ export const api = {
   copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
   /** Makes a library from the parts of sheets or of a board, and returns its name. */
   makeLibrary: (documents: string[], name: string) => invoke<string>("make_library", { documents, name }),
+  createProject: (path: string) => invoke<void>("create_project", { path }),
+  /** Writes an empty document, unless there is a file. */
+  createFile: (path: string) => invoke<void>("create_file", { path }),
+  addToProject: (project: string, files: string[]) => invoke<void>("add_to_project", { project, files }),
+  removeFromProject: (project: string, file: string) => invoke<void>("remove_from_project", { project, file }),
   newDocument: (kind: Kind) => invoke<string>("new_document", { kind }),
   connection: (place: Place, at: Point, reach: number) =>
     invoke<Point | null>("connection", { place, at, reach }),

@@ -24,6 +24,7 @@ mod pcb;
 mod print;
 mod privacy;
 mod project;
+mod project_files;
 mod project_options;
 mod properties;
 mod save;
