@@ -25,6 +25,7 @@ import { distance } from "./geometry";
 import { grow, type Growth } from "./grow";
 import { inOrder } from "./layerorder";
 import { areColorsShown, coloredNets } from "./netcolors";
+import { netToLight } from "./live";
 import { lookOf } from "./looks";
 import { DEFAULTS, settings } from "./settings";
 import { Signal } from "./signal";
@@ -1517,11 +1518,9 @@ export class Space {
 
   /** Live highlighting, as in Preferences: the net under the pointer, or none. */
   private async lightUp() {
-    const { liveHighlight, liveWithShift } = settings.value;
     // Tools use Shift for other things, and show what they are about themselves.
-    const isOn = liveHighlight && (this.isShift || !liveWithShift);
-    const mayShow = isOn && !this.isAway && !this.pick && !this.camera && !this.planning;
-    const net = (mayShow && this.hover.value.find((o) => o.net)?.net) || null;
+    const mayShow = !this.isAway && !this.pick && !this.camera && !this.planning;
+    const net = mayShow ? netToLight(this.hover.value, this.isShift, settings.value) : null;
     const mine = ++this.liveLater;
     if (net === (this.live?.name ?? null)) return;
     let live = null;

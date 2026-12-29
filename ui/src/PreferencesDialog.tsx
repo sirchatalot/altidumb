@@ -180,7 +180,7 @@ const PAGES: PageOf[] = [
             onChange={(event) => change({ liveOutline: Number(event.target.value) })}
           />
         </label>
-        <p className="hint">The net under the pointer lights up.</p>
+        <p className="hint">The net under the pointer lights up. Hold Shift to light up poured copper as well.</p>
       </>
     ),
   },

@@ -95,7 +95,7 @@ export const DEFAULTS: Readonly<Settings> = {
   finish: "gold",
   perspective: false,
   liveHighlight: true,
-  liveWithShift: true,
+  liveWithShift: false,
   liveOutline: 2,
   dimming: 0.8,
   crossSelect: false,

@@ -36,6 +36,7 @@ In this order. Reports from users still go first. A step is done when it has tes
 | 7 | **Find Component:** search all libraries of the project and a folder, and place what is found | M | `ui/src/PartDialog.tsx`, `library.rs` | It finds by name, description and parameters |
 | 8 | **Cutting tracks in footprints,** and copying rooms and dimensions | S | `pcb/slice.rs`, `pcb/copy.rs`, `footprint_library.rs` | They work as on boards |
 | 9 | **Old files:** texts in Cyrillic and Japanese | S | `encoding::decode_local` | Samples or made-up files show the right letters |
+| 10 | **A page for soldering by hand.** One HTML file with both sides of the board and its parts: click a row, and all parts with that value light up. Boxes for what is placed. It works without a network, also on a telephone | M | new, next to `board/fabrication.rs` | It opens in a browser from the disk, parts of the chosen variant are in it, and nothing personal is |
 
 **Size:** the downloads stay about as large as those of 0.4.0 (Windows 6.0 MB, Mac 16.9 MB). Avoid new libraries, and don't add sounds or
 pictures as files.
