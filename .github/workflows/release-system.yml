@@ -43,9 +43,10 @@ jobs:
           echo "Checked before: $passed"
           echo "passed=$passed" >> "$GITHUB_OUTPUT"
 
+  # Not for Macs. GitHub often has none to spare, so a Mac that we do get builds and checks in one go: see below.
   check:
     needs: before
-    if: needs.before.outputs.passed != 'true'
+    if: needs.before.outputs.passed != 'true' && !startsWith(inputs.os, 'macos')
     uses: ./.github/workflows/check.yml
     with:
       systems: '["${{ inputs.os }}"]'
@@ -53,10 +54,14 @@ jobs:
 
   build:
     needs: [before, check]
-    # Only if the checks passed, now or before.
-    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.before.outputs.passed == 'true') }}
+    # Only if the checks passed, now or before. On a Mac they are steps of this job.
+    if: >-
+      ${{ !cancelled() && needs.before.result == 'success' && (needs.check.result == 'success'
+      || needs.before.outputs.passed == 'true' || startsWith(inputs.os, 'macos')) }}
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 90
+    timeout-minutes: 180
+    env:
+      CHECKS_HERE: ${{ startsWith(inputs.os, 'macos') && needs.before.outputs.passed != 'true' }}
     defaults:
       run:
         shell: bash
@@ -119,6 +124,31 @@ jobs:
           sleep 20
           kill -0 $process || { echo "It closed by itself"; exit 1; }
           kill $process
+      # After the build, so that nothing from a cache can get into the program. If a check fails, nothing is published.
+      - name: Make room
+        if: env.CHECKS_HERE == 'true'
+        run: rm -rf target
+      - uses: actions/cache/restore@v6
+        if: env.CHECKS_HERE == 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/cache/restore@v6
+        if: env.CHECKS_HERE == 'true'
+        with:
+          path: corpus
+          key: corpus-${{ runner.os }}-${{ hashFiles('scripts/fetch-corpus.sh') }}
+      - name: Checks
+        if: env.CHECKS_HERE == 'true'
+        run: |
+          rustup component add clippy rustfmt
+          scripts/fetch-corpus.sh
+          npm run build
+          scripts/check.sh
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.os }}

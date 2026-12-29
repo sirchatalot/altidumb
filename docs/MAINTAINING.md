@@ -86,6 +86,17 @@ earlier run has checked for the same tag isn't checked again if you give its num
 gh workflow run release.yml -f tag=vX.Y.Z -f systems=mac -f checked=RUN_ID
 ```
 
+The Mac part builds and checks in one job, so it waits for one machine only. GitHub has separate pools of Macs, and any of
+them will do. Start one run for each, and cancel the others when one has published:
+
+```sh
+gh workflow run release.yml -f tag=vX.Y.Z -f systems=mac -f mac=macos-15
+gh workflow run release.yml -f tag=vX.Y.Z -f systems=mac -f mac=macos-26
+gh workflow run release.yml -f tag=vX.Y.Z -f systems=mac -f mac=macos-26-intel
+```
+
+The first two have Apple processors. They took a quarter of an hour, and Intel Macs an hour and a half.
+
 Never put programs there that weren't built by this workflow. If something is wrong with a version that is out, fix it and
 make the next one. A tag may only be moved as long as its release doesn't exist.
 
