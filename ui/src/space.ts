@@ -19,6 +19,7 @@ import {
   type Violation,
 } from "./api";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
+import { inOrder } from "./layerorder";
 import { DEFAULTS, settings } from "./settings";
 import { Signal } from "./signal";
 import { Camera, mesh, unpack, type Mesh, type Model, type Vector } from "./solid";
@@ -33,8 +34,8 @@ export const MULTI_LAYER = 74;
 export const KEEP_OUT_LAYER = 56;
 const BOTTOM = 32;
 const BOTTOM_LABELS = 84;
-/** Layers that stay on top of the current layer. */
-const ALWAYS_ABOVE = new Set([KEEP_OUT_LAYER, MULTI_LAYER, 81, 82, 83]);
+/** Layers that single layer mode leaves alone. */
+const ALWAYS_SHOWN = new Set([KEEP_OUT_LAYER, MULTI_LAYER, 81, 82, 83]);
 /** Pixels (of the page, not the screen) the pointer may move during a click. */
 const CLICK_SLACK = 4;
 /** How close to an object a click has to be, in the same pixels. */
@@ -337,19 +338,19 @@ export class Space {
       const layers = new DataView(this.scene).getUint32(0, true);
       return Array.from({ length: layers }, (_, id) => ({ id, opacity: 1, tint: 0 }));
     }
-    const front = this.currentLayer === BOTTOM ? [BOTTOM, BOTTOM_LABELS] : [this.currentLayer];
-    const shown = this.layers.filter((l) => l.shown);
-    const isFront = (l: LayerInfo) => front.includes(l.id) && !ALWAYS_ABOVE.has(l.id);
-    const order = [
-      ...shown.filter((l) => !isFront(l) && !ALWAYS_ABOVE.has(l.id)),
-      ...shown.filter(isFront),
-      ...shown.filter((l) => ALWAYS_ABOVE.has(l.id)),
-    ];
+    const front = this.front();
+    const shown = new Map(this.layers.filter((l) => l.shown).map((l) => [l.id, l]));
+    const order = inOrder([...shown.keys()], {
+      order: settings.value.layerOrder,
+      current: this.currentLayer,
+      flipped: this.view.mirrored,
+    });
     const labels = this.view.scale / devicePixelRatio > 0.35;
     return order
+      .map((id) => shown.get(id)!)
       .filter((l) => l.group !== "labels" || labels)
       .flatMap((l): LayerStyle[] => {
-        const plain = l.id === 0 || front.includes(l.id) || ALWAYS_ABOVE.has(l.id);
+        const plain = l.id === 0 || front.includes(l.id) || ALWAYS_SHOWN.has(l.id);
         if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0 }];
         if (this.singleLayer === "hide") return [];
         return [{ id: l.id, opacity: 1, tint: this.singleLayer === "gray" ? 1 : 2 }];
@@ -366,7 +367,21 @@ export class Space {
     // Labels are above everything, and lie on their pads, which can be under other copper.
     const labels = new Set(this.layers.filter((l) => l.group === "labels").map((l) => l.id));
     const ids = this.styles().map((s) => s.id);
-    return this.editor === "sch" ? ids : ids.filter((id) => !labels.has(id));
+    if (this.editor === "sch") return ids;
+    // What is on the current layer is meant first, though silkscreen is drawn over it.
+    const first = (id: number) => this.front().includes(id) || ALWAYS_SHOWN.has(id);
+    const pads = (id: number) => ALWAYS_SHOWN.has(id);
+    const own = ids.filter((id) => !labels.has(id));
+    return [
+      ...own.filter((id) => !first(id)),
+      ...own.filter((id) => first(id) && !pads(id)),
+      ...own.filter(pads),
+    ];
+  }
+
+  /** The current layer, and the labels that lie on it. */
+  private front(): number[] {
+    return this.currentLayer === BOTTOM ? [BOTTOM, BOTTOM_LABELS] : [this.currentLayer];
   }
 
   private drawOverlay(renderer: Renderer) {

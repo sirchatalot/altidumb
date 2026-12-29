@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { active, attempt, dialog, openSpaces } from "./app";
 import { Dialog } from "./dialogs";
+import { LAYER_KINDS, moved, type LayerKind } from "./layerorder";
 import { CURSORS, DEFAULTS, set, settings, type Settings } from "./settings";
 import { CONFLICTS } from "./tools";
 import { length, parseLength, type Units } from "./units";
@@ -84,6 +85,33 @@ function WheelTable({ now, change }: Pick<Form, "now" | "change">) {
   );
 }
 
+function LayerDrawingOrder({ now, change }: Pick<Form, "now" | "change">) {
+  const [chosen, setChosen] = useState<LayerKind>("current");
+  const kinds = now.layerOrder.split(",") as LayerKind[];
+  const move = (by: -1 | 1) => change({ layerOrder: moved(now.layerOrder, chosen, by) });
+  return (
+    <>
+      <p>Layer Drawing Order</p>
+      <ul className="choices" aria-label="Layer Drawing Order">
+        {kinds.map((kind) => (
+          <li key={kind} className={kind === chosen ? "chosen" : ""} onClick={() => setChosen(kind)}>
+            {LAYER_KINDS[kind]}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <button type="button" disabled={kinds[0] === chosen} onClick={() => move(-1)}>
+          Promote
+        </button>{" "}
+        <button type="button" disabled={kinds.at(-1) === chosen} onClick={() => move(1)}>
+          Demote
+        </button>
+      </p>
+      <p className="hint">What is further up in the list is drawn over the rest.</p>
+    </>
+  );
+}
+
 const PAGES: PageOf[] = [
   {
     name: "System - General",
@@ -124,6 +152,11 @@ const PAGES: PageOf[] = [
         {size("boardSnap", "Snap Grid")}
       </>
     ),
+  },
+  {
+    name: "PCB Editor - Display",
+    keys: ["layerOrder"],
+    show: ({ now, change }) => <LayerDrawingOrder now={now} change={change} />,
   },
   {
     name: "PCB Editor - Interactive Routing",
@@ -230,6 +263,9 @@ export function PreferencesDialog() {
     set(now);
     dialog.value = null;
     if (before.onlineCheck !== now.onlineCheck) attempt(startOrStopChecks(now.onlineCheck));
+    if (before.layerOrder !== now.layerOrder) {
+      attempt(openSpaces().then((spaces) => spaces.forEach((space) => space.redraw())));
+    }
   };
   const page = PAGES[at];
   return (

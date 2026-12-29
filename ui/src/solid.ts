@@ -3,7 +3,7 @@
 // Positions are in mils. X and Y are as on the board, and Z points from the bottom side to the top,
 // with 0 in the middle of the board.
 
-import type { Flat, Point, Rect, Solid } from "./api";
+import type { Flat, Hole, Point, Rect, Solid } from "./api";
 
 export type Vector = [number, number, number];
 
@@ -64,8 +64,32 @@ export function unpack(bytes: ArrayBuffer): Map<string, Model> {
   return models;
 }
 
+/**
+ * Numbers for each hole: where its middle is, half its length and which way that points, half its width,
+ * the radius of its corners, whether it is plated, and the heights where it begins, on the side that it is
+ * seen from, and where it ends.
+ */
+export const HOLE = 10;
+
+/** The holes that are open on a side. */
+function openings(holes: readonly Hole[], thickness: number, isBelow: boolean): Float32Array {
+  const half = thickness / 2;
+  const numbers = holes.flatMap(({ at, size, angle, corner, plated, from, to }) => {
+    const isOpen = isBelow ? to === null : from <= 0;
+    if (!isOpen) return [];
+    // Those that go through have no floor, which is how they are told from the others.
+    const end = isBelow ? half - from : half - (to ?? thickness);
+    const [length, width] = [size[0] / 2, size[1] / 2];
+    const way = [Math.cos(angle), Math.sin(angle)];
+    return [...at, ...way, length, width, corner, plated ? 1 : 0, isBelow ? -half : half, end];
+  });
+  return new Float32Array(numbers);
+}
+
 export interface Mesh {
   corners: Float32Array;
+  /** What is open on each side, with `HOLE` numbers for each. */
+  holes: { top: Float32Array; bottom: Float32Array };
   /** The board's faces, seen from above and from below, and its sides. */
   top: Pick<Part, "first" | "count">;
   bottom: Pick<Part, "first" | "count">;
@@ -165,7 +189,11 @@ export function mesh([solid, thickness]: Solid, area: Rect): Mesh {
     if (model) model.frame[3][2] += body.is_bottom ? -half : half;
     return { object: body.object, color: [r, g, b, body.opacity], ...corners, model };
   });
-  return { corners: new Float32Array(builder.numbers), top, bottom, sides, parts, thickness };
+  const holes = {
+    top: openings(solid.holes, thickness, false),
+    bottom: openings(solid.holes, thickness, true),
+  };
+  return { corners: new Float32Array(builder.numbers), holes, top, bottom, sides, parts, thickness };
 }
 
 /** How a board is looked at. There is no perspective, so what is parallel stays so. */

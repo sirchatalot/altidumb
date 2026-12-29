@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use super::pour;
 use super::{Board, Item, layers};
+use crate::pcb::StackLayer;
 use crate::step::{self, Frame, Model};
 
 /// A flat shape as triangles, with the rings around it. Positions are in mils, x before y.
@@ -148,10 +149,65 @@ fn placed(body: &ComponentBody, is_bottom: bool) -> Option<Placed> {
     })
 }
 
+/// What was drilled or milled for a pad or a via.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Hole {
+    pub object: u32,
+    pub at: [f32; 2],
+    /// Its length and width, and how far it is turned, in radians.
+    pub size: [f32; 2],
+    pub angle: f32,
+    /// The radius of its corners.
+    pub corner: f32,
+    pub plated: bool,
+    /// The copper layers it is between, if it doesn't go through the board.
+    #[serde(skip)]
+    pub between: Option<[i32; 2]>,
+    /// How far below the top side it begins and ends, in mils. Without an end it goes through.
+    pub from: f64,
+    pub to: Option<f64>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Solid {
     pub board: Flat,
     pub bodies: Vec<Body>,
+    pub holes: Vec<Hole>,
+}
+
+/// What boards usually have, for those that don't say, in mils.
+const USUAL_THICKNESS: f64 = 62.0;
+
+impl Solid {
+    /// Gives holes that don't go through their depths, and says how thick the board is, in mils.
+    pub fn stacked(mut self, stack: &[StackLayer]) -> (Self, f64) {
+        let mut depth = 0.0;
+        // Where each copper layer begins and ends.
+        let mut copper: HashMap<i32, [f64; 2]> = HashMap::new();
+        for layer in stack {
+            let from = depth;
+            depth += layer.thickness.unwrap_or(0.0);
+            let number = layer.id.and_then(|id| layers::from_v7(id.into()));
+            if let Some(number) = number.filter(|_| layer.kind.is_copper()) {
+                copper.insert(number, [from, depth]);
+            }
+        }
+        if depth <= 1.0 {
+            return (self, USUAL_THICKNESS);
+        }
+        for hole in &mut self.holes {
+            let ends = hole.between.map(|ends| ends.map(|l| copper.get(&l)));
+            let Some([Some(&a), Some(&b)]) = ends else {
+                continue;
+            };
+            let (first, last) = if a[0] <= b[0] { (a, b) } else { (b, a) };
+            // Solder mask and the like are over the outer copper, but holes are open there.
+            let is_outer = |layer| hole.between.is_some_and(|ends| ends.contains(&layer));
+            hole.from = if is_outer(layers::TOP) { 0.0 } else { first[0] };
+            hole.to = (!is_outer(layers::BOTTOM)).then_some(last[1]);
+        }
+        (self, depth)
+    }
 }
 
 /// Flatter than this can't be seen, and would flicker.
@@ -242,5 +298,46 @@ pub(super) fn solid(board: &Board) -> Solid {
     Solid {
         board: flat(&rings),
         bodies: bodies.collect(),
+        holes: holes(board),
     }
+}
+
+fn holes(board: &Board) -> Vec<Hole> {
+    let through = [layers::TOP, layers::BOTTOM];
+    let items = (0u32..).zip(&board.items);
+    let holes = items.filter_map(|(object, item)| match *item {
+        Item::Pad(i) => {
+            let pad = &board.parts.pads[i];
+            let (size, angle, corner) = super::hole_of(pad)?;
+            Some(Hole {
+                object,
+                at: super::mils(pad.location),
+                size,
+                angle,
+                corner,
+                plated: pad.is_plated,
+                between: None,
+                from: 0.0,
+                to: None,
+            })
+        }
+        Item::Via(i) => {
+            let via = &board.parts.vias[i];
+            let size = via.hole_size.to_mils() as f32;
+            let ends = [via.start_layer, via.end_layer];
+            (size > 0.0).then(|| Hole {
+                object,
+                at: super::mils(via.location),
+                size: [size; 2],
+                angle: 0.0,
+                corner: size / 2.0,
+                plated: true,
+                between: (ends != through).then_some(ends),
+                from: 0.0,
+                to: None,
+            })
+        }
+        _ => None,
+    });
+    holes.collect()
 }

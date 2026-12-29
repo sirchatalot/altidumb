@@ -3,7 +3,7 @@
 // The layers are the same shapes as in 2D, drawn on the face of the board, so they are as sharp from close
 // by. What is seen of the board is marked in the stencil buffer, so nothing is drawn over a cutout.
 
-import { CORNER, type Camera, type Mesh, type Model, type Models, type Part, type Vector } from "./solid";
+import { CORNER, HOLE, type Camera, type Mesh, type Model, type Models, type Part, type Vector } from "./solid";
 
 const VERTEX = `#version 300 es
 layout(location = 0) in vec3 at;
@@ -98,6 +98,92 @@ void main() {
   result = vec4(color * alpha, alpha);
 }`;
 
+/** A box with round corners, as holes have it: see `HOLE` in solid.ts. */
+const HOLE_FIELDS = `
+layout(location = 0) in vec4 place; // the middle, and which way it is long
+layout(location = 1) in vec4 size;  // half its length and width, the radius of its corners, and if it is plated
+layout(location = 2) in vec2 ends;  // heights
+uniform mat4 matrix;
+vec4 seen(vec2 own, float height) {
+  vec2 at = place.xy + place.zw * own.x + vec2(-place.w, place.z) * own.y;
+  return matrix * vec4(at, height, 1.0);
+}`;
+
+/** The opening of a hole, or its floor. */
+const MOUTH_VERTEX = `#version 300 es
+${HOLE_FIELDS}
+uniform bool floors;
+uniform float scale;
+uniform float thickness;
+out vec2 local;
+flat out vec3 box;
+flat out float plated;
+void main() {
+  box = size.xyz;
+  plated = size.w;
+  local = (vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0) * (size.xy + 1.5 / scale);
+  gl_Position = seen(local, floors ? ends.y : ends.x);
+  // One that goes through has no floor.
+  if (floors && abs(ends.x - ends.y) >= thickness - 0.001) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}`;
+
+const MOUTH_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 local;
+flat in vec3 box;
+flat in float plated;
+uniform vec3 paint;
+uniform vec3 metal;
+uniform bool floors;
+uniform bool sharp; // marks it, and takes the board away
+out vec4 result;
+void main() {
+  vec2 q = abs(local) - box.xy + box.z;
+  float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - box.z;
+  float alpha = clamp(0.5 - edge / max(fwidth(edge), 1e-6), 0.0, 1.0);
+  if (sharp || floors) alpha = alpha < 0.5 ? 0.0 : 1.0;
+  if (alpha <= 0.0) discard;
+  result = vec4((floors && plated > 0.5 ? metal : paint) * alpha, alpha);
+  gl_FragDepth = floors ? gl_FragCoord.z : 1.0;
+}`;
+
+/** How many points of the wall of a hole are on each of its four corners. */
+const AROUND = 9;
+const WALL_CORNERS = (4 * AROUND + 1) * 2;
+
+const WALL_VERTEX = `#version 300 es
+${HOLE_FIELDS}
+uniform vec3 right;
+uniform vec3 up;
+uniform vec3 toward;
+uniform vec3 paint;
+uniform vec3 metal;
+out vec3 color;
+void main() {
+  int point = (gl_VertexID / 2) % ${4 * AROUND};
+  int corner = point / ${AROUND};
+  float angle = (float(corner) + float(point % ${AROUND}) / ${AROUND - 1}.0) * ${Math.PI / 2};
+  vec2 out_ = vec2(cos(angle), sin(angle));
+  float round_ = min(size.z, min(size.x, size.y));
+  vec2 middle = (size.xy - round_) * vec2(corner == 0 || corner == 3 ? 1.0 : -1.0, corner < 2 ? 1.0 : -1.0);
+  gl_Position = seen(middle + out_ * round_, (gl_VertexID & 1) == 0 ? ends.x : ends.y);
+  vec3 way = -vec3(place.zw * out_.x + vec2(-place.w, place.z) * out_.y, 0.0);
+  vec3 lit = vec3(dot(way, right), dot(way, up), dot(way, toward));
+  float light = 0.35 + 0.55 * max(dot(lit, normalize(vec3(-0.35, 0.55, 0.9))), 0.0);
+  color = (size.w > 0.5 ? metal : paint) * light;
+}`;
+
+const WALL_FRAGMENT = `#version 300 es
+precision highp float;
+in vec3 color;
+out vec4 result;
+void main() {
+  result = vec4(color, 1.0);
+}`;
+
+/** Marks what is seen of holes in the stencil buffer. The other bits are for the layers. */
+const IN_HOLE = 0x80;
+
 type Color = [number, number, number];
 
 /** A green board with gold on its pads, which is what most look like. */
@@ -106,7 +192,6 @@ const COVERED_COPPER: Color = [0.07, 0.38, 0.18];
 const LAMINATE: Color = [0.55, 0.5, 0.33];
 const GOLD: Color = [0.85, 0.68, 0.32];
 const PRINT: Color = [0.94, 0.94, 0.92];
-const HOLE: Color = [0.07, 0.07, 0.07];
 const BACKGROUND: Color = [0.33, 0.36, 0.4];
 
 /** Numbers of layers, on each side. */
@@ -115,7 +200,6 @@ export const SIDES = {
   bottom: { copper: 32, overlay: 34, openings: 38 },
 };
 export const THROUGH = 74;
-const HOLES = [81, 82];
 
 export interface Compiled {
   use(): void;
@@ -139,6 +223,10 @@ interface Loaded {
   buffer: WebGLBuffer;
 }
 
+interface Holes extends Loaded {
+  count: number;
+}
+
 /** Where what isn't a model is. */
 const HERE = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
@@ -148,6 +236,9 @@ export class Stage {
   private board: Loaded;
   private mesh: Mesh | null = null;
   private models = new Map<Model, Loaded>();
+  private mouths: Compiled;
+  private walls: Compiled;
+  private holes: { top: Holes; bottom: Holes };
 
   constructor(private back: Backstage) {
     const { stateWidth, flags } = back;
@@ -157,6 +248,23 @@ export class Stage {
       layerFragment(flags.selected, flags.highlighted),
     );
     this.board = this.room();
+    this.mouths = back.compile(MOUTH_VERTEX, MOUTH_FRAGMENT);
+    this.walls = back.compile(WALL_VERTEX, WALL_FRAGMENT);
+    this.holes = { top: this.roomForHoles(), bottom: this.roomForHoles() };
+  }
+
+  private roomForHoles(): Holes {
+    const { gl } = this.back;
+    const [vertices, buffer] = [gl.createVertexArray()!, gl.createBuffer()!];
+    gl.bindVertexArray(vertices);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    [4, 4, 2].reduce((offset, size, location) => {
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, HOLE * 4, offset * 4);
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribDivisor(location, 1);
+      return offset + size;
+    }, 0);
+    return { vertices, buffer, count: 0 };
   }
 
   /** Room for corners on the graphics card. */
@@ -192,6 +300,59 @@ export class Stage {
     this.mesh = mesh;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.board.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.corners, gl.STATIC_DRAW);
+    for (const side of ["top", "bottom"] as const) {
+      const holes = this.holes[side];
+      gl.bindBuffer(gl.ARRAY_BUFFER, holes.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.holes[side], gl.STATIC_DRAW);
+      holes.count = mesh.holes[side].length / HOLE;
+    }
+  }
+
+  /**
+   * Opens the holes on the side that is seen. Where they are, the board is taken away again, so that what is
+   * on the other side can be seen through them, and then their walls and floors are drawn.
+   */
+  private drawHoles(mesh: Mesh, camera: Camera, matrix: Float32Array) {
+    const { gl } = this.back;
+    const { mouths, walls } = this;
+    const { vertices, count } = this.holes[camera.isBelow ? "bottom" : "top"];
+    if (count === 0) return;
+    gl.bindVertexArray(vertices);
+    mouths.use();
+    gl.uniformMatrix4fv(mouths.at("matrix"), false, matrix);
+    gl.uniform1f(mouths.at("scale"), camera.scale);
+    gl.uniform1f(mouths.at("thickness"), mesh.thickness);
+    gl.uniform3f(mouths.at("metal"), ...GOLD);
+    const draw = (paint: Color, sharp: boolean, floors: boolean) => {
+      gl.uniform3f(mouths.at("paint"), ...paint);
+      gl.uniform1i(mouths.at("sharp"), sharp ? 1 : 0);
+      gl.uniform1i(mouths.at("floors"), floors ? 1 : 0);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    };
+    // Only where the board is, which can end in the middle of a hole.
+    gl.stencilFunc(gl.NOTEQUAL, IN_HOLE, 0x7f);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    draw(BACKGROUND, false, false);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.ALWAYS);
+    gl.colorMask(false, false, false, false);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    draw(BACKGROUND, true, false);
+    gl.colorMask(true, true, true, true);
+    gl.depthFunc(gl.LESS);
+
+    gl.stencilFunc(gl.EQUAL, IN_HOLE, 0xff);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    draw(LAMINATE, false, true);
+    walls.use();
+    gl.uniformMatrix4fv(walls.at("matrix"), false, matrix);
+    gl.uniform3f(walls.at("right"), ...camera.right);
+    gl.uniform3f(walls.at("up"), ...camera.up);
+    gl.uniform3f(walls.at("toward"), ...camera.toward);
+    gl.uniform3f(walls.at("paint"), ...LAMINATE);
+    gl.uniform3f(walls.at("metal"), ...GOLD);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, WALL_CORNERS, count);
+    gl.disable(gl.DEPTH_TEST);
   }
 
   draw(mesh: Mesh, models: Models, camera: Camera, reach: number, dim: number) {
@@ -242,7 +403,7 @@ export class Stage {
     paint(copper, GOLD, dim);
     gl.stencilFunc(gl.LEQUAL, 1, 0xff);
     paint([side.overlay], PRINT);
-    paint(HOLES, HOLE);
+    this.drawHoles(mesh, camera, matrix);
     gl.disable(gl.STENCIL_TEST);
 
     this.startSolids(matrix, camera);

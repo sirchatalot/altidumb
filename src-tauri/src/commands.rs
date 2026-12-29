@@ -1046,10 +1046,7 @@ pub fn board_solid(workspace: State<Workspace>, place: Place) -> Result<(Solid, 
     let document = place.open(&workspace)?;
     let stack = workspace.ask(&place.path, Editor::stack).map_err(text)?;
     let layers = stack.and_then(engine::Result::ok).unwrap_or_default();
-    let thickness: f64 = layers.iter().filter_map(|l| l.thickness).sum();
-    // What boards usually have, for those that don't say.
-    let thickness = if thickness > 1.0 { thickness } else { 62.0 };
-    Ok((document.pages[place.page].solid(), thickness))
+    Ok(document.pages[place.page].solid().stacked(&layers))
 }
 
 /// Models of parts, by their ids. For each: the length of its id and the id, how many colors it has, and for

@@ -1,6 +1,7 @@
 // What the user set in Preferences. It belongs to the program, not to a document.
 
 import type { Conflicts } from "./api";
+import { DEFAULT_ORDER, isOrder, type LayerOrder } from "./layerorder.ts";
 import { Signal } from "./signal.ts";
 import type { Units } from "./units";
 import { isHeld, type Held } from "./wheel.ts";
@@ -29,6 +30,8 @@ export interface Settings {
   cursor: Cursor;
   /** How far Space turns things on boards and in footprints, in degrees. */
   rotationStep: number;
+  /** Which layers of a board are drawn over which. */
+  layerOrder: LayerOrder;
   /** The snap grids of documents that are opened, in mils. */
   sheetSnap: number;
   boardSnap: number;
@@ -63,6 +66,7 @@ export const DEFAULTS: Readonly<Settings> = {
   protectLocked: false,
   cursor: "small90",
   rotationStep: 90,
+  layerOrder: DEFAULT_ORDER,
   sheetSnap: 100,
   boardSnap: 5,
   units: "document",
@@ -91,6 +95,7 @@ export function read(text: string | null): Settings {
     const isSize = typeof value !== "number" || (Number.isFinite(value) && value > 0);
     const isKnown =
       (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
+      (key !== "layerOrder" || isOrder(value)) &&
       (!key.startsWith("wheel") || isHeld(value));
     if (typeof value === typeof usual && isSize && isKnown) found[key] = value;
   }

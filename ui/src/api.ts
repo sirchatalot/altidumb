@@ -151,8 +151,22 @@ export interface Body {
 
 type Triple = [number, number, number];
 
-/** A board and its parts, and how thick the board is. */
-export type Solid = [{ board: Flat; bodies: Body[] }, number];
+/** What was drilled or milled for a pad or a via. */
+export interface Hole {
+  object: number;
+  at: Point;
+  /** Its length and width, how far it is turned, in radians, and the radius of its corners. */
+  size: Point;
+  angle: number;
+  corner: number;
+  plated: boolean;
+  /** How far below the top side it begins and ends. Without an end it goes through. */
+  from: number;
+  to: number | null;
+}
+
+/** A board, its parts and its holes, and how thick the board is. */
+export type Solid = [{ board: Flat; bodies: Body[]; holes: Hole[] }, number];
 
 export interface Summary {
   object: number;

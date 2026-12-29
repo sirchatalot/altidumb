@@ -702,54 +702,60 @@ fn blankets_are_changed_and_nothing_else() {
     assert_eq!(count.into_inner(), 9);
 }
 
-/// What can be seen through in a part is behind its pins and texts, wherever it is in the file. PDFs that
-/// Altium exported from these sheets show it.
+/// PDFs that Altium exported from some of these sheets show that it draws everything in the order of the
+/// file, whatever it is, and puts harnesses and blankets between the rest by their numbers.
 #[test]
-fn text_is_not_behind_what_can_be_seen_through() {
+fn everything_is_drawn_in_the_order_of_the_file() {
+    const ADDITIONAL: u32 = 1 << 24;
     let count = std::sync::atomic::AtomicUsize::new(0);
+    let harnesses = std::sync::atomic::AtomicUsize::new(0);
     for_each(|path| {
         let (bytes, editor) = open(path);
-        let main = records(&streams(bytes));
-        // Parts with a filled shape that comes after a pin.
-        let is = |r: &Params, key: &str| r.get(key).is_some_and(|v| v == "T");
-        let mut pins: BTreeSet<usize> = BTreeSet::new();
-        let mut late: BTreeSet<usize> = BTreeSet::new();
-        for record in &main[1..] {
-            let Some(owner) = owner(record) else { continue };
-            match number(record, "RECORD") {
-                2 => {
-                    pins.insert(owner);
-                }
-                7 | 8 | 9 | 10 | 14 if is(record, "Transparent") && is(record, "IsSolid") => {
-                    late.extend(pins.contains(&owner).then_some(owner));
-                }
-                _ => {}
-            }
-        }
+        let streams = streams(bytes);
+        let main = records(&streams);
+        let additional = streams.get("/Additional").map_or(Vec::new(), |stream| {
+            let records = Records::parse(Layout::Blocks, stream).unwrap().items;
+            records.iter().map(|r| r.params().unwrap()).collect()
+        });
         let page = &editor.pages()[0];
-        for part in late {
-            let is_part = |o: &engine::Object| o.record == Some(part as u32);
-            let Some(object) = page.objects.iter().position(is_part) else {
-                continue;
-            };
-            let object = object as u32;
-            let shapes = page.scene.layers.iter().flat_map(|l| &l.shapes);
-            let mut seen_pin = false;
-            for shape in shapes {
-                let owner = page
-                    .objects
-                    .get(shape.object as usize)
-                    .and_then(|o| o.owner);
-                seen_pin |= owner == Some(object);
-                if shape.object == object && (1..255).contains(&shape.color[3]) && seen_pin {
-                    return Err(format!("part {part} covers its pins"));
-                }
+        let shapes = page.scene.layers.iter().flat_map(|l| &l.shapes);
+        let mut drawn: Vec<u32> = shapes
+            .filter_map(|s| page.objects.get(s.object as usize)?.record)
+            .collect();
+        drawn.dedup();
+        let in_main: Vec<u32> = drawn.iter().copied().filter(|r| *r < ADDITIONAL).collect();
+        // Parts are one object, so what is drawn of them between their pins has their own number.
+        let root = |record: u32| {
+            let mut record = record as usize;
+            while let Some(owner) = owner(&main[record + 1]) {
+                record = owner;
             }
-            assert!(seen_pin);
-            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            record
+        };
+        if let Some(pair) = in_main.windows(2).find(|p| root(p[0]) > root(p[1])) {
+            return Err(format!("{} is drawn before {}", pair[0], pair[1]));
         }
+        let numbers: Vec<i64> = drawn
+            .iter()
+            .filter_map(|&r| {
+                let record = match r.checked_sub(ADDITIONAL) {
+                    Some(r) => additional.get(r as usize + 1)?,
+                    None => main.get(r as usize + 1)?,
+                };
+                let is_top = owner(record).is_none() && !record.has("OwnerIndexAdditionalList");
+                let number = number(record, "IndexInSheet");
+                (is_top && number > 0).then_some(number)
+            })
+            .collect();
+        if let Some(pair) = numbers.windows(2).find(|p| p[0] > p[1]) {
+            return Err(format!("number {} is drawn before {}", pair[0], pair[1]));
+        }
+        let relaxed = std::sync::atomic::Ordering::Relaxed;
+        count.fetch_add(numbers.len(), relaxed);
+        harnesses.fetch_add(drawn.len() - in_main.len(), relaxed);
         Ok(())
     });
-    println!("{count:?} parts");
-    assert!(count.into_inner() > 15);
+    println!("{count:?} things, {harnesses:?} of harnesses");
+    assert!(count.into_inner() > 2000);
+    assert!(harnesses.into_inner() > 50);
 }

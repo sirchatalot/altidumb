@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Solid } from "../src/api.ts";
-import { Camera, CORNER, mesh, unpack, type Mesh, type Part, type Vector } from "../src/solid.ts";
+import { Camera, CORNER, HOLE, mesh, unpack, type Mesh, type Part, type Vector } from "../src/solid.ts";
+
+type Vector2 = [number, number];
 
 const near = (a: number, b: number, slack = 1e-6) =>
   assert.ok(Math.abs(a - b) <= slack, `${a} instead of ${b}`);
@@ -23,6 +25,7 @@ const solid: Solid = [
         [500, 200, 1000, 300, 1000, 200, 500, 200, 500, 300, 1000, 300],
       ].flat(),
     },
+    holes: [],
     bodies: [
       {
         object: 7,
@@ -97,7 +100,7 @@ test("parts stand on their side of the board", () => {
 });
 
 test("a footprint, which has no board, gets one", () => {
-  const made = mesh([{ board: { rings: [], triangles: [] }, bodies: [] }, 62], [0, 0, 10, 20]);
+  const made = mesh([{ board: { rings: [], triangles: [] }, bodies: [], holes: [] }, 62], [0, 0, 10, 20]);
   near(volume(made, [made.top, made.bottom, made.sides]), 10 * 20 * 62, 0.01);
 });
 
@@ -234,4 +237,35 @@ test("models are unpacked, and are clicked by their own shape", () => {
   assert.equal(at([670, 140, 0]), 9);
   assert.equal(at([630, 120, 0]), undefined);
   assert.equal(camera.partAt(made, camera.toScreen([630, 120, 0]))?.object, 9);
+});
+
+test("holes are open on the sides that they reach", () => {
+  const hole = { object: 1, at: [50, 60] as Vector2, size: [40, 20] as Vector2, corner: 10, plated: true };
+  const [own, thickness] = solid;
+  const { holes } = mesh(
+    [
+      {
+        ...own,
+        holes: [
+          { ...hole, angle: 0, from: 0, to: null },
+          { ...hole, angle: Math.PI / 2, from: 0, to: 12, plated: false },
+          { ...hole, angle: 0, from: 12, to: null },
+          { ...hole, angle: 0, from: 12, to: 20 },
+        ],
+      },
+      thickness,
+    ],
+    [0, 0, 1, 1],
+  );
+  const half = thickness / 2;
+  const rows = (all: Float32Array) =>
+    Array.from({ length: all.length / HOLE }, (_, i) => [...all.slice(i * HOLE, (i + 1) * HOLE)]);
+  const [through, blind, ...none] = rows(holes.top);
+  assert.equal(none.length, 0);
+  nearPoint(through, [50, 60, 1, 0, 20, 10, 10, 1, half, -half]);
+  nearPoint(blind, [50, 60, 0, 1, 20, 10, 10, 0, half, half - 12]);
+  const [again, below, ...others] = rows(holes.bottom);
+  assert.equal(others.length, 0);
+  nearPoint(again, [50, 60, 1, 0, 20, 10, 10, 1, -half, half]);
+  nearPoint(below, [50, 60, 1, 0, 20, 10, 10, 1, -half, half - 12]);
 });

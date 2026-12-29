@@ -43,6 +43,9 @@ missing field usually means that the file is older than the field.
   `IsCrossSheetConnector=T`, and its style is its direction. More are in `sheet/mod.rs` and `symbol/mod.rs`.
 - `OWNERINDEX` is the **position** of the owner's record. Children follow their owner directly.
   Everything has absolute coordinates, so moving a part moves all it owns.
+- **Drawing order.** Altium draws a sheet strictly in the order of its records, whatever they are: PDFs that it exported
+  show so. A filled shape after a text covers it. What is in `/Additional` goes between the rest by `IndexInSheet`, which
+  counts through both streams.
 - In `/Additional`, 215 is a harness connector, 216 its entries, 217 its type, 218 a harness and 225 a blanket. Owners
   are positions in that stream, marked with `OWNERINDEXADDITIONALLIST=T`, and the first is left out.
 - A length is split into whole units of 10 mil and `<KEY>_FRAC`, in 1/100000 of that.

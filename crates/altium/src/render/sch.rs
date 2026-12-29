@@ -25,6 +25,7 @@ use crate::sch::primitives::{
     PowerObject, PrimitiveCommon, Rectangle, RoundedRectangle, SheetEntry, SheetSymbol,
     SignalHarness, TextFrame, Wire,
 };
+use crate::sch::reader::ADDITIONAL;
 use crate::sch::{Component, Document};
 
 /// Raw coordinate units per sheet unit (10 mil).
@@ -2106,15 +2107,8 @@ pub fn part_visible(c: &PrimitiveCommon, component: &Component) -> bool {
     component.shows(c)
 }
 
-/// Where a shape is in the drawing order, by its position in the file. What can be seen through is behind
-/// everything else, and the last of those furthest. PDFs that Altium exported show that for the shapes
-/// of components. For those on the sheet itself we assume the same.
-fn place_of(at: Option<i32>, is_transparent: bool) -> Option<i32> {
-    at.map(|at| if is_transparent { -1 - at } else { at })
-}
-
 /// Sorts by the position in the file, if that is known of all.
-fn in_file_order(items: &mut [(Option<i32>, SchItem)]) {
+fn in_file_order<T: Ord + Copy>(items: &mut [(Option<T>, SchItem)]) {
     if items.iter().all(|(at, _)| at.is_some()) {
         items.sort_by_key(|(at, _)| *at);
     }
@@ -2135,27 +2129,18 @@ fn render_component_in<C: RenderContext>(
     // In the order of the file, so that what comes later covers the rest. Without that: filled shapes
     // first, then strokes, then pins and text.
     let mut order: Vec<(Option<i32>, SchItem)> = Vec::new();
-    macro_rules! add_shapes {
-        ($($list:ident => $item:expr),* $(,)?) => {$(
-            let own = component.$list.iter().enumerate().filter(|(_, x)| vis(&x.common));
-            let place = |x: &PrimitiveCommon, clear| place_of(x.source_index, clear);
-            order.extend(own.map(|(i, x)| (place(&x.common, x.is_transparent), $item(i))));
-        )*};
-    }
     macro_rules! add {
         ($($list:ident => $item:expr),* $(,)?) => {$(
             let own = component.$list.iter().enumerate().filter(|(_, x)| vis(&x.common));
             order.extend(own.map(|(i, x)| (x.common.source_index, $item(i))));
         )*};
     }
-    add_shapes!(
+    add!(
         rectangles => SchItem::Rectangle,
         rounded_rectangles => SchItem::RoundedRectangle,
         polygons => SchItem::Polygon,
         ellipses => SchItem::Ellipse,
         pies => SchItem::Pie,
-    );
-    add!(
         text_frames => SchItem::TextFrame,
         images => SchItem::Image,
         elliptical_arcs => SchItem::EllipticalArc,
@@ -2284,122 +2269,6 @@ pub fn render_document_with_style<C: RenderContext>(
         render_sheet(ctx, &s, &sheet, grid);
     }
 
-    for (i, blanket) in document.blankets.iter().enumerate() {
-        ctx.set_item(SchItem::Blanket(i));
-        render_blanket(ctx, &s, blanket);
-    }
-    // Drawings and components in the order of the file, behind everything electrical. Without that:
-    // filled shapes first, then components, then strokes.
-    let mut order: Vec<(Option<i32>, SchItem)> = Vec::new();
-    macro_rules! add_shapes {
-        ($($list:ident => $item:expr),* $(,)?) => {$(
-            let own = document.$list.iter().enumerate();
-            let place = |x: &PrimitiveCommon, clear| place_of(x.source_index, clear);
-            order.extend(own.map(|(i, x)| (place(&x.common, x.is_transparent), $item(i))));
-        )*};
-    }
-    macro_rules! add {
-        ($($list:ident => $item:expr),* $(,)?) => {$(
-            let own = document.$list.iter().enumerate();
-            order.extend(own.map(|(i, x)| (x.common.source_index, $item(i))));
-        )*};
-    }
-    add_shapes!(
-        rectangles => SchItem::Rectangle,
-        rounded_rectangles => SchItem::RoundedRectangle,
-        polygons => SchItem::Polygon,
-        ellipses => SchItem::Ellipse,
-        pies => SchItem::Pie,
-    );
-    add!(
-        text_frames => SchItem::TextFrame,
-        images => SchItem::Image,
-    );
-    let components = document.components.iter().enumerate();
-    order.extend(components.map(|(i, c)| (c.source_index, SchItem::Component(i))));
-    add!(
-        lines => SchItem::Line,
-        arcs => SchItem::Arc,
-        elliptical_arcs => SchItem::EllipticalArc,
-        polylines => SchItem::Polyline,
-        beziers => SchItem::Bezier,
-    );
-    in_file_order(&mut order);
-    for (_, own) in order {
-        ctx.set_item(own);
-        match own {
-            SchItem::Component(i) => {
-                render_component_in(ctx, &s, &document.components[i], i, false)
-            }
-            SchItem::Rectangle(i) => render_rectangle(ctx, &s, &document.rectangles[i]),
-            SchItem::RoundedRectangle(i) => render_rounded_rect(ctx, &s, &document.rounded_rectangles[i]),
-            SchItem::Polygon(i) => render_polygon(ctx, &s, &document.polygons[i]),
-            SchItem::Ellipse(i) => render_ellipse(ctx, &s, &document.ellipses[i]),
-            SchItem::Pie(i) => render_pie(ctx, &s, &document.pies[i]),
-            SchItem::TextFrame(i) => render_text_frame(ctx, &s, &document.text_frames[i]),
-            SchItem::Image(i) => render_image(ctx, &s, &document.images[i]),
-            SchItem::EllipticalArc(i) => render_elliptical_arc(ctx, &s, &document.elliptical_arcs[i]),
-            SchItem::Line(i) => render_line(ctx, &s, &document.lines[i]),
-            SchItem::Arc(i) => render_arc(ctx, &s, &document.arcs[i]),
-            SchItem::Polyline(i) => render_polyline(ctx, &s, &document.polylines[i]),
-            SchItem::Bezier(i) => render_bezier(ctx, &s, &document.beziers[i]),
-            _ => {}
-        }
-    }
-    for (i, b) in document.buses.iter().enumerate() {
-        ctx.set_item(SchItem::Bus(i));
-        render_bus(ctx, &s, b);
-    }
-    for (i, be) in document.bus_entries.iter().enumerate() {
-        ctx.set_item(SchItem::BusEntry(i));
-        render_bus_entry(ctx, &s, be);
-    }
-    for (i, sh) in document.signal_harnesses.iter().enumerate() {
-        ctx.set_item(SchItem::SignalHarness(i));
-        render_signal_harness(ctx, &s, sh);
-    }
-    for (i, w) in document.wires.iter().enumerate() {
-        ctx.set_item(SchItem::Wire(i));
-        render_wire(ctx, &s, w);
-    }
-    for (i, hc) in document.harness_connectors.iter().enumerate() {
-        ctx.set_item(SchItem::HarnessConnector(i));
-        render_harness_connector(ctx, &s, hc, i);
-    }
-    let own_labels = document.sheet_name_annotations.is_empty()
-        && document.sheet_filename_annotations.is_empty();
-    for (i, ss) in document.sheet_symbols.iter().enumerate() {
-        ctx.set_item(SchItem::SheetSymbol(i));
-        render_sheet_symbol(ctx, &s, ss, own_labels, i);
-    }
-    for (i, p) in document.ports.iter().enumerate() {
-        ctx.set_item(SchItem::Port(i));
-        render_port(ctx, &s, p);
-    }
-    for (i, j) in document.junctions.iter().enumerate() {
-        ctx.set_item(SchItem::Junction(i));
-        render_junction(ctx, &s, j);
-    }
-    for (i, n) in document.no_ercs.iter().enumerate() {
-        ctx.set_item(SchItem::NoErc(i));
-        render_no_erc(ctx, &s, n);
-    }
-    for (i, ps) in document.parameter_sets.iter().enumerate() {
-        ctx.set_item(SchItem::ParameterSet(i));
-        render_parameter_set(ctx, &s, ps);
-    }
-    for (i, ann) in document.sheet_name_annotations.iter().enumerate() {
-        ctx.set_item(SchItem::SheetName(i));
-        render_sheet_annotation(ctx, &s, ann);
-    }
-    for (i, ann) in document.sheet_filename_annotations.iter().enumerate() {
-        ctx.set_item(SchItem::SheetFileName(i));
-        render_sheet_annotation(ctx, &s, ann);
-    }
-    for (i, l) in document.labels.iter().enumerate() {
-        ctx.set_item(SchItem::Label(i));
-        render_label(ctx, &s, l, None);
-    }
     // Document-level parameters belong to the sheet itself, to sim models, or to graphical
     // owners (port cross-references, sheet symbols, directives). Only the last are drawn.
     // Harness connectors are numbered within the `Additional` stream, so their indices
@@ -2413,23 +2282,140 @@ pub fn render_document_with_style<C: RenderContext>(
         .chain(document.blankets.iter().map(|p| &p.common))
         .filter_map(|c| c.source_index)
         .collect();
-    for (i, p) in document
-        .parameters
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| shown_owners.contains(&p.common.owner_index))
-    {
-        ctx.set_item(SchItem::Parameter(i));
-        render_parameter(ctx, &s, p, None);
+    let own_labels = document.sheet_name_annotations.is_empty()
+        && document.sheet_filename_annotations.is_empty();
+    for own in sheet_items(document, &shown_owners) {
+        ctx.set_item(own);
+        match own {
+            SchItem::Component(i) => {
+                render_component_in(ctx, &s, &document.components[i], i, false)
+            }
+            SchItem::Rectangle(i) => render_rectangle(ctx, &s, &document.rectangles[i]),
+            SchItem::RoundedRectangle(i) => render_rounded_rect(ctx, &s, &document.rounded_rectangles[i]),
+            SchItem::Polygon(i) => render_polygon(ctx, &s, &document.polygons[i]),
+            SchItem::Ellipse(i) => render_ellipse(ctx, &s, &document.ellipses[i]),
+            SchItem::Pie(i) => render_pie(ctx, &s, &document.pies[i]),
+            SchItem::Blanket(i) => render_blanket(ctx, &s, &document.blankets[i]),
+            SchItem::TextFrame(i) => render_text_frame(ctx, &s, &document.text_frames[i]),
+            SchItem::Image(i) => render_image(ctx, &s, &document.images[i]),
+            SchItem::Line(i) => render_line(ctx, &s, &document.lines[i]),
+            SchItem::Arc(i) => render_arc(ctx, &s, &document.arcs[i]),
+            SchItem::EllipticalArc(i) => render_elliptical_arc(ctx, &s, &document.elliptical_arcs[i]),
+            SchItem::Polyline(i) => render_polyline(ctx, &s, &document.polylines[i]),
+            SchItem::Bezier(i) => render_bezier(ctx, &s, &document.beziers[i]),
+            SchItem::Bus(i) => render_bus(ctx, &s, &document.buses[i]),
+            SchItem::BusEntry(i) => render_bus_entry(ctx, &s, &document.bus_entries[i]),
+            SchItem::SignalHarness(i) => render_signal_harness(ctx, &s, &document.signal_harnesses[i]),
+            SchItem::Wire(i) => render_wire(ctx, &s, &document.wires[i]),
+            SchItem::HarnessConnector(i) => {
+                render_harness_connector(ctx, &s, &document.harness_connectors[i], i)
+            }
+            SchItem::SheetSymbol(i) => {
+                render_sheet_symbol(ctx, &s, &document.sheet_symbols[i], own_labels, i)
+            }
+            SchItem::Port(i) => render_port(ctx, &s, &document.ports[i]),
+            SchItem::Junction(i) => render_junction(ctx, &s, &document.junctions[i]),
+            SchItem::NoErc(i) => render_no_erc(ctx, &s, &document.no_ercs[i]),
+            SchItem::ParameterSet(i) => render_parameter_set(ctx, &s, &document.parameter_sets[i]),
+            SchItem::SheetName(i) => {
+                render_sheet_annotation(ctx, &s, &document.sheet_name_annotations[i])
+            }
+            SchItem::SheetFileName(i) => {
+                render_sheet_annotation(ctx, &s, &document.sheet_filename_annotations[i])
+            }
+            SchItem::Label(i) => render_label(ctx, &s, &document.labels[i], None),
+            SchItem::Parameter(i) => render_parameter(ctx, &s, &document.parameters[i], None),
+            SchItem::NetLabel(i) => render_net_label(ctx, &s, &document.net_labels[i]),
+            SchItem::PowerObject(i) => render_power_object(ctx, &s, &document.power_objects[i], None),
+            SchItem::Sheet
+            | SchItem::ComponentParameter(..)
+            | SchItem::Pin(..)
+            | SchItem::HarnessEntry(..)
+            | SchItem::HarnessType(_)
+            | SchItem::SheetEntry(..) => {}
+        }
     }
-    for (i, nl) in document.net_labels.iter().enumerate() {
-        ctx.set_item(SchItem::NetLabel(i));
-        render_net_label(ctx, &s, nl);
+}
+
+/// What lies on a sheet, from the back to the front. That is the order of the file, whatever kind of
+/// object it is. Without that: shapes first, then components, then what connects them, and texts.
+fn sheet_items(document: &Document, shown_owners: &HashSet<i32>) -> Vec<SchItem> {
+    // What is in the `Additional` stream comes before the first with a higher number in the main one.
+    // Old files don't number it. There, blankets are at the back, and harnesses in front.
+    let additional = |common: &PrimitiveCommon, unknown: i32| {
+        let own = common.source_index? & !ADDITIONAL;
+        let place = match common.index_in_sheet {
+            ..=0 => unknown,
+            index => {
+                let next = document.sheet_order.iter().filter(|(i, _)| *i > index);
+                next.map(|(_, at)| *at).min().unwrap_or(i32::MAX)
+            }
+        };
+        Some((place, 0, own))
+    };
+    let main = |at: Option<i32>| at.map(|at| (at, 1, 0));
+    // The reader stores these positions plus one.
+    let annotation = |own: &BTreeMap<String, String>| {
+        main(own.get("__SOURCEINDEX").and_then(|at| at.parse().ok()).map(|at: i32| at - 1))
+    };
+    let mut order: Vec<(Option<(i32, i32, i32)>, SchItem)> = Vec::new();
+    macro_rules! add {
+        ($($list:ident => $item:ident),* $(,)?) => {$(
+            let own = document.$list.iter().enumerate();
+            order.extend(own.map(|(i, x)| (main(x.common.source_index), SchItem::$item(i))));
+        )*};
     }
-    for (i, po) in document.power_objects.iter().enumerate() {
-        ctx.set_item(SchItem::PowerObject(i));
-        render_power_object(ctx, &s, po, None);
-    }
+    let blankets = document.blankets.iter().enumerate();
+    order.extend(blankets.map(|(i, b)| {
+        let is_additional = b.common.source_index.is_some_and(|at| at & ADDITIONAL != 0);
+        let at = if is_additional { additional(&b.common, 0) } else { main(b.common.source_index) };
+        (at, SchItem::Blanket(i))
+    }));
+    add!(
+        rectangles => Rectangle,
+        rounded_rectangles => RoundedRectangle,
+        polygons => Polygon,
+        ellipses => Ellipse,
+        pies => Pie,
+        text_frames => TextFrame,
+        images => Image,
+    );
+    let components = document.components.iter().enumerate();
+    order.extend(components.map(|(i, c)| (main(c.source_index), SchItem::Component(i))));
+    add!(
+        lines => Line,
+        arcs => Arc,
+        elliptical_arcs => EllipticalArc,
+        polylines => Polyline,
+        beziers => Bezier,
+        buses => Bus,
+        bus_entries => BusEntry,
+    );
+    let harnesses = document.signal_harnesses.iter().enumerate();
+    order.extend(harnesses.map(|(i, h)| (additional(&h.common, i32::MAX), SchItem::SignalHarness(i))));
+    add!(wires => Wire);
+    let connectors = document.harness_connectors.iter().enumerate();
+    order.extend(
+        connectors.map(|(i, h)| (additional(&h.common, i32::MAX), SchItem::HarnessConnector(i))),
+    );
+    add!(
+        sheet_symbols => SheetSymbol,
+        ports => Port,
+        junctions => Junction,
+        no_ercs => NoErc,
+        parameter_sets => ParameterSet,
+    );
+    let names = document.sheet_name_annotations.iter().enumerate();
+    order.extend(names.map(|(i, own)| (annotation(own), SchItem::SheetName(i))));
+    let files = document.sheet_filename_annotations.iter().enumerate();
+    order.extend(files.map(|(i, own)| (annotation(own), SchItem::SheetFileName(i))));
+    add!(labels => Label);
+    let parameters = document.parameters.iter().enumerate();
+    let parameters = parameters.filter(|(_, p)| shown_owners.contains(&p.common.owner_index));
+    order.extend(parameters.map(|(i, p)| (main(p.common.source_index), SchItem::Parameter(i))));
+    add!(net_labels => NetLabel, power_objects => PowerObject);
+    in_file_order(&mut order);
+    order.into_iter().map(|(_, own)| own).collect()
 }
 
 impl Component {

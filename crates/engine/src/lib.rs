@@ -39,7 +39,7 @@ pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
 pub use back::{BackChange, BackKind, PartUpdate, back_changes};
 pub use board::{
-    Body, Conflicts, Corners, Dragged, Failed, Flat, NetLength, Output, OutputFile, PairEnd,
+    Body, Conflicts, Corners, Dragged, Failed, Flat, Hole, NetLength, Output, OutputFile, PairEnd,
     PairRequest, PairRoute, PlanePart, Pushed, Request, Route, Size, Sizes, Solid, TeardropOptions,
     Teardrops, TuneRequest, Tuned, ViaSize,
 };

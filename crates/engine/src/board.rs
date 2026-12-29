@@ -47,7 +47,7 @@ pub use planes::PlanePart;
 pub use push::Pushed;
 pub use route::{Conflicts, Corners, Dragged, Request, Route, Sizes, ViaSize};
 pub(crate) use solid::Models;
-pub use solid::{Body, Flat, Solid};
+pub use solid::{Body, Flat, Hole, Solid};
 pub use teardrops::{Failed, Size, TeardropOptions, Teardrops};
 
 use drc::Design;
@@ -82,6 +82,21 @@ enum Item {
     Room(usize),
     /// An array of other boards.
     Array(usize),
+}
+
+/// The length and width of a pad's hole, how far it is turned, and the radius of its corners.
+fn hole_of(pad: &Pad) -> Option<([f32; 2], f32, f32)> {
+    let size = pad.hole_size.to_mils() as f32;
+    let angle = (pad.rotation + pad.hole_rotation).to_radians() as f32;
+    let (length, corner) = match pad.hole_type {
+        PadHoleType::Round => (size, size / 2.0),
+        PadHoleType::Square => (size, 0.0),
+        PadHoleType::Slot => (
+            (Coord::from_raw(pad.hole_slot_length).to_mils() as f32).max(size),
+            size / 2.0,
+        ),
+    };
+    (size > 0.0).then_some(([length, size], angle, corner))
 }
 
 /// An area for the components that a scope has.
@@ -1027,28 +1042,11 @@ impl Builder {
     }
 
     fn draw_hole(&mut self, pad: &Pad, object: u32) {
-        let size = pad.hole_size.to_mils() as f32;
-        if size <= 0.0 {
+        let Some((size, angle, corner)) = hole_of(pad) else {
             return;
-        }
-        let color = opaque(layers::color(layers::PAD_HOLES));
-        let angle = (pad.rotation + pad.hole_rotation).to_radians() as f32;
-        let (length, corner) = match pad.hole_type {
-            PadHoleType::Round => (size, size / 2.0),
-            PadHoleType::Square => (size, 0.0),
-            PadHoleType::Slot => (
-                (Coord::from_raw(pad.hole_slot_length).to_mils() as f32).max(size),
-                size / 2.0,
-            ),
         };
-        let shape = Shape::rounded_box(
-            mils(pad.location),
-            [length, size],
-            angle,
-            corner,
-            color,
-            object,
-        );
+        let color = opaque(layers::color(layers::PAD_HOLES));
+        let shape = Shape::rounded_box(mils(pad.location), size, angle, corner, color, object);
         self.line(layers::PAD_HOLES, object).push(shape);
     }
 

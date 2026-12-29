@@ -803,6 +803,12 @@ fn read_record_stream(document: &mut Document, data: &[u8], additional: bool) ->
         // Reserved key carrying the record's own index (+1) so owner
         // references can be re-targeted after the writer re-orders records.
         params.insert("__SOURCEINDEX", (pos - header_offset + 1).to_string());
+        if !additional
+            && params.get_i32("OWNERINDEX").unwrap_or(0) == 0
+            && let Some(index) = params.get_i32("INDEXINSHEET").filter(|i| *i > 0)
+        {
+            document.sheet_order.push((index, pos - header_offset));
+        }
         if record == Some(31) && sheet_settings.is_none() {
             let mut typed = BTreeMap::new();
             for (n, v, _) in params.iter() {

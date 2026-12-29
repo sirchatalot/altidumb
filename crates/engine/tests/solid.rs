@@ -90,3 +90,92 @@ fn triangles_cover_boards_and_bodies() {
     println!("{boards} boards, {bodies} bodies, {below} of them below");
     assert!(boards > 20 && bodies > 1000 && below > 100);
 }
+
+/// Every pad and via with a hole has one in the board.
+#[test]
+fn holes_go_through_boards() {
+    let (mut through, mut slots, mut bare) = (0, 0, 0);
+    for path in common::libraries("PcbDoc") {
+        let name = path.display();
+        let (_, editor) = common::open_as_it_is(&path);
+        let page = &editor.pages()[0];
+        let stack = editor.stack().unwrap_or_default();
+        let (solid, thickness) = page.solid().stacked(&stack);
+        assert!(thickness > 1.0, "{name}");
+        // What is drawn as a hole in 2D is one in 3D.
+        let holes = (0..page.layers.len()).filter(|i| [81, 82].contains(&page.layers[*i].id));
+        let drawn: usize = holes.map(|i| page.scene.layers[i].shapes.len()).sum();
+        assert_eq!(solid.holes.len(), drawn, "{name}");
+        for hole in &solid.holes {
+            let to = hole.to.unwrap_or(thickness);
+            assert!(
+                hole.from >= 0.0 && hole.from < to && to <= thickness,
+                "{name}: {hole:?}"
+            );
+            // No sample has holes that end inside.
+            assert_eq!(hole.between, None, "{name}");
+            through += 1;
+            slots += usize::from(hole.size[0] > hole.size[1]);
+            bare += usize::from(!hole.plated);
+        }
+    }
+    println!("{through} holes, {slots} slots, {bare} not plated");
+    assert!(through > 5000 && slots > 20 && bare > 20);
+}
+
+/// Holes of blind and buried vias end at the copper that they join.
+#[test]
+fn some_holes_end_inside() {
+    use engine::{Hole, LayerKind, Solid, StackLayer};
+    let layer = |id: Option<u32>, kind, thickness| StackLayer {
+        id,
+        kind,
+        name: String::new(),
+        thickness: Some(thickness),
+        material: None,
+        constant: None,
+        loss: None,
+        net: None,
+        pullback: None,
+    };
+    const COPPER: u32 = 0x0100_0000;
+    let stack = [
+        layer(None, LayerKind::SolderMask, 1.0),
+        layer(Some(COPPER + 1), LayerKind::Signal, 2.0),
+        layer(None, LayerKind::Prepreg, 10.0),
+        layer(Some(COPPER + 2), LayerKind::Signal, 1.0),
+        layer(None, LayerKind::Core, 20.0),
+        layer(Some(COPPER + 3), LayerKind::Signal, 1.0),
+        layer(None, LayerKind::Prepreg, 10.0),
+        layer(Some(COPPER + 0xFFFF), LayerKind::Signal, 2.0),
+        layer(None, LayerKind::SolderMask, 1.0),
+    ];
+    let hole = |between| Hole {
+        object: 0,
+        at: [0.0; 2],
+        size: [10.0; 2],
+        angle: 0.0,
+        corner: 5.0,
+        plated: true,
+        between,
+        from: 0.0,
+        to: None,
+    };
+    let ends = [
+        None,
+        Some([1, 2]),
+        Some([2, 3]),
+        Some([3, 2]),
+        Some([3, 32]),
+    ];
+    let solid = Solid {
+        holes: ends.map(hole).to_vec(),
+        ..Solid::default()
+    };
+    let (solid, thickness) = solid.stacked(&stack);
+    assert_eq!(thickness, 48.0);
+    let depths: Vec<_> = solid.holes.iter().map(|h| (h.from, h.to)).collect();
+    let inner = (13.0, Some(35.0));
+    let wanted = [(0.0, None), (0.0, Some(14.0)), inner, inner, (34.0, None)];
+    assert_eq!(depths, wanted);
+}
