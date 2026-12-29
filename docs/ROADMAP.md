@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| *Nothing at the moment* | | | | |
+| How things are drawn: order, drills in 3D, colors of nets, notes, harnesses | Claude | `next` | 2026-12-29 | For 0.2.2. Touches `render/sch.rs` in `crates/altium`, `board.rs`, `board/solid.rs`, `project*.rs`, `pcb/sync.rs`, and in `ui/src` `renderer.ts`, `stage.ts`, `solid.ts`, `space.ts`, `settings.ts`, `menus.ts`, `commands.tsx` and `NavigatorPanel.tsx` |
 
 ## Good first tasks
 

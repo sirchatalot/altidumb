@@ -22,12 +22,7 @@ start. [The notes of the first release](releases/v0.1.0.md#download) say how to 
 
 ## Making a release
 
-1. Set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
-2. Write `docs/releases/vX.Y.Z.md`, and merge it into `main`.
-3. Push the tag `vX.Y.Z`. `.github/workflows/release.yml` runs all tests on all systems, builds, checks
-   that the programs start, and publishes them with the notes. If anything fails, nothing is published.
-
-Releases are the owner's decision.
+See [MAINTAINING.md](MAINTAINING.md#releases).
 
 ## Linux
 
