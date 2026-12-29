@@ -129,11 +129,23 @@ const PAGES: PageOf[] = [
   },
   {
     name: "System - Mouse Wheel Configuration",
-    keys: [...WHEEL.map((action) => action.key), "trackpad"],
+    keys: [...WHEEL.map((action) => action.key), "trackpad", "pinch", "pinchSpeed"],
     show: ({ flag, now, change }) => (
       <>
         <WheelTable now={now} change={change} />
         {flag("trackpad", "Two fingers on a trackpad scroll, whatever the wheel does")}
+        {flag("pinch", "Pinching on a trackpad zooms")}
+        <label>
+          Pinch Zoom Speed
+          <input
+            type="range"
+            min={1}
+            max={5}
+            value={now.pinchSpeed}
+            disabled={!now.pinch}
+            onChange={(event) => change({ pinchSpeed: Number(event.target.value) })}
+          />
+        </label>
       </>
     ),
   },

@@ -14,6 +14,12 @@ import "./style.css";
 const DESIGN = /\.(prjpcb|schdoc|pcbdoc|schlib|pcblib|intlib)$/i;
 
 window.addEventListener("keydown", handleKey);
+// Windows only passes on a pinch if it may zoom the whole window: see src-tauri/tauri.windows.conf.json. So that is
+// allowed there, and prevented here.
+window.addEventListener("wheel", (event) => event.ctrlKey && event.preventDefault(), { passive: false });
+window.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && ["+", "=", "-", "0"].includes(event.key)) event.preventDefault();
+});
 // A box that was ticked or a list that was used with the mouse gives the keys back, so that Space
 // turns the selection again.
 let byMouse = false;

@@ -101,6 +101,23 @@ export class Trackpad {
   }
 }
 
+/** How quickly a pinch zooms, for each step of the slider in Preferences. */
+const PINCH_SPEEDS = [0.4, 0.7, 1, 1.5, 2.2];
+export const isPinchSpeed = (step: unknown) => PINCH_SPEEDS[(step as number) - 1] !== undefined;
+
+/**
+ * How much a pinch on a trackpad zooms in, or out below 1. It arrives as Ctrl and the wheel, although nobody holds
+ * Ctrl, which `isControl` says. `null` if it isn't a pinch, and 1 if pinching is switched off.
+ */
+export function pinchedBy(
+  { ctrlKey, deltaY }: Pick<Scroll, "ctrlKey" | "deltaY">,
+  isControl: boolean,
+  { pinch, pinchSpeed }: { pinch: boolean; pinchSpeed: number },
+): number | null {
+  if (!ctrlKey || isControl) return null;
+  return pinch ? Math.exp((-deltaY / 200) * PINCH_SPEEDS[pinchSpeed - 1]) : 1;
+}
+
 /** How much a turn of the wheel zooms in, or out below 1. Small steps of a slow turn count for half a notch. */
 export function zoomBy(delta: number): number {
   const notches = Math.min(Math.max(Math.abs(delta) / 100, 0.5), 3);

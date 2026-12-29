@@ -26,6 +26,8 @@ body,
 body {
   background: var(--back);
   overflow: hidden;
+  /* Two fingers on a screen don't zoom the whole window. */
+  touch-action: pan-x pan-y;
   user-select: none;
   -webkit-user-select: none;
 }

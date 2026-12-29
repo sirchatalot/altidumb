@@ -1,0 +1,7 @@
+{
+  "app": {
+    "windows": [
+      { "title": "Altidumb", "width": 1400, "height": 860, "minWidth": 800, "minHeight": 500, "backgroundColor": "#2b2b2b", "zoomHotkeysEnabled": true }
+    ]
+  }
+}

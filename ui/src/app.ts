@@ -596,6 +596,10 @@ export const PANELS = {
 
 export type PanelId = keyof typeof PANELS;
 
+/** At which side of the documents a group of panels is, or nothing if it has documents. */
+export const sideOf = (group: { panels: { id: string }[] }) =>
+  group.panels.map((panel) => PANELS[panel.id as PanelId]?.side).find((side) => side);
+
 /** Opens a panel or brings it to the front. */
 export function showPanel(id: PanelId) {
   if (!layout) return;

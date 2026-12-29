@@ -7,7 +7,7 @@ import {
   type IDockviewPanelProps,
 } from "dockview-react";
 import { useCallback, type ComponentType } from "react";
-import { attempt, close, closed, dialog, setAskToSave, setLayout, showPanel } from "./app";
+import { attempt, close, closed, dialog, setAskToSave, setLayout, showPanel, sideOf } from "./app";
 import { askToSave } from "./dialogs";
 import { DocumentView } from "./DocumentView";
 import { Guard } from "./Guard";
@@ -19,6 +19,7 @@ import { MessagesPanel } from "./panels/MessagesPanel";
 import { NavigatorPanel } from "./panels/NavigatorPanel";
 import { ProjectsPanel } from "./panels/ProjectsPanel";
 import { PropertiesPanel } from "./panels/PropertiesPanel";
+import { keepSizes } from "./sizes";
 import { StatusBar } from "./StatusBar";
 
 const guarded = (Panel: ComponentType) => () => (
@@ -69,8 +70,7 @@ export function MainWindow({ onReady }: { onReady: () => void }) {
       });
       // Sizes only stick once the window has been laid out.
       requestAnimationFrame(() => {
-        api.getPanel("projects")?.group.api.setSize({ width: 260 });
-        api.getPanel("properties")?.group.api.setSize({ width: 300 });
+        keepSizes(api, sideOf, { left: { width: 260 }, right: { width: 300 }, below: { height: 240 } });
       });
       onReady();
     },

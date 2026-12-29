@@ -1,26 +1,38 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { netToLight } from "../src/live.ts";
+import { toLight } from "../src/live.ts";
 import { DEFAULTS } from "../src/settings.ts";
 
-const track = { kind: "Track", net: "USB_N" };
-const poured = { kind: "Region", net: "GND" };
-const text = { kind: "Text", net: null };
+const track = { object: 1, kind: "Track", net: "USB_N" };
+const poured = { object: 2, kind: "Region", net: "GND" };
+const text = { object: 3, kind: "Text", net: null };
+const pad = { object: 4, kind: "Pad", net: "GND" };
+const component = { object: 5, kind: "Component", net: null };
 
 test("the net under the pointer lights up without any key", () => {
-  assert.equal(netToLight([text, track, poured], false, DEFAULTS), "USB_N");
-  assert.equal(netToLight([poured, track], false, DEFAULTS), "USB_N");
-  assert.equal(netToLight([], false, DEFAULTS), null);
+  assert.deepEqual(toLight([text, track, poured], false, DEFAULTS), { net: "USB_N" });
+  assert.deepEqual(toLight([poured, track], false, DEFAULTS), { net: "USB_N" });
+  assert.deepEqual(toLight([], false, DEFAULTS), null);
 });
 
 test("poured copper only lights up with Shift", () => {
-  assert.equal(netToLight([poured], false, DEFAULTS), null);
-  assert.equal(netToLight([poured], true, DEFAULTS), "GND");
+  assert.deepEqual(toLight([poured], false, DEFAULTS), null);
+  assert.deepEqual(toLight([poured], true, DEFAULTS), { net: "GND" });
 });
 
 test("both preferences are heeded", () => {
   const withShift = { liveHighlight: true, liveWithShift: true };
-  assert.equal(netToLight([track], false, withShift), null);
-  assert.equal(netToLight([track], true, withShift), "USB_N");
-  assert.equal(netToLight([track], true, { liveHighlight: false, liveWithShift: false }), null);
+  assert.deepEqual(toLight([track], false, withShift), null);
+  assert.deepEqual(toLight([track], true, withShift), { net: "USB_N" });
+  assert.deepEqual(toLight([track], true, { liveHighlight: false, liveWithShift: false }), null);
+});
+
+test("a pad lights up its net, and the rest of a component the component", () => {
+  assert.deepEqual(toLight([pad, component, poured], false, DEFAULTS), { net: "GND" });
+  assert.deepEqual(toLight([component, poured], false, DEFAULTS), { component: 5 });
+  assert.deepEqual(toLight([poured, component], false, DEFAULTS), { component: 5 });
+  // A track that runs under it is what one points at.
+  assert.deepEqual(toLight([track, component], false, DEFAULTS), { net: "USB_N" });
+  // Pads without a net are part of their component.
+  assert.deepEqual(toLight([{ ...pad, net: null }, component], false, DEFAULTS), { component: 5 });
 });

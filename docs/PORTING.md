@@ -13,6 +13,9 @@ installer for releases. **Nobody has worked with it by hand yet.** What to look 
 - One file under two paths that differ in case. The project's spelling wins now, so a file opened from a
   dialog could be open twice. macOS has the same question.
 - Drawing with WebGL2, and the speed, in WebView2.
+- Pinching on a trackpad. A user said that it did nothing in 0.4.0. WebView2 seems to keep pinches to itself unless it may
+  zoom the page, so `tauri.windows.conf.json` allows that, and `main.tsx` keeps the page from zooming. Nobody has tried
+  whether that is enough. Pinching on a touchscreen isn't supported.
 
 To build it there, see [CONTRIBUTING.md](../CONTRIBUTING.md#getting-started). WebView2 is part of Windows
 10 (1803 and later) and 11.

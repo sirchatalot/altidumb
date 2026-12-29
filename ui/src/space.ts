@@ -25,17 +25,20 @@ import { distance } from "./geometry";
 import { grow, type Growth } from "./grow";
 import { inOrder } from "./layerorder";
 import { areColorsShown, coloredNets } from "./netcolors";
-import { netToLight } from "./live";
+import { toLight, type Light } from "./live";
 import { lookOf } from "./looks";
 import { DEFAULTS, settings } from "./settings";
 import { Signal } from "./signal";
 import { Camera, mesh, unpack, type Mesh, type Model, type Vector } from "./solid";
 import { SIDES, THROUGH } from "./stage";
 import type { Units } from "./units";
-import { actionFor, heldIn, Trackpad, zoomBy } from "./wheel";
+import { actionFor, heldIn, pinchedBy, Trackpad, zoomBy } from "./wheel";
 import { covered, drawMarks } from "./violations";
 
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
+
+/** The silkscreen on both sides. */
+const OVERLAYS = new Set([33, 34]);
 
 /** What Tab selects more of. */
 const ROUTE_KINDS = new Set(["Track", "Arc", "Via", "Pad"]);
@@ -200,11 +203,11 @@ export class Space {
   border: Point[] | null = null;
   /** Board Planning Mode: the shape of the board can be changed, and the rest is dark. */
   planning = false;
-  /** Live highlighting: the net under the pointer, which lights up. */
-  private live: { name: string; objects: number[] } | null = null;
+  /** Live highlighting: the net or component under the pointer, which lights up. */
+  private live: { key: string; objects: number[]; isComponent: boolean } | null = null;
   private liveLater = 0;
-  /** The objects of nets that the pointer was on, until the page changes. */
-  private netsSeen = new Map<string, Promise<number[]>>();
+  /** The objects of nets and components that the pointer was on, until the page changes. */
+  private lit = new Map<string, Promise<number[]>>();
   /** Whether Shift is held. */
   private isShift = false;
   /** Whether the pointer is outside the drawing. */
@@ -270,7 +273,7 @@ export class Space {
     this.live = null;
     this.growth = null;
     this.liveLater++;
-    this.netsSeen.clear();
+    this.lit.clear();
     this.selection.value = description;
     this.updateStates();
     this.redraw();
@@ -425,7 +428,9 @@ export class Space {
         const own = colored && (l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER);
         const unlit = this.isUnlit(l);
         const bright = this.highlight.value?.layers?.includes(l.id);
-        const live = l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER || l.id === CONNECTIONS;
+        const isOutline = OVERLAYS.has(l.id) && !!this.live?.isComponent;
+        const live =
+          l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER || l.id === CONNECTIONS || isOutline;
         if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit, live, bright }];
         if (this.singleLayer === "hide") return [];
         const tint = this.singleLayer === "gray" ? 1 : 2;
@@ -1365,8 +1370,9 @@ export class Space {
     on("wheel", (event) => {
       event.preventDefault();
       const at = this.toScene(event.offsetX, event.offsetY);
-      if (event.ctrlKey && !isControl) {
-        this.zoom(Math.exp(-event.deltaY / 200), at);
+      const pinched = pinchedBy(event, isControl, settings.value);
+      if (pinched !== null) {
+        this.zoom(pinched, at);
         return;
       }
       const held = heldIn(event);
@@ -1516,24 +1522,30 @@ export class Space {
     if (this.pointer.value !== at && !this.isAway) void this.lookUnder(this.pointer.value);
   }
 
-  /** Live highlighting, as in Preferences: the net under the pointer, or none. */
+  /** Live highlighting, as in Preferences: the net or component under the pointer, or none. */
   private async lightUp() {
     // Tools use Shift for other things, and show what they are about themselves.
     const mayShow = !this.isAway && !this.pick && !this.camera && !this.planning;
-    const net = mayShow ? netToLight(this.hover.value, this.isShift, settings.value) : null;
+    const light = mayShow ? toLight(this.hover.value, this.isShift, settings.value) : null;
+    const key = light && ("net" in light ? `net ${light.net}` : `component ${light.component}`);
     const mine = ++this.liveLater;
-    if (net === (this.live?.name ?? null)) return;
+    if (key === (this.live?.key ?? null)) return;
     let live = null;
-    if (net) {
-      const { netsSeen } = this;
-      if (!netsSeen.has(net)) netsSeen.set(net, api.netObjects(this.place, net));
-      live = { name: net, objects: await netsSeen.get(net)! };
+    if (light && key) {
+      const { lit } = this;
+      if (!lit.has(key)) lit.set(key, this.objectsOf(light));
+      live = { key, objects: await lit.get(key)!, isComponent: "component" in light };
     }
-    // The pointer may be on another net by now, or the page may have changed.
+    // The pointer may be on something else by now, or the page may have changed.
     if (mine !== this.liveLater) return;
     this.live = live;
     this.updateStates();
     this.redraw();
+  }
+
+  private async objectsOf(light: Light): Promise<number[]> {
+    if ("net" in light) return api.netObjects(this.place, light.net);
+    return (await api.describe(this.place, [light.component])).members;
   }
 
   // For measuring, see bench.ts.

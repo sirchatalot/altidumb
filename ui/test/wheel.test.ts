@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULTS, read, write } from "../src/settings.ts";
-import { actionFor, clashes, heldIn, toggled, Trackpad, WHEEL, zoomBy } from "../src/wheel.ts";
+import { actionFor, clashes, heldIn, pinchedBy, toggled, Trackpad, WHEEL, zoomBy } from "../src/wheel.ts";
 
 const none = { ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };
 
@@ -54,4 +54,33 @@ test("a notch zooms a little, and as far back", () => {
   assert.ok(Math.abs(zoomBy(-100) * zoomBy(100) - 1) < 1e-12);
   assert.ok(zoomBy(-4) > 1.1);
   assert.equal(zoomBy(-5000), zoomBy(-300));
+});
+
+test("a pinch zooms both ways, unless that is switched off", () => {
+  const pinch = (deltaY: number, changed: Partial<typeof DEFAULTS> = {}) =>
+    pinchedBy({ ctrlKey: true, deltaY }, false, { ...DEFAULTS, ...changed })!;
+  // Fingers that spread give a negative number.
+  assert.ok(pinch(-10) > 1.01 && pinch(10) < 0.99);
+  // Back to where they were, everything is as large as before, in however many steps.
+  assert.ok(Math.abs(pinch(-10) * pinch(4) * pinch(6) - 1) < 1e-9);
+  assert.equal(pinch(-10, { pinch: false }), 1);
+  assert.equal(pinch(10, { pinch: false }), 1);
+  // The usual speed is the one from before there was a choice.
+  assert.equal(pinch(-200), Math.E);
+  const speeds = [1, 2, 3, 4, 5].map((pinchSpeed) => pinch(-10, { pinchSpeed }));
+  assert.ok(speeds.every((by, i) => by > (speeds[i - 1] ?? 1)), "each step is quicker than the last");
+});
+
+test("the wheel with Ctrl held down is no pinch", () => {
+  assert.equal(pinchedBy({ ctrlKey: true, deltaY: -100 }, true, DEFAULTS), null);
+  assert.equal(pinchedBy({ ctrlKey: false, deltaY: -100 }, false, DEFAULTS), null);
+  // So it does what Preferences say, also when pinching is off.
+  assert.equal(pinchedBy({ ctrlKey: true, deltaY: -100 }, true, { ...DEFAULTS, pinch: false }), null);
+});
+
+test("a speed that doesn't exist is ignored", () => {
+  assert.equal(read('{"pinchSpeed":5}').pinchSpeed, 5);
+  for (const wrong of ["0", "6", "2.5", '"fast"']) {
+    assert.equal(read(`{"pinchSpeed":${wrong}}`).pinchSpeed, DEFAULTS.pinchSpeed, wrong);
+  }
 });

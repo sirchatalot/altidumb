@@ -5,7 +5,7 @@ import { FINISHES, MASK_COLORS, type Finish, type MaskColor } from "./looks.ts";
 import { DEFAULT_ORDER, isOrder, type LayerOrder } from "./layerorder.ts";
 import { Signal } from "./signal.ts";
 import type { Units } from "./units";
-import { isHeld, type Held } from "./wheel.ts";
+import { isHeld, isPinchSpeed, type Held } from "./wheel.ts";
 
 /** The cross at the pointer while a tool is in use: small, across the window, or small and slanted. */
 export type Cursor = "small90" | "large90" | "small45";
@@ -68,6 +68,9 @@ export interface Settings {
   wheelChannel: Held;
   /** Whether two fingers on a trackpad move the page, whatever the wheel does. */
   trackpad: boolean;
+  /** Whether a pinch on a trackpad zooms, and how quickly, from 1 to 5. */
+  pinch: boolean;
+  pinchSpeed: number;
 }
 
 /** With the names that Altium has for them. */
@@ -111,6 +114,8 @@ export const DEFAULTS: Readonly<Settings> = {
   wheelLayer: "ctrl+shift",
   wheelChannel: "ctrl+shift",
   trackpad: true,
+  pinch: true,
+  pinchSpeed: 3,
 };
 
 const REMEMBERED = "preferences";
@@ -132,6 +137,7 @@ export function read(text: string | null): Settings {
       (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
       (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
       (key !== "liveOutline" || [1, 2, 3, 4, 5].includes(value as number)) &&
+      (key !== "pinchSpeed" || isPinchSpeed(value)) &&
       (key !== "dimming" || (value as number) <= 1) &&
       (key !== "layerOrder" || isOrder(value)) &&
       (!key.startsWith("wheel") || isHeld(value));
