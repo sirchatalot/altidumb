@@ -29,7 +29,6 @@ In this order. Reports from users still go first. A step is done when it has tes
 
 | # | Step | Size | Where | Done when |
 |---|---|---|---|---|
-| 2 | **Keepouts.** Choose what a keepout keeps out. The rule check finds what is in one, and polygons pour again when keepouts, cutouts or the board's shape change | S to M | `keepouts` in `board.rs`, `board/drc.rs`, `repour_near` in `board_file.rs` | Vias, tracks, copper and pads each have a box in Properties |
 | 3 | **More rules in the check:** silkscreen to the board's edge, hole to hole for pads, acute angles, height, polygons that changed since they were poured | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | Each is compared with violations that Altium stored, where samples have some |
 | 4 | **Before you order.** One command that looks for what usually goes wrong: rule violations, unrouted nets, polygons not poured, parts outside the board, missing drill or outline | M | new, next to `board/information.rs` | It runs before Gerber files are written, and can be skipped |
 | 5 | **Taking out personal information.** Remove names, paths and leftovers from files, with a list of what goes | M | `privacy.rs`, `PrivacyDialog.tsx` | A cleaned file has none of what the list showed, and is otherwise the same |
@@ -69,7 +68,7 @@ pictures as files.
 | **Board Insight, the rest:** the lens, and more about what is under the pointer | S | `insight` in `DocumentView.tsx` | `Ctrl` and a click with the wheel lists what is there |
 | **Rows in Properties:** the kind of a region can't be changed | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
 | **Dimensions, the rest:** other kinds than linear, a standard dimension, holding on to vias, arcs and the edge of the board | M | `pcb/dimension.rs`, `board/dimensions.rs` | Files don't have the lines, so they are worked out. The samples have 38 linear ones and a baseline, whose boxes ours fill |
-| **Pouring by itself, the rest:** after changes to keepouts, cutouts and the board's shape, and while a track is dragged | S to M | `repour_near` in `board_file.rs`, `changed` in `board/information.rs` | It looks for copper that is different after a change |
+| **Pouring by itself, the rest:** while a track is dragged | S to M | `repour_near` in `board_file.rs`, `changed` in `board/information.rs` | It looks for copper that is different after a change |
 | **Rooms, the rest:** checking that components are in their room, moving what else is inside, orthogonal and polygonal rooms around components, slicing, arranging, copying formats, making them from the schematic | M | `pcb/room.rs`, `board.rs` | Rooms are drawn, placed, reshaped, and take their components along. Two rooms in the samples say `ConfineOut`, and all others `ConfineIn` |
 | **Classes, the rest:** structure classes, the generator, keeping `Top Side Components` and the like up to date | S | `pcb/room.rs`, `ClassesDialog.tsx` | Classes of nets, components, pads, pairs and polygons can be changed |
 | **Measuring, the rest:** objects without copper | S | `board/information.rs` | Measure Primitives works between copper, on any layers. Measure Selected Objects adds up tracks and arcs |

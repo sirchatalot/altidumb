@@ -519,7 +519,8 @@ impl BoardFile {
         Ok(others)
     }
 
-    /// Pours polygons again that are near copper which a change has added, moved or taken away.
+    /// Pours polygons again that are near something that a change has added, moved or taken away: copper, a keepout,
+    /// a cutout or an edge of the board.
     fn repour_near(&self, board: &mut Board, select: &mut Vec<Id>) -> Outcomes<()> {
         let has_rule = |r: &crate::DesignRule| r.enabled && r.kind == "Clearance";
         if board.polygons()?.is_empty() || !board.rules()?.iter().any(has_rule) {
@@ -530,6 +531,7 @@ impl BoardFile {
         if touched.is_empty() {
             return Ok(());
         }
+        let reach = now.page.pour_reach();
         let mut stale = BTreeSet::new();
         for settings in now.settings(board)? {
             let Some(polygon) = settings.polygon else {
@@ -538,7 +540,7 @@ impl BoardFile {
             // What isn't poured, or is shelved, is so because the user wants that.
             let is_near = touched
                 .iter()
-                .any(|(area, layers)| settings.is_near(*area, *layers));
+                .any(|(area, layers)| settings.is_near(*area, *layers, reach));
             if is_near && !board.poured(&BTreeSet::from([polygon]))?.is_empty() {
                 stale.insert(polygon);
             }

@@ -7,7 +7,7 @@ use altium::{Coord, PadHoleType};
 
 use super::route::{Sizes, ViaSize};
 use super::rules::{Classes, Query, Rule, Subject};
-use super::{Board, Item};
+use super::{Board, Item, keeps_out};
 use crate::check::{Mark, Violation};
 use crate::copper::{self, At, Copper, Index, Outline};
 use crate::project::Level;
@@ -167,6 +167,9 @@ pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> V
     let index = Index::new(&pieces);
     if check.is_on("Clearance") || check.is_on("ShortCircuit") {
         check.clearance(&pieces, &index);
+    }
+    if check.is_on("Clearance") {
+        check.keepouts(&pieces, &index);
     }
     check.sizes();
     check.holes();
@@ -627,6 +630,95 @@ impl<'a> Check<'a> {
                     );
                     self.add("Clearance", text, vec![a, b], mark(Some((wanted, false))));
                 }
+            }
+        }
+    }
+
+    /// What keeps a piece of copper out, as a bit of `keeps_out`.
+    fn restriction_of(&self, object: u32) -> u8 {
+        let item = &self.board.items[object as usize];
+        match *item {
+            _ if self.board.parts.polygon_of(item).is_some() => keeps_out::COPPER,
+            Item::Track(_) | Item::Arc(_) => keeps_out::TRACKS,
+            Item::Via(_) => keeps_out::VIAS,
+            Item::Pad(i) if self.board.parts.pads[i].layer == layers::MULTI => keeps_out::HOLE_PADS,
+            Item::Pad(_) => keeps_out::SMD_PADS,
+            _ => keeps_out::COPPER,
+        }
+    }
+
+    /// Finds what is in a keepout that keeps it out, or closer to one than its clearance.
+    fn keepouts(&mut self, pieces: &[Copper], index: &Index) {
+        let limit = self.largest_clearance();
+        let board = self.board;
+        let kept = super::keepouts(
+            &board.parts,
+            &board.items,
+            &self.page.objects,
+            keeps_out::EVERYTHING,
+        );
+        let mut close = Vec::new();
+        let mut seen = HashSet::new();
+        for (area, bits) in &kept {
+            // Holes that are larger than their pads, and cutouts, are only there for pours and routes. Altium
+            // finds nothing in regions of older files either, which are on the layer but aren't marked.
+            let is_marked = match board.items[area.object as usize] {
+                Item::Pad(_) => false,
+                Item::Region(i) => {
+                    let region = &board.parts.regions[i];
+                    region.is_keepout && !region.is_board_cutout
+                }
+                _ => true,
+            };
+            if !is_marked {
+                continue;
+            }
+            // A footprint such as a fiducial keeps others away from its own pads.
+            let owner = |o: u32| self.page.objects[o as usize].owner;
+            let component = owner(area.object);
+            index.near(area.bounds, limit, &mut close);
+            for piece in close.iter().map(|i| &pieces[*i as usize]) {
+                let (a, b) = (area.object, piece.object);
+                let is_own = component.is_some() && owner(b) == component;
+                if is_own || self.restriction_of(b) & bits == 0 || seen.contains(&(a, b)) {
+                    continue;
+                }
+                let Some(distance) = piece.distance(area, limit) else {
+                    continue;
+                };
+                let rule = self.rule_between("Clearance", a, b);
+                let subjects = [a, b].map(|o| &self.subjects[&o]);
+                let wanted = rule.and_then(|r| r.clearance(subjects[0], subjects[1]));
+                let kind = |o: u32| self.page.objects[o as usize].kind;
+                let is_curved = [a, b].iter().any(|o| matches!(kind(*o), "Arc" | "Region"));
+                let slack = if is_curved { CURVE_SLACK } else { SLACK };
+                // With a clearance of nothing, it still has to stay outside.
+                let is_wrong = |w: &f64| distance <= 0.0 || distance < w - slack;
+                let Some(wanted) = wanted.filter(is_wrong) else {
+                    continue;
+                };
+                seen.insert((a, b));
+                let (from, to) = area.outline.nearest_points(&piece.outline);
+                let layer = layer_of(piece.layers & area.layers);
+                let text = format!(
+                    "Clearance Constraint: ({} < {}) Between Keepout {} And {}",
+                    mil(distance.max(0.0)),
+                    mil(wanted),
+                    self.name(a),
+                    self.name(b)
+                );
+                let limit = Some((wanted, false));
+                self.add(
+                    "Clearance",
+                    text,
+                    vec![a, b],
+                    Some(Mark {
+                        from,
+                        to,
+                        layer,
+                        limit,
+                    }),
+                );
             }
         }
     }

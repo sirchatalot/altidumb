@@ -1695,16 +1695,76 @@ mod keeps_out {
     pub const TRACKS: u8 = 2;
     /// Poured copper, regions and fills.
     pub const COPPER: u8 = 4;
+    /// Pads on one side.
+    pub const SMD_PADS: u8 = 8;
+    /// Pads with a hole.
+    pub const HOLE_PADS: u8 = 16;
     pub const EVERYTHING: u8 = 31;
+
+    /// How Altium's Properties panel calls them, and the fields that change them.
+    pub const NAMES: [(u8, &str, &str); 5] = [
+        (VIAS, "Via", "KeepoutVias"),
+        (TRACKS, "Track", "KeepoutTracks"),
+        (COPPER, "Copper", "KeepoutCopper"),
+        (SMD_PADS, "SMD Pad", "KeepoutSmdPads"),
+        (HOLE_PADS, "TH Pad", "KeepoutThPads"),
+    ];
 }
 
-/// Areas that something may not enter, as copper without a net. `what` has bits of `keeps_out`.
-fn keepouts(parts: &Parts, items: &[Item], objects: &[Object], what: u8) -> Vec<Copper> {
-    // Older records don't say, and keep out everything.
-    let of_record = |raw: &Option<Vec<u8>>, at: usize| {
-        let bits = raw.as_ref().and_then(|r| r.get(at).copied());
-        bits.unwrap_or(keeps_out::EVERYTHING)
+/// What a keepout keeps out, if its record says so. Those of older files don't, and keep out everything.
+fn restrictions(parts: &Parts, item: &Item) -> Option<u8> {
+    let of_record = |raw: &Option<Vec<u8>>, at: usize| raw.as_ref()?.get(at).copied();
+    match *item {
+        Item::Track(i) => of_record(&parts.tracks[i].raw_record, 45),
+        Item::Arc(i) => of_record(&parts.arcs[i].raw_record, 56),
+        Item::Fill(i) => of_record(&parts.fills[i].raw_record, 46),
+        Item::Region(i) => {
+            let fields = parts.regions[i].additional_parameters.as_ref()?;
+            fields.get("KEEPOUTRESTRICTIONS")?.trim().parse().ok()
+        }
+        _ => None,
+    }
+}
+
+/// What a keepout keeps out, to be chosen. Records of older files have no place for that.
+fn restriction_section(parts: &Parts, item: &Item) -> Option<Section> {
+    let keeps = |layer: i32, is_keepout: bool| is_keepout || layer == KEEP_OUT;
+    let (is_keepout, is_newer) = match *item {
+        Item::Track(i) => (
+            keeps(parts.tracks[i].layer, parts.tracks[i].is_keepout),
+            false,
+        ),
+        Item::Arc(i) => (keeps(parts.arcs[i].layer, parts.arcs[i].is_keepout), false),
+        Item::Fill(i) => (
+            keeps(parts.fills[i].layer, parts.fills[i].is_keepout),
+            false,
+        ),
+        // These have fields with names, which can be added.
+        Item::Region(i) => {
+            let region = &parts.regions[i];
+            let is_keepout = keeps(region.layer, region.is_keepout);
+            (is_keepout && !region.is_board_cutout, true)
+        }
+        _ => return None,
     };
+    let bits = restrictions(parts, item);
+    if !is_keepout || bits.is_none() && !is_newer {
+        return None;
+    }
+    let bits = bits.unwrap_or(keeps_out::EVERYTHING);
+    let section = Section::new("Keepout Restrictions");
+    Some(
+        keeps_out::NAMES
+            .iter()
+            .fold(section, |section, (bit, name, key)| {
+                section.flag(name, bits & bit != 0).key(key)
+            }),
+    )
+}
+
+/// Areas that something may not enter, as copper without a net, and what they keep out. `what` has bits of
+/// `keeps_out`.
+fn keepouts(parts: &Parts, items: &[Item], objects: &[Object], what: u8) -> Vec<(Copper, u8)> {
     let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
     let on = |layer: i32, is_keepout: bool| match layer {
         KEEP_OUT => u32::MAX,
@@ -1713,13 +1773,12 @@ fn keepouts(parts: &Parts, items: &[Item], objects: &[Object], what: u8) -> Vec<
     };
     let mut pieces = Vec::new();
     for (number, (item, object)) in items.iter().zip(objects).enumerate() {
-        let (layers, outline, bits) = match *item {
+        let (layers, outline) = match *item {
             Item::Track(i) => {
                 let track = &parts.tracks[i];
                 let ends = vec![at(track.start), at(track.end)];
                 let outline = Outline::line(ends, track.width.to_mils());
-                let bits = of_record(&track.raw_record, 45);
-                (on(track.layer, track.is_keepout), outline, bits)
+                (on(track.layer, track.is_keepout), outline)
             }
             Item::Arc(i) => {
                 let arc = &parts.arcs[i];
@@ -1727,23 +1786,19 @@ fn keepouts(parts: &Parts, items: &[Item], objects: &[Object], what: u8) -> Vec<
                 let points = arc_points(center, radius, arc.start_angle, arc.end_angle);
                 let points = points.into_iter().map(|p| p.map(f64::from)).collect();
                 let outline = Outline::line(points, arc.width.to_mils());
-                let bits = of_record(&arc.raw_record, 56);
-                (on(arc.layer, arc.is_keepout), outline, bits)
+                (on(arc.layer, arc.is_keepout), outline)
             }
             Item::Region(i) => {
                 let region = &parts.regions[i];
                 let points = region.outline.iter().map(|p| at(*p)).collect();
+                let ring = |hole: &Vec<CoordPoint>| hole.iter().map(|p| at(*p)).collect();
+                let holes = region.holes.iter().map(ring).collect();
                 let layers = on(region.layer, region.is_keepout);
-                let bits = region.additional_parameters.as_ref();
-                let bits = bits.and_then(|p| p.get("KEEPOUTRESTRICTIONS"));
-                let bits = bits.and_then(|b| b.trim().parse().ok());
-                let bits = bits.unwrap_or(keeps_out::EVERYTHING);
-                (layers, Outline::area(points, Vec::new()), bits)
+                (layers, Outline::area(points, holes))
             }
             Item::Fill(i) => {
                 let fill = &parts.fills[i];
-                let bits = of_record(&fill.raw_record, 46);
-                (on(fill.layer, fill.is_keepout), area_of(fill), bits)
+                (on(fill.layer, fill.is_keepout), area_of(fill))
             }
             // Holes that are larger than their pads.
             Item::Pad(i) => {
@@ -1760,19 +1815,15 @@ fn keepouts(parts: &Parts, items: &[Item], objects: &[Object], what: u8) -> Vec<
                 let angle = pad.rotation + pad.hole_rotation;
                 let size = [long.max(hole), hole];
                 let outline = Outline::rounded(at(pad.location), size, angle, hole / 2.0);
-                (u32::MAX, outline, keeps_out::EVERYTHING)
+                (u32::MAX, outline)
             }
             _ => continue,
         };
+        let bits = restrictions(parts, item).unwrap_or(keeps_out::EVERYTHING);
         if layers != 0 && bits & what != 0 && object.record.is_some() && !outline.points.is_empty()
         {
-            pieces.push(Copper::new(
-                number as u32,
-                None,
-                layers,
-                outline,
-                Vec::new(),
-            ));
+            let copper = Copper::new(number as u32, None, layers, outline, Vec::new());
+            pieces.push((copper, bits));
         }
     }
     pieces
@@ -2248,7 +2299,7 @@ impl PageContent for Board {
         let check = drc::Check::new(self, page);
         let mut copper = copper_of(&self.parts, &self.items, &page.objects);
         let own = keepouts(&self.parts, &self.items, &page.objects, keeps_out::COPPER);
-        copper.extend(own);
+        copper.extend(own.into_iter().map(|(copper, _)| copper));
         let obstacles = copper.into_iter().filter_map(|copper| {
             let item = &self.items[copper.object as usize];
             let polygon = self.parts.polygon_of(item);
@@ -2405,6 +2456,39 @@ impl PageContent for Board {
         copper_of(&self.parts, &self.items, &page.objects)
     }
 
+    fn pour_limits(&self, page: &Page) -> Vec<Copper> {
+        let own = keepouts(&self.parts, &self.items, &page.objects, keeps_out::COPPER);
+        let at = |p: &CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+        let cutouts = self.items.iter().enumerate().filter_map(|(number, item)| {
+            let &Item::Region(i) = item else { return None };
+            let region = &self.parts.regions[i];
+            let layers = match region.layer {
+                _ if region.kind != RegionKind::PolygonCutout => return None,
+                layers::MULTI => u32::MAX,
+                layer @ layers::TOP..=layers::BOTTOM => 1 << (layer - layers::TOP),
+                _ => return None,
+            };
+            let outline = Outline::area(region.outline.iter().map(at).collect(), Vec::new());
+            Some(Copper::new(
+                number as u32,
+                None,
+                layers,
+                outline,
+                Vec::new(),
+            ))
+        });
+        own.into_iter()
+            .map(|(area, _)| area)
+            .chain(cutouts)
+            .collect()
+    }
+
+    fn pour_reach(&self, page: &Page) -> f64 {
+        let check = drc::Check::new(self, page);
+        let edge = check.largest("BoardOutlineClearance", "GAP");
+        check.largest_clearance().max(edge)
+    }
+
     fn page_properties(&self) -> Vec<Section> {
         let Some(footprint) = &self.footprint else {
             return Vec::new();
@@ -2422,6 +2506,16 @@ impl PageContent for Board {
     }
 
     fn properties(&self, page: &Page, object: u32) -> Vec<Section> {
+        let mut sections = self.sections_of(page, object);
+        let item = self.items.get(object as usize);
+        sections.extend(item.and_then(|item| restriction_section(&self.parts, item)));
+        sections
+    }
+}
+
+impl Board {
+    /// What the Properties panel says about an object.
+    fn sections_of(&self, page: &Page, object: u32) -> Vec<Section> {
         let parts = &self.parts;
         let own = self.own_nets;
         let net = Nets { page, object, own };
@@ -2606,9 +2700,7 @@ impl PageContent for Board {
             }
         }
     }
-}
 
-impl Board {
     /// What of a net may go when it is routed again.
     fn part_of_route(&self, page: &Page, object: u32) -> Option<attached::Part> {
         let is_alone = page.object(object).is_some_and(|o| o.owner.is_none());
@@ -2642,9 +2734,14 @@ impl Board {
                 _ => push::Role::Fixed,
             };
             let mut roles: Vec<_> = pieces.iter().map(role).collect();
-            // Routes keep out if either their tracks or their vias have to.
             let what = keeps_out::TRACKS | keeps_out::VIAS;
-            pieces.extend(keepouts(&self.parts, &self.items, &page.objects, what));
+            for (piece, bits) in keepouts(&self.parts, &self.items, &page.objects, what) {
+                pieces.push(piece);
+                roles.push(push::Role::Keepout {
+                    tracks: bits & keeps_out::TRACKS != 0,
+                    vias: bits & keeps_out::VIAS != 0,
+                });
+            }
             for edge in &self.edges {
                 let sides = edge.iter().zip(edge.iter().cycle().skip(1));
                 pieces.extend(sides.map(|(a, b)| {

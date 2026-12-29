@@ -48,6 +48,11 @@ pub(super) enum Role {
     Free,
     /// Copper of a polygon, which makes way when it is poured again.
     Poured,
+    /// No copper, but a place that tracks, vias or both may not enter.
+    Keepout {
+        tracks: bool,
+        vias: bool,
+    },
 }
 
 /// The copper of a board, and what is connected to what.

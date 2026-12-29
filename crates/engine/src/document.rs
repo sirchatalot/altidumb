@@ -245,6 +245,16 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    /// Where polygons may not pour, apart from other copper: keepouts and polygon cutouts.
+    fn pour_limits(&self, _: &Page) -> Vec<crate::copper::Copper> {
+        Vec::new()
+    }
+
+    /// The largest distance that polygons keep from anything.
+    fn pour_reach(&self, _: &Page) -> f64 {
+        0.0
+    }
+
     /// Whether something is a track, an arc or a via of a net, that may be taken away.
     fn is_route(&self, _: &Page, _: u32) -> bool {
         false
@@ -775,6 +785,14 @@ impl Page {
     /// The copper of a board as geometry. Empty for anything else.
     pub fn copper(&self) -> Vec<crate::copper::Copper> {
         self.content.copper(self)
+    }
+
+    pub(crate) fn pour_limits(&self) -> Vec<crate::copper::Copper> {
+        self.content.pour_limits(self)
+    }
+
+    pub(crate) fn pour_reach(&self) -> f64 {
+        self.content.pour_reach(self)
     }
 
     /// Bounds in the scene as positions in the file.

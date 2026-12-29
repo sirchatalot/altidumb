@@ -328,7 +328,7 @@ pub(super) fn find(check: &Check, options: &TeardropOptions) -> Teardrops {
     pieces.retain(|p| page.polygon_of(p.object).is_none() && !is_teardrop(board, p.object));
     let blocked = keepouts(&board.parts, &board.items, &page.objects, keeps_out::COPPER);
     let own = pieces.len();
-    pieces.extend(blocked);
+    pieces.extend(blocked.into_iter().map(|(copper, _)| copper));
     let index = Index::new(&pieces);
     let wanted: Option<BTreeSet<u32>> = options.objects.as_ref().map(|o| {
         // A component stands for its pads.

@@ -642,10 +642,11 @@ impl<'a> Board<'a> {
             _ => {
                 let mut thing = self.thing(id)?;
                 thing.shape.set_field(key, value)?;
-                let is_shared = matches!(
-                    key,
-                    "Layer" | "Kind" | "Locked" | "Keepout" | "STANDOFFHEIGHT" | "OVERALLHEIGHT"
-                );
+                let is_shared = key.starts_with("Keepout")
+                    || matches!(
+                        key,
+                        "Layer" | "Kind" | "Locked" | "STANDOFFHEIGHT" | "OVERALLHEIGHT"
+                    );
                 if let Some(twin) = thing.twin.as_mut().filter(|_| is_shared) {
                     twin.set_field(key, value)?;
                 }

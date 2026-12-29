@@ -865,6 +865,11 @@ impl Shape {
             ("Layer", FieldValue::Choice(layer)) => return self.set_layer(*layer),
             ("Locked", FieldValue::Flag(on)) => self.set_flag(UNLOCKED, !on),
             ("Keepout", FieldValue::Flag(on)) => self.set_keepout(*on),
+            (
+                "KeepoutVias" | "KeepoutTracks" | "KeepoutCopper" | "KeepoutSmdPads"
+                | "KeepoutThPads",
+                FieldValue::Flag(on),
+            ) => return self.set_restriction(key, *on),
             ("TentedTop", FieldValue::Flag(on)) => self.set_flag(TENTED_TOP, *on),
             ("TentedBottom", FieldValue::Flag(on)) => self.set_flag(TENTED_BOTTOM, *on),
             _ => {
@@ -896,6 +901,34 @@ impl Shape {
         {
             self.put(at, &kept.to_le_bytes());
         }
+    }
+
+    /// Keeps one kind of thing out or lets it in, and leaves the others as they are.
+    fn set_restriction(&mut self, key: &str, on: bool) -> Outcomes<()> {
+        let bit = match key {
+            "KeepoutVias" => 1,
+            "KeepoutTracks" => 2,
+            "KeepoutCopper" => 4,
+            "KeepoutSmdPads" => 8,
+            _ => 16,
+        };
+        let change = |old: u32| if on { old | bit } else { old & !bit };
+        if self.kind() == kind::REGION {
+            self.change_params(|p| {
+                let old = p.get("KEEPOUTRESTRICTIONS");
+                let old = old.and_then(|b| b.trim().parse().ok());
+                let new = change(old.unwrap_or(KEEPS_OUT_EVERYTHING));
+                p.set("KEEPOUTRESTRICTIONS", &new.to_string());
+            });
+            return Ok(());
+        }
+        let at = self.newer_layer().map(|at| at + 4);
+        let at = at.filter(|at| self.kind() != kind::TEXT && self.main().len() >= at + 4);
+        // Records of older files have no place for it.
+        let at = at.ok_or_else(|| Fault::Field(key.to_owned()))?;
+        let old = self.int(at) as u32;
+        self.put(at, &change(old).to_le_bytes());
+        Ok(())
     }
 
     /// Marks a region as a teardrop.

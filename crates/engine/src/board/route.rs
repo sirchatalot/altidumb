@@ -198,6 +198,10 @@ impl Obstacles<'_> {
                 Role::Fixed => true,
                 Role::Free => !self.only_fixed,
                 Role::Poured => false,
+                Role::Keepout { tracks, vias } => match self.who {
+                    OWN_VIA => vias,
+                    _ => tracks,
+                },
             };
             if !counts || piece.layers & self.layer == 0 || !is_other(piece.net) {
                 return false;

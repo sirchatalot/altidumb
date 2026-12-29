@@ -146,7 +146,7 @@ fn draw(item: &NewItem) -> Outcomes<Object> {
             let (a, b) = (point(0)?, point(1)?);
             out.point([a[0].min(b[0]), a[1].min(b[1])]);
             out.point([a[0].max(b[0]), a[1].max(b[1])]);
-            out.until(42).ints(&[newer(overlay) as i32]);
+            out.until(42).ints(&[newer(overlay) as i32, 0]);
             record(kind::FILL, vec![out.0])
         }
         ItemKind::Region | ItemKind::PolygonCutout => {

@@ -119,8 +119,12 @@ Tracks, arcs, fills and regions with the flag `0x200` keep something out: of the
 they are on the Keep-Out Layer (56). They aren't copper. Newer records say what in the four bytes after
 the layer's newer id (45 in tracks, 56 in arcs, 46 in fills), and regions in `KEEPOUTRESTRICTIONS`: 1 vias,
 2 tracks, 4 copper, 8 pads on one side, 16 pads through the board. 31 is everything,
-and 0 nothing: Altium pours over the one such fill, in `DD2090_4CAM_FFC.PcbDoc`. Only 4, 24 and 31 are
-in the samples, so which of the other bits is which is from the order in Altium's dialog.
+and 0 nothing: Altium pours over the one such fill, in `DD2090_4CAM_FFC.PcbDoc`. The samples have 4, 11, 24, 27 and 31,
+so which of the other bits is which is from the order in Altium's dialog. Files with tracks of 45 bytes have arcs
+of 56 and fills of 46, without these four bytes; newer ones have 49, 60 and 50.
+
+Regions on the Keep-Out Layer without the flag are in three boards that Altium checked. It found nothing wrong with
+the fiducials inside them, so the rule check here leaves such regions out as well.
 
 ### Dimensions
 

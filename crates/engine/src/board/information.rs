@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::{Board, Item, layers};
-use crate::copper::{At, Copper, Index, bounds, groups, missing};
+use crate::copper::{At, Copper, Index, Outline, bounds, groups, missing};
 use crate::{Page, Value};
 
 /// A line of the report: what it is about, its name and its value.
@@ -85,14 +85,14 @@ impl Board {
     }
 }
 
-/// The nearest points of the copper of two objects, whatever layers they are on.
-/// Where copper is different after a change, with its layers. That of polygons doesn't count, because it only
-/// follows the rest.
+/// Where copper, keepouts, cutouts or the board's shape are different after a change, with their layers. The copper
+/// of polygons doesn't count, because it only follows the rest.
 pub(crate) fn changed(before: &Page, after: &Page) -> Vec<([f64; 4], u32)> {
     let list = |page: &Page| {
         let mut found: HashMap<_, (i32, [f64; 4], u32)> = HashMap::new();
         let own = page.copper().into_iter();
-        for piece in own.filter(|c| page.polygon_of(c.object).is_none()) {
+        let own = own.filter(|c| page.polygon_of(c.object).is_none());
+        for piece in own.chain(page.pour_limits()) {
             let round = |v: f64| (v * 100.0).round() as i64;
             let net = piece.net.and_then(|n| page.nets.get(n as usize));
             let points = piece.outline.points.iter().map(|p| p.map(round));
@@ -120,9 +120,23 @@ pub(crate) fn changed(before: &Page, after: &Page) -> Vec<([f64; 4], u32)> {
         old.into_values()
             .map(|(_, bounds, layers)| (bounds, layers)),
     );
+    if before.edges() != after.edges() {
+        // What was outside may be inside now, so everything between the edges that moved counts.
+        let sides = |page: &Page| -> Vec<_> {
+            let rings = page.edges().iter();
+            let sides = rings.flat_map(|r| r.iter().zip(r.iter().cycle().skip(1)));
+            sides.map(|(a, b)| [*a, *b]).collect()
+        };
+        let (old, new) = (sides(before), sides(after));
+        let gone = old.iter().filter(|s| !new.contains(s));
+        let moved = gone.chain(new.iter().filter(|s| !old.contains(s)));
+        let points = moved.flatten().copied().collect();
+        changed.push((Outline::line(points, 0.0).bounds(), u32::MAX));
+    }
     changed
 }
 
+/// The nearest points of the copper of two objects, whatever layers they are on.
 pub(crate) fn nearest(pieces: &[Copper], a: u32, b: u32) -> Option<(At, At)> {
     let of = |object: u32| pieces.iter().filter(move |p| p.object == object);
     let pairs =
