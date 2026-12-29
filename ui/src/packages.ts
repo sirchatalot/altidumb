@@ -14,6 +14,7 @@ export type Family =
   | "sop"
   | "sot23"
   | "sot223"
+  | "dpak"
   | "qfp"
   | "qfn"
   | "son"
@@ -42,6 +43,8 @@ export interface Package {
   leadLength: Range;
   leadWidth: Range;
   tabWidth: Range;
+  tabLength: Range;
+  tabOut: Range;
   pitch: number;
   pins: number;
   pinsLeft: number;
@@ -56,7 +59,7 @@ export interface Package {
   silkscreen: number;
 }
 
-export type RangeKey = "span" | "spanY" | "bodyX" | "bodyY" | "leadLength" | "leadWidth" | "tabWidth";
+export type RangeKey = "span" | "spanY" | "bodyX" | "bodyY" | "leadLength" | "leadWidth" | "tabWidth" | "tabLength" | "tabOut";
 export type NumberKey = "height" | "standoff" | "pitch" | "pins" | "pinsLeft" | "rows";
 
 interface About {
@@ -157,6 +160,21 @@ export const FAMILIES: Record<Family, About> = {
     ],
     numbers: [["pins", "Leads Without the Tab"], ...TWO.slice(1)],
   },
+  dpak: {
+    name: "DPAK",
+    about: "Leads on one Side and a Large Tab Under the Body",
+    ranges: [
+      ["span", "Length With Leads and Tab (H)"],
+      ["bodyX", "Body Length (D)"],
+      ["bodyY", "Body Width (E)"],
+      ["leadLength", "Lead Length (L)"],
+      ["leadWidth", "Lead Width (b)"],
+      ["tabWidth", "Tab Width (b3)"],
+      ["tabLength", "Tab Length, With What Is Under the Body"],
+      ["tabOut", "Tab Outside the Body (L3)"],
+    ],
+    numbers: [["pins", "Leads That Reach the Board"], ...TWO.slice(1)],
+  },
   qfp: {
     name: "PQFP",
     about: "Plastic Quad Flat Pack, Square or Rectangular",
@@ -238,6 +256,8 @@ const EMPTY: Omit<Package, "family"> = {
   leadLength: r(0),
   leadWidth: r(0),
   tabWidth: r(0),
+  tabLength: r(0),
+  tabOut: r(0),
   pitch: 0,
   pins: 2,
   pinsLeft: 1,
@@ -368,6 +388,27 @@ export const COMMON: Record<Family, [string, Partial<Package>][]> = {
       {
         ...sop(3, 2.3, r(6.7, 7.3), r(3.3, 3.7), r(6.3, 6.7), r(0.75, 1.15), r(0.6, 0.84), 1.8),
         tabWidth: r(2.9, 3.15),
+      },
+    ],
+  ],
+  // As in drawings by Diodes and Vishay. The tab is what they call D1 and L3 (or L1) together.
+  dpak: [
+    [
+      "DPAK, TO-252",
+      {
+        ...sop(2, 2.29, r(9.4, 10.41), r(5.97, 6.22), r(6.35, 6.73), r(1.4, 1.78), r(0.64, 0.89), 2.39),
+        tabWidth: r(4.95, 5.46),
+        tabLength: r(6.1, 6.5),
+        tabOut: r(0.89, 1.27),
+      },
+    ],
+    [
+      "D2PAK, TO-263",
+      {
+        ...sop(2, 2.54, r(14.61, 15.88), r(8.38, 9.65), r(9.65, 10.67), r(1.78, 2.79), r(0.51, 0.99), 4.83),
+        tabWidth: r(7.9, 8.8),
+        tabLength: r(7.9, 9.6),
+        tabOut: r(1.0, 1.65),
       },
     ],
   ],

@@ -632,8 +632,13 @@ button.sort {
 }
 .filter {
   position: absolute;
-  top: 8px;
+  /* Below the active bar, which reaches this far in a narrow window. */
+  top: 48px;
   right: 8px;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: var(--accent);
 }
 .layer-tabs {

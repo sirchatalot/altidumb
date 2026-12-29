@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::place::move_point;
 use super::{Board, DIMENSION, Id, kind_named, mils_of, position_after, set_mils};
 use crate::edit::{Fault, FieldValue};
-use crate::footprint::{kind, mil, region_layer_name, scientific};
+use crate::footprint::{Shape, kind, mil, region_layer_name, scientific};
 use crate::library::Outcomes;
 use crate::symbol::Motion;
 
@@ -51,6 +51,24 @@ pub(crate) enum Anchor {
     Pad(usize),
     /// Something that has no width, such as the edge of the board.
     Other,
+}
+
+impl Anchor {
+    fn id(self) -> Option<Id> {
+        match self {
+            Self::Track(at) => Some(Id(kind::TRACK, at)),
+            Self::Pad(at) => Some(Id(kind::PAD, at)),
+            Self::Nothing | Self::Other => None,
+        }
+    }
+}
+
+/// A reference of a dimension to something that is about to move.
+pub(super) struct Measured {
+    id: Id,
+    at: usize,
+    i: usize,
+    point: At,
 }
 
 /// The text of a dimension, from its bottom left.
@@ -376,6 +394,25 @@ fn let_go(fields: &mut Params, i: usize) {
     fields.set(&key("ANCHOR"), "-1");
 }
 
+fn reference(fields: &Params, i: usize) -> At {
+    ["X", "Y"].map(|axis| mils_of(fields, &format!("REFERENCE{i}POINT{axis}")))
+}
+
+fn set_reference(fields: &mut Params, i: usize, to: At) {
+    for (axis, to) in ["X", "Y"].into_iter().zip(to) {
+        set_mils(fields, &format!("REFERENCE{i}POINT{axis}"), to);
+    }
+}
+
+/// Where a record says how far away the line is.
+fn line_keys(fields: &Params) -> [&'static str; 2] {
+    if fields.has("TEXTLOCATIONSX0") {
+        ["TEXTLOCATIONSX0", "TEXTLOCATIONSY0"]
+    } else {
+        ["X1", "Y1"]
+    }
+}
+
 fn references(fields: &Params) -> usize {
     (0..)
         .take_while(|i| fields.has(&format!("REFERENCE{i}PRIM")))
@@ -511,7 +548,11 @@ impl Board<'_> {
             scientific(if is_upright { 90.0 } else { 0.0 })
         );
         let mut fields = Params::parse(text.as_bytes());
-        arrange(&mut fields, [0.0; 2]);
+        self.hold(&mut fields, 0)?;
+        self.hold(&mut fields, 1)?;
+        let reach = self.reach(&fields)?;
+        arrange(&mut fields, reach);
+        self.measured = None;
         let mut record = Record::from_params(&fields);
         // The kind once more, as a number of two bytes.
         record.head = vec![1, 0];
@@ -520,17 +561,158 @@ impl Board<'_> {
         Ok(Id(DIMENSION, list.items.len() - 1))
     }
 
+    /// The points of a track or pad that a dimension can measure from, if one measures from this: both ends,
+    /// or the middle. They are numbered from 1 in files.
+    pub(super) fn measured_points(&mut self, id: Id) -> Outcomes<Vec<At>> {
+        if ![kind::TRACK, kind::PAD].contains(&id.0) || !self.has(DIMENSIONS) {
+            return Ok(Vec::new());
+        }
+        if self.measured.is_none() {
+            let list = self.list(DIMENSIONS)?.items.iter();
+            let ids = list.filter_map(Record::params).flat_map(|f| anchors(&f));
+            self.measured = Some(ids.filter_map(Anchor::id).collect());
+        }
+        if !self.measured.as_ref().is_some_and(|m| m.contains(&id)) {
+            return Ok(Vec::new());
+        }
+        self.ends_of(id)
+    }
+
+    fn ends_of(&mut self, id: Id) -> Outcomes<Vec<At>> {
+        let shape = self.thing_without_text(id)?.shape;
+        Ok(match id.0 {
+            kind::TRACK => shape.ends().into(),
+            _ => vec![shape.middle()],
+        })
+    }
+
+    /// The dimensions that measure from an object, with which of their references does.
+    fn measuring(&mut self, id: Id) -> Outcomes<Vec<(usize, usize)>> {
+        let list = self.list(DIMENSIONS)?.items.iter().enumerate();
+        let all = list.filter_map(|(at, r)| Some((at, anchors(&r.params()?))));
+        let own = all.flat_map(|(at, anchors)| {
+            let found = (0..2).filter(move |i| anchors[*i].id() == Some(id));
+            found.map(move |i| (at, i))
+        });
+        Ok(own.collect())
+    }
+
+    /// Takes dimensions along with something that they measure from, given where its points were.
+    pub(super) fn pull_dimensions(&mut self, id: Id, before: &[At]) -> Outcomes<()> {
+        let after = self.ends_of(id)?;
+        for (at, i) in self.measuring(id)? {
+            let mut fields = self.fields(DIMENSIONS, at)?;
+            let point = number(&fields, &format!("REFERENCE{i}ANCHOR")).unwrap_or(1.0);
+            let point = (point.max(1.0) as usize - 1).min(before.len() - 1);
+            let by = [0, 1].map(|axis| after[point][axis] - before[point][axis]);
+            if by == [0.0; 2] {
+                continue;
+            }
+            let old = reference(&fields, i);
+            set_reference(&mut fields, i, [old[0] + by[0], old[1] + by[1]]);
+            self.settle(at, fields)?;
+        }
+        Ok(())
+    }
+
+    /// Before things are moved: which references go along, and where they are. Those of dimensions that are
+    /// moved themselves aren't among them.
+    pub(super) fn leave_dimensions(&mut self, moved: &[Id], ids: &[Id]) -> Outcomes<Vec<Measured>> {
+        let mut found = Vec::new();
+        for &id in moved {
+            if self.measured_points(id)?.is_empty() {
+                continue;
+            }
+            for (at, i) in self.measuring(id)? {
+                if !ids.contains(&Id(DIMENSION, at)) {
+                    let point = reference(&self.fields(DIMENSIONS, at)?, i);
+                    found.push(Measured { id, at, i, point });
+                }
+            }
+        }
+        // They are moved exactly afterwards, and not with each change to a thing.
+        if self.has(DIMENSIONS) {
+            self.measured = Some(BTreeSet::new());
+        }
+        Ok(found)
+    }
+
+    pub(super) fn move_measured(&mut self, all: &[Measured], motions: &[Motion]) -> Outcomes<()> {
+        for &Measured { id, at, i, point } in all {
+            let mut fields = self.fields(DIMENSIONS, at)?;
+            let (x, y) = (point[0] * 10_000.0, point[1] * 10_000.0);
+            let (x, y) = motions.iter().fold((x, y), |p, m| m.exact(p));
+            set_reference(&mut fields, i, [x / 10_000.0, y / 10_000.0]);
+            self.find_anchor(&mut fields, i, id)?;
+            self.settle(at, fields)?;
+        }
+        self.measured = None;
+        Ok(())
+    }
+
+    /// Lets a reference take hold of the pad or the end of a track that is right at its point, if there is one.
+    fn hold(&mut self, fields: &mut Params, i: usize) -> Outcomes<()> {
+        let at = reference(fields, i);
+        let is_there = |p: &At| (p[0] - at[0]).abs() < 0.01 && (p[1] - at[1]).abs() < 0.01;
+        for (kind, name) in [(kind::PAD, "Pad"), (kind::TRACK, "Track")] {
+            let shapes = self.list(super::storage(kind))?.items.iter().cloned();
+            let found = shapes.map(Shape).enumerate().find_map(|(place, shape)| {
+                let point = match kind {
+                    kind::PAD => is_there(&shape.middle()).then_some(0),
+                    _ => shape.ends().iter().position(is_there),
+                };
+                point.map(|point| (place, point))
+            });
+            if let Some((place, point)) = found {
+                let key = |name: &str| format!("REFERENCE{i}{name}");
+                fields.set(&key("PRIM"), &place.to_string());
+                fields.set(&key("OBJECTID"), &kind.to_string());
+                fields.set(&key("OBJECTSTRING"), name);
+                fields.set(&key("ANCHOR"), &(point + 1).to_string());
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// A track that was turned may have its ends the other way around.
+    fn find_anchor(&mut self, fields: &mut Params, i: usize, id: Id) -> Outcomes<()> {
+        let at = reference(fields, i);
+        let away = |p: &At| (p[0] - at[0]).hypot(p[1] - at[1]);
+        let points = self.ends_of(id)?;
+        if let Some(own) = points.iter().position(|p| away(p) < 0.01) {
+            fields.set(&format!("REFERENCE{i}ANCHOR"), &(own + 1).to_string());
+        }
+        Ok(())
+    }
+
+    /// Lets the line of a dimension begin across from its first reference again.
+    fn settle(&mut self, at: usize, mut fields: Params) -> Outcomes<()> {
+        let frame = Frame::of(&fields);
+        let start = frame.at(frame.ends[0], frame.line);
+        let [x, y] = line_keys(&fields);
+        set_mils(&mut fields, x, start[0]);
+        set_mils(&mut fields, y, start[1]);
+        self.put_dimension(at, fields)
+    }
+
     fn put_dimension(&mut self, at: usize, mut fields: Params) -> Outcomes<()> {
         if is_known(&fields) {
             let reach = self.reach(&fields)?;
             arrange(&mut fields, reach);
         }
         self.list(DIMENSIONS)?.items[at].set_params(&fields);
+        self.measured = None;
         Ok(())
     }
 
-    /// Moves and turns a dimension. What it measured from stays where it is, so it lets go of that.
-    pub(super) fn move_dimension(&mut self, at: usize, motions: &[Motion]) -> Outcomes<()> {
+    /// Moves and turns a dimension. It lets go of what it measured from, unless that moves along.
+    pub(super) fn move_dimension(
+        &mut self,
+        at: usize,
+        motions: &[Motion],
+        moved: &[Id],
+    ) -> Outcomes<()> {
         let mut fields = self.fields(DIMENSIONS, at)?;
         let is_moved = |m: &Motion| matches!(m, Motion::Move { .. });
         // How others would look after a turn isn't known.
@@ -554,7 +736,13 @@ impl Board<'_> {
                 }
             }
         }
-        (0..references(&fields)).for_each(|i| let_go(&mut fields, i));
+        for i in 0..references(&fields) {
+            let anchor = anchors(&fields).get(i).and_then(|a| a.id());
+            match anchor.filter(|id| moved.contains(id)) {
+                Some(id) => self.find_anchor(&mut fields, i, id)?,
+                None => let_go(&mut fields, i),
+            }
+        }
         self.put_dimension(at, fields)
     }
 
@@ -580,8 +768,8 @@ impl Board<'_> {
         }
         if handle < 2 {
             let_go(&mut fields, handle);
-            set_mils(&mut fields, &format!("REFERENCE{handle}POINTX"), to[0]);
-            set_mils(&mut fields, &format!("REFERENCE{handle}POINTY"), to[1]);
+            set_reference(&mut fields, handle, to);
+            self.hold(&mut fields, handle)?;
         }
         let frame = Frame::of(&fields);
         if (frame.ends[0] - frame.ends[1]).abs() < 0.01 {
@@ -593,11 +781,7 @@ impl Board<'_> {
             dot(to, frame.across)
         };
         let start = frame.at(frame.ends[0], line);
-        let keys = if fields.has("TEXTLOCATIONSX0") {
-            ["TEXTLOCATIONSX0", "TEXTLOCATIONSY0"]
-        } else {
-            ["X1", "Y1"]
-        };
+        let keys = line_keys(&fields);
         // Text that somebody has put somewhere goes along with the line.
         let by = frame.at(0.0, line - frame.line);
         for (key, by) in [("TEXT1X", by[0]), ("TEXT1Y", by[1])] {
@@ -660,6 +844,7 @@ impl Board<'_> {
         if !self.has(DIMENSIONS) {
             return Ok(());
         }
+        self.measured = None;
         for record in &mut self.list(DIMENSIONS)?.items {
             let Some(mut fields) = record.params() else {
                 continue;

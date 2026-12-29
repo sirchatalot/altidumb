@@ -189,7 +189,15 @@ function LayerTabs({ space }: { space: Space }) {
           key={layer.id}
           role="tab"
           aria-selected={layer.id === space.currentLayer}
-          onClick={() => space.setLayer(layer.id)}
+          title="Ctrl and a click highlights the layer, and with Shift several"
+          // Not as a click, because on macOS Ctrl makes that a click with the right button.
+          onPointerDown={(event) => {
+            if (event.button !== 0 || !(event.ctrlKey || event.metaKey)) return;
+            space.highlightLayer(layer.id, event.shiftKey);
+          }}
+          onClick={(event) => {
+            if (!event.ctrlKey && !event.metaKey) space.setLayer(layer.id);
+          }}
           onDoubleClick={() => showPanel("layers")}
         >
           <i style={{ background: css(layer.color) }} />

@@ -23,6 +23,8 @@ pub enum Family {
     Sot23,
     /// Leads on the left and a wide tab on the right.
     Sot223,
+    /// Leads on one side, and a large tab under the body on the other.
+    Dpak,
     Qfp,
     Qfn,
     /// Two rows without leads.
@@ -58,6 +60,11 @@ pub struct Package {
     /// How wide the tab is, if there is one.
     #[serde(default)]
     pub tab_width: Range,
+    /// How long the tab of a DPAK is, with what is under the body, and how much of it sticks out.
+    #[serde(default)]
+    pub tab_length: Range,
+    #[serde(default)]
+    pub tab_out: Range,
     pub pitch: f64,
     /// All of them, without a thermal pad.
     pub pins: usize,
@@ -147,6 +154,8 @@ impl Package {
             lead_length: none,
             lead_width: none,
             tab_width: none,
+            tab_length: none,
+            tab_out: none,
             pitch: 0.0,
             pins: 0,
             pins_left: 0,
@@ -168,7 +177,7 @@ impl Package {
             Family::Chip => Terminal::Chip,
             Family::Molded => Terminal::Inward,
             Family::Melf => Terminal::Melf,
-            Family::Sot223 => Terminal::GullWing,
+            Family::Sot223 | Family::Dpak => Terminal::GullWing,
             Family::Sop | Family::Sot23 | Family::Qfp if self.pitch > 0.625 => Terminal::GullWing,
             Family::Sop | Family::Sot23 | Family::Qfp => Terminal::FineGullWing,
             Family::Qfn | Family::Son => Terminal::NoLead,
@@ -195,6 +204,57 @@ impl Package {
 
     fn land(&self, span: Range, body: Range) -> Land {
         self.land_of(span, body, self.lead_width)
+    }
+
+    /// Leads on the left, and the tab on the right.
+    fn dpak(&self) -> Vec<Pad> {
+        let goals = self.goals.unwrap_or_else(|| self.usual_goals());
+        let step = self.step();
+        let land = |width: Range| {
+            let rows = Rows {
+                span: self.span,
+                terminal: self.lead_length,
+                width,
+                body: None,
+            };
+            rows.land(&goals, self.tolerances, step)
+        };
+        let leads = land(self.lead_width);
+        // Outside, the tab needs as much solder as a lead. Under the body its pad ends with the metal.
+        let mut tab = land(self.tab_width);
+        let outer = tab.away + tab.length / 2.0;
+        let inner = self.span.middle() / 2.0 - self.tab_length.middle();
+        tab.length = ((outer - inner) / step).round() * step;
+        tab.away = outer - tab.length / 2.0;
+        let pad = |name: usize, x: f64, y: f64, land: Land| Pad {
+            name: name.to_string(),
+            at: [x, y],
+            size: [land.length, land.width],
+            hole: None,
+            round: false,
+        };
+        // With an even number, the lead in the middle is cut off. The tab has its number then.
+        let is_cut = self.pins.is_multiple_of(2);
+        let places = self.pins + usize::from(is_cut);
+        let middle = places.div_ceil(2);
+        let mut pads: Vec<_> = (1..)
+            .zip(self.along(places))
+            .filter(|(number, _)| !is_cut || *number != middle)
+            .map(|(number, y)| pad(number, -leads.away, y, leads))
+            .collect();
+        let number = if is_cut { middle } else { places + 1 };
+        pads.push(pad(number, tab.away, 0.0, tab));
+        pads
+    }
+
+    /// How far to the right of the middle between leads and tab the body is.
+    fn shift(&self) -> f64 {
+        match self.family {
+            Family::Dpak => {
+                (self.span.middle() - self.body_x.middle()) / 2.0 - self.tab_out.middle()
+            }
+            _ => 0.0,
+        }
     }
 
     fn land_of(&self, span: Range, body: Range, width: Range) -> Land {
@@ -350,6 +410,7 @@ impl Package {
                 });
                 pads
             }
+            Family::Dpak => self.dpak(),
             Family::Qfp | Family::Qfn => self.four_rows(),
             Family::Bga | Family::Header => self.grid(),
             Family::Dip => {
@@ -375,7 +436,8 @@ impl Package {
         let [x, y] = [self.span.middle(), self.span_y.middle()];
         let [bx, by] = [self.body_x.middle(), self.body_y.middle()];
         let height = code(self.height);
-        let has_more = self.thermal.is_some() || self.family == Family::Sot223;
+        let has_tab = matches!(self.family, Family::Sot223 | Family::Dpak);
+        let has_more = self.thermal.is_some() || has_tab;
         let pins = self.pins + usize::from(has_more);
         let pitch = code(self.pitch);
         match self.family {
@@ -394,6 +456,7 @@ impl Package {
             Family::Sot23 | Family::Sot223 => {
                 format!("SOT{pitch}P{}X{height}-{pins}{letter}", code(x))
             }
+            Family::Dpak => format!("TO{pitch}P{}X{height}-{pins}{letter}", code(x)),
             Family::Qfp => format!("QFP{pitch}P{}X{}X{height}-{pins}{letter}", code(x), code(y)),
             Family::Qfn => format!(
                 "QFN{pitch}P{}X{}X{height}-{pins}{letter}",
@@ -441,6 +504,7 @@ impl Package {
             (Family::Sop, _) => "SOP",
             (Family::Sot23, _) => "SOT23",
             (Family::Sot223, _) => "SOT223",
+            (Family::Dpak, _) => "DPAK",
             (Family::Qfp, _) => "QFP",
             (Family::Qfn, _) => "QFN",
             (Family::Son, _) => "SON",
@@ -451,12 +515,15 @@ impl Package {
         let is_pair = matches!(self.family, Family::Chip | Family::Molded | Family::Melf);
         let pins = match self.family {
             _ if is_pair => 2,
-            Family::Sot223 => self.pins + 1,
+            Family::Sot223 | Family::Dpak => self.pins + 1,
             _ => self.pins,
         };
         let [x, y] = [self.body_x.middle(), self.body_y.middle()];
         // The longer side of a body comes first, as Altium has it.
-        let (long, short) = if matches!(self.family, Family::Sop | Family::Sot23 | Family::Sot223) {
+        let (long, short) = if matches!(
+            self.family,
+            Family::Sop | Family::Sot23 | Family::Sot223 | Family::Dpak
+        ) {
             (y, x)
         } else {
             (x, y)
@@ -509,7 +576,13 @@ impl Package {
             return Some("The pitch is missing");
         }
         match self.family {
-            Family::Sot223 if self.tab_width.min <= 0.0 => Some("The width of the tab is missing"),
+            Family::Sot223 | Family::Dpak if self.tab_width.min <= 0.0 => {
+                Some("The width of the tab is missing")
+            }
+            Family::Dpak if self.tab_length.min <= 0.0 => Some("The length of the tab is missing"),
+            Family::Dpak if self.tab_length.max >= self.span.min => {
+                Some("The tab can't be as long as the package")
+            }
             Family::Sot23 if ![3, 5, 6, 8].contains(&self.pins) => {
                 Some("SOT23 packages have 3, 5, 6 or 8 leads")
             }
@@ -622,7 +695,9 @@ impl Package {
         };
         let taken: Vec<[f64; 4]> = pads.iter().map(keep).collect();
         let mut lines = Vec::new();
-        let corners = [[-x, y], [x, y], [x, -y], [-x, -y]];
+        let shift = self.shift();
+        let [left, right] = [shift - x, shift + x];
+        let corners = [[left, y], [right, y], [right, -y], [left, -y]];
         for i in 0..4 {
             lines.extend(free_parts(corners[i], corners[(i + 1) % 4], &taken));
         }
@@ -663,7 +738,7 @@ impl Package {
             // Above it if it is on the left, beside it if it is in a grid, or at the corner of the body.
             let above = [first.at[0], first.at[1] + h + away];
             let beside = [first.at[0] - w - away, first.at[1]];
-            let corner = [-x - near - 0.05, y + near + 0.05];
+            let corner = [left - near - 0.05, y + near + 0.05];
             let over = [first.at[0], y + near + 0.05];
             let is_grid = matches!(self.family, Family::Bga | Family::Dip | Family::Header);
             let places = if is_grid {
@@ -697,12 +772,14 @@ impl Package {
             })
         };
         let [x, y] = [self.body_x.middle() / 2.0, self.body_y.middle() / 2.0];
-        let body = [-x, -y, x, y];
+        let shift = self.shift();
+        let [left, right] = [shift - x, shift + x];
+        let body = [left, -y, right, y];
         let mut edits = Vec::new();
         if self.courtyard {
             let goals = self.goals.unwrap_or_else(|| self.usual_goals());
             let most = [self.body_x.max / 2.0, self.body_y.max / 2.0];
-            let own = [-most[0], -most[1], most[0], most[1]];
+            let own = [shift - most[0], -most[1], shift + most[0], most[1]];
             let around = pads.iter().fold(own, |a, p| {
                 let half = [p.size[0] / 2.0, p.size[1] / 2.0];
                 [
@@ -721,7 +798,7 @@ impl Package {
             edits.extend(frame(body, ASSEMBLY, 0.10));
             // A corner is cut at the first pin.
             let cut = (x.min(y) / 2.0).min(1.0);
-            let ends = vec![mils([-x, y - cut]), mils([-x + cut, y])];
+            let ends = vec![mils([left, y - cut]), mils([left + cut, y])];
             let fields = vec![
                 ("Layer", FieldValue::Choice(ASSEMBLY)),
                 ("Width", FieldValue::Length(mil(0.10))),
@@ -731,7 +808,7 @@ impl Package {
             }
         }
         if self.model {
-            let corners = vec![mils([-x, -y]), mils([x, -y]), mils([x, y]), mils([-x, y])];
+            let corners = [[left, -y], [right, -y], [right, y], [left, y]].map(mils);
             let fields = vec![
                 ("Layer", FieldValue::Choice(ASSEMBLY)),
                 (
@@ -740,7 +817,7 @@ impl Package {
                 ),
                 ("OVERALLHEIGHT", FieldValue::Length(mil(self.height))),
             ];
-            edits.push(place(ItemKind::Body, corners, fields));
+            edits.push(place(ItemKind::Body, corners.to_vec(), fields));
         }
         edits
     }

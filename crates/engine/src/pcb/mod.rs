@@ -220,6 +220,8 @@ pub(crate) struct Board<'a> {
     package: &'a Package,
     lists: BTreeMap<String, Records>,
     streams: BTreeMap<String, Vec<u8>>,
+    /// The tracks and pads that dimensions measure from, once somebody asked.
+    measured: Option<BTreeSet<Id>>,
 }
 
 fn data(storage: &str) -> String {
@@ -232,6 +234,7 @@ impl<'a> Board<'a> {
             package,
             lists: BTreeMap::new(),
             streams: BTreeMap::new(),
+            measured: None,
         }
     }
 
@@ -262,6 +265,7 @@ impl<'a> Board<'a> {
             package: self.package,
             lists: self.lists.clone(),
             streams: self.streams.clone(),
+            measured: None,
         };
         now.changes()
     }
@@ -306,7 +310,9 @@ impl<'a> Board<'a> {
         })
     }
 
-    fn put_thing(&mut self, Id(kind, at): Id, thing: Thing) -> Outcomes<()> {
+    fn put_thing(&mut self, id: Id, thing: Thing) -> Outcomes<()> {
+        let Id(kind, at) = id;
+        let before = self.measured_points(id)?;
         *self
             .list(storage(kind))?
             .items
@@ -318,6 +324,9 @@ impl<'a> Board<'a> {
                 .items
                 .get_mut(at)
                 .ok_or(Fault::Missing)? = shape.0;
+        }
+        if !before.is_empty() {
+            self.pull_dimensions(id, &before)?;
         }
         Ok(())
     }
@@ -724,6 +733,7 @@ impl<'a> Board<'a> {
             return Err(Fault::ArrayFlip);
         }
         let all = self.spread(ids)?;
+        let measured = self.leave_dimensions(&all, ids)?;
         for &id in &all {
             self.change_thing(id, |thing| {
                 motions.iter().for_each(|m| thing.apply(*m));
@@ -755,10 +765,11 @@ impl<'a> Board<'a> {
                     }
                 })?,
                 Id(ARRAY, at) => self.move_array(at, motions)?,
-                Id(DIMENSION, at) => self.move_dimension(at, motions)?,
+                Id(DIMENSION, at) => self.move_dimension(at, motions, &all)?,
                 _ => {}
             }
         }
+        self.move_measured(&measured, motions)?;
         self.forget_violations(&all)
     }
 

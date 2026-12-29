@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use altium_io::{Layout, Params, Record, Records};
 use common::{Streams, changed, check_all, libraries, objects, open, streams};
-use engine::{Clipboard, Edit, Editor, Motion, NewDimension, OutputKind, Page, Value};
+use engine::{
+    Clipboard, Edit, Editor, ItemKind, Motion, NewDimension, NewItem, OutputKind, Page, Value,
+};
 
 const DATA: &str = "/Dimensions6/Data";
 
@@ -178,6 +180,169 @@ fn dimensions_are_in_gerber_files() {
     );
     // Two lines out, four for the arrows and two between them, and the digits.
     assert!(lines(&board) > before + 15, "{before} {}", lines(&board));
+}
+
+/// Checks that every reference to a track or pad is at one of its ends or in its middle. Returns how many.
+fn check_references(all: &Streams) -> Result<usize, String> {
+    let list = |storage: &str| -> Vec<Record> {
+        let path = format!("/{storage}/Data");
+        Records::parse(Layout::of(&path, false).unwrap(), &all[&path])
+            .unwrap()
+            .items
+    };
+    let (tracks, pads) = (list("Tracks6"), list("Pads6"));
+    let mut count = 0;
+    for (at, fields) in records(all).iter().enumerate() {
+        for i in 0..2 {
+            let get = |key: &str| fields.get(&format!("REFERENCE{i}{key}")).unwrap();
+            let number = |key: &str| get(key).parse::<usize>().unwrap();
+            let (data, start) = match &*get("OBJECTSTRING") {
+                // Its first end, or its second.
+                "Track" => (
+                    &tracks[number("PRIM")].blocks[0].data,
+                    13 + 8 * (number("ANCHOR") - 1),
+                ),
+                "Pad" => (&pads[number("PRIM")].blocks[4].data, 13),
+                _ => continue,
+            };
+            let int = |at: usize| i32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+            let own = [start, start + 4].map(|at| f64::from(int(at)) / 10_000.0);
+            let said = ["POINTX", "POINTY"].map(|k| mils(fields, &format!("REFERENCE{i}{k}")));
+            if own.iter().zip(said).any(|(a, b)| (a - b).abs() > 0.01) {
+                return Err(format!(
+                    "dimension {at}, reference {i}: {said:?} instead of {own:?}"
+                ));
+            }
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// A dimension takes hold of what is right where it begins and ends.
+#[test]
+fn new_dimensions_hold_on_to_pads_and_tracks() {
+    let mut board = Editor::create(Path::new("a.PcbDoc")).unwrap();
+    let new = |board: &mut Editor, kind: ItemKind, points: Vec<[f64; 2]>| {
+        let item = NewItem {
+            kind,
+            points,
+            motions: Vec::new(),
+            fields: Vec::new(),
+        };
+        apply(board, &Edit::Place { item }).unwrap().objects[0]
+    };
+    new(&mut board, ItemKind::Pad, vec![[1000.0, 1000.0]]);
+    new(
+        &mut board,
+        ItemKind::Track,
+        vec![[500.0, 0.0], [2000.0, 1300.0]],
+    );
+    place(
+        &mut board,
+        [1000.0, 1000.0],
+        [2000.0, 1300.0],
+        [1500.0, 1600.0],
+    );
+    assert_eq!(shown(&board.pages()[0]), ["25.40"]);
+    let all = streams(board.to_bytes().unwrap());
+    let own = &records(&all)[0];
+    let names = [0, 1].map(|i| own.get(&format!("REFERENCE{i}OBJECTSTRING")).unwrap());
+    assert_eq!(
+        (names, check_references(&all)),
+        (["Pad".into(), "Track".into()], Ok(2))
+    );
+    // Objects have other numbers after each change.
+    let pad = objects(&board.pages()[0], "Pad")[0];
+    let edit = Edit::Transform {
+        objects: vec![pad],
+        motions: vec![Motion::Move { by: [-1000.0, 0.0] }],
+        side: false,
+        keep: false,
+    };
+    apply(&mut board, &edit).unwrap();
+    assert_eq!(shown(&board.pages()[0]), ["50.80"]);
+    // An end that is pulled off lets go of the pad.
+    let dimension = objects(&board.pages()[0], "Dimension")[0];
+    let pull = Edit::Reshape {
+        object: dimension,
+        handle: 0,
+        to: [1000.0, 900.0],
+    };
+    apply(&mut board, &pull).unwrap();
+    let all = streams(board.to_bytes().unwrap());
+    assert_eq!(
+        (shown(&board.pages()[0]), check_references(&all)),
+        (vec!["25.40".into()], Ok(1))
+    );
+}
+
+/// They follow tracks and pads that are moved, turned and stretched, also when only one end is.
+#[test]
+fn dimensions_follow_what_they_measure() {
+    let (tried, longer) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let boards = libraries("PcbDoc").into_iter().filter(|p| {
+        let all = streams(std::fs::read(p).unwrap());
+        all.get(DATA).is_some_and(|d| !d.is_empty())
+    });
+    let boards: Vec<_> = boards.collect();
+    check_all(&boards, |path| {
+        let (bytes, mut board) = open(path);
+        let before = streams(bytes);
+        let own = check_references(&before)?;
+        let names = shown(&board.pages()[0]);
+        let page = board.pages()[0].clone();
+        let of = |kind: &str| -> Vec<u32> {
+            let all = objects(&page, kind).into_iter();
+            all.filter(|&o| page.objects[o as usize].record.is_some())
+                .collect()
+        };
+        let (tracks, pads) = (of("Track"), of("Pad"));
+        let both: Vec<u32> = tracks.iter().chain(&pads).copied().collect();
+        let half: Vec<u32> = both.iter().copied().step_by(2).collect();
+        let around = [3000.0, 3000.0];
+        let edits = [
+            (&both, Motion::Move { by: [123.0, -45.0] }),
+            (
+                &both,
+                Motion::Turn {
+                    quarters: 1,
+                    around,
+                },
+            ),
+            (&both, Motion::FlipX { around }),
+            (&half, Motion::Move { by: [40.0, 25.0] }),
+        ];
+        for (objects, motion) in edits {
+            let edit = Edit::Transform {
+                objects: objects.clone(),
+                motions: vec![motion],
+                side: false,
+                keep: false,
+            };
+            apply(&mut board, &edit).map_err(|e| format!("{motion:?}: {e}"))?;
+            let now = streams(board.to_bytes().unwrap());
+            let count = check_references(&now).map_err(|e| format!("{motion:?}: {e}"))?;
+            if count != own {
+                return Err(format!("{motion:?}: {count} references of {own}"));
+            }
+            let all = shown(&board.pages()[0]);
+            longer.fetch_add(
+                all.iter().zip(&names).filter(|(a, b)| a != b).count(),
+                Ordering::Relaxed,
+            );
+            board.undo().unwrap();
+        }
+        tried.fetch_add(own, Ordering::Relaxed);
+        let different = changed(&before, &streams(board.to_bytes().unwrap()));
+        match different.is_empty() {
+            true => Ok(()),
+            false => Err(format!("{different:?}")),
+        }
+    });
+    assert_eq!(tried.into_inner(), 71);
+    let longer = longer.into_inner();
+    assert!(longer > 10, "{longer}");
 }
 
 /// Dimensions name tracks and pads by their positions. When others go, these change.

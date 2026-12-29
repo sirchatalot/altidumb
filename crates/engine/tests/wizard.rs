@@ -23,6 +23,8 @@ fn package(family: Family) -> Package {
         lead_length: none,
         lead_width: none,
         tab_width: Range::default(),
+        tab_length: Range::default(),
+        tab_out: Range::default(),
         pitch: 0.5,
         pins: 2,
         pins_left: 1,
@@ -538,4 +540,63 @@ fn a_tab_is_as_wide_as_it_should_be() {
         ..sot
     };
     assert!(without.design().is_err());
+}
+
+/// The numbers are those of a TO-252 by Diodes, who also suggest pads for it.
+#[test]
+fn a_dpak_has_a_tab_that_goes_far_under_its_body() {
+    let dpak = Package {
+        span: r(9.4, 10.41),
+        body_x: r(5.97, 6.22),
+        body_y: r(6.35, 6.73),
+        lead_length: r(1.4, 1.78),
+        lead_width: r(0.64, 0.89),
+        tab_width: r(4.95, 5.46),
+        tab_length: r(6.1, 6.5),
+        tab_out: r(0.89, 1.27),
+        pitch: 2.29,
+        pins: 2,
+        height: 2.39,
+        ..package(Family::Dpak)
+    };
+    let design = dpak.design().unwrap();
+    assert_eq!(design.name, "TO229P991X239-3N");
+    assert!(design.warnings.is_empty(), "{:?}", design.warnings);
+    let library = made(&design, "PcbLib");
+    let pads = pads(&library);
+    let names: Vec<_> = pads.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(names, ["1", "3", "2"]);
+    let (first, last, tab) = (&pads[0], &pads[1], &pads[2]);
+    assert!((first.1[1] - 2.29).abs() < 1e-3 && (last.1[1] + 2.29).abs() < 1e-3);
+    // Both ends go equally far out, and the tab goes past the middle without reaching the leads.
+    let out = first.2[0] / 2.0 - first.1[0];
+    assert!((tab.1[0] + tab.2[0] / 2.0 - out).abs() < 0.06, "{pads:?}");
+    let inner = tab.1[0] - tab.2[0] / 2.0;
+    assert!(
+        inner < -1.0 && inner > first.1[0] + first.2[0] / 2.0 + 0.5,
+        "{pads:?}"
+    );
+    // Theirs: leads of 2.6 by 1.06, a tab of 5.7 by 5.63, and 10.7 from end to end.
+    let near = |ours: f64, theirs: f64| (ours - theirs).abs() < 0.35;
+    assert!(
+        first.2[0] > 2.6 && first.2[0] < 2.9 && near(first.2[1], 1.06),
+        "{first:?}"
+    );
+    assert!(near(tab.2[1], 5.63), "{tab:?}");
+    // By IPC there is a little more room for solder at both ends, and the pad covers all of the tab.
+    assert!(2.0 * out > 10.7 && 2.0 * out < 11.3, "{out}");
+    assert!(tab.2[0] > 5.7 && tab.2[0] < 7.0, "{tab:?}");
+    // With all three leads, the tab is one more.
+    let whole = Package {
+        pins: 3,
+        ..dpak.clone()
+    };
+    let whole = made(&whole.design().unwrap(), "PcbLib");
+    let names: Vec<_> = self::pads(&whole).into_iter().map(|p| p.0).collect();
+    assert_eq!(names, ["1", "2", "3", "4"]);
+    let long = Package {
+        tab_length: r(9.5, 9.6),
+        ..dpak
+    };
+    assert!(long.design().is_err());
 }

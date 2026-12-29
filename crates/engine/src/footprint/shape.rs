@@ -771,7 +771,7 @@ impl Shape {
     }
 
     /// Where a pad is, in mils.
-    pub(super) fn middle(&self) -> [f64; 2] {
+    pub(crate) fn middle(&self) -> [f64; 2] {
         [self.int(13), self.int(17)].map(|v| f64::from(v) / 10_000.0)
     }
 

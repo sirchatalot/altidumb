@@ -103,6 +103,10 @@ const SNAPS = [100, 10, 50];
 export interface Highlight {
   name: string;
   objects: number[];
+  /** The nets that these are, if they are nets. */
+  nets?: string[];
+  /** Layers that stay bright with all that is on them, instead of objects. */
+  layers?: number[];
 }
 
 let spaces = 0;
@@ -395,6 +399,9 @@ export class Space {
       flipped: this.view.mirrored,
     });
     const labels = this.view.scale / devicePixelRatio > 0.35;
+    // A layer that is highlighted would be hidden under those above it.
+    const above = this.highlight.value?.layers ?? [];
+    order.sort((a, b) => Number(above.includes(a)) - Number(above.includes(b)));
     return order
       .map((id) => shown.get(id)!)
       .filter((l) => l.group !== "labels" || labels)
@@ -403,11 +410,12 @@ export class Space {
         // Only copper has the colors of nets.
         const own = colored && (l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER);
         const unlit = this.isUnlit(l);
+        const bright = this.highlight.value?.layers?.includes(l.id);
         const live = l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER || l.id === CONNECTIONS;
-        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit, live }];
+        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit, live, bright }];
         if (this.singleLayer === "hide") return [];
         const tint = this.singleLayer === "gray" ? 1 : 2;
-        return [{ id: l.id, opacity: 1, tint, colored: false, unlit }];
+        return [{ id: l.id, opacity: 1, tint, colored: false, unlit, bright }];
       });
   }
 
@@ -950,11 +958,29 @@ export class Space {
   async highlightNet(name: string, zoom = false) {
     const objects = await api.netObjects(this.place, name);
     if (objects.length === 0) return;
-    this.setHighlight({ name, objects });
+    this.setHighlight({ name, objects, nets: [name] });
     if (zoom) {
       const { bounds } = await api.describe(this.place, objects);
       if (bounds) this.show(bounds);
     }
+  }
+
+  /** Adds a net to those that are highlighted, or takes it away. */
+  async highlightAlso(name: string) {
+    const before = this.highlight.value?.nets ?? [];
+    const nets = toggled(before, name);
+    const lists = await Promise.all(nets.map((net) => api.netObjects(this.place, net)));
+    if (nets.length === 0) this.setHighlight(null);
+    else this.setHighlight({ name: nets.join(", "), objects: lists.flat(), nets });
+  }
+
+  /** Highlights all of a layer, instead of or along with others. */
+  highlightLayer(id: number, along: boolean) {
+    const before = this.highlight.value?.layers ?? [];
+    const isOnly = before.length === 1 && before[0] === id;
+    const layers = along ? toggled(before, id) : isOnly ? [] : [id];
+    const names = this.layers.filter((l) => layers.includes(l.id)).map((l) => l.name);
+    this.setHighlight(layers.length === 0 ? null : { name: names.join(", "), objects: [], layers });
   }
 
   private updateStates() {
@@ -1406,7 +1432,9 @@ export class Space {
     const wire = found.find((o) => o.net !== null);
     const control = event.ctrlKey || event.metaKey;
     if (control || event.altKey) {
-      if (wire?.net) await this.highlightNet(wire.net);
+      if (wire?.net && event.shiftKey) await this.highlightAlso(wire.net);
+      else if (wire?.net) await this.highlightNet(wire.net);
+      else if (event.shiftKey) return;
       else this.setHighlight(null);
       return;
     }
@@ -1465,6 +1493,10 @@ export class Space {
     return { renderer: this.renderer!, view: this.view, styles: this.styles() };
   }
 }
+
+/** A list with something more, or without it if it was there. */
+const toggled = <T>(list: readonly T[], one: T): T[] =>
+  list.includes(one) ? list.filter((other) => other !== one) : [...list, one];
 
 /** The area between two opposite corners. */
 export function rect(a: Point, b: Point): Rect {

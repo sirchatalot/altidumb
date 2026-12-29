@@ -194,6 +194,8 @@ export interface LayerStyle {
   colored: boolean;
   /** Whether what is highlighted fades here like everything else. */
   unlit?: boolean;
+  /** Whether nothing fades here. */
+  bright?: boolean;
   /** Whether the net under the pointer lights up here. */
   live?: boolean;
 }
@@ -398,7 +400,7 @@ export class Renderer {
       const found = byId.get(style.id);
       if (!found) continue;
       this.drawPictures(view, found.index);
-      this.drawBatch(found.batch, view, style, look);
+      this.drawBatch(found.batch, view, style, style.bright ? { ...look, dim: 0 } : look);
       if (look.rim && style.live) {
         this.drawBatch(found.batch, view, style, look, 1);
         this.drawBatch(found.batch, view, style, look, 2);
