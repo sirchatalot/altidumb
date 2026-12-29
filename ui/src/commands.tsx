@@ -64,6 +64,7 @@ import { addExisting, addNew, newProject, removeFile, sheetFromSymbol, symbolFro
 import { AboutDialog, BoardInformationDialog, ShortcutsDialog } from "./HelpDialogs";
 import { unrouteAll, unrouteComponent, unrouteConnection, unrouteNet } from "./unroute";
 import { forgetAll, recentDocuments, recentProjects } from "./recent";
+import { placePicture } from "./pictures";
 import { StepDialog } from "./StepDialog";
 import { set as setPreferences, settings } from "./settings";
 import { BodyDialog } from "./BodyDialog";
@@ -655,6 +656,7 @@ export const commands: Record<string, Command> = {
   "route.unrouteNet": { edits: "board", run: unrouteNet },
   "route.unrouteConnection": { edits: "board", run: unrouteConnection },
   "route.unrouteComponent": { edits: "board", run: unrouteComponent },
+  "place.graphic": { edits: "schematic", run: placePicture },
   "place.note": { edits: "schematic", run: shape("note") },
   "reports.bill": { always: true, run: showBill },
   "tools.parameterManager": { edits: "schematic", run: (space) => manageParts(space, false) },

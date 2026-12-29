@@ -267,6 +267,10 @@ pub enum Edit {
     PartValues {
         values: Vec<crate::PartValue>,
     },
+    /// Adds the picture that was last chosen to a sheet, between two corners.
+    PlacePicture {
+        corners: [[f64; 2]; 2],
+    },
     /// Gives parts on a sheet other designators.
     Annotate {
         /// Records of designators with their new texts.
@@ -409,6 +413,7 @@ impl Edit {
             Self::PlaceSheetSymbol { .. } => "Place Sheet Symbol",
             Self::AddPorts { .. } => "Add Ports",
             Self::PartValues { .. } => "Change Parameters",
+            Self::PlacePicture { .. } => "Place Graphic",
             Self::PlaceModel { .. } => "Place 3D Body",
             Self::Pins { .. } => "Change Pins",
             Self::NetColors { .. } => "Change Net Color",
@@ -529,6 +534,7 @@ pub struct Clipboard {
     pub(crate) footprint: Option<crate::pcb::LibraryFootprint>,
     /// The STEP model to place, in the same way.
     pub(crate) model: Option<crate::StepModel>,
+    pub(crate) picture: Option<crate::Picture>,
     /// A whole component: the kind of library it is from, its name and its streams.
     pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
     /// What that component needs from its file.
@@ -554,6 +560,13 @@ impl Clipboard {
         self.part.clone_from(&other.part);
         self.footprint.clone_from(&other.footprint);
         self.model.clone_from(&other.model);
+        self.picture.clone_from(&other.picture);
+        self
+    }
+
+    /// The same, with a picture to place.
+    pub fn with_picture(mut self, picture: crate::Picture) -> Self {
+        self.picture = Some(picture);
         self
     }
 

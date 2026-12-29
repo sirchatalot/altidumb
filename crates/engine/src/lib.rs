@@ -73,7 +73,9 @@ pub use schematic::{Sheet, Shown};
 pub use sheet::smart::{
     Copied, Increment, PasteArray, PasteAs, PortWidth, SignalNames, SmartPaste, SortOrder,
 };
-pub use sheet::{Identifiers, PartRow, PartValue, Replaced, Replacement, SheetPort, SheetSymbol};
+pub use sheet::{
+    Identifiers, PartRow, PartValue, Picture, Replaced, Replacement, SheetPort, SheetSymbol,
+};
 pub use symbol::{ItemKind, Motion, NewItem, PinEntry};
 pub use variants::{Fitting, Variant, Variation, VariedParameter, left_out};
 

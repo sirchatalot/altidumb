@@ -1,6 +1,6 @@
 //! `.SchDoc` files.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use altium_io::Package;
@@ -169,6 +169,8 @@ fn change(
             let record = *records.first().ok_or(Fault::NoWire)?;
             sheet.break_wire(record, (raw(at[0]), raw(at[1])))?
         }
+        // The picture itself is in another stream: see `apply`.
+        Edit::PlacePicture { .. } => Vec::new(),
         Edit::AddPorts { ports } => sheet.add(sheet::hierarchy::ports(ports)?),
         Edit::Annotate { designators } => {
             for (record, text) in designators {
@@ -346,7 +348,25 @@ impl Editable for SheetFile {
         edit: &Edit,
         clipboard: &Clipboard,
     ) -> Outcomes<(Place, Vec<usize>)> {
-        let (sheet, select) = self.changed(transaction.package, edit, clipboard)?;
+        let before = match edit {
+            Edit::Delete { .. } => Sheet::load(transaction.package)?.picture_names(),
+            _ => BTreeSet::new(),
+        };
+        let (mut sheet, mut select) = self.changed(transaction.package, edit, clipboard)?;
+        let storage = sheet::pictures::STORAGE;
+        if let Edit::PlacePicture { corners } = edit {
+            let picture = clipboard.picture.as_ref().ok_or(Fault::NothingCopied)?;
+            let (stream, name) = sheet::pictures::with(transaction.stream(storage), picture)?;
+            transaction.put(storage, Some(stream));
+            select = sheet.add(vec![sheet::pictures::placed(&name, *corners)]);
+        }
+        // A picture that nothing shows any more isn't kept in the file.
+        let after = sheet.picture_names();
+        let gone: BTreeSet<_> = before.difference(&after).cloned().collect();
+        let stream = transaction.stream(storage);
+        if let Some(left) = stream.and_then(|s| sheet::pictures::without(s, &gone)) {
+            transaction.put(storage, Some(left));
+        }
         transaction.put(sheet::STREAM, Some(sheet.to_bytes()));
         if let Some(harnesses) = sheet.harnesses_to_bytes() {
             transaction.put(sheet::HARNESSES, Some(harnesses));

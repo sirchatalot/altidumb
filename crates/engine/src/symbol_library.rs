@@ -318,6 +318,7 @@ impl Format for Symbols {
             | Edit::PasteSpecial { .. }
             | Edit::PlaceComponent { .. }
             | Edit::PlaceModel { .. }
+            | Edit::PlacePicture { .. }
             | Edit::PasteArray { .. }
             | Edit::BreakWire { .. }
             | Edit::Slice { .. }

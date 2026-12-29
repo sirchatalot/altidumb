@@ -57,6 +57,29 @@ fn check_rules(streams: &Streams) -> Result<(), String> {
     check_order(&harnesses).map_err(|e| format!("harnesses: {e}"))
 }
 
+/// The names of the pictures that a file has.
+fn stored(streams: &Streams) -> Vec<String> {
+    let storage = streams.get("/Storage");
+    let all = storage.and_then(|s| Records::parse(Layout::Blocks, s));
+    let all = all.map(|r| r.items).unwrap_or_default();
+    let name = |r: &altium_io::Record| {
+        let data = r.blocks[0].data.strip_prefix(&[0xD0])?;
+        let name = data.get(1..1 + usize::from(*data.first()?))?;
+        Some(String::from_utf8_lossy(name).into_owned())
+    };
+    all.iter().filter_map(name).collect()
+}
+
+/// A picture that the sheet still shows, and that was in the file before but isn't any more.
+fn missing_picture(before: &Streams, after: &Streams) -> Option<String> {
+    let (old, new) = (stored(before), stored(after));
+    let shown = records(after)
+        .into_iter()
+        .filter(|p| number(p, "RECORD") == 30);
+    let mut names = shown.filter_map(|p| p.get("FileName"));
+    names.find(|n| old.contains(n) && !new.contains(n))
+}
+
 fn check_order(records: &[Params]) -> Result<(), String> {
     let records = &records[1..];
     let mut open_groups: Vec<usize> = Vec::new();
@@ -262,7 +285,14 @@ fn every_change_keeps_the_rules_and_can_be_undone() {
             let now = streams(editor.to_bytes().map_err(|e| problem(e.to_string()))?);
             check_rules(&now).map_err(problem)?;
             // Entries can already be as far as they go.
-            let known = ["/Additional", "/FileHeader"];
+            // The pictures of what is deleted go, too.
+            let known = match edit {
+                Edit::Delete { .. } => &["/Additional", "/FileHeader", "/Storage"][..],
+                _ => &["/Additional", "/FileHeader"],
+            };
+            if let Some(missing) = missing_picture(&original, &now) {
+                return Err(problem(format!("the picture {missing} is gone")));
+            }
             if !changed(&original, &now)
                 .iter()
                 .all(|c| known.contains(&&**c))

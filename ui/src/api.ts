@@ -453,6 +453,7 @@ export type Edit =
   | { type: "partValues"; values: PartValue[] }
   | { type: "placeSheetSymbol"; file: string; name: string; ports: SheetPort[]; motions: Motion[] }
   | { type: "replaceText"; how: Replacement; records: number[] }
+  | { type: "placePicture"; corners: [Point, Point] }
   | { type: "origin"; at: Point | null }
   | { type: "placeModel"; stance: Stance; motions: Motion[] }
   | { type: "pins"; pins: PinEntry[] }
@@ -1043,6 +1044,10 @@ export const api = {
   followers: (place: Place, objects: number[]) =>
     invoke<number[]>("followers", { place, objects }),
   choosePart: (place: Place) => invoke<void>("choose_part", { place }),
+  /** The contents of a file with a picture. */
+  readPicture: (path: string) => invoke<ArrayBuffer>("read_picture", { path }),
+  /** Chooses a picture to place: a bitmap in base64. */
+  choosePicture: (name: string, bitmap: string) => invoke<void>("choose_picture", { name, bitmap }),
   /** Chooses a STEP file to place, and returns its name. */
   chooseModel: (path: string) => invoke<string>("choose_model", { path }),
   chooseFootprint: (library: string, name: string) =>

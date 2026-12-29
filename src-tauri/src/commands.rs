@@ -14,11 +14,11 @@ use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
     Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
     LayerInfo, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind,
-    Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, PinEntry, PlanePart, PolygonEntry,
-    Preview, Printed, Privacy, Project, ProjectSettings, Replaced, Replacement, Request, Rgb,
-    Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown, Sizes, Solid, StackLayer,
-    StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes,
-    check, compile, counterpart, print, relative_name, rule_kinds, wanted,
+    Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, Picture, PinEntry, PlanePart,
+    PolygonEntry, Preview, Printed, Privacy, Project, ProjectSettings, Replaced, Replacement,
+    Request, Rgb, Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown, Sizes, Solid,
+    StackLayer, StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned, Variant, Violation,
+    back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -1061,6 +1061,29 @@ pub fn choose_model(workspace: State<Workspace>, path: PathBuf) -> Result<String
     let name = model.name.clone();
     workspace.set_part(Clipboard::default().with_model(model));
     Ok(name)
+}
+
+/// The contents of a file with a picture, which the window can read in any format.
+#[tauri::command(async)]
+pub fn read_picture(path: PathBuf) -> Result<Response> {
+    const KINDS: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "svg"];
+    let ending = path.extension().and_then(|e| e.to_str());
+    let is_picture = ending.is_some_and(|e| KINDS.iter().any(|k| k.eq_ignore_ascii_case(e)));
+    if !is_picture {
+        return Err("This is not a kind of picture that can be placed".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("Can't read the picture: {e}"))?;
+    Ok(Response::new(bytes))
+}
+
+/// Chooses a picture for placing it on a sheet: a bitmap in base64, and the name of its file.
+#[tauri::command(async)]
+pub fn choose_picture(workspace: State<Workspace>, name: String, bitmap: String) -> Result<()> {
+    let bitmap = base64::engine::general_purpose::STANDARD.decode(bitmap);
+    let picture = Picture::new(&name, bitmap.map_err(text)?);
+    let picture = picture.ok_or("This picture can't be read")?;
+    workspace.set_part(Clipboard::default().with_picture(picture));
+    Ok(())
 }
 
 /// Starts a document, and returns the name it has until it is saved.

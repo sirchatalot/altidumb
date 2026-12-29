@@ -367,6 +367,7 @@ const placeSheet = menu(
     item("&Polygon", "place.polygon"),
     item("&Ellipse", "place.ellipse"),
     item("&Bezier", "place.bezier"),
+    item("&Graphic...", "place.graphic"),
   ),
 );
 

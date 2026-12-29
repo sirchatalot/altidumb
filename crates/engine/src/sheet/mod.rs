@@ -10,6 +10,7 @@ mod library;
 mod links;
 mod new;
 mod part;
+pub(crate) mod pictures;
 mod replace;
 pub(crate) mod smart;
 mod values;
@@ -23,6 +24,7 @@ pub use hierarchy::{SheetPort, SheetSymbol};
 pub(crate) use new::build;
 pub(crate) use new::{new_sheet, set_field, set_parameter};
 pub(crate) use part::{LibraryPart, font_in, from_library};
+pub use pictures::Picture;
 pub use replace::{Identifiers, Replaced, Replacement};
 pub use values::{PartRow, PartValue};
 

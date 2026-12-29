@@ -91,6 +91,8 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::choose_part,
             commands::choose_footprint,
             commands::choose_model,
+            commands::read_picture,
+            commands::choose_picture,
             commands::page_info,
             commands::page_scene,
             commands::board_solid,
