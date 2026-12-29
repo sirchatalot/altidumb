@@ -182,6 +182,14 @@ fn arrays_can_be_changed() {
     // A via of the last board belongs to it.
     let via = before.last().unwrap().map(|v| v as f32);
     assert_eq!(pages[0].hit(via, 1.0, Some), [object]);
+    // So do an area, a line and a lasso around it.
+    let [x, y] = via;
+    let area = [x - 1.0, y - 1.0, x + 1.0, y + 1.0];
+    assert_eq!(pages[0].in_area(area, true, |_| true), [object]);
+    let line = [[x - 1.0, y], [x + 1.0, y]];
+    assert_eq!(pages[0].by_line(&line, None, |_| true), [object]);
+    let lasso = [[x - 50.0, y - 50.0], [x + 50.0, y - 50.0], [x, y + 50.0]];
+    assert!(pages[0].by_line(&lasso, None, |_| true).is_empty());
 
     let motions = vec![Motion::Move { by: [100.0, 50.0] }];
     let edit = |motions: Vec<Motion>| Edit::Transform {

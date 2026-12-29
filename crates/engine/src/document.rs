@@ -900,6 +900,7 @@ impl Page {
         for (&object, &is) in &found {
             let part = self.object(object).filter(|o| !is_text(o.kind));
             let whole = part.and_then(|o| o.owner).unwrap_or(object);
+            let whole = self.content.array_of(object).unwrap_or(whole);
             let all = selected.entry(whole).or_insert(!is_line);
             *all = if is_line { *all || is } else { *all && is };
         }
@@ -939,7 +940,8 @@ impl Page {
                     let [left, bottom, right, top] = z.bounds;
                     left <= area[2] && right >= area[0] && bottom <= area[3] && top >= area[1]
                 });
-                touched.extend(around.map(|z| z.object));
+                let whole = |z: &Zone| self.content.array_of(z.object).unwrap_or(z.object);
+                touched.extend(around.map(whole));
                 touched.sort_unstable();
                 found.retain(|o| touched.binary_search(o).is_err());
             }

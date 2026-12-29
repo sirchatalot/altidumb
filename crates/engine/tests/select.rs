@@ -13,7 +13,7 @@ fn all(page: &Page) -> Vec<u32> {
 
 #[test]
 fn everything_is_inside_outside_or_across() {
-    let (mut inside, mut outside, mut across) = (0, 0, 0);
+    let (mut inside, mut outside, mut across, mut arrays) = (0, 0, 0, 0);
     let files = common::libraries("PcbDoc").into_iter();
     for path in files.chain(common::libraries("SchDoc")) {
         let (_, editor) = common::open(&path);
@@ -44,6 +44,11 @@ fn everything_is_inside_outside_or_across() {
             let kind = page.objects[object as usize].kind;
             let is_found = found.contains(&object);
             match zone {
+                // What is in an array comes from another file, and counts for it.
+                None if kind == "Embedded Board Array" => {
+                    assert!(!is_found || is_apart, "{}", path.display());
+                    arrays += 1;
+                }
                 None => assert_eq!(is_found, is_apart, "{}: {kind} {object}", path.display()),
                 // Texts of a component are found on their own, and may be nearer than it is.
                 Some(zone) => assert!(!is_found || apart(zone.bounds), "{kind} {object}"),
@@ -54,7 +59,7 @@ fn everything_is_inside_outside_or_across() {
         across += all(&page).len() - found.len() - within.len();
     }
     println!("{inside} inside, {outside} outside, {across} across");
-    assert!(inside > 1000 && outside > 1000 && across > 100);
+    assert!(inside > 1000 && outside > 1000 && across > 100 && arrays == 6);
 }
 
 /// Kinds of records: type, storage and the block that says what they belong to.

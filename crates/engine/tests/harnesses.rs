@@ -478,7 +478,7 @@ fn directives_have_their_parameters_and_move() {
         to: [3000.0, 4000.0],
     };
     apply(&mut editor, edit);
-    let own = of_kind(&records(&editor, "/FileHeader"), "225");
+    let own = of_kind(&records(&editor, "/Additional"), "225");
     let corner = [own[0].get("Corner.X"), own[0].get("Corner.Y")];
     assert_eq!(corner, [Some("300".to_owned()), Some("400".to_owned())]);
 }
