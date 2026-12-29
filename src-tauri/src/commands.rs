@@ -4,7 +4,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use base64::Engine;
 use engine::copper::{Copper, Outline};
+use engine::wizard::Design;
+use engine::wizard::ipc::Goals;
+use engine::wizard::package::Package;
+use engine::wizard::symbol::SymbolPlan;
 use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
     Copied, DesignRule, Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo,
@@ -1113,6 +1118,62 @@ pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply>
             })
             .collect(),
     })
+}
+
+/// A component that a wizard would make, with a picture of it as a data URL.
+#[derive(Serialize)]
+pub struct Designed {
+    design: Design,
+    picture: String,
+    /// What solder needs by the standard, for footprints.
+    goals: Option<Goals>,
+}
+
+/// Draws what a wizard makes, in a library of its own that is never saved.
+fn designed(kind: &str, design: Design, goals: Option<Goals>) -> Result<Designed> {
+    let mut editor = Editor::create(Path::new(kind)).map_err(text)?;
+    let edit = Edit::AddDesigned {
+        // The name may still be missing.
+        name: "Preview".into(),
+        edits: design.edits.clone(),
+    };
+    let done = editor
+        .apply(0, &edit, &Clipboard::default())
+        .map_err(text)?;
+    let page = &editor.pages()[done.page];
+    let is_board = !page.layers.is_empty();
+    let background = if is_board { [30; 3] } else { [255, 252, 248] };
+    let area = page.scene.bounds().unwrap_or(page.area);
+    let room = 0.06 * (area[2] - area[0]).max(area[3] - area[1]);
+    let area = [
+        area[0] - room,
+        area[1] - room,
+        area[2] + room,
+        area[3] + room,
+    ];
+    let width = (900.0 * ((area[2] - area[0]) / (area[3] - area[1])).min(1.0)) as u32;
+    let layers = 0..=page.scene.layers.len();
+    let png = scene::render_png(&page.scene, area, width.max(60), background, layers);
+    let png = base64::engine::general_purpose::STANDARD.encode(png.unwrap_or_default());
+    Ok(Designed {
+        design,
+        picture: format!("data:image/png;base64,{png}"),
+        goals,
+    })
+}
+
+#[tauri::command(async)]
+pub fn design_footprint(package: Package) -> Result<Designed> {
+    designed(
+        "Wizard.PcbLib",
+        package.design()?,
+        Some(package.usual_goals()),
+    )
+}
+
+#[tauri::command(async)]
+pub fn design_symbol(plan: SymbolPlan) -> Result<Designed> {
+    designed("Wizard.SchLib", plan.design()?, None)
 }
 
 /// A board in space, with its thickness in mils.

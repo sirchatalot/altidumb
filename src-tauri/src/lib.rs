@@ -79,6 +79,8 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::page_info,
             commands::page_scene,
             commands::board_solid,
+            commands::design_footprint,
+            commands::design_symbol,
             commands::board_models,
             commands::hit,
             commands::select_area,

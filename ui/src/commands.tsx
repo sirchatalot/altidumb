@@ -57,6 +57,8 @@ import { TeardropsDialog } from "./TeardropsDialog";
 import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
+import { FootprintWizard } from "./FootprintWizard";
+import { SymbolWizard } from "./SymbolWizard";
 import { PrivacyDialog } from "./PrivacyDialog";
 import { askForColor, clearNetColors, colorNets, toggleNetColors } from "./ColorDialog";
 import { NET_COLORS } from "./colors";
@@ -856,6 +858,18 @@ export const commands: Record<string, Command> = {
     run: (space) => tools.setReference(space, "location"),
   },
 
+  "tools.footprintWizard": {
+    edits: "footprintLibrary",
+    run: (space) => {
+      dialog.value = <FootprintWizard space={space} />;
+    },
+  },
+  "tools.symbolWizard": {
+    edits: "symbolLibrary",
+    run: (space) => {
+      dialog.value = <SymbolWizard space={space} />;
+    },
+  },
   "tools.newComponent": { edits: "library", run: newComponent },
   "tools.removeComponent": {
     edits: "library",

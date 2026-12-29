@@ -25,6 +25,7 @@ interface DialogProps {
 export function Dialog(props: DialogProps) {
   const { title, wide, accept, onClose = close, buttons = ["OK"], cancel = "Cancel", children } = props;
   const element = useRef<HTMLDialogElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   useEffect(() => element.current!.showModal(), []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -32,8 +33,16 @@ export function Dialog(props: DialogProps) {
     else onClose();
   };
   return (
-    <dialog ref={element} className={wide ? "wide" : undefined} onCancel={onClose}>
-      <form onSubmit={submit}>
+    <dialog
+      ref={element}
+      className={wide ? "wide" : undefined}
+      onCancel={onClose}
+      onKeyDown={(event) => {
+        // After a click beside the fields, the dialog itself has the focus and the form wouldn't hear Enter.
+        if (event.key === "Enter" && event.target === element.current) form.current!.requestSubmit();
+      }}
+    >
+      <form ref={form} onSubmit={submit}>
         <h2>{title}</h2>
         {children}
         <footer>

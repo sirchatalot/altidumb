@@ -294,6 +294,11 @@ pub enum Edit {
         #[serde(default)]
         object: Option<u32>,
     },
+    /// Adds a component with everything that some edits make in an empty one, as wizards do.
+    AddDesigned {
+        name: String,
+        edits: Vec<Edit>,
+    },
     AddFootprint {
         name: String,
     },
@@ -341,6 +346,7 @@ impl Edit {
             Self::UpdateParts { .. } => "Update From PCB",
             Self::Polygons { .. } => "Polygon Pour Manager",
             Self::PlaneNet { .. } => "Split Plane",
+            Self::AddDesigned { .. } => "Component Wizard",
             Self::NetColors { .. } => "Change Net Color",
             Self::SplitSide { .. } | Self::RemoveCorner { .. } => "Reshape",
             Self::Drag { .. } => "Drag Track",

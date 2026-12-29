@@ -36,6 +36,7 @@ mod swap;
 mod symbol;
 mod symbol_library;
 mod variants;
+pub mod wizard;
 
 pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};

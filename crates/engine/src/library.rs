@@ -590,6 +590,22 @@ impl<F: Format> Editable for Library<F> {
         let place = self.place(page).ok_or(Fault::Missing)?;
         let elsewhere = match edit {
             Edit::AddComponent { name } => Some(self.add(transaction, name, F::blank(name))?),
+            Edit::AddDesigned { name, edits } => {
+                self.check_name(name, None)?;
+                let mut streams = F::blank(name);
+                let before = F::load(&streams)?;
+                let mut component = before.clone();
+                for edit in edits {
+                    F::change(&mut component, edit, Vec::new(), 1, clipboard)?;
+                }
+                for (stream, data) in F::changes(&component, &before) {
+                    match data {
+                        Some(data) => streams.insert(stream, data),
+                        None => streams.remove(&stream),
+                    };
+                }
+                Some(self.add(transaction, name, streams)?)
+            }
             Edit::DuplicateComponent { name } => {
                 let streams = streams_of(transaction.package, &place.0);
                 Some(self.add(transaction, name, streams)?)

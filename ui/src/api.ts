@@ -1,6 +1,8 @@
 // The commands of src-tauri/src/commands.rs. Positions are in mils.
 
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
+import type { Goals, Package } from "./packages";
+import type { SymbolPlan } from "./pins";
 import type { Corner } from "./geometry";
 
 export type Kind =
@@ -137,6 +139,15 @@ export interface Flat {
 
 /** Red, green and blue, up to 255. */
 export type Rgb = [number, number, number];
+
+/** A component that a wizard would make. */
+export interface Designed {
+  design: { name: string; description: string; edits: Edit[]; warnings: string[] };
+  /** A data URL. */
+  picture: string;
+  /** For footprints: what solder needs by the standard. */
+  goals: Goals | null;
+}
 
 /** Something that a file says about a person or a computer. */
 export interface Finding {
@@ -368,6 +379,7 @@ export type Edit =
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
+  | { type: "addDesigned"; name: string; edits: Edit[] }
   | { type: "addPart" | "removePart" | "removeComponent" | "pasteComponent" }
   | { type: "addComponent" | "rename" | "duplicateComponent"; name: string };
 
@@ -950,6 +962,8 @@ export const api = {
   /** What files on the disk say about people. Null for those that can't be read. */
   personalInformation: (paths: string[]) =>
     invoke<[string, Privacy | null][]>("personal_information", { paths }),
+  designFootprint: (own: Package) => invoke<Designed>("design_footprint", { package: own }),
+  designSymbol: (plan: SymbolPlan) => invoke<Designed>("design_symbol", { plan }),
   coloredNets: (place: Place, project: string | null, pending: [string, Rgb | null][]) =>
     invoke<Colored[]>("colored_nets", { place, project, pending }),
   /** What the net of an object on a sheet is called in its project. */

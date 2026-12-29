@@ -510,6 +510,8 @@ const toolsSymbol = menu(
   "&Tools",
   ...component,
   "-",
+  item("Symbol Wi&zard...", "tools.symbolWizard"),
+  "-",
   item("Ne&w Part", "tools.newPart"),
   item("Remove Par&t", "tools.removePart"),
   item("Ne&xt Part", "tools.nextPart"),
@@ -528,7 +530,7 @@ const toolsFootprint = menu(
   "&Tools",
   ...component,
   "-",
-  item("Component &Wizard..."),
+  item("IPC Compliant Footprint &Wizard...", "tools.footprintWizard"),
   item("Update PCB With Current &Footprint"),
 );
 

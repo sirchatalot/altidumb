@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| *Nothing at the moment* | | | | |
+| Library tools: wizards, pin table, placing 3D bodies, making libraries from sheets and boards. Then creating projects, notes and Reports | sirchatalot | `next` | 2026-12-29 | For 0.2.3. Touches `wizard/`, `library.rs`, `symbol_library.rs`, `menus.ts`, `commands.tsx` |
 
 ## Good first tasks
 
@@ -63,7 +63,6 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Variants, the rest:** choosing alternate parts, crosses for repeated sheets that differ, paste mask of parts that aren't fitted, parameters of a variant, a report | M | `variants.rs`, `VariantsDialog.tsx`, `print.rs` | Which parts are fitted and which values they have works, in the bill of materials and the part positions too. Alternate parts that are there are kept and listed |
 | IEEE symbols on pins and sheets | S | `schematic.rs` | Kept, but not drawn |
 | Pad stacks and custom pad shapes can be changed | M | `footprint/shape.rs` | The bytes are described there |
-| Symbol and footprint wizards | M | `symbol/`, `footprint/` | |
 
 ## Output
 

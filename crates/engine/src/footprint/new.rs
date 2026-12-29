@@ -161,6 +161,34 @@ fn draw(item: &NewItem) -> Outcomes<Object> {
             }
             record(kind::REGION, vec![out.0])
         }
+        ItemKind::Body => {
+            if item.points.len() < 3 {
+                return Err(Fault::Points);
+            }
+            // As in 3199 bodies in the boards that this was compared with. What the checksum is made of isn't
+            // known, and only matters for models from a file.
+            let layer = 69; // Mechanical 13
+            let [low, high] = [0, 40];
+            let fields = format!(
+                "V7_LAYER=MECHANICAL13|NAME= |KIND=0|SUBPOLYINDEX=-1|UNIONINDEX=0|ARCRESOLUTION=0.5mil\
+                 |ISSHAPEBASED=FALSE|CAVITYHEIGHT=0mil|STANDOFFHEIGHT={low}mil|OVERALLHEIGHT={high}mil\
+                 |BODYPROJECTION=0|ARCRESOLUTION=0.5mil|BODYCOLOR3D=12632256|BODYOPACITY3D=1.000|IDENTIFIER=\
+                 |TEXTURE=|TEXTURECENTERX=0mil|TEXTURECENTERY=0mil|TEXTURESIZEX=0mil|TEXTURESIZEY=0mil\
+                 |TEXTUREROTATION= 0.00000000000000E+0000|MODELID={}|MODEL.CHECKSUM=0|MODEL.EMBED=FALSE\
+                 |MODEL.NAME=|MODEL.2D.X=0mil|MODEL.2D.Y=0mil|MODEL.2D.ROTATION=0.000|MODEL.3D.ROTX=0.000\
+                 |MODEL.3D.ROTY=0.000|MODEL.3D.ROTZ=0.000|MODEL.3D.DZ=0mil|MODEL.MODELTYPE=0\
+                 |MODEL.EXTRUDED.MINZ={low}mil|MODEL.EXTRUDED.MAXZ={high}mil\0",
+                guid_text()
+            );
+            let mut out = Bytes(start(layer));
+            out.until(18).ints(&[fields.len() as i32]);
+            out.bytes(fields.as_bytes())
+                .ints(&[item.points.len() as i32]);
+            for [x, y] in &item.points {
+                out.double(f64::from(raw(*x))).double(f64::from(raw(*y)));
+            }
+            record(kind::BODY, vec![out.0])
+        }
         ItemKind::PcbText => {
             out.point(point(0)?).ints(&[60 * MIL]);
             // Stroke font 1, not turned or mirrored.

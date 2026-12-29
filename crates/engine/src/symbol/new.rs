@@ -38,6 +38,8 @@ pub enum ItemKind {
     PolygonCutout,
     /// A hole in the board of any shape.
     BoardCutout,
+    /// The body of a part: an outline with a height.
+    Body,
     /// A string on a board, which isn't like one on a sheet.
     PcbText,
     // On sheets, along with lines, shapes and texts.

@@ -988,7 +988,17 @@ impl Shape {
                 self.change_params(|p| p.set("KIND", &number.to_string()));
             }
             (kind::BODY, "STANDOFFHEIGHT" | "OVERALLHEIGHT", FieldValue::Length(mils)) => {
-                self.change_params(|p| p.set(key, &mil(*mils)));
+                self.change_params(|p| {
+                    p.set(key, &mil(*mils));
+                    // One that is only an outline with a height says it twice.
+                    let own = match key {
+                        "OVERALLHEIGHT" => "MODEL.EXTRUDED.MAXZ",
+                        _ => "MODEL.EXTRUDED.MINZ",
+                    };
+                    if p.get("MODEL.MODELTYPE").as_deref() == Some("0") && p.has(own) {
+                        p.set(own, &mil(*mils));
+                    }
+                });
             }
             _ => return false,
         }

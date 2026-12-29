@@ -304,6 +304,7 @@ impl Format for Symbols {
                 return Ok((part.min(parts - 1), Vec::new()));
             }
             Edit::AddComponent { .. }
+            | Edit::AddDesigned { .. }
             | Edit::DuplicateComponent { .. }
             | Edit::PasteComponent
             | Edit::PlacePart { .. }

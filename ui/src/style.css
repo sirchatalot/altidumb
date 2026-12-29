@@ -1155,3 +1155,74 @@ dialog .tabs button[aria-selected="true"] {
 .privacy td + td {
   color: inherit;
 }
+
+.wizard {
+  display: grid;
+  grid-template-columns: 95px minmax(0, 1.35fr) minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.wizard.symbol {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+}
+.wizard section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wizard p {
+  margin: 0;
+}
+.wizard .choices li {
+  padding: 3px 8px;
+}
+.wizard table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.wizard th {
+  padding: 4px 2px;
+  color: var(--faint);
+  font-weight: normal;
+  text-align: left;
+}
+.wizard td {
+  padding: 1px 2px;
+}
+.wizard td input:not([type="checkbox"]),
+.wizard td select {
+  width: 100%;
+  box-sizing: border-box;
+}
+.wizard .table {
+  max-height: 52vh;
+}
+.wizard .table td:first-child {
+  white-space: nowrap;
+}
+.wizard .table td:first-child button {
+  padding: 0 5px;
+}
+.wizard textarea {
+  height: 50vh;
+  resize: none;
+}
+.wizard figure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 220px;
+  margin: 0;
+  background: #1e1e1e;
+}
+.wizard.symbol figure {
+  background: #fffcf8;
+}
+.wizard img {
+  max-width: 100%;
+  max-height: 46vh;
+}
+.wizard img.old {
+  opacity: 0.35;
+}
