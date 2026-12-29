@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use super::pour;
 use super::{Board, Item, layers};
+use crate::footprint::model;
 use crate::pcb::StackLayer;
 use crate::step::{self, Frame, Model};
 
@@ -112,7 +113,7 @@ impl Models {
 }
 
 /// Bodies of this type have a STEP model. Others are an outline with a height, or a simple shape.
-const WITH_MODEL: i32 = 1;
+pub(super) const WITH_MODEL: i32 = 1;
 
 /// Where a model goes: it is turned around X, Y and then Z, and raised. On the bottom side it is turned
 /// over around X. Then it is turned with its part, and moved to its place. Proven by the outlines and
@@ -122,14 +123,6 @@ fn placed(body: &ComponentBody, is_bottom: bool) -> Option<Placed> {
         .model_id
         .as_ref()
         .filter(|_| body.model_type == WITH_MODEL)?;
-    let turn = |axis: usize, degrees: f64, p: [f64; 3]| {
-        let (sin, cos) = degrees.to_radians().sin_cos();
-        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
-        let mut turned = p;
-        turned[a] = p[a] * cos - p[b] * sin;
-        turned[b] = p[a] * sin + p[b] * cos;
-        turned
-    };
     let around = [
         body.model_3d_rot_x,
         body.model_3d_rot_y,
@@ -137,8 +130,8 @@ fn placed(body: &ComponentBody, is_bottom: bool) -> Option<Placed> {
     ];
     let over = |[x, y, z]: [f64; 3]| if is_bottom { [x, -y, -z] } else { [x, y, z] };
     let whole = |p: [f64; 3]| {
-        let p = (0..3).fold(p, |p, axis| turn(axis, around[axis], p));
-        turn(2, body.model_2d_rotation, over(p))
+        let p = model::turned(p, around);
+        model::turn(2, body.model_2d_rotation, over(p))
     };
     let Frame { x, y, z, .. } = Frame::HOME;
     let [across, up] = [body.model_2d_location.x, body.model_2d_location.y].map(|c| c.to_mils());

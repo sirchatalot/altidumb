@@ -94,6 +94,27 @@ pub(crate) fn build(item: &NewItem) -> Outcomes<Object> {
     Ok(object)
 }
 
+/// A 3D body on Mechanical 13, where the footprints of most libraries have theirs. `tail` says what kind it
+/// is. The fields are in the order of 3199 bodies on the boards that this was compared with.
+pub(super) fn body(outline: &[[f64; 2]], [low, high]: [f64; 2], color: u32, tail: &str) -> Object {
+    let layer = 69;
+    let fields = format!(
+        "V7_LAYER=MECHANICAL13|NAME= |KIND=0|SUBPOLYINDEX=-1|UNIONINDEX=0|ARCRESOLUTION=0.5mil\
+         |ISSHAPEBASED=FALSE|CAVITYHEIGHT=0mil|STANDOFFHEIGHT={low}mil|OVERALLHEIGHT={high}mil\
+         |BODYPROJECTION=0|ARCRESOLUTION=0.5mil|BODYCOLOR3D={color}|BODYOPACITY3D=1.000|IDENTIFIER=\
+         |TEXTURE=|TEXTURECENTERX=0mil|TEXTURECENTERY=0mil|TEXTURESIZEX=0mil|TEXTURESIZEY=0mil\
+         |TEXTUREROTATION= 0.00000000000000E+0000|{tail}\0"
+    );
+    let fields = altium::encoding::encode(&fields);
+    let mut out = Bytes(start(layer));
+    out.until(18).ints(&[fields.len() as i32]);
+    out.bytes(&fields).ints(&[outline.len() as i32]);
+    for [x, y] in outline {
+        out.double(f64::from(raw(*x))).double(f64::from(raw(*y)));
+    }
+    record(kind::BODY, vec![out.0])
+}
+
 fn draw(item: &NewItem) -> Outcomes<Object> {
     let point = |i: usize| item.points.get(i).copied().ok_or(Fault::Points);
     let newer = altium::pcb::writer::v7_layer_id;
@@ -165,29 +186,13 @@ fn draw(item: &NewItem) -> Outcomes<Object> {
             if item.points.len() < 3 {
                 return Err(Fault::Points);
             }
-            // As in 3199 bodies in the boards that this was compared with. What the checksum is made of isn't
-            // known, and only matters for models from a file.
-            let layer = 69; // Mechanical 13
-            let [low, high] = [0, 40];
-            let fields = format!(
-                "V7_LAYER=MECHANICAL13|NAME= |KIND=0|SUBPOLYINDEX=-1|UNIONINDEX=0|ARCRESOLUTION=0.5mil\
-                 |ISSHAPEBASED=FALSE|CAVITYHEIGHT=0mil|STANDOFFHEIGHT={low}mil|OVERALLHEIGHT={high}mil\
-                 |BODYPROJECTION=0|ARCRESOLUTION=0.5mil|BODYCOLOR3D=12632256|BODYOPACITY3D=1.000|IDENTIFIER=\
-                 |TEXTURE=|TEXTURECENTERX=0mil|TEXTURECENTERY=0mil|TEXTURESIZEX=0mil|TEXTURESIZEY=0mil\
-                 |TEXTUREROTATION= 0.00000000000000E+0000|MODELID={}|MODEL.CHECKSUM=0|MODEL.EMBED=FALSE\
-                 |MODEL.NAME=|MODEL.2D.X=0mil|MODEL.2D.Y=0mil|MODEL.2D.ROTATION=0.000|MODEL.3D.ROTX=0.000\
-                 |MODEL.3D.ROTY=0.000|MODEL.3D.ROTZ=0.000|MODEL.3D.DZ=0mil|MODEL.MODELTYPE=0\
-                 |MODEL.EXTRUDED.MINZ={low}mil|MODEL.EXTRUDED.MAXZ={high}mil\0",
+            let tail = format!(
+                "MODELID={}|MODEL.CHECKSUM=0|MODEL.EMBED=FALSE|MODEL.NAME=|MODEL.2D.X=0mil|MODEL.2D.Y=0mil\
+                 |MODEL.2D.ROTATION=0.000|MODEL.3D.ROTX=0.000|MODEL.3D.ROTY=0.000|MODEL.3D.ROTZ=0.000\
+                 |MODEL.3D.DZ=0mil|MODEL.MODELTYPE=0|MODEL.EXTRUDED.MINZ=0mil|MODEL.EXTRUDED.MAXZ=40mil",
                 guid_text()
             );
-            let mut out = Bytes(start(layer));
-            out.until(18).ints(&[fields.len() as i32]);
-            out.bytes(fields.as_bytes())
-                .ints(&[item.points.len() as i32]);
-            for [x, y] in &item.points {
-                out.double(f64::from(raw(*x))).double(f64::from(raw(*y)));
-            }
-            record(kind::BODY, vec![out.0])
+            body(&item.points, [0.0, 40.0], 12_632_256, &tail)
         }
         ItemKind::PcbText => {
             out.point(point(0)?).ints(&[60 * MIL]);

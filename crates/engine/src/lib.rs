@@ -56,6 +56,7 @@ pub use document::{
     OutputKind, Page, RuleSet, Zone,
 };
 pub use edit::{BorderChange, Clipboard, Edit, Editor, Fault, Outcome, Preview};
+pub use footprint::{Stance, StepModel};
 pub use net_color::{Colored, NetColor, Rgb};
 pub use pcb::{
     BoardArray, Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair,

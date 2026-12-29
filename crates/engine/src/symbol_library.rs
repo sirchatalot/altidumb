@@ -317,6 +317,7 @@ impl Format for Symbols {
             | Edit::Synchronize { .. }
             | Edit::PasteSpecial { .. }
             | Edit::PlaceComponent { .. }
+            | Edit::PlaceModel { .. }
             | Edit::Route { .. }
             | Edit::Drag { .. }
             | Edit::Checks { .. }

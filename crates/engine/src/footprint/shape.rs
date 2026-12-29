@@ -539,7 +539,7 @@ impl Shape {
 
     // Regions and bodies: fields as text, then an outline and its holes.
 
-    fn params(&self) -> Option<(Params, usize)> {
+    pub(super) fn params(&self) -> Option<(Params, usize)> {
         let data = self.main();
         let length = u32::try_from(int(data, FIELDS)).ok()? as usize;
         let start = FIELDS + 4;
@@ -559,6 +559,17 @@ impl Shape {
         data.extend((fields.len() as u32).to_le_bytes());
         data.extend(fields);
         data.extend(rest);
+    }
+
+    /// Gives a region or a body another outline without holes, in the file's units.
+    pub(super) fn set_outline(&mut self, points: &[[f64; 2]]) {
+        let Some((_, end)) = self.params() else {
+            return;
+        };
+        let data = self.main_mut();
+        data.truncate(end);
+        data.extend((points.len() as u32).to_le_bytes());
+        data.extend(points.iter().flatten().flat_map(|v| v.to_le_bytes()));
     }
 
     /// Where the points of the outline and the holes are.
@@ -999,6 +1010,13 @@ impl Shape {
                         p.set(own, &mil(*mils));
                     }
                 });
+            }
+            (
+                kind::BODY,
+                "MODEL.3D.ROTX" | "MODEL.3D.ROTY" | "MODEL.3D.ROTZ",
+                FieldValue::Angle(to),
+            ) if self.has_step() => {
+                self.change_params(|p| p.set(key, &format!("{:.3}", turned(*to))));
             }
             _ => return false,
         }

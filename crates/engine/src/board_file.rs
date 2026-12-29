@@ -319,6 +319,10 @@ impl BoardFile {
                 let footprint = clipboard.footprint.as_ref().ok_or(Fault::NothingCopied)?;
                 vec![board.place_component(footprint, designator, comment, motions, *side)?]
             }
+            Edit::PlaceModel { stance, motions } => {
+                let model = clipboard.model.as_ref().ok_or(Fault::NothingCopied)?;
+                vec![board.place_model(model, stance, motions)?]
+            }
             Edit::Route { request } => {
                 let route = self.page.route(request);
                 let mut things = Vec::new();

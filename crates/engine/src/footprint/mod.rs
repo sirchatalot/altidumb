@@ -3,6 +3,7 @@
 //! Objects are binary records in the `Data` stream. Other streams say more about some of them, by
 //! their position in `Data`: ids, mask settings, and the full text of strings.
 
+pub(crate) mod model;
 mod new;
 pub(crate) mod shape;
 
@@ -10,6 +11,7 @@ use std::collections::BTreeMap;
 
 use altium_io::{Layout, Params, Record, Records};
 
+pub use model::{Stance, StepModel};
 pub(crate) use new::{build, guid, guid_text};
 pub(crate) use shape::{Shape, mil, region_layer_name, scientific};
 

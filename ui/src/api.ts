@@ -140,6 +140,14 @@ export interface Flat {
 /** Red, green and blue, up to 255. */
 export type Rgb = [number, number, number];
 
+/** How a STEP model stands. */
+export interface Stance {
+  /** Degrees around X, Y and Z. */
+  rotation: [number, number, number];
+  /** How far above the board its lowest point is, in mils. `null` leaves it as it is in the file. */
+  standoff: number | null;
+}
+
 /** A pin in the Component Pin Editor. */
 export interface PinEntry {
   /** New ones have none. */
@@ -295,6 +303,7 @@ export type ItemKind =
   | "track"
   | "fill"
   | "region"
+  | "body"
   | "polygonPour"
   | "polygonCutout"
   | "boardCutout"
@@ -395,6 +404,7 @@ export type Edit =
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
+  | { type: "placeModel"; stance: Stance; motions: Motion[] }
   | { type: "pins"; pins: PinEntry[] }
   | { type: "addDesigned"; name: string; edits: Edit[] }
   | { type: "addPart" | "removePart" | "removeComponent" | "pasteComponent" }
@@ -967,6 +977,8 @@ export const api = {
   followers: (place: Place, objects: number[]) =>
     invoke<number[]>("followers", { place, objects }),
   choosePart: (place: Place) => invoke<void>("choose_part", { place }),
+  /** Chooses a STEP file to place, and returns its name. */
+  chooseModel: (path: string) => invoke<string>("choose_model", { path }),
   chooseFootprint: (library: string, name: string) =>
     invoke<void>("choose_footprint", { library, name }),
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),

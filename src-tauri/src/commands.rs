@@ -16,7 +16,7 @@ use engine::{
     ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page,
     Pair, PairRequest, PairRoute, PdfOptions, PinEntry, PlanePart, PolygonEntry, Preview, Printed,
     Privacy, Project, ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section, Shown,
-    Sizes, Solid, StackLayer, TeardropOptions, TuneRequest, Tuned, Variant, Violation,
+    Sizes, Solid, StackLayer, StepModel, TeardropOptions, TuneRequest, Tuned, Variant, Violation,
     back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
@@ -1003,6 +1003,18 @@ pub fn choose_footprint(workspace: State<Workspace>, library: PathBuf, name: Str
     let found = found.ok_or_else(|| format!("Footprint not found: {name}"))?;
     workspace.set_part(Clipboard::default().with_footprint(found));
     Ok(())
+}
+
+/// Chooses a STEP file, for placing it as a 3D body. Returns its name.
+#[tauri::command(async)]
+pub fn choose_model(workspace: State<Workspace>, path: PathBuf) -> Result<String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let contents = std::fs::read(&path).map_err(|e| format!("Can't read {name}: {e}"))?;
+    let model = StepModel::read(&name, &contents);
+    let model = model.ok_or_else(|| format!("There is no 3D model in {name} that can be shown"))?;
+    let name = model.name.clone();
+    workspace.set_part(Clipboard::default().with_model(model));
+    Ok(name)
 }
 
 /// Starts a document, and returns the name it has until it is saved.

@@ -349,7 +349,7 @@ const placeBoard = menu(
   ),
   item("&Fill", "place.fill"),
   item("Solid &Region", "place.region"),
-  item("3D &Body"),
+  item("3D &Body", "place.body"),
   "-",
   item("&String", "place.string"),
   item("&Pad", "place.pad"),

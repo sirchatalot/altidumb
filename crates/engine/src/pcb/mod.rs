@@ -30,7 +30,7 @@ use altium_io::{Layout, Package, Params, Record, Records};
 use crate::align::{self, Unit};
 use crate::board::pour::Settings;
 use crate::edit::{Fault, FieldValue};
-use crate::footprint::{self, Shape, kind, mil};
+use crate::footprint::{self, Shape, kind, mil, model};
 use crate::layers;
 use crate::library::Outcomes;
 use crate::symbol::{Motion, unique_id};
@@ -611,6 +611,20 @@ impl<'a> Board<'a> {
                 );
                 if let Some(twin) = thing.twin.as_mut().filter(|_| is_shared) {
                     twin.set_field(key, value)?;
+                }
+                if model::STANCE.contains(&key) && thing.shape.has_step() {
+                    let wanted = thing.shape.model().unwrap_or_default();
+                    let package = &self.package.contents().streams;
+                    let stream = |path: &str| {
+                        let own = self.streams.get(path).or_else(|| package.get(path));
+                        own.map(Vec::as_slice)
+                    };
+                    let points = model::points_in(stream, "/Models", &wanted);
+                    let points = points.ok_or(Fault::NoModel)?;
+                    thing.shape.settle(&points, model::standoff(key, value));
+                    if thing.twin.is_some() {
+                        thing.twin = outline::twin_of(&thing.shape);
+                    }
                 }
                 self.put_thing(id, thing)?;
             }

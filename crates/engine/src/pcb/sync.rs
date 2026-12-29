@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use altium_io::{Layout, Params, Record, Records};
+use altium_io::{Params, Record};
 use serde::{Deserialize, Serialize};
 
 use super::source::{LibraryFootprint, Model, models};
@@ -15,7 +15,7 @@ use super::{
 use super::{data, place, set_link, twin};
 use crate::compile::{Netlist, natural};
 use crate::edit::Fault;
-use crate::footprint::{Shape, kind};
+use crate::footprint::{Shape, Stance, StepModel, kind, model};
 use crate::layers;
 use crate::library::Outcomes;
 use crate::project::Options;
@@ -838,15 +838,13 @@ impl Board<'_> {
         for (id, (fields, contents)) in new {
             let streams = &self.package.contents().streams;
             let list = self.streams.get(LIST).or_else(|| streams.get(LIST));
-            let mut list = list.cloned().unwrap_or_default();
-            let mut records = Records::parse(Layout::Blocks, &list).ok_or(Fault::Unreadable)?;
-            let is_same = |r: &Record| r.params().and_then(|p| p.get("ID")).as_ref() == Some(id);
-            if known.contains_key(id) || records.items.iter().any(is_same) {
+            let list = list.map(Vec::as_slice).unwrap_or_default();
+            if known.contains_key(id) {
                 continue;
             }
-            let number = records.items.len();
-            records.items.push(Record::from_params(fields));
-            list = records.to_bytes();
+            let Some((list, number)) = model::listed(list, id, fields)? else {
+                continue;
+            };
             self.streams.insert(LIST.to_owned(), list);
             self.streams
                 .insert(format!("/Models/{number}"), contents.clone());
@@ -854,6 +852,22 @@ impl Board<'_> {
             self.streams.insert("/Models/Header".to_owned(), count);
         }
         Ok(())
+    }
+
+    /// Adds a body with a model that belongs to no component.
+    pub fn place_model(
+        &mut self,
+        model: &StepModel,
+        stance: &Stance,
+        motions: &[Motion],
+    ) -> Outcomes<Id> {
+        let one = (model.fields(), model.packed.to_vec());
+        self.add_models(&BTreeMap::from([(model.id.clone(), one)]))?;
+        let mut thing = Thing::of_library(&model.body(stance)?);
+        motions.iter().for_each(|m| thing.apply(*m));
+        thing.set_links(None, None, None);
+        let added = self.add(vec![thing])?;
+        added.first().copied().ok_or(Fault::Missing)
     }
 
     /// Gives a component another footprint in the same place. Pads keep their nets by number.

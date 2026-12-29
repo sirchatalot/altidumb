@@ -7,7 +7,7 @@ use altium_io::{Package, Params};
 
 use crate::align::Unit;
 use crate::edit::{Clipboard, Edit, Fault, FieldValue, Transaction};
-use crate::footprint::{Footprint, build, guid_text};
+use crate::footprint::{Footprint, build, guid_text, model};
 use crate::handles::At;
 use crate::library::{Entry, Format, Outcomes, Streams};
 use crate::symbol::{raw, unique_id};
@@ -20,6 +20,9 @@ const TEMPLATE: &[u8] = include_bytes!("../templates/Blank.PcbLib");
 const LIST: &str = "/Library/Data";
 /// A table of the footprints for searching, one line each.
 const TABLE: &str = "/Library/ComponentParamsTOC/Data";
+/// The 3D models that footprints use.
+const MODELS: &str = "/Library/Models";
+const MODELS_LIST: &str = "/Library/Models/Data";
 
 pub(crate) struct Footprints;
 
@@ -219,6 +222,12 @@ impl Format for Footprints {
                 Vec::new()
             }
             Edit::Place { item } => footprint.draw(vec![build(item)?])?,
+            Edit::PlaceModel { stance, motions } => {
+                let model = clipboard.model.as_ref().ok_or(Fault::NothingCopied)?;
+                let mut body = model.body(stance)?;
+                motions.iter().for_each(|m| body.shape.apply(*m));
+                footprint.draw(vec![body])?
+            }
             Edit::Paste { motions } => {
                 if clipboard.shapes.is_empty() {
                     return Err(Fault::NothingCopied);
@@ -232,6 +241,52 @@ impl Format for Footprints {
             _ => return Err(Fault::ReadOnly),
         };
         Ok((part, select))
+    }
+
+    fn prepare(transaction: &mut Transaction, edit: &Edit, clipboard: &Clipboard) -> Outcomes<()> {
+        let (Edit::PlaceModel { .. }, Some(model)) = (edit, &clipboard.model) else {
+            return Ok(());
+        };
+        let list = transaction.stream(MODELS_LIST).unwrap_or_default();
+        let Some((list, number)) = model::listed(list, &model.id, &model.fields())? else {
+            return Ok(());
+        };
+        let count = (number as u32 + 1).to_le_bytes().to_vec();
+        transaction.put(MODELS_LIST, Some(list));
+        transaction.put(&format!("{MODELS}/{number}"), Some(model.packed.to_vec()));
+        transaction.put(&format!("{MODELS}/Header"), Some(count));
+        Ok(())
+    }
+
+    /// A model that was turned or raised has another outline and other heights.
+    fn finish(
+        package: &Package,
+        footprint: &mut Footprint,
+        edit: &Edit,
+        records: &[usize],
+    ) -> Outcomes<()> {
+        let Edit::Set {
+            key,
+            value,
+            record: None,
+            ..
+        } = edit
+        else {
+            return Ok(());
+        };
+        if !model::STANCE.contains(&key.as_str()) {
+            return Ok(());
+        }
+        let stream = |path: &str| package.contents().streams.get(path).map(Vec::as_slice);
+        for &record in records {
+            let shape = &mut footprint.object(record)?.shape;
+            let Some(id) = shape.model().filter(|_| shape.has_step()) else {
+                continue;
+            };
+            let points = model::points_in(stream, MODELS, &id).ok_or(Fault::NoModel)?;
+            shape.settle(&points, model::standoff(key, value));
+        }
+        Ok(())
     }
 
     fn unit(footprint: &Footprint, record: usize) -> Unit {

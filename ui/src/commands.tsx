@@ -58,6 +58,7 @@ import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
 import { FootprintWizard } from "./FootprintWizard";
+import { BodyDialog } from "./BodyDialog";
 import { PinsDialog } from "./PinsDialog";
 import { SymbolWizard } from "./SymbolWizard";
 import { PrivacyDialog } from "./PrivacyDialog";
@@ -810,6 +811,12 @@ export const commands: Record<string, Command> = {
   "route.pairs": { edits: "board", run: tools.routePairs },
   "route.tune": { edits: "board", run: tools.tuneLength },
   "place.fill": { edits: "copper", run: shape("fill") },
+  "place.body": {
+    edits: "copper",
+    run: (space) => {
+      dialog.value = <BodyDialog space={space} />;
+    },
+  },
   "place.region": {
     edits: "copper",
     run: (space) => tools.placePath(space, "region"),

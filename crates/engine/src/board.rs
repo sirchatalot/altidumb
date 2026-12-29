@@ -2492,15 +2492,29 @@ impl PageContent for Board {
             Item::Array(at) => self.array_sections(at),
             Item::Body(i) => {
                 let body = &parts.bodies[i];
-                vec![
-                    general
-                        .some_text("Identifier", body.name.as_deref())
-                        .some_text("Model", body.model_name.as_deref())
-                        .length("Standoff Height", body.standoff_height)
-                        .key("STANDOFFHEIGHT")
-                        .length("Overall Height", body.overall_height)
-                        .key("OVERALLHEIGHT"),
-                ]
+                let has_model = body.model_type == solid::WITH_MODEL;
+                let general = general
+                    .some_text("Identifier", body.name.as_deref())
+                    .some_text("Model", body.model_name.as_deref())
+                    .with(|s| match has_model {
+                        true => s
+                            .angle("Rotation X", body.model_3d_rot_x)
+                            .key("MODEL.3D.ROTX")
+                            .angle("Rotation Y", body.model_3d_rot_y)
+                            .key("MODEL.3D.ROTY")
+                            .angle("Rotation Z", body.model_3d_rot_z)
+                            .key("MODEL.3D.ROTZ"),
+                        false => s,
+                    })
+                    .length("Standoff Height", body.standoff_height)
+                    .key("STANDOFFHEIGHT")
+                    .length("Overall Height", body.overall_height)
+                    .with(|s| match has_model {
+                        // It is as high as its model is.
+                        true => s,
+                        false => s.key("OVERALLHEIGHT"),
+                    });
+                vec![general]
             }
         }
     }

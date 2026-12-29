@@ -70,6 +70,16 @@ pub(crate) trait Format: Send + 'static {
         clipboard: &Clipboard,
     ) -> Outcomes<(i32, Vec<usize>)>;
 
+    /// What has to change elsewhere in the library before a component can.
+    fn prepare(_: &mut Transaction, _: &Edit, _: &Clipboard) -> Outcomes<()> {
+        Ok(())
+    }
+
+    /// Finishes a change of some records with what else is in the library.
+    fn finish(_: &Package, _: &mut Self::Component, _: &Edit, _: &[usize]) -> Outcomes<()> {
+        Ok(())
+    }
+
     /// A symbol's pins.
     fn pins(_: &Self::Component) -> Outcomes<Vec<crate::PinEntry>> {
         Err(Fault::ReadOnly)
@@ -642,7 +652,9 @@ impl<F: Format> Editable for Library<F> {
         let (storage, part) = place;
         let before = F::load(&streams_of(transaction.package, &storage))?;
         let mut component = before.clone();
+        F::prepare(transaction, edit, clipboard)?;
         let (part, select) = self.change(&mut component, page, edit, part, clipboard)?;
+        F::finish(transaction.package, &mut component, edit, &select)?;
         for (name, data) in F::changes(&component, &before) {
             transaction.put(&format!("/{storage}/{name}"), data);
         }
@@ -662,6 +674,7 @@ impl<F: Format> Editable for Library<F> {
         let before = F::load(&streams)?;
         let mut component = before.clone();
         let (part, records) = self.change(&mut component, page, edit, part, clipboard)?;
+        F::finish(package, &mut component, edit, &records)?;
         for (name, data) in F::changes(&component, &before) {
             match data {
                 Some(data) => streams.insert(name, data),

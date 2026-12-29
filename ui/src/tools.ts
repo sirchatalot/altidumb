@@ -19,6 +19,7 @@ import {
   type SmartPaste,
   type TuneRequest,
   type Value,
+  type Stance,
 } from "./api";
 import { attempt, change, reason, showPanel, step } from "./app";
 import { askForText, askYesNo } from "./dialogs";
@@ -62,6 +63,7 @@ const NAMES: Record<ItemKind, string> = {
   via: "Via",
   track: "Track",
   fill: "Fill",
+  body: "3D Body",
   region: "Region",
   polygonPour: "Polygon Pour",
   polygonCutout: "Polygon Pour Cutout",
@@ -432,6 +434,28 @@ export async function placeComponent(
     turns.length = 0;
   }
   if (going()) space.stopTool();
+}
+
+/** Places the STEP model that was chosen, as 3D bodies, one after another. */
+export async function placeModel(space: Space, stance: Stance) {
+  const going = space.startTool();
+  const turns: Turn[] = [];
+  const from = (): Point => [0, 0];
+  const edit = (motions: Motion[]): Edit => ({ type: "placeModel", stance, motions });
+  while (going()) {
+    const placed = await float(space, { prompt: "Place 3D Body", from, edit, turns, solid: true });
+    if (!placed) break;
+    await change(space, () => placed, false);
+  }
+  if (going()) space.stopTool();
+}
+
+/** Draws the outline of 3D bodies with a height. */
+export function placeBody(space: Space, standoff: number, overall: number) {
+  const fields = fieldsOf(space, "body");
+  fields.set("STANDOFFHEIGHT", { type: "length", value: standoff });
+  fields.set("OVERALLHEIGHT", { type: "length", value: overall });
+  return placePath(space, "body");
 }
 
 /** Edit, Move, Rotate Selection: around a point that the user chooses. */
@@ -1058,6 +1082,7 @@ export async function placePath(
     | "polygon"
     | "bezier"
     | "region"
+    | "body"
     | "polygonPour"
     | "polygonCutout"
     | "boardCutout"
@@ -1078,6 +1103,7 @@ export async function placePath(
     blanket: [3, Infinity],
     polygon: [3, Infinity],
     region: [3, Infinity],
+    body: [3, Infinity],
     polygonPour: [3, Infinity],
     polygonCutout: [3, Infinity],
     boardCutout: [3, Infinity],

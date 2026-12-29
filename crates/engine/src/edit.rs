@@ -28,6 +28,8 @@ pub enum Fault {
     Points,
     #[error("on sheets and in symbols, things turn by quarters only")]
     Angle,
+    #[error("the model of this 3D body can't be read")]
+    NoModel,
     #[error("no library has the footprint for {0}")]
     NoFootprint(String),
     #[error("objects can't be added or removed here, because {0} isn't understood")]
@@ -287,6 +289,11 @@ pub enum Edit {
         #[serde(default)]
         side: bool,
     },
+    /// Adds a 3D body with the STEP model that was last chosen, whose origin is at the origin.
+    PlaceModel {
+        stance: crate::Stance,
+        motions: Vec<Motion>,
+    },
     AddParameter {
         name: String,
         value: String,
@@ -351,6 +358,7 @@ impl Edit {
             Self::Polygons { .. } => "Polygon Pour Manager",
             Self::PlaneNet { .. } => "Split Plane",
             Self::AddDesigned { .. } => "Component Wizard",
+            Self::PlaceModel { .. } => "Place 3D Body",
             Self::Pins { .. } => "Change Pins",
             Self::NetColors { .. } => "Change Net Color",
             Self::SplitSide { .. } | Self::RemoveCorner { .. } => "Reshape",
@@ -465,6 +473,8 @@ pub struct Clipboard {
     pub(crate) part: Option<crate::sheet::LibraryPart>,
     /// The footprint to place, in the same way.
     pub(crate) footprint: Option<crate::pcb::LibraryFootprint>,
+    /// The STEP model to place, in the same way.
+    pub(crate) model: Option<crate::StepModel>,
     /// A whole component: the kind of library it is from, its name and its streams.
     pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
 }
@@ -487,6 +497,13 @@ impl Clipboard {
     pub fn with_part_of(mut self, other: &Self) -> Self {
         self.part.clone_from(&other.part);
         self.footprint.clone_from(&other.footprint);
+        self.model.clone_from(&other.model);
+        self
+    }
+
+    /// The same, with a STEP model to place.
+    pub fn with_model(mut self, model: crate::StepModel) -> Self {
+        self.model = Some(model);
         self
     }
 
