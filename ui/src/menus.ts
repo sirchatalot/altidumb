@@ -541,6 +541,7 @@ const toolsFootprint = menu(
   ...component,
   "-",
   item("IPC Compliant Footprint &Wizard...", "tools.footprintWizard"),
+  item("Component Rule Chec&k...", "reports.components"),
   item("Update PCB With Current &Footprint"),
 );
 

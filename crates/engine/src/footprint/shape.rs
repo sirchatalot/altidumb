@@ -770,6 +770,16 @@ impl Shape {
         flags & UNLOCKED == 0
     }
 
+    /// Where a pad is, in mils.
+    pub(super) fn middle(&self) -> [f64; 2] {
+        [self.int(13), self.int(17)].map(|v| f64::from(v) / 10_000.0)
+    }
+
+    /// How far a pad is turned, in degrees.
+    pub(super) fn angle(&self) -> f64 {
+        self.double(52)
+    }
+
     /// Both ends of a track, in mils.
     pub(crate) fn ends(&self) -> [[f64; 2]; 2] {
         let point = |at: usize| [self.int(at), self.int(at + 4)].map(|v| f64::from(v) / 10_000.0);

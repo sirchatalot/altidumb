@@ -3,6 +3,7 @@
 //! Objects are binary records in the `Data` stream. Other streams say more about some of them, by
 //! their position in `Data`: ids, mask settings, and the full text of strings.
 
+mod check;
 pub(crate) mod model;
 mod new;
 pub(crate) mod shape;

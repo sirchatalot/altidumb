@@ -351,6 +351,10 @@ impl Format for Footprints {
         Ok(())
     }
 
+    fn problems(footprint: &Footprint) -> Vec<String> {
+        footprint.problems()
+    }
+
     fn unit(footprint: &Footprint, record: usize) -> Unit {
         let object = record.checked_sub(1).and_then(|r| footprint.objects.get(r));
         object.map(|o| o.shape.unit()).unwrap_or_default()

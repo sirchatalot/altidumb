@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type Designed } from "./api";
 import { attempt, change, dialog, reason } from "./app";
 import { Dialog } from "./dialogs";
-import { COMMON, complete, FAMILIES, starting, type Family, type Goals, type Package, type Range } from "./packages";
+import { COMMON, complete, FAMILIES, starting, type Family, type Goals, type Package, type Range, type RangeKey } from "./packages";
 import type { Space } from "./space";
 
 const DENSITIES: [Package["density"], string][] = [
@@ -75,7 +75,7 @@ export function FootprintWizard({ space }: { space: Space }) {
     setName(null);
     setAbout(null);
   };
-  const range = (key: "span" | "spanY" | "bodyX" | "bodyY" | "leadLength" | "leadWidth", label: string) => {
+  const range = (key: RangeKey, label: string) => {
     const change = (part: Partial<Range>) => set({ [key]: { ...own[key], ...part } });
     return (
       <tr key={key}>

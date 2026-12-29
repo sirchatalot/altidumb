@@ -21,6 +21,8 @@ pub enum Family {
     Sop,
     /// The same with 3, 5, 6 or 8 leads, some of which can be missing.
     Sot23,
+    /// Leads on the left and a wide tab on the right.
+    Sot223,
     Qfp,
     Qfn,
     /// Two rows without leads.
@@ -53,6 +55,9 @@ pub struct Package {
     pub lead_length: Range,
     /// How wide a lead is, or how thick a ball or a pin.
     pub lead_width: Range,
+    /// How wide the tab is, if there is one.
+    #[serde(default)]
+    pub tab_width: Range,
     pub pitch: f64,
     /// All of them, without a thermal pad.
     pub pins: usize,
@@ -141,6 +146,7 @@ impl Package {
             standoff: 0.0,
             lead_length: none,
             lead_width: none,
+            tab_width: none,
             pitch: 0.0,
             pins: 0,
             pins_left: 0,
@@ -162,6 +168,7 @@ impl Package {
             Family::Chip => Terminal::Chip,
             Family::Molded => Terminal::Inward,
             Family::Melf => Terminal::Melf,
+            Family::Sot223 => Terminal::GullWing,
             Family::Sop | Family::Sot23 | Family::Qfp if self.pitch > 0.625 => Terminal::GullWing,
             Family::Sop | Family::Sot23 | Family::Qfp => Terminal::FineGullWing,
             Family::Qfn | Family::Son => Terminal::NoLead,
@@ -187,12 +194,19 @@ impl Package {
     }
 
     fn land(&self, span: Range, body: Range) -> Land {
+        self.land_of(span, body, self.lead_width)
+    }
+
+    fn land_of(&self, span: Range, body: Range, width: Range) -> Land {
         let goals = self.goals.unwrap_or_else(|| self.usual_goals());
-        let has_leads = matches!(self.family, Family::Sop | Family::Sot23 | Family::Qfp);
+        let has_leads = matches!(
+            self.family,
+            Family::Sop | Family::Sot23 | Family::Sot223 | Family::Qfp
+        );
         let rows = Rows {
             span,
             terminal: self.lead_length,
-            width: self.lead_width,
+            width,
             body: has_leads.then_some(body.max),
         };
         rows.land(&goals, self.tolerances, self.step())
@@ -316,6 +330,26 @@ impl Package {
             Family::Sop | Family::Sot23 | Family::Son => {
                 self.two_rows(self.land(self.span, self.body_x))
             }
+            Family::Sot223 => {
+                let land = self.land(self.span, self.body_x);
+                let pad = |(i, y): (usize, f64)| Pad {
+                    name: (i + 1).to_string(),
+                    at: [-land.away, y],
+                    size: [land.length, land.width],
+                    hole: None,
+                    round: false,
+                };
+                let mut pads: Vec<Pad> = self.along(self.pins).enumerate().map(pad).collect();
+                let tab = self.land_of(self.span, self.body_x, self.tab_width);
+                pads.push(Pad {
+                    name: (self.pins + 1).to_string(),
+                    at: [tab.away, 0.0],
+                    size: [tab.length, tab.width],
+                    hole: None,
+                    round: false,
+                });
+                pads
+            }
             Family::Qfp | Family::Qfn => self.four_rows(),
             Family::Bga | Family::Header => self.grid(),
             Family::Dip => {
@@ -341,7 +375,8 @@ impl Package {
         let [x, y] = [self.span.middle(), self.span_y.middle()];
         let [bx, by] = [self.body_x.middle(), self.body_y.middle()];
         let height = code(self.height);
-        let pins = self.pins + usize::from(self.thermal.is_some());
+        let has_more = self.thermal.is_some() || self.family == Family::Sot223;
+        let pins = self.pins + usize::from(has_more);
         let pitch = code(self.pitch);
         match self.family {
             Family::Chip | Family::Molded | Family::Melf => {
@@ -356,7 +391,9 @@ impl Package {
                 };
                 format!("{kind}{pitch}P{}X{height}-{pins}{letter}", code(x))
             }
-            Family::Sot23 => format!("SOT{pitch}P{}X{height}-{pins}{letter}", code(x)),
+            Family::Sot23 | Family::Sot223 => {
+                format!("SOT{pitch}P{}X{height}-{pins}{letter}", code(x))
+            }
             Family::Qfp => format!("QFP{pitch}P{}X{}X{height}-{pins}{letter}", code(x), code(y)),
             Family::Qfn => format!(
                 "QFN{pitch}P{}X{}X{height}-{pins}{letter}",
@@ -403,6 +440,7 @@ impl Package {
             (Family::Sop, _) if (self.pitch - 1.27).abs() < 0.01 => "SOIC",
             (Family::Sop, _) => "SOP",
             (Family::Sot23, _) => "SOT23",
+            (Family::Sot223, _) => "SOT223",
             (Family::Qfp, _) => "QFP",
             (Family::Qfn, _) => "QFN",
             (Family::Son, _) => "SON",
@@ -411,10 +449,14 @@ impl Package {
             (Family::Header, _) => "Header",
         };
         let is_pair = matches!(self.family, Family::Chip | Family::Molded | Family::Melf);
-        let pins = if is_pair { 2 } else { self.pins };
+        let pins = match self.family {
+            _ if is_pair => 2,
+            Family::Sot223 => self.pins + 1,
+            _ => self.pins,
+        };
         let [x, y] = [self.body_x.middle(), self.body_y.middle()];
         // The longer side of a body comes first, as Altium has it.
-        let (long, short) = if matches!(self.family, Family::Sop | Family::Sot23) {
+        let (long, short) = if matches!(self.family, Family::Sop | Family::Sot23 | Family::Sot223) {
             (y, x)
         } else {
             (x, y)
@@ -467,6 +509,7 @@ impl Package {
             return Some("The pitch is missing");
         }
         match self.family {
+            Family::Sot223 if self.tab_width.min <= 0.0 => Some("The width of the tab is missing"),
             Family::Sot23 if ![3, 5, 6, 8].contains(&self.pins) => {
                 Some("SOT23 packages have 3, 5, 6 or 8 leads")
             }

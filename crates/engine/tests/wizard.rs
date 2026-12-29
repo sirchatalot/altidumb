@@ -22,6 +22,7 @@ fn package(family: Family) -> Package {
         standoff: 0.1,
         lead_length: none,
         lead_width: none,
+        tab_width: Range::default(),
         pitch: 0.5,
         pins: 2,
         pins_left: 1,
@@ -505,4 +506,36 @@ fn symbols_have_their_pins_around_them() {
     twice.pins[2].designator = "1".into();
     assert_eq!(twice.design().unwrap().warnings.len(), 1);
     assert!(plan(Layout::Connector, 0).design().is_err());
+}
+
+#[test]
+fn a_tab_is_as_wide_as_it_should_be() {
+    let sot = Package {
+        span: r(6.7, 7.3),
+        body_x: r(3.3, 3.7),
+        body_y: r(6.3, 6.7),
+        lead_length: r(0.75, 1.15),
+        lead_width: r(0.6, 0.84),
+        tab_width: r(2.9, 3.15),
+        pitch: 2.3,
+        pins: 3,
+        height: 1.8,
+        ..package(Family::Sot223)
+    };
+    let design = sot.design().unwrap();
+    assert_eq!(design.name, "SOT230P700X180-4N");
+    let pads = pads(&made(&design, "PcbLib"));
+    let names: Vec<_> = pads.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(names, ["1", "2", "3", "4"]);
+    let (first, tab) = (&pads[0], &pads[3]);
+    // Opposite each other, and wider than what they are for.
+    assert!((first.1[0] + tab.1[0]).abs() < 1e-6);
+    assert!((first.1[1] - 2.3).abs() < 1e-3 && tab.1[1].abs() < 1e-6);
+    assert!(first.2[1] > 0.84 && first.2[1] < 1.1, "{first:?}");
+    assert!(tab.2[1] > 3.15 && tab.2[1] < 3.4, "{tab:?}");
+    let without = Package {
+        tab_width: Range::default(),
+        ..sot
+    };
+    assert!(without.design().is_err());
 }

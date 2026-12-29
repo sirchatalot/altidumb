@@ -210,3 +210,56 @@ fn notes_can_be_placed() {
         "{found:?}"
     );
 }
+
+/// The check has to find what is wrong, and nothing in most footprints of the samples.
+#[test]
+fn the_component_rule_check_knows_footprints() {
+    let mut library = Editor::create(Path::new("a.PcbLib")).unwrap();
+    let none = Clipboard::default();
+    let texts = |library: &Editor| -> Vec<String> {
+        library
+            .problems()
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect()
+    };
+    assert_eq!(texts(&library), ["Missing description", "No pads"]);
+    let mut pad = |number: &str, x: f64| {
+        let fields = vec![("Designator".to_owned(), Value::Text(number.to_owned()))];
+        let item = NewItem {
+            kind: ItemKind::Pad,
+            points: vec![[x, 0.0]],
+            motions: Vec::new(),
+            fields,
+        };
+        library.apply(0, &Edit::Place { item }, &none).unwrap();
+    };
+    // They are 60 mil wide.
+    pad("1", 5000.0);
+    pad("2", 5050.0);
+    pad("2", 5200.0);
+    pad("", 5300.0);
+    assert_eq!(
+        texts(&library),
+        [
+            "Missing description",
+            "Duplicate pads: 2",
+            "Pads touch each other: 1 and 2",
+            "The origin is 5150 mil away from the middle of the pads"
+        ]
+    );
+    let (all, wrong) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    common::for_each("PcbLib", |path| {
+        let (_, library) = open(path);
+        let found = library.problems();
+        let is_shape = |(_, text): &&(usize, String)| {
+            text.starts_with("Pads touch") || text.starts_with("The origin")
+        };
+        wrong.fetch_add(found.iter().filter(is_shape).count(), Ordering::Relaxed);
+        all.fetch_add(library.pages().len(), Ordering::Relaxed);
+        Ok(())
+    });
+    let (all, wrong) = (all.into_inner(), wrong.into_inner());
+    println!("{wrong} of {all}");
+    assert!(all > 500 && wrong * 20 < all, "{wrong} of {all}");
+}

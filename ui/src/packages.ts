@@ -13,6 +13,7 @@ export type Family =
   | "melf"
   | "sop"
   | "sot23"
+  | "sot223"
   | "qfp"
   | "qfn"
   | "son"
@@ -40,6 +41,7 @@ export interface Package {
   standoff: number;
   leadLength: Range;
   leadWidth: Range;
+  tabWidth: Range;
   pitch: number;
   pins: number;
   pinsLeft: number;
@@ -54,7 +56,7 @@ export interface Package {
   silkscreen: number;
 }
 
-export type RangeKey = "span" | "spanY" | "bodyX" | "bodyY" | "leadLength" | "leadWidth";
+export type RangeKey = "span" | "spanY" | "bodyX" | "bodyY" | "leadLength" | "leadWidth" | "tabWidth";
 export type NumberKey = "height" | "standoff" | "pitch" | "pins" | "pinsLeft" | "rows";
 
 interface About {
@@ -143,6 +145,18 @@ export const FAMILIES: Record<Family, About> = {
     ranges: [["span", "Width With Leads (E)"], ...BODY, ["leadLength", "Lead Length (L)"], ["leadWidth", "Lead Width (B)"]],
     numbers: TWO,
   },
+  sot223: {
+    name: "SOT223",
+    about: "Leads on one Side and a Wide Tab on the Other",
+    ranges: [
+      ["span", "Width With Leads (E)"],
+      ...BODY,
+      ["leadLength", "Lead Length (L)"],
+      ["leadWidth", "Lead Width (B)"],
+      ["tabWidth", "Tab Width (B1)"],
+    ],
+    numbers: [["pins", "Leads Without the Tab"], ...TWO.slice(1)],
+  },
   qfp: {
     name: "PQFP",
     about: "Plastic Quad Flat Pack, Square or Rectangular",
@@ -223,6 +237,7 @@ const EMPTY: Omit<Package, "family"> = {
   standoff: 0,
   leadLength: r(0),
   leadWidth: r(0),
+  tabWidth: r(0),
   pitch: 0,
   pins: 2,
   pinsLeft: 1,
@@ -346,6 +361,15 @@ export const COMMON: Record<Family, [string, Partial<Package>][]> = {
     ["SOT23-8", sot(8, 0.65, r(0.22, 0.38))],
     ["SC70-5", sop(5, 0.65, r(1.8, 2.4), r(1.15, 1.35), r(1.85, 2.15), r(0.26, 0.46), r(0.15, 0.3), 1.1)],
     ["SC70-6", sop(6, 0.65, r(1.8, 2.4), r(1.15, 1.35), r(1.85, 2.15), r(0.26, 0.46), r(0.15, 0.3), 1.1)],
+  ],
+  sot223: [
+    [
+      "SOT223",
+      {
+        ...sop(3, 2.3, r(6.7, 7.3), r(3.3, 3.7), r(6.3, 6.7), r(0.75, 1.15), r(0.6, 0.84), 1.8),
+        tabWidth: r(2.9, 3.15),
+      },
+    ],
   ],
   qfp: [
     ["LQFP-48, 7x7", lqfp(48, 7, 0.5, r(0.17, 0.27))],

@@ -647,7 +647,7 @@ export const commands: Record<string, Command> = {
     },
   },
   "reports.measureObjects": { editor: "pcb", run: measureObjects },
-  "reports.components": { edits: "symbolLibrary", run: checkComponents },
+  "reports.components": { edits: "library", run: checkComponents },
   "edit.setOrigin": { edits: "board", run: setOrigin },
   "edit.resetOrigin": { edits: "board", run: (space) => change(space, () => ({ type: "origin", at: null })) },
   "route.unrouteAll": { edits: "board", run: unrouteAll },
