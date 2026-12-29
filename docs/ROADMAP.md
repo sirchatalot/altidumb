@@ -20,7 +20,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 | Task | For | Size | Where | Hints |
 |---|---|---|---|---|
-| **Flicker on Windows** when the window changes its size | 0.3.0 | S | `attach` in `space.ts` | #6. The drawing is no longer empty for a frame, but nobody has looked at it on Windows |
+| **Flicker on Windows** when the window changes its size: see what the reporter says about 0.3.0 | | S | `attach` in `space.ts` | #6. The drawing is no longer empty for a frame, but nobody has looked at it on Windows |
 
 ## Good first tasks
 

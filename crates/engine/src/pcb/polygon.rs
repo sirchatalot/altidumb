@@ -149,11 +149,13 @@ impl Board<'_> {
                 fields.set(key, &value);
             }
         }
-        match copied.net.as_ref().filter(|_| how.keep_nets) {
-            Some(name) => {
-                let net = self.net_named(name)?.ok_or(Fault::Missing)?;
-                fields.set("NET", &net.to_string());
-            }
+        // Like tracks, it has no net on a board without one of that name.
+        let net = match copied.net.as_ref().filter(|_| how.keep_nets) {
+            Some(name) => self.net_named(name)?,
+            None => None,
+        };
+        match net {
+            Some(net) => fields.set("NET", &net.to_string()),
             None => {
                 fields.remove("NET");
             }

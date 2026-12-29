@@ -695,3 +695,38 @@ fn polygons_are_copied_and_poured_where_they_go() {
     editor.undo().unwrap();
     assert_eq!(editor.pages()[0].polygons().len(), 1);
 }
+
+/// Another board may have a net of the same name, or not. Without one, the polygon has no net, as tracks do.
+#[test]
+fn polygons_go_to_another_board() {
+    let from = board("PCBFireflyCaseV4.PcbDoc");
+    let page = from.pages()[0].clone();
+    let (entry, object) = largest(&page).unwrap();
+    let net = entry.net.clone().unwrap();
+    let copied = from.copy(0, &[object]).unwrap();
+    let corners = from.handles(0, object);
+    let low = [0, 1].map(|axis| corners.iter().map(|c| c[axis]).fold(f64::MAX, f64::min));
+    let new = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let boards = [
+        (board("PCBFireflyCaseV2.PcbDoc"), [0.0; 2], Some(&*net)),
+        (new, low.map(|v| 1500.0 - v), None),
+    ];
+    for (mut to, by, net) in boards {
+        let before = to.pages()[0].clone();
+        let bytes = streams(to.to_bytes().unwrap());
+        let motions = vec![engine::Motion::Move { by }];
+        let done = to.apply(0, &Edit::Paste { motions }, &copied).unwrap();
+        let after = to.pages()[0].clone();
+        assert_eq!(after.polygons().len(), before.polygons().len() + 1);
+        let new = after.polygon_of(done.objects[0]).unwrap();
+        let new = &after.polygons()[new];
+        assert_eq!((new.net.as_deref(), new.layer), (net, entry.layer));
+        assert_eq!(after.nets.len(), before.nets.len());
+        // It has its shape. Without a net it may have no copper, because it removes what is dead.
+        let grown = (new.area - entry.area).abs() / entry.area;
+        assert!(grown < 0.001, "{} instead of {}", new.area, entry.area);
+        check_lists(&streams(to.to_bytes().unwrap())).unwrap();
+        to.undo().unwrap();
+        assert!(streams(to.to_bytes().unwrap()) == bytes);
+    }
+}
