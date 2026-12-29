@@ -38,6 +38,11 @@ export interface Settings {
   finish: Finish;
   /** Whether what is nearer looks larger in 3D. */
   perspective: boolean;
+  /** Whether the net under the pointer lights up on boards, and whether only while Shift is held. */
+  liveHighlight: boolean;
+  liveWithShift: boolean;
+  /** How wide its outline is, from 1 to 5 pixels. */
+  liveOutline: number;
   /** How dark a board gets around a net that is highlighted, up to 1. */
   dimming: number;
   /** Whether what is selected on a sheet is selected on the board as well, and the other way around. */
@@ -83,6 +88,9 @@ export const DEFAULTS: Readonly<Settings> = {
   maskColor: "green",
   finish: "gold",
   perspective: false,
+  liveHighlight: true,
+  liveWithShift: true,
+  liveOutline: 2,
   dimming: 0.8,
   crossSelect: false,
   sheetNetColors: true,
@@ -117,6 +125,7 @@ export function read(text: string | null): Settings {
       (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
       (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
       (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
+      (key !== "liveOutline" || [1, 2, 3, 4, 5].includes(value as number)) &&
       (key !== "dimming" || (value as number) <= 1) &&
       (key !== "layerOrder" || isOrder(value)) &&
       (!key.startsWith("wheel") || isHeld(value));

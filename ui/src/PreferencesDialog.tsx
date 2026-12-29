@@ -160,6 +160,28 @@ const PAGES: PageOf[] = [
     ),
   },
   {
+    name: "PCB Editor - Board Insight Display",
+    keys: ["liveHighlight", "liveWithShift", "liveOutline"],
+    show: ({ flag, now, change }) => (
+      <>
+        <p>Live Highlighting</p>
+        {flag("liveHighlight", "Enabled")}
+        {flag("liveWithShift", "Live Highlighting only when Shift Key Down")}
+        <label>
+          Outline Strength
+          <input
+            type="range"
+            min={1}
+            max={5}
+            value={now.liveOutline}
+            onChange={(event) => change({ liveOutline: Number(event.target.value) })}
+          />
+        </label>
+        <p className="hint">The net under the pointer lights up.</p>
+      </>
+    ),
+  },
+  {
     name: "PCB Editor - Display",
     keys: ["layerOrder"],
     show: ({ now, change }) => <LayerDrawingOrder now={now} change={change} />,

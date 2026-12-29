@@ -22,3 +22,10 @@ test("a board can only have colors that there are", () => {
   const wrong = read('{"maskColor":"plaid","finish":"cheese"}');
   assert.deepEqual([wrong.maskColor, wrong.finish], ["green", "gold"]);
 });
+
+test("highlighting stays within its limits", () => {
+  const kept = read('{"liveOutline":5,"liveWithShift":false,"dimming":0.3}');
+  assert.deepEqual([kept.liveOutline, kept.liveWithShift, kept.dimming], [5, false, 0.3]);
+  const wrong = read('{"liveOutline":9,"dimming":2}');
+  assert.deepEqual([wrong.liveOutline, wrong.dimming], [DEFAULTS.liveOutline, DEFAULTS.dimming]);
+});

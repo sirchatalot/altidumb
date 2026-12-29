@@ -18,6 +18,8 @@ export const HIGHLIGHTED = 2;
 export const HIDDEN = 16;
 /** Covered with a pattern, because it breaks a design rule. */
 export const VIOLATING = 32;
+/** On the net that the pointer is on. */
+export const LIVE = 64;
 
 const SHAPE_VERTEX = `#version 300 es
 layout(location = 0) in vec2 a; // center of a box, or first point of a triangle
@@ -33,6 +35,8 @@ uniform float mirror;
 uniform highp usampler2D states;
 uniform highp sampler2D colors; // of nets
 uniform bool colored;
+uniform int live;   // 0: everything, 1: a rim around the net under the pointer, 2: that net
+uniform float rim;  // how wide, in device pixels
 out vec2 local;
 out vec4 shade;
 flat out vec4 box; // half size, corner radius and hole radius, or zeros for a triangle
@@ -43,6 +47,11 @@ void main() {
   state = real
     ? texelFetch(states, ivec2(object % ${STATE_WIDTH}u, object / ${STATE_WIDTH}u), 0).r
     : ${(SELECTED | HIGHLIGHTED) << 2}u | (object == 0xfffffffeu ? ${SELECTED}u : 0u);
+  // A rim can't be drawn around triangles, which are the inside of areas.
+  if (live > 0 && ((state & ${LIVE}u) == 0u || (live == 1 && hole < 0.0))) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   shade = color;
   if (colored && real) {
     vec4 own = texelFetch(colors, ivec2(object % ${STATE_WIDTH}u, object / ${STATE_WIDTH}u), 0);
@@ -61,7 +70,12 @@ void main() {
     // Lines thinner than a pixel stay a pixel wide but fade, so they don't flicker or vanish.
     vec2 size = max(trueSize, vec2(0.5));
     shade.a *= clamp(trueSize.y / 0.5, 0.45, 1.0);
-    box = vec4(size, min(c.y * scale, min(size.x, size.y)), hole * scale);
+    float corner = min(c.y * scale, min(size.x, size.y));
+    if (live == 1) {
+      size += rim;
+      corner += rim;
+    }
+    box = vec4(size, corner, hole * scale);
     vec2 unit = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
     local = unit * (size + 1.0);
     at = (a - center) * scale + along * local.x + vec2(-along.y, along.x) * local.y;
@@ -81,6 +95,7 @@ uniform bool lit;        // whether what is highlighted on this layer stays as i
 uniform bool darken;     // whether to fade to black, or let the paper through
 uniform int tint;        // 0: own color, 1: gray, 2: one dark color
 uniform bool whiten;     // whether selected objects turn white
+uniform highp int live;  // as in the vertex shader
 uniform float pixels;    // how many of the device's make one on the page
 out vec4 result;
 void main() {
@@ -103,8 +118,10 @@ void main() {
     float cross = length(at) < 4.5 ? min(abs(at.x - at.y), abs(at.x + at.y)) * 0.7 : 9.0;
     color = mix(vec3(0.0, 1.0, 0.0), color * 0.6, clamp(min(ring, cross) - 0.2, 0.0, 1.0));
   }
+  if (live == 1) color = vec3(1.0);
+  if (live == 2) color = mix(color, vec3(1.0), 0.3);
   // Scenery isn't faded.
-  if ((state & 12u) == 0u && !(lit && (state & ${HIGHLIGHTED}u) != 0u)) {
+  if (live == 0 && (state & 12u) == 0u && !(lit && (state & ${HIGHLIGHTED}u) != 0u)) {
     // On a board, what is dark still covers what is under it.
     if (darken) color *= 1.0 - dim;
     else alpha *= 1.0 - dim;
@@ -177,6 +194,8 @@ export interface LayerStyle {
   colored: boolean;
   /** Whether what is highlighted fades here like everything else. */
   unlit?: boolean;
+  /** Whether the net under the pointer lights up here. */
+  live?: boolean;
 }
 
 export interface Grid {
@@ -197,6 +216,8 @@ export interface Look {
   dim: number;
   /** Whether this is a board: selected objects turn white, and what fades turns black. */
   whiten: boolean;
+  /** How wide the rim around the net under the pointer is, in pixels on the page. None if there is no such net. */
+  rim?: number;
 }
 
 interface Batch {
@@ -309,9 +330,10 @@ export class Renderer {
     highlighted: readonly number[],
     hidden: readonly number[] = [],
     violating: readonly number[] = [],
+    live: readonly number[] = [],
   ) {
     const last = (list: readonly number[]) => list.reduce((a, b) => Math.max(a, b), 0);
-    const size = Math.max(...[selected, highlighted, hidden, violating].map(last)) + 1;
+    const size = Math.max(...[selected, highlighted, hidden, violating, live].map(last)) + 1;
     const rows = Math.ceil(size / STATE_WIDTH);
     if (this.stateData.length < rows * STATE_WIDTH) {
       this.stateData = new Uint8Array(rows * STATE_WIDTH);
@@ -322,6 +344,7 @@ export class Renderer {
     for (const object of highlighted) this.stateData[object] |= HIGHLIGHTED;
     for (const object of hidden) this.stateData[object] |= HIDDEN;
     for (const object of violating) this.stateData[object] |= VIOLATING;
+    for (const object of live) this.stateData[object] |= LIVE;
     this.uploadStates();
   }
 
@@ -376,6 +399,10 @@ export class Renderer {
       if (!found) continue;
       this.drawPictures(view, found.index);
       this.drawBatch(found.batch, view, style, look);
+      if (look.rim && style.live) {
+        this.drawBatch(found.batch, view, style, look, 1);
+        this.drawBatch(found.batch, view, style, look, 2);
+      }
       if (look.grid?.above === style.id) this.drawGrid(view, look.grid);
       // The paper of a sheet is its first layer. On boards there are no bands.
       if (style.id === 0 && style.colored) {
@@ -414,7 +441,7 @@ export class Renderer {
     gl.uniform1f(program.at("mirror"), view.mirrored ? -1 : 1);
   }
 
-  private drawBatch(batch: Batch, view: View, style: LayerStyle, look: Look) {
+  private drawBatch(batch: Batch, view: View, style: LayerStyle, look: Look, live = 0) {
     if (batch.count === 0) return;
     const { gl, shapes } = this;
     shapes.use();
@@ -426,6 +453,8 @@ export class Renderer {
     gl.uniform1i(shapes.at("darken"), look.whiten ? 1 : 0);
     gl.uniform1i(shapes.at("lit"), style.unlit ? 0 : 1);
     gl.uniform1f(shapes.at("pixels"), devicePixelRatio);
+    gl.uniform1i(shapes.at("live"), live);
+    gl.uniform1f(shapes.at("rim"), (look.rim ?? 0) * devicePixelRatio);
     gl.uniform1i(shapes.at("colored"), this.isColored && style.colored ? 1 : 0);
     gl.uniform1i(shapes.at("colors"), 1);
     gl.activeTexture(gl.TEXTURE1);

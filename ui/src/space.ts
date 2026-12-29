@@ -37,6 +37,7 @@ export const MULTI_LAYER = 74;
 export const KEEP_OUT_LAYER = 56;
 const BOTTOM = 32;
 const BOTTOM_LABELS = 84;
+const CONNECTIONS = 85;
 /** Layers that single layer mode leaves alone. */
 const ALWAYS_SHOWN = new Set([KEEP_OUT_LAYER, MULTI_LAYER, 81, 82, 83]);
 /** Pixels (of the page, not the screen) the pointer may move during a click. */
@@ -184,6 +185,15 @@ export class Space {
   border: Point[] | null = null;
   /** Board Planning Mode: the shape of the board can be changed, and the rest is dark. */
   planning = false;
+  /** Live highlighting: the net under the pointer, which lights up. */
+  private live: { name: string; objects: number[] } | null = null;
+  private liveLater = 0;
+  /** The objects of nets that the pointer was on, until the page changes. */
+  private netsSeen = new Map<string, Promise<number[]>>();
+  /** Whether Shift is held. */
+  private isShift = false;
+  /** Whether the pointer is outside the drawing. */
+  private isAway = true;
   /** Whether something is being looked for: what to connect to, and what is under the pointer. */
   private hovering = false;
   private looking = false;
@@ -240,6 +250,9 @@ export class Space {
     this.under = [];
     this.selected = [...objects];
     this.highlight.value = null;
+    this.live = null;
+    this.liveLater++;
+    this.netsSeen.clear();
     this.selection.value = description;
     this.updateStates();
     this.redraw();
@@ -343,6 +356,7 @@ export class Space {
       grid: this.gridShown ? this.grid() : null,
       dim: this.planning ? PLANNING : this.highlight.value ? settings.value.dimming : 0,
       whiten: this.editor === "pcb",
+      rim: this.live ? settings.value.liveOutline : 0,
     });
   }
 
@@ -389,7 +403,8 @@ export class Space {
         // Only copper has the colors of nets.
         const own = colored && (l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER);
         const unlit = this.isUnlit(l);
-        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit }];
+        const live = l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER || l.id === CONNECTIONS;
+        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit, live }];
         if (this.singleLayer === "hide") return [];
         const tint = this.singleLayer === "gray" ? 1 : 2;
         return [{ id: l.id, opacity: 1, tint, colored: false, unlit }];
@@ -946,7 +961,8 @@ export class Space {
     const selected = this.selection.value?.members ?? [];
     const hidden = this.pick?.hide ?? [];
     const highlighted = this.highlight.value?.objects ?? [];
-    this.renderer?.setStates(selected, highlighted, hidden, covered(this.violations.value));
+    const live = this.live?.objects ?? [];
+    this.renderer?.setStates(selected, highlighted, hidden, covered(this.violations.value), live);
   }
 
   /** Puts crosses over some places, instead of those that have one. */
@@ -973,6 +989,7 @@ export class Space {
     this.redraw();
     return new Promise((resolve) => {
       this.pick = { ...options, resolve };
+      if (this.live) void this.lightUp();
       if (options.hide) this.updateStates();
       while (this.pick && this.early.length > 0) {
         const next = this.early.shift()!;
@@ -1156,6 +1173,8 @@ export class Space {
       last = [event.offsetX, event.offsetY];
       // While the board turns, the sphere stays as it was when that began.
       if (!down?.pivot) aim(event.shiftKey);
+      this.isAway = false;
+      shift(event.shiftKey);
       if (!down) {
         if (this.pick?.electrical) void this.lookForConnection(at);
         if (this.pick) this.redraw();
@@ -1239,7 +1258,20 @@ export class Space {
     });
     on("pointerleave", () => {
       if (!down) aim(false);
+      this.isAway = true;
+      void this.lightUp();
     });
+    const shift = (isShift: boolean) => {
+      if (this.isShift === isShift) return;
+      this.isShift = isShift;
+      if (this.editor === "pcb") void this.lightUp();
+    };
+    for (const name of ["keydown", "keyup"] as const) {
+      const watch = (event: KeyboardEvent) => shift(event.shiftKey);
+      window.addEventListener(name, watch, { signal: stop.signal, capture: true });
+    }
+    // Keys that are let go in another program aren't heard of.
+    window.addEventListener("blur", () => shift(false), { signal: stop.signal });
     on("dblclick", (event) => {
       if (!this.pick && !event.ctrlKey && !event.metaKey) this.onOpen();
     });
@@ -1395,11 +1427,36 @@ export class Space {
     this.looking = true;
     try {
       this.hover.value = await this.hit(at);
+      await this.lightUp();
       // Give the pointer time to move on before asking again.
       await new Promise((resolve) => setTimeout(resolve, 60));
     } finally {
       this.looking = false;
     }
+    // It may have stopped somewhere else meanwhile.
+    if (this.pointer.value !== at && !this.isAway) void this.lookUnder(this.pointer.value);
+  }
+
+  /** Live highlighting, as in Preferences: the net under the pointer, or none. */
+  private async lightUp() {
+    const { liveHighlight, liveWithShift } = settings.value;
+    // Tools use Shift for other things, and show what they are about themselves.
+    const isOn = liveHighlight && (this.isShift || !liveWithShift);
+    const mayShow = isOn && !this.isAway && !this.pick && !this.camera && !this.planning;
+    const net = (mayShow && this.hover.value.find((o) => o.net)?.net) || null;
+    const mine = ++this.liveLater;
+    if (net === (this.live?.name ?? null)) return;
+    let live = null;
+    if (net) {
+      const { netsSeen } = this;
+      if (!netsSeen.has(net)) netsSeen.set(net, api.netObjects(this.place, net));
+      live = { name: net, objects: await netsSeen.get(net)! };
+    }
+    // The pointer may be on another net by now, or the page may have changed.
+    if (mine !== this.liveLater) return;
+    this.live = live;
+    this.updateStates();
+    this.redraw();
   }
 
   // For measuring, see bench.ts.
