@@ -1,5 +1,6 @@
 //! What the interface can ask for. Positions are in mils, relative to the page's origin.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -1078,6 +1079,20 @@ pub fn select_area(
     Ok(page.in_area(area, touching, visible(page, &shown)))
 }
 
+/// Objects that a line of two points touches, or that a line of more goes around, maybe only among some.
+#[tauri::command(async)]
+pub fn select_by_line(
+    workspace: State<Workspace>,
+    place: Place,
+    line: Vec<[f32; 2]>,
+    among: Option<Vec<u32>>,
+    shown: Vec<i32>,
+) -> Result<Vec<u32>> {
+    let document = place.open(&workspace)?;
+    let page = &*document.pages[place.page];
+    Ok(page.by_line(&line, among.as_deref(), visible(page, &shown)))
+}
+
 /// Which of some objects are in an area.
 #[tauri::command]
 pub fn select_among(
@@ -1146,6 +1161,8 @@ fn summary(page: &Page, object: u32) -> Option<Summary> {
 pub struct Description {
     /// The first few objects.
     objects: Vec<Summary>,
+    /// How many there are of each kind, in all.
+    kinds: BTreeMap<&'static str, usize>,
     /// Of the object, or what several of one kind have in common.
     sections: Vec<Section>,
     /// The objects with everything they are made of, which is what to highlight.
@@ -1199,7 +1216,9 @@ pub fn describe(
         0
     };
     Ok(Description {
-        sections: page.properties_of(&objects[..objects.len().min(MANY)]),
+        // They can be changed for all at once, so all of them have to agree.
+        sections: page.properties_of(&objects),
+        kinds: page.kinds_of(&objects),
         bounds: page.scene.bounds_of(|o| members.binary_search(&o).is_ok()),
         boxes: boxes.collect(),
         handles,

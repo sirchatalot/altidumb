@@ -74,7 +74,9 @@ const jump = (editor: "sch" | "pcb"): Entry[] => [
 const select = (editor: "sch" | "pcb"): Entry[] => [
   item("&Inside Area", "select.inside"),
   item("&Outside Area", "select.outside"),
+  item("Lasso S&elect", "select.lasso"),
   item("&Touching Rectangle", "select.touching"),
+  item("Touc&hing Line", "select.line"),
   item("&All", "select.all"),
   ...(editor === "pcb"
     ? [
@@ -85,7 +87,7 @@ const select = (editor: "sch" | "pcb"): Entry[] => [
         item("Physical &Connection", "select.physical"),
         item("Physical Connection &Single Layer", "select.physicalOnLayer"),
         item("Co&mponent Connections", "select.component"),
-        item("Component N&ets", "select.componentNets"),
+        item("Component Nets", "select.componentNets"),
         "-" as const,
         item("All on La&yer", "select.layer"),
         item("&Free Objects", "select.free"),
@@ -98,10 +100,11 @@ const select = (editor: "sch" | "pcb"): Entry[] => [
 ];
 
 const deselect = (editor: "sch" | "pcb"): Entry[] => [
-  item("&Lasso Deselect"),
+  item("Lasso D&eselect", "deselect.lasso"),
   item("&Inside Area", "deselect.inside"),
   item("&Outside Area", "deselect.outside"),
   item("&Touching Rectangle", "deselect.touching"),
+  item("Touc&hing Line", "deselect.line"),
   item("&All", "select.none"),
   ...(editor === "pcb"
     ? [item("All on La&yer", "deselect.layer"), item("&Free Objects", "deselect.free")]

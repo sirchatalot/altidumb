@@ -31,13 +31,11 @@ function Properties({ space }: { space: Space }) {
   const count = space.selectedObjects.length;
   // What several objects of one kind have in common can be changed for all of them.
   if (count > 1 && !(space.editable && selection.sections.length > 0)) {
-    const kinds = new Map<string, number>();
-    for (const { kind } of selection.objects) kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
     return (
       <div className="panel properties">
         <h3>{count} objects selected</h3>
         <Fold title="Selection">
-          {[...kinds].map(([kind, number]) => (
+          {Object.entries(selection.kinds).map(([kind, number]) => (
             <RowView key={kind} name={kind}>
               {number}
             </RowView>

@@ -143,6 +143,31 @@ impl Shape {
         [x - across, y - up, x + across, y + up]
     }
 
+    /// Points around the edge. Round corners have a few.
+    pub fn outline(&self) -> Vec<Point> {
+        if let Some(points) = self.as_triangle() {
+            return points.to_vec();
+        }
+        let ([x, y], [cos, sin], length, width) = self.frame();
+        let corner = self.corner_radius();
+        const STEPS: usize = 4;
+        let count = if corner > 0.0 { STEPS } else { 0 };
+        let around = (0..4).flat_map(|quarter| {
+            let (a, b) = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)][quarter];
+            (0..=count).map(move |step| {
+                let part = step as f32 / STEPS as f32;
+                let (s, c) = ((quarter as f32 + part) * std::f32::consts::FRAC_PI_2).sin_cos();
+                (
+                    a * (length - corner) + c * corner,
+                    b * (width - corner) + s * corner,
+                )
+            })
+        });
+        let turned =
+            around.map(|(along, up)| [x + along * cos - up * sin, y + along * sin + up * cos]);
+        turned.collect()
+    }
+
     /// Distance from the shape's edge to `at`. Negative inside.
     pub fn distance(&self, at: Point) -> f32 {
         if let Some(points) = self.as_triangle() {

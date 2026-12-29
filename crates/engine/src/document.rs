@@ -1,6 +1,7 @@
 //! Open files and the pages they show.
 
 use crate::board::pour::{Fill, Settings};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -396,6 +397,15 @@ impl Page {
         self.content.page_properties()
     }
 
+    /// How many objects of each kind there are among some.
+    pub fn kinds_of(&self, objects: &[u32]) -> BTreeMap<&'static str, usize> {
+        let mut kinds = BTreeMap::new();
+        for object in objects.iter().filter_map(|&o| self.object(o)) {
+            *kinds.entry(object.kind).or_default() += 1;
+        }
+        kinds
+    }
+
     /// Properties of the selection: of one object, or what several of one kind have in common.
     pub fn properties_of(&self, objects: &[u32]) -> Vec<Section> {
         let mut kinds = objects.iter().filter_map(|&o| Some(self.object(o)?.kind));
@@ -780,6 +790,47 @@ impl Page {
         found.sort_unstable();
         let is_found = |o: &u32| found.binary_search(o).is_ok();
         objects.iter().copied().filter(is_found).collect()
+    }
+
+    /// Objects that a line touches, or that are completely inside of a line that goes around them. With two
+    /// points it is the first, with more the second. `among` is for objects to choose from. Without it, parts
+    /// of a component stand for the component, as in [`Page::in_area`].
+    pub fn by_line(
+        &self,
+        line: &[[f32; 2]],
+        among: Option<&[u32]>,
+        visible: impl Fn(usize) -> bool,
+    ) -> Vec<u32> {
+        let is_line = line.len() == 2;
+        let found: BTreeMap<u32, bool> = match *line {
+            [from, to] => {
+                let touched = self.scene.on_line(from, to, visible).into_iter();
+                touched.map(|o| (o, true)).collect()
+            }
+            _ => self.scene.in_lasso(line, visible),
+        };
+        // A component is touched where any of its parts is, and is inside if all of them are.
+        let mut selected: BTreeMap<u32, bool> = BTreeMap::new();
+        for (&object, &is) in &found {
+            let part = self.object(object).filter(|o| !is_text(o.kind));
+            let whole = part.and_then(|o| o.owner).unwrap_or(object);
+            let all = selected.entry(whole).or_insert(!is_line);
+            *all = if is_line { *all || is } else { *all && is };
+        }
+        let is_in = |all: &BTreeMap<u32, bool>, o: u32| all.get(&o) == Some(&true);
+        match among {
+            Some(among) => {
+                let wanted = among.iter().copied();
+                wanted
+                    .filter(|o| is_in(&found, *o) || is_in(&selected, *o))
+                    .collect()
+            }
+            None => selected
+                .into_iter()
+                .filter(|(_, is)| *is)
+                .map(|(o, _)| o)
+                .collect(),
+        }
     }
 
     /// Objects of some kinds that have a name, with their names.

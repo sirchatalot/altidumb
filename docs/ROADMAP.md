@@ -17,7 +17,6 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
-| Selecting by a lasso or a line, and deselecting with a lasso | S | `commands.tsx`, `Page::in_area` in `document.rs`, `scene/src/hit.rs` | As in the `S` and `X` menus |
 | More preferences: Protect Locked Objects, Repour Polygons After Modification, cursor types | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
 | What a keepout keeps out can be chosen, and the rule check finds what is in one | S | `keepouts` in `board.rs`, `set_keepout` in `footprint/shape.rs`, `board/drc.rs` | Vias, tracks, copper and pads each have a box in Properties. The router tells tracks from vias |
 | Work with the Windows version, and fix what is wrong | M | [PORTING.md](PORTING.md#windows) says what to look at | It does what the macOS version does |

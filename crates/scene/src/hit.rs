@@ -1,4 +1,6 @@
-use crate::{NO_OBJECT, Point, Scene};
+use std::collections::BTreeMap;
+
+use crate::{NO_OBJECT, Point, Scene, Shape};
 
 /// An object under the pointer.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,11 +84,133 @@ impl Scene {
             .map(|(object, _)| object)
             .collect()
     }
+
+    /// Objects that a line touches.
+    pub fn on_line(&self, from: Point, to: Point, visible: impl Fn(usize) -> bool) -> Vec<u32> {
+        let touches = |outline: &[Point]| {
+            contains(outline, from) || edges(outline).any(|(a, b)| cross(a, b, from, to))
+        };
+        let around = join(
+            [from[0], from[1], from[0], from[1]],
+            [to[0], to[1], to[0], to[1]],
+        );
+        let is_near = |bounds| overlap(bounds, around);
+        let found = self.each(visible, |bounds, outline| {
+            is_near(bounds) && touches(&outline())
+        });
+        let touched = found.into_iter().filter(|(_, (any, _))| *any);
+        touched.map(|(object, _)| object).collect()
+    }
+
+    /// Whether objects are inside a line that goes around them, for all that are visible. An object is
+    /// inside if all of its shapes are.
+    pub fn in_lasso(
+        &self,
+        lasso: &[Point],
+        visible: impl Fn(usize) -> bool,
+    ) -> BTreeMap<u32, bool> {
+        let ends = lasso.iter().map(|p| [p[0], p[1], p[0], p[1]]);
+        let around = ends.reduce(join).unwrap_or([0.0; 4]);
+        let sides: Vec<_> = edges(lasso).collect();
+        let found = self.each(visible, |bounds: [f32; 4], outline| {
+            let may_be = bounds[0] >= around[0]
+                && bounds[1] >= around[1]
+                && bounds[2] <= around[2]
+                && bounds[3] <= around[3];
+            if !may_be || lasso.len() < 3 {
+                return false;
+            }
+            let outline = outline();
+            let near = sides.iter().filter(|(a, b)| {
+                let side = join([a[0], a[1], a[0], a[1]], [b[0], b[1], b[0], b[1]]);
+                overlap(side, bounds)
+            });
+            let mut crossing =
+                near.flat_map(|(a, b)| edges(&outline).map(|(c, d)| cross(*a, *b, c, d)));
+            contains(lasso, outline[0]) && !crossing.any(|c| c)
+        });
+        let whole = found.into_iter().map(|(object, (_, all))| (object, all));
+        whole.collect()
+    }
+
+    /// For each object, whether something is true for any of its shapes, and for all.
+    fn each(
+        &self,
+        visible: impl Fn(usize) -> bool,
+        is: impl Fn([f32; 4], &dyn Fn() -> Vec<Point>) -> bool,
+    ) -> BTreeMap<u32, (bool, bool)> {
+        let mut found = BTreeMap::new();
+        let mut add = |object: u32, is: bool| {
+            let (any, all) = found.entry(object).or_insert((false, true));
+            *any |= is;
+            *all &= is;
+        };
+        let layers = self.layers.iter().enumerate().filter(|(i, _)| visible(*i));
+        let shapes = layers.flat_map(|(_, layer)| &layer.shapes);
+        for shape in shapes.filter(|s| s.object != NO_OBJECT) {
+            add(shape.object, is(shape.bounds(), &|| Shape::outline(shape)));
+        }
+        for picture in &self.pictures {
+            let [left, bottom, right, top] = picture.bounds;
+            let corners = || vec![[left, bottom], [right, bottom], [right, top], [left, top]];
+            add(picture.object, is(picture.bounds, &corners));
+        }
+        found
+    }
+}
+
+fn join(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
+
+fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]
+}
+
+/// The lines around a polygon.
+fn edges(points: &[Point]) -> impl Iterator<Item = (Point, Point)> {
+    let next = points.iter().cycle().skip(1);
+    points.iter().zip(next).map(|(a, b)| (*a, *b))
+}
+
+/// Whether a point is inside a polygon. Where the polygon goes around twice, as when a lasso crosses
+/// itself, counts as inside too.
+fn contains(polygon: &[Point], at: Point) -> bool {
+    let turns: i32 = edges(polygon)
+        .map(|(a, b)| {
+            let is_left = side(a, b, at) > 0.0;
+            match (a[1] <= at[1], b[1] <= at[1]) {
+                (true, false) if is_left => 1,
+                (false, true) if !is_left => -1,
+                _ => 0,
+            }
+        })
+        .sum();
+    turns != 0
+}
+
+/// More than 0 if `at` is on the left of the line from `a` to `b`.
+fn side(a: Point, b: Point, at: Point) -> f64 {
+    let [a, b, at] = [a, b, at].map(|p| p.map(f64::from));
+    (b[0] - a[0]) * (at[1] - a[1]) - (at[0] - a[0]) * (b[1] - a[1])
+}
+
+/// Whether two lines cross, or one ends on the other.
+fn cross(a: Point, b: Point, c: Point, d: Point) -> bool {
+    let box_of = |a: Point, b: Point| join([a[0], a[1], a[0], a[1]], [b[0], b[1], b[0], b[1]]);
+    overlap(box_of(a, b), box_of(c, d))
+        && side(a, b, c) * side(a, b, d) <= 0.0
+        && side(c, d, a) * side(c, d, b) <= 0.0
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{Layer, NO_OBJECT, Scene, Shape};
+    use crate::{Layer, NO_OBJECT, Point, Scene, Shape};
 
     fn scene() -> Scene {
         let line = |y: f32, object| Shape::line([0.0, y], [100.0, y], 10.0, [255; 4], object);
@@ -128,5 +252,83 @@ mod tests {
             scene().in_rect([-10.0, -10.0, 110.0, 6.0], false, |_| true),
             [1, 2]
         );
+    }
+
+    /// A round pad, a square at 45 degrees, and a triangle.
+    fn figures() -> Scene {
+        let square = Shape::rounded_box(
+            [100.0, 0.0],
+            [20.0, 20.0],
+            std::f32::consts::FRAC_PI_4,
+            0.0,
+            [255; 4],
+            2,
+        );
+        let triangle = Shape::triangle([[200.0, 0.0], [220.0, 0.0], [200.0, 20.0]], [255; 4], 3);
+        Scene {
+            layers: vec![Layer {
+                id: 0,
+                shapes: vec![Shape::disc([0.0, 0.0], 20.0, [255; 4], 1), square, triangle],
+            }],
+            ..Scene::default()
+        }
+    }
+
+    #[test]
+    fn lines_touch_shapes_and_not_only_their_boxes() {
+        let on = |a: Point, b: Point| figures().on_line(a, b, |_| true);
+        assert_eq!(on([-50.0, 0.0], [300.0, 0.0]), [1, 2, 3]);
+        // Past the corner of the box around each, but not over it.
+        assert!(on([5.0, 11.0], [11.0, 5.0]).is_empty());
+        assert!(on([111.0, 6.0], [106.0, 11.0]).is_empty());
+        assert!(on([212.0, 20.0], [220.0, 12.0]).is_empty());
+        // Completely inside of one.
+        assert_eq!(on([-1.0, 0.0], [1.0, 0.0]), [1]);
+        assert!(
+            figures()
+                .on_line([-50.0, 0.0], [300.0, 0.0], |_| false)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn lassos_take_what_is_completely_inside() {
+        let inside = |lasso: &[Point]| -> Vec<u32> {
+            let found = figures().in_lasso(lasso, |_| true);
+            assert_eq!(found.len(), 3);
+            found
+                .into_iter()
+                .filter(|(_, is)| *is)
+                .map(|(o, _)| o)
+                .collect()
+        };
+        let around = [[-20.0, -20.0], [130.0, -20.0], [130.0, 20.0], [-20.0, 20.0]];
+        assert_eq!(inside(&around), [1, 2]);
+        // Just around the disc, where the corners of its box are outside.
+        let circle: Vec<_> = (0..40)
+            .map(|i| (i as f32 * std::f32::consts::TAU / 40.0).sin_cos())
+            .map(|(s, c)| [c * 10.5, s * 10.5])
+            .collect();
+        assert_eq!(inside(&circle), [1]);
+        // With a notch that reaches into the square, all of whose corners are inside.
+        let notched = [
+            [80.0, -20.0],
+            [120.0, -20.0],
+            [120.0, 20.0],
+            [103.0, 20.0],
+            [100.0, 0.0],
+            [97.0, 20.0],
+            [80.0, 20.0],
+        ];
+        assert!(inside(&notched).is_empty());
+        // In the other direction, and across itself.
+        let twice: Vec<_> = circle
+            .iter()
+            .rev()
+            .chain(circle.iter().rev())
+            .copied()
+            .collect();
+        assert_eq!(inside(&twice), [1]);
+        assert!(inside(&circle[..2]).is_empty());
     }
 }

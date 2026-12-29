@@ -73,6 +73,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::board_models,
             commands::hit,
             commands::select_area,
+            commands::select_by_line,
             commands::select_among,
             commands::named,
             commands::select_group,

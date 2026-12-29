@@ -103,6 +103,51 @@ async function selectTouching(space: Space) {
   if (area) await space.selectIn(area, true);
 }
 
+/** Asks for the two ends of a line. */
+async function chooseLine(space: Space): Promise<Point[] | null> {
+  const from = await space.choose("Choose Line Start");
+  if (!from) return null;
+  const to = await space.choose("Choose Line End", { preview: (at) => [[from, at]] });
+  return to && [from, to];
+}
+
+/** Asks for a line around something, which follows the pointer from one click to the next. */
+async function chooseLasso(space: Space): Promise<Point[] | null> {
+  const from = await space.choose("Choose Lasso Start");
+  if (!from) return null;
+  const line = [from];
+  const follow = (at: Point) => {
+    const last = line[line.length - 1];
+    // A few pixels are enough for a smooth line.
+    if (Math.hypot(at[0] - last[0], at[1] - last[1]) > 3 * space.pixel) line.push(at);
+  };
+  const stop = space.pointer.subscribe(() => follow(space.pointer.value));
+  try {
+    const end = await space.choose("Choose Lasso End", {
+      preview: (at) => [...line, at].map((p, i, all) => [p, all[(i + 1) % all.length]]),
+    });
+    return end && line.length > 2 ? [...line, end] : null;
+  } finally {
+    stop();
+  }
+}
+
+type Chooser = (space: Space) => Promise<Point[] | null>;
+
+async function selectByLine(space: Space, choose: Chooser) {
+  const line = await choose(space);
+  if (line) await space.select(await api.selectByLine(space.place, line, null, space.clickable()));
+}
+
+/** Takes what a line touches or goes around out of the selection. */
+async function deselectByLine(space: Space, choose: Chooser) {
+  const line = await choose(space);
+  if (!line) return;
+  const objects = [...space.selectedObjects];
+  const found = await api.selectByLine(space.place, line, objects, space.clickable());
+  await space.select(objects.filter((o) => !found.includes(o)));
+}
+
 async function selectOutside(space: Space) {
   const area = await chooseArea(space);
   if (area) await space.selectGroup({ type: "outside", area });
@@ -766,6 +811,8 @@ export const commands: Record<string, Command> = {
   "select.none": { run: (space) => space.select([]) },
   "select.inside": { run: selectInside },
   "select.touching": { run: selectTouching },
+  "select.lasso": { run: (space) => selectByLine(space, chooseLasso) },
+  "select.line": { run: (space) => selectByLine(space, chooseLine) },
   "select.toggle": { run: toggleSelection },
   "select.board": { editor: "pcb", run: (space) => space.selectGroup({ type: "board" }) },
   "select.copper": { editor: "pcb", run: (space) => selectConnected(space, "copper") },
@@ -787,6 +834,8 @@ export const commands: Record<string, Command> = {
   "select.next": { run: (space) => space.selectNext() },
   "deselect.inside": { run: (space) => deselectArea(space, false) },
   "deselect.outside": { run: (space) => deselectArea(space, true, true) },
+  "deselect.lasso": { run: (space) => deselectByLine(space, chooseLasso) },
+  "deselect.line": { run: (space) => deselectByLine(space, chooseLine) },
   "deselect.touching": { run: (space) => deselectArea(space, true) },
   "deselect.layer": { editor: "pcb", run: deselectLayer },
   "deselect.free": { editor: "pcb", run: deselectFree },

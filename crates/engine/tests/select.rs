@@ -283,3 +283,69 @@ fn what_is_on_the_board_and_among_the_selected() {
     println!("{on} components on boards, {off} objects beside them");
     assert!(on > 1000 && off > 20);
 }
+
+/// A lasso like a rectangle finds what the rectangle does, and a line what it touches.
+#[test]
+fn lassos_and_lines_find_the_same_as_areas() {
+    let (mut inside, mut touched, mut fewer) = (0, 0, 0);
+    let mut paths = common::libraries("PcbDoc");
+    paths.extend(common::libraries("SchDoc").into_iter().step_by(4));
+    for path in paths {
+        let document = engine::Document::open(&path).unwrap();
+        let page = &document.pages[0];
+        let name = path.display();
+        let [left, bottom, right, top] = page.area;
+        let at = |x: f32, y: f32| [left + (right - left) * x, bottom + (top - bottom) * y];
+        let ([l, b], [r, t]) = (at(0.21, 0.17), at(0.77, 0.83));
+        let area = [l, b, r, t];
+        let lasso = [[l, b], [r, b], [r, t], [l, t]];
+        let own = page.by_line(&lasso, None, |_| true);
+        let by_area = page.in_area(area, false, |_| true);
+        // An area looks at the whole component, with what is on its other layers, and the lasso at each
+        // shape. Texts that lie over the edge with their box alone may differ.
+        let bounds = common::bounds(page);
+        let is_over = |o: &u32| {
+            let b4 = bounds[*o as usize];
+            b4.is_some_and(|v| v[0] < l + 1.0 || v[1] < b + 1.0 || v[2] > r - 1.0 || v[3] > t - 1.0)
+        };
+        let lost = by_area
+            .iter()
+            .filter(|o| !own.contains(o) && !is_over(o))
+            .count();
+        assert_eq!(lost, 0, "{name}");
+        inside += own.len();
+        // A line is touched by no more than the thin area around it, and by what its middle is on.
+        let (from, to) = (at(0.0, 0.5), at(1.0, 0.5));
+        let line = page.by_line(&[from, to], None, |_| true);
+        let thin = [left, from[1], right, from[1]];
+        let near = page.in_area(thin, true, |_| true);
+        assert!(line.iter().all(|o| near.contains(o)), "{name}");
+        touched += line.len();
+        fewer += near.len() - line.len();
+        // Taking away from a selection can name parts of components as well.
+        let pads = common::objects(page, "Pad");
+        let some = page.by_line(&lasso, Some(&pads), |_| true);
+        assert!(some.iter().all(|o| pads.contains(o)));
+    }
+    println!("{inside} inside, {touched} touched, {fewer} only with their box");
+    assert!(inside > 5000 && touched > 300);
+}
+
+#[test]
+fn all_of_a_large_selection_counts() {
+    let path = common::libraries("PcbDoc")
+        .into_iter()
+        .find(|p| p.ends_with("USB2CAN.PcbDoc"));
+    let document = engine::Document::open(&path.unwrap()).unwrap();
+    let page = &document.pages[0];
+    let mut tracks = common::objects(page, "Track");
+    assert!(tracks.len() > 300);
+    assert_eq!(page.kinds_of(&tracks), [("Track", tracks.len())].into());
+    let same = page.properties_of(&tracks);
+    assert!(!same.is_empty());
+    // One of another kind at the very end, and they have nothing in common to change.
+    tracks.push(common::objects(page, "Via")[0]);
+    let kinds = page.kinds_of(&tracks);
+    assert_eq!(kinds, [("Track", tracks.len() - 1), ("Via", 1)].into());
+    assert!(page.properties_of(&tracks).is_empty());
+}

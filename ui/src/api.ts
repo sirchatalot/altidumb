@@ -713,7 +713,10 @@ export interface Changed {
 }
 
 export interface Description {
+  /** The first few. */
   objects: Summary[];
+  /** How many there are of each kind, in all. */
+  kinds: Record<string, number>;
   sections: Section[];
   members: number[];
   bounds: Rect | null;
@@ -833,6 +836,9 @@ export const api = {
     invoke<Summary[]>("hit", { place, at, reach, shown }),
   selectArea: (place: Place, area: Rect, touching: boolean, shown: number[]) =>
     invoke<number[]>("select_area", { place, area, touching, shown }),
+  /** What a line of two points touches, or what a line of more points goes around. */
+  selectByLine: (place: Place, line: Point[], among: number[] | null, shown: number[]) =>
+    invoke<number[]>("select_by_line", { place, line, among, shown }),
   selectGroup: (place: Place, group: Group, shown: number[]) =>
     invoke<number[]>("select_group", { place, group, shown }),
   /** What Smart Paste can choose from. */
