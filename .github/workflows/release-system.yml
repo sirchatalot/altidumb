@@ -8,7 +8,6 @@ on:
       os: {type: string, required: true}
       target: {type: string, required: true}
       rust: {type: string, required: true}
-      checked: {type: string, default: ""}
 
 permissions:
   contents: read
@@ -29,17 +28,20 @@ jobs:
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.checked }}
           OS: ${{ inputs.os }}
         run: |
+          # The same commit, by our own workflows. A pull request could come from anybody. A release that was started
+          # by hand runs under the newest commit, but checks its tag. So neither of these counts.
+          source=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$source&per_page=50" --jq '.workflow_runs[]
+            | select((.path == ".github/workflows/check.yml" and (.event == "push" or .event == "workflow_dispatch"))
+              or (.path == ".github/workflows/release.yml" and .event == "push")) | .id')
           passed=false
-          if [ -n "$RUN" ]; then
-            source=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
-            checked=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .head_sha)
-            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" \
-              --jq "[.jobs[] | select(.conclusion == \"success\" and (.name | endswith(\"check / $OS\")))] | length")
-            [ "$source" = "$checked" ] && [ "$found" != 0 ] && passed=true
-          fi
+          for run in $runs; do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq "[.jobs[]
+              | select(.conclusion == \"success\" and (.name == \"$OS\" or (.name | endswith(\"check / $OS\"))))] | length")
+            [ "$found" = 0 ] || { passed=true; echo "Checked in run $run"; break; }
+          done
           echo "Checked before: $passed"
           echo "passed=$passed" >> "$GITHUB_OUTPUT"
 

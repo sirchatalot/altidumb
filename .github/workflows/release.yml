@@ -19,9 +19,6 @@ on:
       mac:
         description: Which of GitHub's Macs to use
         default: macos-26-intel
-      checked:
-        description: The number of a run that has checked this tag already. What passed there isn't checked again
-        default: ""
 
 permissions:
   contents: read
@@ -69,4 +66,3 @@ jobs:
       os: ${{ matrix.system.os }}
       target: ${{ matrix.system.target }}
       rust: ${{ matrix.system.rust }}
-      checked: ${{ inputs.checked || '' }}
