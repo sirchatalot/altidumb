@@ -23,6 +23,7 @@ import { Space } from "./space";
 import { inUnits } from "./units";
 import { loadVariants, markLeftOut, variant, variantFor } from "./variants";
 import { areaOf, forgetViolations, showFound, watch } from "./violations";
+import { fileName } from "./paths";
 
 export interface Message {
   kind: "Fatal Error" | "Error" | "Warning" | "Info";
@@ -70,7 +71,7 @@ export function setLayout(api: DockviewApi) {
   layout = api;
 }
 
-export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+export { fileName };
 
 /** The path of a file in a folder, with the separator that the folder has. */
 export const inFolder = (folder: string, name: string) =>

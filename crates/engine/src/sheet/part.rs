@@ -235,10 +235,59 @@ fn part_record(params: &mut Params, library: &str, part: i32) {
 }
 
 impl Sheet {
-    /// Gives a part what a board says about it.
+    /// Puts pins of a part where others of it are.
+    fn move_pins(&mut self, own: &[usize], pins: &[(u32, u32)]) -> Outcomes<()> {
+        const PIN: i32 = 2;
+        const WHERE: [&str; 6] = [
+            "Location.X",
+            "Location.X_Frac",
+            "Location.Y",
+            "Location.Y_Frac",
+            "PinLength",
+            "PinLength_Frac",
+        ];
+        let params = |record: u32| {
+            let record = record as usize;
+            let is_own = own.contains(&record) && self.items[record].kind() == PIN;
+            let params = self.items.get(record).filter(|_| is_own);
+            params.and_then(Item::params).ok_or(Fault::Missing)
+        };
+        // All of them before any is changed.
+        let there: Vec<_> = pins
+            .iter()
+            .map(|(_, from)| params(*from))
+            .collect::<Outcomes<_>>()?;
+        for (pin, _) in pins {
+            params(*pin)?;
+        }
+        for ((pin, _), there) in pins.iter().zip(there) {
+            self.items[*pin as usize].change(|p| {
+                for key in WHERE {
+                    match there.get(key) {
+                        Some(value) => fields::set(p, key, &value),
+                        None => drop(p.remove(key)),
+                    }
+                }
+                let flags = fields::int(p, "PinConglomerate") & !3;
+                let way = fields::int(&there, "PinConglomerate") & 3;
+                fields::set_int(p, "PinConglomerate", flags | way);
+            });
+        }
+        Ok(())
+    }
+
+    /// Gives a part what a board says about it, or a net label.
     pub fn update_part(&mut self, update: &crate::PartUpdate) -> Outcomes<()> {
         const MODEL: i32 = 45;
         let part = update.record as usize;
+        if let Some(text) = &update.label {
+            const LABEL: i32 = 25;
+            let label = self.items.get_mut(part).filter(|i| i.kind() == LABEL);
+            label
+                .ok_or(Fault::Missing)?
+                .change(|p| fields::set(p, "Text", text));
+            return Ok(());
+        }
         if self.items.get(part).map(Item::kind) != Some(kind::COMPONENT) {
             return Err(Fault::Missing);
         }
@@ -246,6 +295,10 @@ impl Sheet {
         let field = |sheet: &Self, record: usize, key: &str| {
             sheet.items[record].params().and_then(|p| p.get(key))
         };
+        if let Some(shown) = update.part {
+            self.items[part].change(|p| fields::set(p, "CurrentPartId", &shown.to_string()));
+        }
+        self.move_pins(&own, &update.pins)?;
         if let Some(text) = &update.designator {
             let of_kind = |r: &&usize| self.items[**r].kind() == kind::DESIGNATOR;
             let record = *own.iter().find(of_kind).ok_or(Fault::Missing)?;

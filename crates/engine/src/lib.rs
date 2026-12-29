@@ -30,13 +30,14 @@ mod sheet;
 mod sheet_file;
 pub mod step;
 mod stroke_font;
+mod swap;
 mod symbol;
 mod symbol_library;
 mod variants;
 
 pub use align::{Along, Arrangement};
 pub use annotate::{Annotation, annotate};
-pub use back::{BackChange, PartText, PartUpdate, back_changes};
+pub use back::{BackChange, BackKind, PartUpdate, back_changes};
 pub use board::{
     Body, Conflicts, Corners, Dragged, Failed, Flat, NetLength, Output, OutputFile, PairEnd,
     PairRequest, PairRoute, PlanePart, Pushed, Request, Route, Size, Sizes, Solid, TeardropOptions,

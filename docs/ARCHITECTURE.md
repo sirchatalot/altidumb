@@ -117,7 +117,11 @@ changed. Some files have corners twice, 0.0001 mil apart, so never take a direct
 have it at the same time. [FILE_FORMAT.md](FILE_FORMAT.md) describes them.
 
 **Board to schematic.** `back.rs` takes the same list of changes, and says what to change on which sheets
-instead: only designators, comments and footprints, as in Altium.
+instead: designators, comments and footprints. `swap.rs` adds pads that only exchanged their nets, which it
+explains by net labels that change places, by pins that do so on their symbol, or by another part of the
+component. A sheet that repeats is one file, so a change has to be the same in all its channels. Each
+`BackChange` says which of the board's changes it settles. `differences.ts` makes one row of those, so that
+half of a swap can't go one way and half the other.
 
 **PDFs.** `print.rs` decides which pages there are and what is on them. `scene/src/pdf.rs` writes any scene,
 and has no font: letters are drawn as areas, and `Scene::words` says what they say, so that a PDF can be

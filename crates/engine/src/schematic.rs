@@ -128,6 +128,13 @@ impl Sheet {
         }
     }
 
+    /// Which objects are connected by touching alone.
+    pub(crate) fn pieces(&self) -> Vec<Vec<u32>> {
+        let numbers = self.items.iter().zip(0..);
+        let numbers: HashMap<SchItem, u32> = numbers.map(|(item, n)| (*item, n)).collect();
+        nets::pieces(&nets::contacts(&self.document, |item| numbers[&item]))
+    }
+
     /// Its parts by object number.
     pub(crate) fn components(&self) -> impl Iterator<Item = (u32, &Component)> {
         let items = self.items.iter().enumerate();

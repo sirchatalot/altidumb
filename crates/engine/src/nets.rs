@@ -202,8 +202,8 @@ pub(crate) fn entry_point(
     }
 }
 
-/// Connects contacts that touch or share a name, and records the nets in `objects`.
-pub(crate) fn connect(contacts: &[Contact], objects: &mut [Object]) -> Vec<Net> {
+/// Groups contacts that touch.
+fn touching(contacts: &[Contact]) -> Groups {
     let mut groups = Groups((0..contacts.len()).collect());
 
     // Anything touching a line connects to it. For two lines that means an end of one lies on the
@@ -231,6 +231,25 @@ pub(crate) fn connect(contacts: &[Contact], objects: &mut [Object]) -> Vec<Net> 
             groups.join(*at.entry(point).or_insert(i), i);
         }
     }
+    groups
+}
+
+/// The objects that are connected by touching alone, without what shares a name.
+pub(crate) fn pieces(contacts: &[Contact]) -> Vec<Vec<u32>> {
+    let mut groups = touching(contacts);
+    let mut pieces: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
+    for (i, contact) in contacts.iter().enumerate() {
+        pieces
+            .entry(groups.root(i))
+            .or_default()
+            .push(contact.object);
+    }
+    pieces.into_values().collect()
+}
+
+/// Connects contacts that touch or share a name, and records the nets in `objects`.
+pub(crate) fn connect(contacts: &[Contact], objects: &mut [Object]) -> Vec<Net> {
+    let mut groups = touching(contacts);
     // Labels and power ports connect by name, and so do ports.
     let mut names: HashMap<(bool, String), usize> = HashMap::new();
     for (i, contact) in contacts.iter().enumerate() {

@@ -270,7 +270,7 @@ const project = menu(
   item("Add E&xisting to Project..."),
   item("&Remove from Project..."),
   "-",
-  item("Show &Differences..."),
+  item("Show &Differences...", "project.differences"),
   "-",
   item("&Variants...", "project.variants"),
   item("Project &Options...", "project.options"),

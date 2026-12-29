@@ -6,10 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use altium_io::{Layout, Records};
 use common::streams;
 use engine::{
-    BackChange, Change, Clipboard, Document, Edit, Editor, FootprintLibraries, PartUpdate, Project,
-    Wanted, back_changes, compile, wanted,
+    BackChange, BackKind, Change, Clipboard, Document, Edit, Editor, FootprintLibraries,
+    PartUpdate, Project, Wanted, back_changes, compile, wanted,
 };
 
 fn corpus() -> PathBuf {
@@ -200,7 +201,7 @@ fn is_text(change: &&Change) -> bool {
 /// what was changed on the sheets before.
 #[test]
 fn sheets_can_catch_up_with_their_board() {
-    let (mut taken, mut restored) = (0, 0);
+    let (mut taken, mut restored, mut repeated) = (0, 0, 0);
     for (project, name) in PROJECTS {
         let project = Project::open(&corpus().join(project)).unwrap();
         let mut sheets = open_sheets(&project);
@@ -219,7 +220,7 @@ fn sheets_can_catch_up_with_their_board() {
             let wanted = wanted(&project.options, &netlist);
             let mut changes = board.compare_with(&wanted).unwrap();
             changes.retain(|c| is_text(&c));
-            back_changes(&netlist, &changes)
+            back_changes(&netlist, &project.options, &changes)
         };
         let changes = compare(&sheets);
         let count = changes.len();
@@ -248,6 +249,7 @@ fn sheets_can_catch_up_with_their_board() {
         }
         let wanted = wanted(&project.options, &netlist);
         let mut changed = 0;
+        let mut done = BTreeSet::new();
         for (i, own) in wanted
             .iter()
             .filter(|w| !w.footprint.is_empty())
@@ -265,10 +267,12 @@ fn sheets_can_catch_up_with_their_board() {
                 // Texts with other letters are in a record twice, which can change their order.
                 || !own.comment.is_ascii()
                 || own.comment.is_empty()
-                || parts.iter().any(|p| uses[&place(p)] > 1)
+                // In another channel.
+                || !parts.iter().all(|p| done.insert(place(p)))
             {
                 continue;
             }
+            repeated += usize::from(parts.iter().any(|p| uses[&place(p)] > 1));
             for part in parts {
                 let (document, object) = place(part);
                 let (path, file) = &netlist.documents[document];
@@ -278,6 +282,7 @@ fn sheets_can_catch_up_with_their_board() {
                     designator: Some(format!("ZZ{i}")),
                     comment: Some("Something else".to_owned()),
                     footprint: Some("NOTHING".to_owned()),
+                    ..PartUpdate::default()
                 };
                 let edit = Edit::UpdateParts {
                     parts: vec![update],
@@ -297,6 +302,240 @@ fn sheets_can_catch_up_with_their_board() {
         );
         restored += changed;
     }
-    println!("{taken} differences taken over, {restored} parts restored");
-    assert!(taken > 0 && restored > 20);
+    println!("{taken} differences taken over, {restored} parts restored, {repeated} in channels");
+    assert!(taken > 0 && restored > 20 && repeated > 3);
+}
+
+/// A sheet that repeats is one file, so it can only take over what all its channels have.
+#[test]
+fn channels_have_to_agree() {
+    let (project, name) = PROJECTS[1];
+    let project = Project::open(&corpus().join(project)).unwrap();
+    let netlist = compile(&project, |path| Document::open(path).ok().map(Arc::new));
+    let wanted = wanted(&project.options, &netlist);
+    let mut board = board(name);
+    let own = |c: &BackChange| c.kind == BackKind::Comment && c.to == "Something else";
+    let compare = |board: &Editor| {
+        let changes = board.compare_with(&wanted).unwrap();
+        let found = back_changes(&netlist, &project.options, &changes);
+        found.into_iter().filter(own).collect::<Vec<_>>()
+    };
+    // Parts that are the same one on their sheet.
+    let mut channels: BTreeMap<_, Vec<&String>> = BTreeMap::new();
+    for part in &netlist.parts {
+        let place = (netlist.sheets[part.sheet].document, part.object);
+        channels.entry(place).or_default().push(&part.designator);
+    }
+    let channels = channels.into_values().filter(|names| names.len() > 1);
+    let mut count = 0;
+    for names in channels.step_by(12) {
+        let page = &board.pages()[0];
+        let number = |name: &&String| {
+            let mut parts = page.objects.iter().filter(|o| o.kind == "Component");
+            parts.position(|o| o.name == **name)
+        };
+        let numbers: Option<Vec<_>> = names.iter().map(number).collect();
+        let Some(numbers) = numbers else { continue };
+        let all = names.len();
+        for (i, (component, designator)) in numbers.into_iter().zip(names).enumerate() {
+            let change = Change::Comment {
+                target: engine::Target {
+                    component,
+                    designator: designator.clone(),
+                },
+                from: String::new(),
+                to: "Something else".to_owned(),
+            };
+            let changes = vec![change];
+            let edit = Edit::Synchronize { changes };
+            board.apply(0, &edit, &Clipboard::default()).unwrap();
+            let found = compare(&board);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].settles.len(), i + 1);
+            assert_eq!(found[0].problem.is_some(), i + 1 < all, "{found:?}");
+        }
+        for _ in 0..all {
+            board.undo().unwrap();
+        }
+        count += 1;
+    }
+    println!("{count} parts in several channels");
+    assert!(count > 3);
+}
+
+/// What is done to some parts of the sheets, which the board then takes back.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Swap {
+    Pins,
+    Labels,
+    Parts,
+}
+
+type Updates = Vec<(PathBuf, PartUpdate)>;
+
+/// Which part each component of a sheet shows, by record, and where the pins of all of them are.
+type Shown = BTreeMap<u32, (i32, BTreeMap<i32, BTreeSet<[String; 4]>>)>;
+
+fn shown_parts(path: &Path) -> Shown {
+    let streams = streams(std::fs::read(path).unwrap());
+    let records = Records::parse(Layout::Blocks, &streams["/FileHeader"]).unwrap();
+    let mut shown = Shown::new();
+    // The first is the header.
+    for (i, record) in records.items.iter().skip(1).enumerate() {
+        let Some(fields) = record.params() else {
+            continue;
+        };
+        let get = |key: &str| fields.get(key).unwrap_or_default();
+        let number = |key: &str| get(key).trim().parse::<i32>().ok();
+        match (number("RECORD"), number("CURRENTPARTID")) {
+            (Some(1), Some(part)) => drop(shown.insert(i as u32, (part, BTreeMap::new()))),
+            (Some(2), _) => {
+                let owner = number("OWNERINDEX").and_then(|o| shown.get_mut(&(o as u32)));
+                let (Some((_, pins)), Some(part)) = (owner, number("OWNERPARTID")) else {
+                    continue;
+                };
+                let way = number("PINCONGLOMERATE").unwrap_or_default() & 3;
+                let place = [get("LOCATION.X"), get("LOCATION.Y"), get("PINLENGTH")];
+                let [x, y, length] = place;
+                let place = [x, y, length, way.to_string()];
+                pins.entry(part).or_default().insert(place);
+            }
+            _ => {}
+        }
+    }
+    shown
+}
+
+/// Swaps two pins of some parts, or two parts of components that have several.
+fn some_swaps(netlist: &engine::Netlist, swap: Swap) -> Vec<Updates> {
+    let mut nets = BTreeMap::new();
+    for net in &netlist.nets {
+        // The others are named after a pin, and get another name if it moves.
+        if !net.unnamed {
+            let pins = net.pins.iter();
+            nets.extend(pins.map(|p| ((p.part, p.object), &net.name)));
+        }
+    }
+    let mut done = BTreeSet::new();
+    let mut updates = Vec::new();
+    let mut others: Vec<(&str, PathBuf, u32, i32)> = Vec::new();
+    for (index, part) in netlist.parts.iter().enumerate() {
+        let document = netlist.sheets[part.sheet].document;
+        let (path, file) = &netlist.documents[document];
+        let page = &file.pages[0];
+        let record = page.objects[part.object as usize].record.unwrap();
+        if !done.insert((document, record)) {
+            continue;
+        }
+        if swap == Swap::Parts {
+            // Only parts that look the same can stand for each other.
+            let Some((shown, pins)) = shown_parts(path).remove(&record) else {
+                continue;
+            };
+            let is_same = |other: &(&str, PathBuf, u32, i32)| {
+                other.0 == part.designator && pins.get(&other.3) == pins.get(&shown)
+            };
+            let Some(other) = others.iter().position(is_same) else {
+                others.push((&part.designator, path.clone(), record, shown));
+                continue;
+            };
+            let (_, other, from, before) = others.remove(other);
+            let show = |record: u32, part: i32| PartUpdate {
+                record,
+                part: Some(part),
+                ..PartUpdate::default()
+            };
+            let both = [
+                (other, show(from, shown)),
+                (path.clone(), show(record, before)),
+            ];
+            updates.push(both.to_vec());
+            continue;
+        }
+        let objects = page.objects.iter().enumerate();
+        let pins = objects.filter(|(_, o)| o.owner == Some(part.object) && o.kind == "Pin");
+        let pins = pins.filter_map(|(n, o)| Some((nets.get(&(index, n as u32))?, o.record?)));
+        let pins: Vec<_> = pins.collect();
+        let pairs = pins.as_chunks::<2>().0.iter().filter(|p| p[0].0 != p[1].0);
+        let most = if swap == Swap::Labels { 99 } else { 1 };
+        let pairs = pairs
+            .take(most)
+            .map(|p| [(p[0].1, p[1].1), (p[1].1, p[0].1)]);
+        for pins in pairs {
+            let update = PartUpdate {
+                record,
+                pins: pins.to_vec(),
+                ..PartUpdate::default()
+            };
+            updates.push(vec![(path.clone(), update)]);
+        }
+    }
+    // Too many at once look like nets with other names.
+    let keep = match swap {
+        Swap::Pins => 5,
+        Swap::Labels => 3,
+        Swap::Parts => 1,
+    };
+    updates.into_iter().step_by(keep).collect()
+}
+
+/// Swaps made on the sheets are taken back by the board, to the last byte.
+#[test]
+fn swaps_come_back_to_the_sheets() {
+    let mut counts = BTreeMap::new();
+    for (project, name) in PROJECTS {
+        let mut project = Project::open(&corpus().join(project)).unwrap();
+        let board = board(name);
+        let bytes = |sheets: &Sheets| -> Vec<_> {
+            let all = sheets.values().map(|s| streams(s.to_bytes().unwrap()));
+            all.collect()
+        };
+        for swap in [Swap::Pins, Swap::Labels, Swap::Parts] {
+            project.options.swap_by_labels = swap == Swap::Labels;
+            project.options.swap_by_pins = swap == Swap::Pins;
+            let mut sheets = open_sheets(&project);
+            let compare = |sheets: &Sheets| {
+                let netlist = compiled(&project, sheets);
+                let wanted = wanted(&project.options, &netlist);
+                let changes = board.compare_with(&wanted).unwrap();
+                let found = back_changes(&netlist, &project.options, &changes);
+                let nets = changes.iter().filter(|c| !is_text(c)).count();
+                let is_swap = |c: &BackChange| !c.settles.iter().any(|i| is_text(&&changes[*i]));
+                (found.into_iter().filter(is_swap).collect::<Vec<_>>(), nets)
+            };
+            let before = bytes(&sheets);
+            let (old, nets) = compare(&sheets);
+            assert!(old.is_empty(), "{name}");
+            let updates = some_swaps(&compiled(&project, &sheets), swap);
+            let count = updates.len();
+            for (path, parts) in updates.into_iter().flatten() {
+                let sheet = sheets.get_mut(&path).unwrap();
+                let edit = Edit::UpdateParts { parts: vec![parts] };
+                sheet.apply(0, &edit, &Clipboard::default()).unwrap();
+            }
+            assert!(count == 0 || bytes(&sheets) != before);
+            let (found, _) = compare(&sheets);
+            let left = take_over(&mut sheets, found.clone());
+            let taken = found.len() - left.len();
+            // Nothing else about the nets is different then.
+            let settles: usize = left.iter().map(|c| c.settles.len()).sum();
+            let (again, after) = compare(&sheets);
+            assert_eq!(again.len(), left.len(), "{name} {swap:?}");
+            // Many nets of the first have other names on the board already, so that a pin on
+            // another net can also be one more net with another name.
+            if swap != Swap::Labels || !name.starts_with("lorabug") {
+                assert_eq!(after, nets + settles, "{name} {swap:?}");
+            }
+            if swap == Swap::Labels {
+                let is_nets = |c: &&BackChange| c.kind == BackKind::Nets;
+                assert_eq!(found.iter().filter(is_nets).count(), taken);
+            } else {
+                assert_eq!((found.len(), left.len()), (count, 0), "{name} {swap:?}");
+                assert!(bytes(&sheets) == before, "{name} {swap:?}");
+            }
+            *counts.entry(format!("{swap:?}")).or_insert(0) += taken;
+        }
+    }
+    println!("{counts:?}");
+    assert!(counts["Pins"] > 50 && counts["Labels"] > 30 && counts["Parts"] > 1);
 }

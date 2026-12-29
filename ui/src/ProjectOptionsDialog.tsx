@@ -24,6 +24,8 @@ const SWITCHES = [
   ["singlePinNets", "Allow Single Pin Nets"],
   ["numberLocalNets", "Append Sheet Numbers to Local Nets"],
   ["powerFirst", "Power Port Names Take Priority"],
+  ["swapByLabels", "Allow Pin Swapping by Adding / Removing Net-Labels"],
+  ["swapByPins", "Allow Pin Swapping by Changing Schematic Pins"],
 ] as const;
 
 /** The rows and columns of the matrix, in the order of the file. */

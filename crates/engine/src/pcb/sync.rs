@@ -98,6 +98,9 @@ pub enum Change {
         id: String,
         pad: String,
         net: String,
+        /// The net it is on now, or nothing.
+        #[serde(default)]
+        from: String,
         name: String,
     },
     RemovePin {
@@ -363,11 +366,16 @@ impl Board<'_> {
                 if !is_settled
                     || replaced && !old.is_some_and(|o| o.pads.iter().any(|p| p.0 == *pad))
                 {
+                    // Of several pads with the same number, the first on another net.
+                    let mut pads = old.iter().flat_map(|o| &o.pads);
+                    let other = pads.find(|on| on.0 == *pad && !is_on(on));
+                    let from = other.and_then(|p| nets.get(p.1?)).cloned();
                     changes.push(Change::AddPin {
                         component: *component,
                         id: own.id.clone(),
                         pad: pad.clone(),
                         net: net.clone(),
+                        from: from.unwrap_or_default(),
                         name: own.designator.clone(),
                     });
                 }

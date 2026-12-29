@@ -118,6 +118,10 @@ pub struct Options {
     pub number_local_nets: bool,
     /// Whether nets with only one pin go to the board.
     pub single_pin_nets: bool,
+    /// Whether swapped pins may be taken over from a board by exchanging net labels.
+    pub swap_by_labels: bool,
+    /// Whether they may change places on the symbol.
+    pub swap_by_pins: bool,
     pub annotation_order: Order,
     /// How to report each kind of violation, where the project says so.
     pub levels: BTreeMap<usize, Level>,
@@ -135,6 +139,8 @@ impl Default for Options {
             power_first: false,
             number_local_nets: false,
             single_pin_nets: false,
+            swap_by_labels: true,
+            swap_by_pins: true,
             annotation_order: Order::default(),
             levels: BTreeMap::new(),
             matrix: Matrix::default(),
@@ -172,6 +178,8 @@ impl Options {
             "powerportnamestakepriority" => self.power_first = on,
             "appendsheetnumbertolocalnets" => self.number_local_nets = on,
             "netlistsinglepinnets" => self.single_pin_nets = on,
+            "pinswapby_netlabel" => self.swap_by_labels = on,
+            "pinswapby_pin" => self.swap_by_pins = on,
             _ => {}
         }
     }

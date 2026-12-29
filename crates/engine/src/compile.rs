@@ -47,6 +47,8 @@ pub struct SheetInstance {
     /// The name of its sheet symbol, which is empty for a top sheet.
     pub room: String,
     pub parent: Option<usize>,
+    /// What the names of its parts have before and after them, if it is in a channel.
+    pub around: (String, String),
 }
 
 #[derive(Debug, Clone)]
@@ -525,7 +527,11 @@ impl Compiler<'_> {
             channel,
             room,
             parent,
+            around: Default::default(),
         });
+        let around = self.in_channel(instance, "\0");
+        let around = around.split_once('\0').unwrap_or_default();
+        self.sheets[instance].around = (around.0.to_owned(), around.1.to_owned());
         let data = self.facts[sheet].1.data;
         let symbols = data.sheet_symbols.iter().enumerate();
         let symbols = symbols.flat_map(|(i, symbol)| {

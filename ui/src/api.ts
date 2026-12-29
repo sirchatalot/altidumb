@@ -44,6 +44,8 @@ export interface ProjectSettings {
   singlePinNets: boolean;
   numberLocalNets: boolean;
   powerFirst: boolean;
+  swapByLabels: boolean;
+  swapByPins: boolean;
   levels: { number: number; group: string; name: string; level: Level }[];
   matrix: Level[][];
   parameters: [string, string][];
@@ -404,7 +406,8 @@ export type Change =
   | { type: "addNet"; name: string }
   | { type: "removeNet"; net: number; name: string }
   | { type: "renameNet"; net: number; from: string; to: string }
-  | { type: "addPin" | "removePin"; pad: string; net: string; name: string };
+  | { type: "addPin"; pad: string; net: string; from: string; name: string }
+  | { type: "removePin"; pad: string; net: string; name: string };
 
 export interface Difference {
   change: Change;
@@ -433,23 +436,36 @@ export interface DesignRule {
 /** What files say instead of a plane's net if its parts have different ones. */
 export const MULTIPLE_NETS = "(Multiple Nets)";
 
-/** New texts for a part on a sheet: see crates/engine/src/back.rs. */
+/** What changes about a part on a sheet, or a net label: see crates/engine/src/back.rs. */
 export interface PartUpdate {
   record: number;
   designator: string | null;
   comment: string | null;
   footprint: string | null;
+  part: number | null;
+  pins: [number, number][];
+  label: string | null;
 }
 
 /** A difference that the schematic can take over from the board. */
 export interface BackChange {
-  kind: "designator" | "comment" | "footprint";
+  kind: "designator" | "comment" | "footprint" | "pins" | "nets" | "part";
+  /** Several, for a part of a sheet that repeats. */
   designator: string;
   from: string;
   to: string;
   /** What to change on which sheets. */
   parts: [string, PartUpdate][];
   problem: string | null;
+  /** Which of the differences this settles, by position. */
+  settles: number[];
+}
+
+/** How a board differs from its schematic. */
+export interface Comparison {
+  differences: Difference[];
+  /** What the schematic can take over. */
+  back: BackChange[];
 }
 
 /** A class of objects: see crates/engine/src/pcb/room.rs. */
@@ -808,7 +824,7 @@ export const api = {
   similar: (place: Place, object: number, conditions: Condition[]) =>
     invoke<number[]>("similar", { place, object, conditions }),
   compareBoard: (path: string, board: string) =>
-    invoke<Difference[]>("compare_board", { path, board }),
+    invoke<Comparison>("compare_board", { path, board }),
   updateBoard: (path: string, board: string, changes: Change[]) =>
     invoke<Changed>("update_board", { path, board, changes }),
   openDocument: (path: string) => invoke<DocumentInfo>("open_document", { path }),
@@ -858,9 +874,7 @@ export const api = {
   copied: () => invoke<Copied[]>("copied"),
   exportPdf: (paths: string[], project: string | null, variant: string | null, options: PdfOptions) =>
     invoke<Made>("export_pdf", { paths, project, variant, options }),
-  compareSchematic: (path: string, board: string) =>
-    invoke<BackChange[]>("compare_schematic", { path, board }),
-  classes: (path: string) => invoke<ObjectClass[]>("classes", { path }),
+classes: (path: string) => invoke<ObjectClass[]>("classes", { path }),
   teardropOptions: (path: string) => invoke<TeardropOptions>("teardrop_options", { path }),
   planTeardrops: (place: Place, options: TeardropOptions) =>
     invoke<[number, NoTeardrop[]]>("plan_teardrops", { place, options }),

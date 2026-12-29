@@ -1,7 +1,8 @@
 // Everything the menus and shortcuts can do, by name.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, type Along, type Annotation, type Edit, type ItemKind, type Kind, type Point, type Reach, type Rect } from "./api";
+import type { ReactNode } from "react";
+import { api, type Along, type Annotation, type Comparison, type Edit, type ItemKind, type Kind, type Point, type Reach, type Rect } from "./api";
 import {
   active,
   attempt,
@@ -32,9 +33,10 @@ import {
 } from "./app";
 import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
 import { AlignDialog } from "./AlignDialog";
-import { BackChangeDialog } from "./BackChangeDialog";
 import { BillDialog } from "./BillDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
+import { boardOrder, sheetOrder } from "./differences";
+import { DifferencesDialog } from "./DifferencesDialog";
 import { candidates, ClassesDialog } from "./ClassesDialog";
 import { PartDialog } from "./PartDialog";
 import { PasteSpecialDialog } from "./PasteSpecialDialog";
@@ -459,22 +461,33 @@ function boardOfProject(): [project: string, board: string] {
   return [open.path, board];
 }
 
-/** Compares a board of the project with its schematic, and offers to update the schematic. */
-async function compareSchematic() {
-  const [path, board] = boardOfProject();
-  const found = await api.compareSchematic(path, board);
-  if (found.length === 0) return tell("Engineering Change Order", "No differences were detected.");
-  dialog.value = <BackChangeDialog found={found} />;
-}
-
-/** Compares a board of the project with its schematic, and offers to update it. */
-async function compareBoard() {
+/** Shows how a board of the project differs from its schematic, if it does. */
+async function compare(show: (board: string, found: Comparison) => ReactNode) {
   const [path, board] = boardOfProject();
   const found = await api.compareBoard(path, board);
-  if (found.length === 0) return tell("Engineering Change Order", "No differences were detected.");
+  const shown = show(board, found);
+  if (!shown) return tell("Engineering Change Order", "No differences were detected.");
   await goTo({ path: board, page: 0 });
-  dialog.value = <ChangeOrderDialog board={board} found={found} />;
+  dialog.value = shown;
 }
+
+const compareBoard = () =>
+  compare((board, { differences }) => {
+    const orders = differences.map((difference) => boardOrder(board, difference));
+    return orders.length > 0 && <ChangeOrderDialog board={board} orders={orders} />;
+  });
+
+const compareSchematic = () =>
+  compare((board, { back }) => {
+    const orders = back.map(sheetOrder);
+    return orders.length > 0 && <ChangeOrderDialog board={board} orders={orders} />;
+  });
+
+const showDifferences = () =>
+  compare(
+    (board, found) =>
+      found.differences.length > 0 && <DifferencesDialog board={board} found={found} />,
+  );
 
 async function showBill() {
   const path = compiledPath();
@@ -524,6 +537,7 @@ export const commands: Record<string, Command> = {
   "design.updateBoard": { always: true, run: compareBoard },
   "design.updateSchematics": { editor: "pcb", run: compareSchematic },
   "project.validate": { always: true, run: validate },
+  "project.differences": { always: true, run: showDifferences },
   "project.variants": { always: true, run: manageVariants },
   "project.options": { always: true, run: projectOptions },
   "annotate.new": { always: true, run: () => annotate("new") },

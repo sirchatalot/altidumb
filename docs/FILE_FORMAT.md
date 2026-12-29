@@ -165,6 +165,10 @@ fields in the same order. `ISSHAPEBASED` is `TRUE` for those that were made from
 is only in `Board6` and `BoardRegions`, and says nothing of its holes. `BoardRegions` has one region that says
 `ISBOARDCUTOUT=TRUE` too, which is the board itself.
 
+A panel has other boards in `EmbeddedBoards6`: text records with `DOCUMENTPATH`, `X`, `Y`, `ROTATION`,
+`MIRROR`, `ROWCOUNT`, `COLCOUNT`, `ROWSPACING`, `COLSPACING` (from one board to the next) and `ORIGINMODE`.
+We keep them as they are, and don't show them yet.
+
 ### Turning and flipping
 
 - **To the other side:** mirror x, swap paired layers, and negate the rotation. Mechanical layers are pairs by

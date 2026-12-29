@@ -747,6 +747,13 @@ dialog .buttons select {
 .table.stack {
   height: 55vh;
 }
+dialog .actions {
+  display: flex;
+  gap: 6px;
+}
+.differences td:nth-child(2) {
+  width: 150px;
+}
 .table tr.chosen {
   background: var(--accent);
 }

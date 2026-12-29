@@ -30,6 +30,8 @@ pub struct ProjectSettings {
     pub single_pin_nets: bool,
     pub number_local_nets: bool,
     pub power_first: bool,
+    pub swap_by_labels: bool,
+    pub swap_by_pins: bool,
     pub levels: Vec<CheckLevel>,
     /// The connection matrix, by rows.
     pub matrix: Vec<Vec<Level>>,
@@ -39,12 +41,14 @@ pub struct ProjectSettings {
 
 /// The switches of the `[Design]` section.
 type Switch = (&'static str, fn(&ProjectSettings) -> bool);
-const SWITCHES: [Switch; 5] = [
+const SWITCHES: [Switch; 7] = [
     ("AllowPortNetNames", |s| s.port_names),
     ("AllowSheetEntryNetNames", |s| s.entry_names),
     ("NetlistSinglePinNets", |s| s.single_pin_nets),
     ("AppendSheetNumberToLocalNets", |s| s.number_local_nets),
     ("PowerPortNamesTakePriority", |s| s.power_first),
+    ("PinSwapBy_Netlabel", |s| s.swap_by_labels),
+    ("PinSwapBy_Pin", |s| s.swap_by_pins),
 ];
 
 impl Project {
@@ -64,6 +68,8 @@ impl Project {
             single_pin_nets: options.single_pin_nets,
             number_local_nets: options.number_local_nets,
             power_first: options.power_first,
+            swap_by_labels: options.swap_by_labels,
+            swap_by_pins: options.swap_by_pins,
             levels: check::levels(options),
             matrix: options.matrix.rows().to_vec(),
             parameters: self.parameters.clone(),

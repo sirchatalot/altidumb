@@ -50,7 +50,6 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::route_sizes,
             commands::annotate,
             commands::compare_board,
-            commands::compare_schematic,
             commands::update_board,
             commands::bill_of_materials,
             commands::export_bill,

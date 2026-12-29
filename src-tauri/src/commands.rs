@@ -311,6 +311,13 @@ pub struct Difference {
     problem: Option<String>,
 }
 
+#[derive(Serialize)]
+pub struct Comparison {
+    differences: Vec<Difference>,
+    /// What the schematic could take over instead.
+    back: Vec<BackChange>,
+}
+
 /// The libraries that a project's footprints can come from: its own, those that are open, and
 /// those beside it.
 fn footprints(workspace: &Workspace, project: &Project) -> FootprintLibraries {
@@ -331,11 +338,12 @@ pub fn compare_board(
     workspace: State<Workspace>,
     path: PathBuf,
     board: PathBuf,
-) -> Result<Vec<Difference>> {
+) -> Result<Comparison> {
     let (project, netlist) = compiled(&workspace, &path)?;
     let wanted = wanted(&project.options, &netlist);
     let changes = workspace.ask(&board, |editor| editor.compare_with(&wanted));
     let changes = changes.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
+    let back = back_changes(&netlist, &project.options, &changes);
     let mut libraries = footprints(&workspace, &project);
     let differences = changes.into_iter().map(|change| {
         let problem = change.footprint().and_then(|(name, library)| match name {
@@ -345,21 +353,10 @@ pub fn compare_board(
         });
         Difference { change, problem }
     });
-    Ok(differences.collect())
-}
-
-/// Lists what the schematic could take over from a board.
-#[tauri::command(async)]
-pub fn compare_schematic(
-    workspace: State<Workspace>,
-    path: PathBuf,
-    board: PathBuf,
-) -> Result<Vec<BackChange>> {
-    let (project, netlist) = compiled(&workspace, &path)?;
-    let wanted = wanted(&project.options, &netlist);
-    let changes = workspace.ask(&board, |editor| editor.compare_with(&wanted));
-    let changes = changes.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
-    Ok(back_changes(&netlist, &changes))
+    Ok(Comparison {
+        differences: differences.collect(),
+        back,
+    })
 }
 
 /// Makes some of those changes, as one step.
