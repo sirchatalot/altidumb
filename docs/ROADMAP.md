@@ -29,7 +29,6 @@ In this order. Reports from users still go first. A step is done when it has tes
 
 | # | Step | Size | Where | Done when |
 |---|---|---|---|---|
-| 5 | **Taking out personal information.** Remove names, paths and leftovers from files, with a list of what goes | M | `privacy.rs`, `PrivacyDialog.tsx` | A cleaned file has none of what the list showed, and is otherwise the same |
 | 6 | **Printing** sheets and boards, with page size and scale | S to M | `print.rs`, `PdfDialog.tsx` | File, Print works on all three systems |
 | 7 | **Find Component:** search all libraries of the project and a folder, and place what is found | M | `ui/src/PartDialog.tsx`, `library.rs` | It finds by name, description and parameters |
 | 8 | **Cutting tracks in footprints,** and copying rooms and dimensions | S | `pcb/slice.rs`, `pcb/copy.rs`, `footprint_library.rs` | They work as on boards |
@@ -91,7 +90,7 @@ pictures as files.
 | **Pictures, the rest:** choosing another file for a picture, pictures in symbols, pictures that are only linked, keeping them smaller | S | `sheet/pictures.rs`, `pictures.ts` | They are placed on sheets, as bitmaps, which is what Altium's files have |
 | **Cutting, the rest:** Slice Tracks and Break Track in footprints | S | `pcb/slice.rs`, `footprint_library.rs` | They work on boards |
 | **Notes, the rest:** their author, and closing and opening them with the red mark | S | `render_note_paper` in `render/sch.rs`, `symbol/new.rs`, `schematic.rs` | They are placed, shown, moved and deleted, and their text can be changed in the List panel and Properties |
-| **Personal information, the rest:** taking it out, above all data that is no longer in use (our own saves keep it, too), older versions in `History`, `.OutJob` and other files of a project, and what is in PDFs and Gerber files that we make | S to M | `privacy.rs`, `PrivacyDialog.tsx` | It is found and listed |
+| **Personal information, the rest:** older versions in `History`, `.OutJob` and other files of a project, names in texts that nobody marked as such, and what is in PDFs and Gerber files that we make | S to M | `privacy.rs`, `privacy/clean.rs`, `PrivacyDialog.tsx` | Copies without it can be saved. Numbers in files can look like text, so only fields that are known to be text change there |
 | **MCP, the rest:** components of several gates, routing and placing with less detail, making output files, working in the open window instead of on files | S to M | `src-tauri/src/mcp.rs` | It reads everything, draws, checks, makes any edit that the program has, and adds footprints and symbols from a datasheet |
 | **Smart paste, the rest:** sheet entries, harnesses, notes and pictures, choosing single objects, secondary increments, smart paste on boards | S | `sheet/smart.rs`, `SmartPasteDialog.tsx` | Signals become labels, ports, texts and back, in rows and columns. Altium's documentation doesn't say what its defaults are |
 | **PDF, the rest:** printing, page sizes and scales, a project's physical sheets, bookmarks for pins and ports, bill of materials in it | S to M | `print.rs`, `scene/src/pdf.rs`, `PdfDialog.tsx` | Smart PDF writes sheets and boards at full size, with bookmarks and text that can be searched |

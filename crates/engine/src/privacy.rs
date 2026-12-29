@@ -4,15 +4,18 @@
 //! This looks at bytes and not at objects, so that it also finds what nobody expects: in fields that we
 //! don't know, in pictures and 3D models inside the file, and in parts of it that are no longer in use.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 
 use altium_io::Contents;
 use flate2::read::ZlibDecoder;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+mod clean;
+pub use clean::clean;
 
 /// What something says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Personal {
     /// The name of a person, a company or an account.
@@ -74,6 +77,8 @@ pub fn inspect(bytes: &[u8]) -> Privacy {
 #[derive(Default)]
 struct Search {
     found: BTreeMap<(Personal, String), Finding>,
+    /// Each value in all its spellings.
+    values: BTreeSet<(Personal, String)>,
     leftover: usize,
     /// Whether what is looked at is no longer in use.
     in_leftover: bool,
@@ -82,9 +87,10 @@ struct Search {
 impl Search {
     fn add(&mut self, kind: Personal, value: &str, place: &str) {
         let value = value.trim();
-        if value.is_empty() || is_nobody(value) {
+        if value.is_empty() || is_nobody(value) || clean::is_masked(kind, value) {
             return;
         }
+        self.values.insert((kind, value.to_owned()));
         let leftover = self.in_leftover;
         let key = (kind, value.to_lowercase());
         let own = self.found.entry(key).or_insert_with(|| Finding {
@@ -344,6 +350,8 @@ fn is_about_people(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     let whole = [
         "AUTHOR",
+        // Who accepted a violation of a rule.
+        "AUTHORTITLE",
         "DRAWNBY",
         "CHECKEDBY",
         "APPROVEDBY",
@@ -440,7 +448,8 @@ fn paths(text: &str) -> Vec<&str> {
         let is_common = [r":\program files", r":\programdata", r":\windows"];
         // Data that isn't text has more signs than letters.
         let is_text = |c: char| c.is_ascii() || c.is_alphabetic();
-        if path.len() > 5
+        // Numbers can look like a drive with a letter or two behind it.
+        if path.chars().count() > 5
             && path.chars().all(is_text)
             && !is_common
                 .iter()
@@ -667,6 +676,30 @@ mod compound {
     }
 
     impl Raw {
+        /// Where the entries of storages and streams are in a file with small sectors, as `cfb` writes it.
+        fn entries(bytes: &[u8]) -> Option<Vec<usize>> {
+            let word =
+                |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+            const SECTOR: usize = 512;
+            let place = |number: u32| (number as usize + 1) * SECTOR;
+            // A table of sectors says for each which one comes next, and the head where those tables are.
+            let mut tables: Vec<u32> = (0..109).filter_map(|i| word(76 + 4 * i)).collect();
+            let mut more = word(68)?;
+            while more < LAST && tables.len() < bytes.len() / SECTOR {
+                tables.extend((0..127).filter_map(|i| word(place(more) + 4 * i)));
+                more = word(place(more) + 4 * 127)?;
+            }
+            tables.retain(|t| *t < LAST);
+            let mut found = Vec::new();
+            let mut at = word(48)?;
+            while at < LAST && found.len() < bytes.len() / 128 {
+                found.extend((0..4).map(|i| place(at) + 128 * i));
+                let table = *tables.get(at as usize / 128)?;
+                at = word(place(table) + 4 * (at as usize % 128))?;
+            }
+            Some(found)
+        }
+
         pub fn read(bytes: &[u8]) -> Option<Self> {
             let word =
                 |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
@@ -739,6 +772,14 @@ mod compound {
             }
             Some(Self { times, unused })
         }
+    }
+
+    /// Takes the times out of all entries.
+    pub fn forget_times(bytes: &mut [u8]) -> Option<()> {
+        for at in Raw::entries(bytes)? {
+            bytes.get_mut(at + 100..at + 116)?.fill(0);
+        }
+        Some(())
     }
 
     /// A time in tenths of microseconds since 1601 as a date, if it makes sense.

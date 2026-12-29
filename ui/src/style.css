@@ -1346,6 +1346,14 @@ dialog .tabs button[aria-selected="true"] {
   text-decoration: underline;
 }
 
+/* What to take out of copies. */
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 8px 0;
+  border: 1px solid var(--line);
+}
 /* Before You Order. */
 .order td:first-child {
   white-space: nowrap;

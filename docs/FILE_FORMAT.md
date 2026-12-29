@@ -214,8 +214,9 @@ first board goes if `ORIGINMODE` is 0, and else its lower left corner. The whole
   the streams `Models/0`, `Models/1` and so on, which are STEP files, compressed with zlib.
 - The outline of a body with a model is the box around the model as it stands there. `STANDOFFHEIGHT` is the
   model's lowest point and `OVERALLHEIGHT` its highest. That holds for all 96 models in the sample libraries that
-  we can read. Nobody has found out what `CHECKSUM` is made of: it is none of the usual sums of the file, packed or
-  not. One sample has 0 for a model that it also has with another number, so new models get 0.
+  we can read. `CHECKSUM` is the sum of all bytes of the STEP file, each times
+  its position, counted from 0, plus the first byte once more, modulo 2^32. In `Models/Data` it has a sign, and in
+  bodies (`MODEL.CHECKSUM`) it hasn't. That is so for 139 of 140 models in the samples, and the other one has 0.
 - 3D bodies: only `MODEL.3D.ROTZ` (if `MODEL.MODELTYPE` is 1) and `TEXTUREROTATION` change.
   `MODEL.2D.ROTATION` stays. `BODYPROJECTION` changes with the side.
 

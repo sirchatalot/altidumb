@@ -66,7 +66,7 @@ pub use pcb::{
     relative_name, rule_kinds, wanted,
 };
 pub use print::{PdfColors, PdfOptions, Printed, print};
-pub use privacy::{Finding, Personal, Privacy, inspect};
+pub use privacy::{Finding, Personal, Privacy, clean, inspect};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use project_options::{CheckLevel, ProjectSettings};
 pub use properties::{Field, Row, Section, Value};

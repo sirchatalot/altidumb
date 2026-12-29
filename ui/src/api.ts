@@ -1092,6 +1092,9 @@ export const api = {
   borderAfter: (place: Place, change: BorderChange) =>
     invoke<Point[]>("border_after", { place, change }),
   /** What files on the disk say about people. Null for those that can't be read. */
+  /** Writes copies without some kinds of information, and says what they still tell. */
+  cleanCopies: (paths: string[], folder: string, kinds: Finding["kind"][]) =>
+    invoke<[string, Privacy | null][]>("clean_copies", { paths, folder, kinds }),
   personalInformation: (paths: string[]) =>
     invoke<[string, Privacy | null][]>("personal_information", { paths }),
   /** What a Component Rule Check finds, with the page of each component. */

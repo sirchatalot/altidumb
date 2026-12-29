@@ -187,6 +187,13 @@ impl CompoundFile {
         Ok(entry.clsid().to_string())
     }
 
+    /// Gives a storage the class id that the same one has in another file.
+    pub fn copy_class_id(&mut self, from: &Self, path: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref();
+        let id = *from.inner.entry(path).map_err(map_cfb_err)?.clsid();
+        self.inner.set_storage_clsid(path, id).map_err(map_cfb_err)
+    }
+
     /// Create a storage; intermediate parents are created automatically.
     pub fn create_storage(&mut self, path: impl AsRef<Path>) -> Result<()> {
         self.inner.create_storage_all(path).map_err(map_cfb_err)

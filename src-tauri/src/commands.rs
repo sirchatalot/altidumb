@@ -1,6 +1,6 @@
 //! What the interface can ask for. Positions are in mils, relative to the page's origin.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,11 +14,12 @@ use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
     Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
     LayerInfo, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind,
-    Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, Picture, PinEntry, PlanePart,
-    PolygonEntry, Preview, Printed, Privacy, Project, ProjectSettings, Readiness, Replaced,
-    Replacement, Request, Rgb, Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown,
-    Sizes, Solid, StackLayer, StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned, Variant,
-    Violation, back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
+    Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, Personal, Picture, PinEntry,
+    PlanePart, PolygonEntry, Preview, Printed, Privacy, Project, ProjectSettings, Readiness,
+    Replaced, Replacement, Request, Rgb, Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol,
+    Shown, Sizes, Solid, StackLayer, StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned,
+    Variant, Violation, back_changes, check, compile, counterpart, print, relative_name,
+    rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -453,6 +454,50 @@ pub fn personal_information(paths: Vec<PathBuf>) -> Vec<(PathBuf, Option<Privacy
         (path, found)
     };
     paths.into_iter().map(own).collect()
+}
+
+/// Writes copies of files into a folder, without what was chosen, and says what they still tell. The files themselves
+/// stay as they are.
+#[tauri::command(async)]
+pub fn clean_copies(
+    paths: Vec<PathBuf>,
+    folder: PathBuf,
+    kinds: BTreeSet<Personal>,
+) -> Result<Vec<(PathBuf, Option<Privacy>)>> {
+    // Files of a project keep their places next to each other, because it looks for them there.
+    let mut base = paths
+        .first()
+        .and_then(|p| p.parent())
+        .ok_or("There is no file")?;
+    while !paths.iter().all(|p| p.starts_with(base)) {
+        base = base.parent().ok_or("These files are on different drives")?;
+    }
+    let mut copies = Vec::new();
+    for path in &paths {
+        let to = folder.join(path.strip_prefix(base).unwrap_or(path));
+        // Checked for all before the first is written, so that there is never half a project.
+        if to.exists() {
+            return Err(format!(
+                "{} is there already. Choose an empty folder",
+                to.display()
+            ));
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let bytes = std::fs::read(path).map_err(|e| format!("Can't read {name}: {e}"))?;
+        let cleaned = engine::clean(&bytes, &kinds);
+        copies.push((
+            to,
+            cleaned.ok_or_else(|| format!("{name} can't be cleaned"))?,
+        ));
+    }
+    let mut written = Vec::new();
+    for (to, bytes) in copies {
+        let failed = |e: std::io::Error| format!("Can't write {}: {e}", to.display());
+        std::fs::create_dir_all(to.parent().unwrap_or(&folder)).map_err(failed)?;
+        std::fs::write(&to, &bytes).map_err(failed)?;
+        written.push((to, Some(engine::inspect(&bytes))));
+    }
+    Ok(written)
 }
 
 /// Lists what a project's rules don't allow.
@@ -1806,6 +1851,42 @@ pub fn finish_benchmark<R: Runtime>(app: AppHandle<R>, report: serde_json::Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A project keeps its folders, the originals stay as they are, and nothing is written over.
+    #[test]
+    fn copies_are_beside_and_not_instead() {
+        let home = std::env::temp_dir().join(format!("altidumb-copies-{}", std::process::id()));
+        let (from, to) = (home.join("from"), home.join("to"));
+        std::fs::create_dir_all(from.join("sheets")).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        let project = "[Design]\r\nAuthor=Ada Example\r\n";
+        std::fs::write(from.join("a.PrjPcb"), project).unwrap();
+        std::fs::write(from.join("sheets/b.Harness"), "C:\\Users\\ada\\c.txt").unwrap();
+        let paths = vec![from.join("a.PrjPcb"), from.join("sheets/b.Harness")];
+        let kinds = BTreeSet::from([Personal::Name, Personal::Folder]);
+        let made = clean_copies(paths.clone(), to.clone(), kinds.clone()).unwrap();
+        let expected = [to.join("a.PrjPcb"), to.join("sheets/b.Harness")];
+        assert_eq!(
+            made.iter().map(|(path, _)| path).collect::<Vec<_>>(),
+            expected.iter().collect::<Vec<_>>()
+        );
+        assert!(
+            made.iter()
+                .all(|(_, left)| left.as_ref().unwrap().findings.is_empty())
+        );
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(&expected[0]), "[Design]\r\nAuthor=\r\n");
+        assert_eq!(read(&expected[1]), "C:\\xxxxx\\xxx\\c.txt");
+        assert_eq!(read(&paths[0]), project);
+        // A second time, or into the folder that they are in, there are files already.
+        assert!(clean_copies(paths.clone(), to.clone(), kinds.clone()).is_err());
+        assert!(clean_copies(paths.clone(), from.clone(), kinds.clone()).is_err());
+        // If only one is there, none is written.
+        std::fs::remove_file(&expected[0]).unwrap();
+        assert!(clean_copies(paths, to, kinds).is_err());
+        assert!(!expected[0].exists());
+        std::fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn wildcards() {

@@ -547,6 +547,14 @@ impl Shape {
         Some((Params::parse(data.get(start..end)?), end))
     }
 
+    /// The fields of a region or a body.
+    pub(crate) fn fields(&self) -> Option<Params> {
+        let has_fields = matches!(self.kind(), kind::REGION | kind::BODY);
+        self.params()
+            .filter(|_| has_fields)
+            .map(|(fields, _)| fields)
+    }
+
     pub(crate) fn change_params(&mut self, change: impl FnOnce(&mut Params)) {
         let Some((mut params, end)) = self.params() else {
             return;

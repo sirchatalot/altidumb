@@ -29,6 +29,12 @@ pub fn decode_local(bytes: &[u8]) -> String {
     decode(bytes)
 }
 
+/// The same text as [`decode_local`] would read, in the bytes of old Chinese files. `None` if it can't be read that way.
+pub fn encode_chinese(text: &str) -> Option<Vec<u8>> {
+    let (bytes, _, has_others) = GBK.encode(text);
+    (!has_others && is_chinese(&bytes)).then(|| bytes.into_owned())
+}
+
 fn is_chinese(bytes: &[u8]) -> bool {
     let mut common = 0;
     let mut rest = bytes;

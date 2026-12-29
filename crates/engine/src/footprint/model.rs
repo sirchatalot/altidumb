@@ -36,6 +36,7 @@ pub struct StepModel {
     pub(crate) id: String,
     pub(crate) packed: Arc<Vec<u8>>,
     pub(crate) points: Points,
+    checksum: i32,
 }
 
 /// Where the surfaces of a model are, in mils.
@@ -78,14 +79,13 @@ impl StepModel {
             name: name.replace(['|', '\0'], "_"),
             id: guid_text(),
             packed: Arc::new(packed.finish().ok()?),
+            checksum: altium::pcb::lint::step_checksum(text),
             points,
         })
     }
 
     /// Its line in the list of models.
     pub(crate) fn fields(&self) -> Params {
-        // Nobody has found out what the checksum is made of. One sample has 0 for a model that it also has
-        // with another one.
         let mut fields = Params::parse(b"EMBED=TRUE|MODELSOURCE=Undefined\0");
         for (key, value) in [
             ("ID", self.id.as_str()),
@@ -93,7 +93,7 @@ impl StepModel {
             ("ROTY", "0.000"),
             ("ROTZ", "0.000"),
             ("DZ", "0"),
-            ("CHECKSUM", "0"),
+            ("CHECKSUM", &self.checksum.to_string()),
             // Letters that the old encoding doesn't have are written in both.
             ("NAME", self.name.as_str()),
         ] {
@@ -106,10 +106,12 @@ impl StepModel {
     pub(crate) fn body(&self, stance: &Stance) -> Outcomes<Object> {
         let [x, y, z] = stance.rotation;
         let tail = format!(
-            "MODELID={}|MODEL.CHECKSUM=0|MODEL.EMBED=TRUE|MODEL.NAME=|MODEL.2D.X=0mil|MODEL.2D.Y=0mil\
+            "MODELID={}|MODEL.CHECKSUM={}|MODEL.EMBED=TRUE|MODEL.NAME=|MODEL.2D.X=0mil|MODEL.2D.Y=0mil\
              |MODEL.2D.ROTATION=0.000|MODEL.3D.ROTX={x:.3}|MODEL.3D.ROTY={y:.3}|MODEL.3D.ROTZ={z:.3}\
              |MODEL.3D.DZ=0mil|MODEL.MODELTYPE=1|MODEL.MODELSOURCE=Undefined",
-            self.id
+            self.id,
+            // Without a sign, unlike in the list of models.
+            self.checksum as u32
         );
         let mut body = new::body(&[[0.0; 2]; 4], [0.0; 2], 8_421_504, &tail);
         body.shape
