@@ -120,7 +120,14 @@ archive() {
         exit 1
     fi
     mkdir -p "$dest"
-    unzip -q -o "$zip" '*.[Pp][Rr][Jj][Pp][Cc][Bb]' '*.[Ss][Cc][Hh][Dd][Oo][Cc]' '*.[Pp][Cc][Bb][Dd][Oo][Cc]' -d "$dest"
+    if command -v unzip > /dev/null; then
+        unzip -q -o "$zip" '*.[Pp][Rr][Jj][Pp][Cc][Bb]' '*.[Ss][Cc][Hh][Dd][Oo][Cc]' '*.[Pp][Cc][Bb][Dd][Oo][Cc]' -d "$dest"
+    else
+        # The shell of Git for Windows has no unzip, but the tar that comes with Windows reads zip files.
+        "${SYSTEMROOT:-C:/Windows}/System32/tar.exe" -xf "$(cygpath -w "$zip")" -C "$(cygpath -w "$dest")" \
+            --include '*.[Pp][Rr][Jj][Pp][Cc][Bb]' --include '*.[Ss][Cc][Hh][Dd][Oo][Cc]' \
+            --include '*.[Pp][Cc][Bb][Dd][Oo][Cc]'
+    fi
     rm -f "$zip"
     echo "$3" > "$dest/.sha256"
 }
