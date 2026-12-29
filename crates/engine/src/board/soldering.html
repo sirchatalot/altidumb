@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root { color-scheme: light dark; --back: #f4f4f2; --panel: #fff; --text: #1c1c1c; --faint: #6b6b6b; --line: #d5d5d5;
+  --lit: #d1261b; --row: #ffe3df; --board: #2f6b45; --pad: #c9b26a; --silk: #e8efe9; --done: #7f9a88; }
+@media (prefers-color-scheme: dark) { :root { --back: #1d1d1d; --panel: #262626; --text: #e6e6e6; --faint: #a0a0a0;
+  --line: #444; --row: #5a2a25; --board: #1f4a30; } }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; height: 100dvh; display: flex; font: 14px/1.4 system-ui, sans-serif; background: var(--back); color: var(--text); }
+#list { width: 420px; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
+header { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0 0 6px; font-size: 16px; }
+#find { width: 100%; padding: 6px 8px; font: inherit; }
+#left { color: var(--faint); margin-top: 6px; }
+#rows { flex: 1; overflow-y: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; padding: 10px 12px 4px; }
+td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+td:first-child { width: 40px; padding-left: 12px; }
+td:last-child { width: 40px; text-align: right; padding-right: 12px; }
+td small { display: block; color: var(--faint); }
+input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
+tr[data-g] { cursor: pointer; }
+tr.done td { opacity: .5; }
+tr.lit { background: var(--row); }
+tr.lit td { opacity: 1; }
+#sides { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#sides > div { flex: 1; min-height: 0; position: relative; }
+#sides > div + div { border-top: 1px solid var(--line); }
+#sides span { position: absolute; left: 10px; top: 8px; color: var(--faint); pointer-events: none; }
+#sides .away { display: none; }
+svg { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+path.l { fill: none; stroke: currentColor; stroke-linecap: round; }
+path, rect { fill: currentColor; }
+.b { color: var(--board); }
+.b path { fill-rule: evenodd; }
+.h { color: var(--back); }
+.s { color: var(--silk); opacity: .75; pointer-events: none; }
+.p { color: var(--pad); }
+.p rect { fill: transparent; }
+.p text { display: none; }
+.p.done { color: var(--done); }
+.p.lit { color: #fff; }
+.p.lit rect { fill: var(--lit); fill-opacity: .4; stroke: var(--lit); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.p.lit .one { color: #ffd400; }
+.p.lit text { display: block; fill: #fff; stroke: #000; stroke-width: 3px; vector-effect: non-scaling-stroke; paint-order: stroke;
+  text-anchor: middle; dominant-baseline: central; font-family: system-ui, sans-serif; font-weight: 700; pointer-events: none; }
+@media (max-width: 800px) { body { flex-direction: column-reverse; } #list { width: auto; height: 50%; border-right: 0; border-top: 1px solid var(--line); }
+  #sides { flex-direction: row; } #sides > div + div { border-top: 0; border-left: 1px solid var(--line); } }
+@media print { body { display: block; } #sides { height: 60vh; } #list { width: auto; } }
+</style>
+<div id="list">
+<header><h1>{{title}}</h1><input id="find" type="search" placeholder="Value, footprint or designator"><div id="left"></div></header>
+<div id="rows"><table>{{rows}}</table></div>
+</div>
+<div id="sides">{{sides}}</div>
+<script>
+"use strict";
+const rows = [...document.querySelectorAll("tr[data-g]")];
+const parts = [...document.querySelectorAll(".p[data-g]")];
+// What is placed is remembered in this browser, for this very list.
+let sum = 0;
+for (const letter of document.title + rows.map((r) => r.textContent).join()) sum = (sum * 31 + letter.charCodeAt(0)) | 0;
+const KEY = "placed" + sum;
+const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+const placed = new Set(read());
+let lit = null;
+
+function show() {
+  for (const e of [...rows, ...parts]) {
+    e.classList.toggle("lit", e.dataset.g === lit);
+    e.classList.toggle("done", placed.has(e.dataset.g));
+  }
+  // Those that are lit are drawn last, over their neighbors.
+  for (const e of parts) if (e.dataset.g === lit) e.parentNode.append(e);
+  let count = 0, all = 0;
+  for (const row of rows) {
+    const own = Number(row.dataset.n);
+    all += own;
+    if (placed.has(row.dataset.g)) count += own;
+    row.querySelector("input").checked = placed.has(row.dataset.g);
+  }
+  document.getElementById("left").textContent = `${count} of ${all} parts placed`;
+}
+function light(group) {
+  lit = lit === group ? null : group;
+  show();
+  if (lit !== null) rows.find((r) => r.dataset.g === lit)?.scrollIntoView({ block: "nearest" });
+}
+function place(group) {
+  if (!placed.delete(group)) placed.add(group);
+  try { localStorage.setItem(KEY, JSON.stringify([...placed])); } catch { /* Then only until the page is closed. */ }
+  show();
+}
+for (const row of rows) {
+  row.addEventListener("click", (event) => {
+    if (event.target.type === "checkbox") place(row.dataset.g);
+    else light(row.dataset.g);
+  });
+}
+document.getElementById("find").addEventListener("input", (event) => {
+  const words = event.target.value.toLowerCase().split(/\s+/);
+  for (const row of rows) row.hidden = !words.every((w) => row.textContent.toLowerCase().includes(w));
+});
+addEventListener("keydown", (event) => {
+  if (event.target.id === "find") return;
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  const shown = rows.filter((r) => !r.hidden);
+  if (step && shown.length) {
+    event.preventDefault();
+    const at = shown.findIndex((r) => r.dataset.g === lit);
+    const next = shown[Math.max(0, Math.min(shown.length - 1, at < 0 ? 0 : at + step))];
+    if (next.dataset.g !== lit) light(next.dataset.g);
+  } else if (event.key === " " && lit !== null && event.target.type !== "checkbox") {
+    event.preventDefault();
+    place(lit);
+  }
+});
+
+// The wheel and two fingers zoom, and dragging moves. Two clicks show all of it again.
+for (const svg of document.querySelectorAll("svg")) {
+  const whole = svg.getAttribute("viewBox").split(" ").map(Number);
+  let view = [...whole];
+  const set = (next) => { view = next; svg.setAttribute("viewBox", view.join(" ")); };
+  const scale = () => { const { width, height } = svg.getBoundingClientRect(); return Math.max(view[2] / width, view[3] / height); };
+  const at = (x, y) => {
+    const box = svg.getBoundingClientRect(), s = scale();
+    return [view[0] + view[2] / 2 + (x - box.left - box.width / 2) * s, view[1] + view[3] / 2 + (y - box.top - box.height / 2) * s];
+  };
+  const zoom = (x, y, by) => {
+    const size = Math.min(whole[2] * 2, Math.max(whole[2] / 100, view[2] * by));
+    by = size / view[2];
+    const [px, py] = at(x, y);
+    set([px + (view[0] - px) * by, py + (view[1] - py) * by, view[2] * by, view[3] * by]);
+  };
+  svg.addEventListener("wheel", (event) => { event.preventDefault(); zoom(event.clientX, event.clientY, Math.exp(event.deltaY * 0.002)); }, { passive: false });
+  svg.addEventListener("dblclick", () => set([...whole]));
+  const fingers = new Map();
+  let moved = 0;
+  svg.addEventListener("pointerdown", (event) => { fingers.set(event.pointerId, [event.clientX, event.clientY]); if (fingers.size === 1) moved = 0; });
+  svg.addEventListener("pointermove", (event) => {
+    const old = fingers.get(event.pointerId);
+    if (!old) return;
+    const now = [event.clientX, event.clientY], dx = now[0] - old[0], dy = now[1] - old[1];
+    moved += Math.hypot(dx, dy);
+    // Taken only now, because a click would go to the whole drawing otherwise.
+    if (moved > 4) svg.setPointerCapture(event.pointerId);
+    fingers.set(event.pointerId, now);
+    const share = scale() / fingers.size;
+    set([view[0] - dx * share, view[1] - dy * share, view[2], view[3]]);
+    const other = [...fingers].find(([id]) => id !== event.pointerId)?.[1];
+    if (other) {
+      const far = (p) => Math.max(1, Math.hypot(p[0] - other[0], p[1] - other[1]));
+      zoom((now[0] + other[0]) / 2, (now[1] + other[1]) / 2, far(old) / far(now));
+    }
+  });
+  const up = (event) => fingers.delete(event.pointerId);
+  svg.addEventListener("pointerup", up);
+  svg.addEventListener("pointercancel", up);
+  svg.addEventListener("click", (event) => {
+    if (moved > 4) return;
+    const group = event.target.closest(".p[data-g]")?.dataset.g;
+    if (group !== undefined) light(group);
+  });
+}
+show();
+</script>
+</html>

@@ -62,7 +62,12 @@ const file = menu(
     item("Gerber &X2 Files", "output.gerbers"),
     item("&NC Drill Files", "output.drills"),
   ),
-  menu("Assem&bly Outputs", item("&Generates pick and place files", "output.positions")),
+  menu(
+    "Assem&bly Outputs",
+    item("&Generates pick and place files", "output.positions"),
+    // Not in Altium.
+    item("Page for &Soldering by Hand", "output.soldering"),
+  ),
   menu("&Export", item("&STEP 3D...", "file.exportStep")),
   item("Smart P&DF...", "file.smartPdf"),
   // Not in Altium.

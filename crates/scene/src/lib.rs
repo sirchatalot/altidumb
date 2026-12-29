@@ -13,6 +13,7 @@ mod painter;
 mod pdf;
 mod raster;
 mod shape;
+mod svg;
 
 pub use altium::render::text::face_metrics;
 pub use glyphs::{Font, text_triangles, text_width};
@@ -21,6 +22,7 @@ pub use painter::{Painter, arc_steps, triangles};
 pub use pdf::{Bookmark, Colors, Paper, Sheet, write_pdf};
 pub use raster::render_png;
 pub use shape::{Color, Point, Shape};
+pub use svg::{svg_paths, svg_point};
 
 /// Marks shapes that belong to no object: paper, grids and other scenery.
 pub const NO_OBJECT: u32 = u32::MAX;

@@ -42,6 +42,7 @@ mod push;
 mod ready;
 mod route;
 mod rules;
+mod soldering;
 mod solid;
 mod spacing;
 mod teardrops;
@@ -2287,6 +2288,7 @@ impl PageContent for Board {
             OutputKind::Gerbers => plotter.gerbers(),
             OutputKind::Drills => plotter.drills(),
             OutputKind::Positions => plotter.positions(variant),
+            OutputKind::Soldering => plotter.soldering(variant),
         }
     }
 

@@ -1203,6 +1203,7 @@ export const commands: Record<string, Command> = {
   },
   "output.drills": { edits: "board", run: (space) => makeOutput(space, "drills") },
   "output.positions": { edits: "board", run: (space) => makeOutput(space, "positions") },
+  "output.soldering": { edits: "board", run: (space) => makeOutput(space, "soldering") },
   "design.layerStack": {
     edits: "board",
     run: async (space) => {

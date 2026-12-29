@@ -568,7 +568,7 @@ export interface Difference {
 }
 
 /** What to make for manufacturers. */
-export type OutputKind = "gerbers" | "drills" | "positions";
+export type OutputKind = "gerbers" | "drills" | "positions" | "soldering";
 
 /** A design rule: see crates/engine/src/pcb/rule.rs. */
 export interface DesignRule {

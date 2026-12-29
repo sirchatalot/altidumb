@@ -24,7 +24,7 @@ pub struct BomLine {
 }
 
 /// Graphical parts, net ties and others that are marked as not to be bought.
-const NOT_IN_BOM: [i32; 3] = [2, 4, 5];
+pub(crate) const NOT_IN_BOM: [i32; 3] = [2, 4, 5];
 
 fn footprint(component: &Component) -> &str {
     let mut models = component.implementations.iter().filter(|m| {

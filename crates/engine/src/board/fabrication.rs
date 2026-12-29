@@ -458,16 +458,13 @@ impl Plotter<'_> {
                 continue;
             }
             let varied = |key: &str| variant?.parameter(&name, key).map(str::to_owned);
+            let comment = self.comment(i, &name, variant);
             let datum = self.page.datum;
             let middle = self
                 .middle_of(number as u32)
                 .unwrap_or([part.x.to_mils(), part.y.to_mils()]);
             let [x, y] = [0, 1].map(|axis| format!("{:.4}", (middle[axis] - datum[axis]) * 0.0254));
             let is_bottom = part.layer == layers::BOTTOM;
-            let comment = varied("Comment")
-                .or(self.comment_of(i))
-                .or(part.comment.clone())
-                .unwrap_or_default();
             rows.push([
                 name.clone(),
                 comment,
@@ -496,7 +493,7 @@ impl Plotter<'_> {
     }
 
     /// The middle of a part's pads.
-    fn middle_of(&self, component: u32) -> Option<At> {
+    pub(super) fn middle_of(&self, component: u32) -> Option<At> {
         let pads = self.board.items.iter().zip(&self.page.objects);
         let own = pads.filter(|(_, o)| o.owner == Some(component));
         let places = own.filter_map(|(item, _)| match *item {
@@ -515,6 +512,16 @@ impl Plotter<'_> {
             ]
         });
         any.then_some([(left + right) / 2.0, (bottom + top) / 2.0])
+    }
+
+    /// What a part says about itself, such as its value.
+    pub(super) fn comment(&self, i: usize, name: &str, variant: Option<&Variant>) -> String {
+        let varied = variant.and_then(|v| v.parameter(name, "Comment"));
+        varied
+            .map(str::to_owned)
+            .or(self.comment_of(i))
+            .or(self.board.parts.components[i].comment.clone())
+            .unwrap_or_default()
     }
 
     fn comment_of(&self, component: usize) -> Option<String> {

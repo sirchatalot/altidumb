@@ -122,6 +122,8 @@ pub enum OutputKind {
     Drills,
     /// Where the parts go.
     Positions,
+    /// A page that shows where the parts go, for soldering by hand.
+    Soldering,
 }
 
 /// Answers questions that need the file's own data.

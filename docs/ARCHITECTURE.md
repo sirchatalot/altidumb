@@ -161,6 +161,9 @@ sees one large board. What comes from another file has no `record`, and `array_o
 
 **Lists in panels** are `panels/Table.tsx`, which sorts by a click on a header and finds what is typed.
 
+**The page for soldering by hand.** `board/soldering.rs` fills `board/soldering.html`, which has its own style and script and
+asks nothing from a network. `scene/src/svg.rs` draws shapes for browsers. Escape every name that you add with `plain`.
+
 **Finding components.** `find.rs` lists what many libraries have without drawing it. `ui/src/find.ts` searches the list.
 
 **PDFs.** `print.rs` decides which pages there are and what is on them. `scene/src/pdf.rs` writes any scene,

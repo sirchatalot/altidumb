@@ -231,7 +231,8 @@ pub fn make_output(
     let mut files = Vec::new();
     for file in output.files {
         // Only lists of parts depend on the variant, and are called after it as in Altium.
-        let of = chosen.filter(|_| kind == OutputKind::Positions);
+        let has_parts = matches!(kind, OutputKind::Positions | OutputKind::Soldering);
+        let of = chosen.filter(|_| has_parts);
         let of = of.map(|v| format!("({})", v.name.replace(['/', '\\', ':'], "_")));
         let name = named(&path) + &of.unwrap_or_default() + &file.ending;
         std::fs::write(folder.join(&name), file.contents).map_err(failed)?;
