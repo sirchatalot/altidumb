@@ -1260,3 +1260,12 @@ dialog .tabs button[aria-selected="true"] {
 .selectable {
   user-select: text;
 }
+
+.replace {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 18px;
+}
+.replaced {
+  height: 40vh;
+}

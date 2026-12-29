@@ -255,6 +255,20 @@ export function MeasureDialog(props: { from: Point; to: Point; close: () => void
   );
 }
 
+/** What was found last, and which of it was shown, for Find Next. */
+let search: { found: Found[]; at: number } = { found: [], at: -1 };
+
+/** Shows the next of what was found, and after the last one the first. */
+export async function findNext() {
+  if (search.found.length === 0) {
+    dialog.value = <FindDialog />;
+    return;
+  }
+  search.at = (search.at + 1) % search.found.length;
+  const { place, object } = search.found[search.at];
+  await goTo(place, [object]);
+}
+
 export function FindDialog() {
   const here = active.value?.place.path;
   const [text, setText] = useState("");
@@ -262,20 +276,23 @@ export function FindDialog() {
   const [found, setFound] = useState<Found[] | null>(null);
   const [searching, setSearching] = useState(false);
 
-  const search = async () => {
+  const look = async () => {
     setSearching(true);
     try {
-      setFound(await api.findText(text, everywhere || !here ? searchablePaths() : [here]));
+      const found = await api.findText(text, everywhere || !here ? searchablePaths() : [here]);
+      search = { found, at: -1 };
+      setFound(found);
     } finally {
       setSearching(false);
     }
   };
   const show = (item: Found) => {
     close();
+    search.at = found?.indexOf(item) ?? -1;
     attempt(goTo(item.place, [item.object]));
   };
   return (
-    <Dialog title="Find Text" accept={() => text && attempt(search())}>
+    <Dialog title="Find Text" accept={() => text && attempt(look())}>
       <label>
         Text To Find
         <input autoFocus value={text} onChange={(event) => setText(event.target.value)} />
@@ -294,7 +311,7 @@ export function FindDialog() {
         {searching
           ? "Searching"
           : found
-            ? `${found.length} found. Double-click one to go there.`
+            ? `${found.length} found. Double-click one to go there. F3 shows the next.`
             : "Use * for any text and ? for any letter."}
       </p>
       {found && found.length > 0 && (

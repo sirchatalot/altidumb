@@ -148,6 +148,23 @@ export interface Stance {
   standoff: number | null;
 }
 
+/** What to look for in the texts of sheets, and what to put there. */
+export interface Replacement {
+  find: string;
+  replace: string;
+  identifiers: "all" | "nets" | "designators";
+  caseSensitive: boolean;
+  wholeWords: boolean;
+}
+
+/** A text that would change. */
+export interface Replaced {
+  record: number;
+  kind: string;
+  before: string;
+  after: string;
+}
+
 /** A pin in the Component Pin Editor. */
 export interface PinEntry {
   /** New ones have none. */
@@ -405,6 +422,7 @@ export type Edit =
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
+  | { type: "replaceText"; how: Replacement; records: number[] }
   | { type: "origin"; at: Point | null }
   | { type: "placeModel"; stance: Stance; motions: Motion[] }
   | { type: "pins"; pins: PinEntry[] }
@@ -1008,6 +1026,9 @@ export const api = {
   boardInformation: (place: Place) => invoke<[string, string, Value][]>("board_information", { place }),
   /** The nearest points of the copper of two objects. */
   nearest: (place: Place, one: number, other: number) => invoke<[Point, Point]>("nearest", { place, one, other }),
+  /** The texts of sheets that would change, with the path of each. */
+  replaceable: (how: Replacement, paths: string[]) =>
+    invoke<[string, Replaced][]>("replaceable", { how, paths }),
   pins: (place: Place) => invoke<[PinEntry[], number]>("pins", { place }),
   designFootprint: (own: Package) => invoke<Designed>("design_footprint", { package: own }),
   designSymbol: (plan: SymbolPlan) => invoke<Designed>("design_symbol", { plan }),

@@ -186,8 +186,8 @@ const edit = (editor: "sch" | "pcb", library = false): Item =>
     ...(editor === "sch"
       ? [
           item("&Find Text...", "edit.find"),
-          item("Rep&lace Text..."),
-          item("Find Next"),
+          item("Rep&lace Text...", "edit.replace"),
+          item("Find Next", "edit.findNext"),
           "-" as const,
         ]
       : []),

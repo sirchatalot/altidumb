@@ -34,7 +34,7 @@ import {
   type PanelId,
   validate,
 } from "./app";
-import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
+import { askForText, askYesNo, FindDialog, findNext, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
 import { AlignDialog } from "./AlignDialog";
 import { BillDialog } from "./BillDialog";
 import { ArrayDialog } from "./ArrayDialog";
@@ -64,6 +64,7 @@ import { addExisting, addNew, newProject, removeFile } from "./projectfiles";
 import { AboutDialog, BoardInformationDialog, ShortcutsDialog } from "./HelpDialogs";
 import { unrouteAll, unrouteComponent, unrouteConnection, unrouteNet } from "./unroute";
 import { BodyDialog } from "./BodyDialog";
+import { ReplaceDialog } from "./ReplaceDialog";
 import { PinsDialog } from "./PinsDialog";
 import { SymbolWizard } from "./SymbolWizard";
 import { PrivacyDialog } from "./PrivacyDialog";
@@ -1055,6 +1056,13 @@ export const commands: Record<string, Command> = {
     },
   },
 
+  "edit.findNext": { always: true, run: findNext },
+  "edit.replace": {
+    edits: "schematic",
+    run: (space) => {
+      dialog.value = <ReplaceDialog space={space} />;
+    },
+  },
   "edit.find": {
     always: true,
     run: () => {

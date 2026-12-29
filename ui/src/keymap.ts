@@ -50,6 +50,8 @@ export const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+Q", "view.units"],
   ["F5", "view.netColors"],
   ["Ctrl+F", "edit.find", "sch"],
+  ["Ctrl+H", "edit.replace", "sch"],
+  ["F3", "edit.findNext", "sch"],
   ["Ctrl+F", "view.flip", "pcb"],
 
   ["2", "view.2d", "pcb"],
