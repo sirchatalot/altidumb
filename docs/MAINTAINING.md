@@ -61,15 +61,17 @@ Reports also reach the owner in other ways, and then have no issue. Name those i
 
 Only when the owner says so.
 
-1. Set the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `Cargo.lock`
+1. Choose the number. A version with new features raises the middle one (0.2.2, then 0.3.0), and one that only fixes
+   things raises the last (0.3.0, then 0.3.1).
+2. Set the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `Cargo.lock`
    follows with the next build.
-2. Write `docs/releases/vX.Y.Z.md`: what is new, changed and fixed for somebody who uses the program, what isn't there
+3. Write `docs/releases/vX.Y.Z.md`: what is new, changed and fixed for somebody who uses the program, what isn't there
    yet, and the downloads. Say plainly if a mistake could have damaged somebody's file.
-3. Look at both as a whole, run `scripts/check.sh`, and push to `main`.
-4. `git tag -a vX.Y.Z -m "Altidumb X.Y.Z"` and `git push origin vX.Y.Z`. `release.yml` then runs all tests again, builds
+4. Look at both as a whole, run `scripts/check.sh`, and push to `main`.
+5. `git tag -a vX.Y.Z -m "Altidumb X.Y.Z"` and `git push origin vX.Y.Z`. `release.yml` then runs all tests again, builds
    everything, and publishes it with those notes as a prerelease. It takes one to two hours. If anything fails, nothing is
    published.
-5. Look at what was published:
+6. Look at what was published:
    - All files are there, and `shasum -a 256 -c SHA256SUMS.txt` passes.
    - The disk image opens, its program starts and stays open, `lipo -archs` names both kinds of processor, and the
      version is right.

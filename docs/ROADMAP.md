@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Library tools: wizards, pin table, placing 3D bodies, making libraries from sheets and boards. Then creating projects, notes and Reports | sirchatalot | `next` | 2026-12-29 | For 0.2.3. Touches `wizard/`, `library.rs`, `symbol_library.rs`, `menus.ts`, `commands.tsx` |
+| Library tools: wizards, pin table, placing 3D bodies, making libraries from sheets and boards. Then creating projects, notes and Reports | sirchatalot | `next` | 2026-12-29 | For 0.3.0. Touches `wizard/`, `library.rs`, `symbol_library.rs`, `menus.ts`, `commands.tsx` |
 
 ## Good first tasks
 
