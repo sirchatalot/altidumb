@@ -29,7 +29,6 @@ In this order. Reports from users still go first. A step is done when it has tes
 
 | # | Step | Size | Where | Done when |
 |---|---|---|---|---|
-| 4 | **Before you order.** One command that looks for what usually goes wrong: rule violations, unrouted nets, polygons not poured, parts outside the board, missing drill or outline | M | new, next to `board/information.rs` | It runs before Gerber files are written, and can be skipped |
 | 5 | **Taking out personal information.** Remove names, paths and leftovers from files, with a list of what goes | M | `privacy.rs`, `PrivacyDialog.tsx` | A cleaned file has none of what the list showed, and is otherwise the same |
 | 6 | **Printing** sheets and boards, with page size and scale | S to M | `print.rs`, `PdfDialog.tsx` | File, Print works on all three systems |
 | 7 | **Find Component:** search all libraries of the project and a folder, and place what is found | M | `ui/src/PartDialog.tsx`, `library.rs` | It finds by name, description and parameters |

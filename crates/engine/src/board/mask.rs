@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use altium::pcb::{Pad, RegionKind};
-use altium::{CoordPoint, MaskExpansionMode};
+use altium::render::text::is_reliable;
+use altium::{CoordPoint, MaskExpansionMode, PcbTextKind};
 
 use super::drc::{Check, SLACK, mil};
 use super::{Item, Link, arc_line, place};
@@ -161,8 +162,18 @@ impl Check<'_> {
         let shapes = shapes.flat_map(|l| &l.shapes).filter(|shape| {
             let object = shape.object as usize;
             let is_own = |o: &crate::Object| o.record.is_some();
-            matches!(self.board.items.get(object), Some(Item::Text(_)))
-                && self.page.objects.get(object).is_some_and(is_own)
+            let Some(&Item::Text(i)) = self.board.items.get(object) else {
+                return false;
+            };
+            // Without its font, a text is drawn with another one, and nobody knows how large it really is.
+            let text = &self.board.parts.texts[i];
+            let font = text
+                .font_name
+                .as_deref()
+                .unwrap_or("Arial")
+                .trim_matches('"');
+            let is_known = text.text_kind != PcbTextKind::TrueType || is_reliable(font);
+            is_known && self.page.objects.get(object).is_some_and(is_own)
         });
         let at = |p: [f32; 2]| p.map(f64::from);
         let outline = |shape: &scene::Shape| match shape.as_triangle() {

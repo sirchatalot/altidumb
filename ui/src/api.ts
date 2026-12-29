@@ -655,6 +655,20 @@ export interface Comparison {
   back: BackChange[];
 }
 
+/** A line of the list before ordering: see crates/engine/src/board/ready.rs. */
+export interface Advice {
+  verdict: "fine" | "look" | "wrong";
+  what: string;
+  text: string;
+  objects: number[];
+}
+
+export interface Readiness {
+  advice: Advice[];
+  /** What the form of a manufacturer asks for. */
+  order: [string, Value][];
+}
+
 /** A class of objects: see crates/engine/src/pcb/room.rs. */
 export interface ObjectClass {
   /** Its place in the file, or null for a new one. */
@@ -1083,6 +1097,7 @@ export const api = {
   /** What a Component Rule Check finds, with the page of each component. */
   componentProblems: (path: string) => invoke<[number, string][]>("component_problems", { path }),
   /** Sections, names and values. */
+  beforeOrder: (place: Place) => invoke<Readiness>("before_order", { place }),
   boardInformation: (place: Place) => invoke<[string, string, Value][]>("board_information", { place }),
   /** Writes a board as a STEP file, and returns warnings. Lengths are in mils. */
   exportStep: (place: Place, to: string, how: { parts: boolean; smallestHole: number }) =>

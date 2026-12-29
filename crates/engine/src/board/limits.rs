@@ -14,6 +14,8 @@ const EDGE: &str = "BoardOutlineClearance";
 /// Copper that is poured along a curve is made of straight pieces, which come this much closer in the samples.
 /// Altium doesn't report that.
 const POUR_SLACK: f64 = 0.25;
+/// The edge itself is made of straight pieces where it is round.
+const EDGE_SLACK: f64 = 0.05;
 
 impl Check<'_> {
     /// Copper and silkscreen that are too close to the edge of the board or of a cutout, or across it.
@@ -24,12 +26,23 @@ impl Check<'_> {
         let Some(reach) = reach.filter(|_| self.is_on(EDGE)) else {
             return;
         };
-        let edges = self.board.edges.iter().enumerate();
-        let edges: Vec<_> = edges
-            .map(|(number, ring)| {
-                let points: Vec<_> = ring.iter().chain(ring.first()).copied().collect();
+        // The outline comes first, and then the cutouts, which are regions, in the order of the file.
+        let regions = &self.board.parts.regions;
+        let is_cutout = |item: &Item| match *item {
+            Item::Region(i) => regions[i].is_board_cutout && regions[i].outline.len() > 2,
+            _ => false,
+        };
+        let items = self.board.items.iter().enumerate();
+        let cutouts = items.filter(|(_, item)| is_cutout(item));
+        let cutouts = cutouts.map(|(object, _)| Some(object as u32));
+        let edges: Vec<_> = std::iter::once(None)
+            .chain(cutouts)
+            .zip(&self.board.edges)
+            .map(|(cutout, ring)| {
+                let points = ring.iter().chain(ring.first()).copied().collect();
                 let edge = Outline::line(points, 0.0);
-                (number > 0, Copper::new(0, None, u32::MAX, edge, Vec::new()))
+                let edge = Copper::new(0, None, u32::MAX, edge, Vec::new());
+                (cutout, edge)
             })
             .collect();
         let pads: Vec<_> = pieces
@@ -62,11 +75,11 @@ impl Check<'_> {
             );
         }
         // The nearest place for each object.
-        let mut found: BTreeMap<u32, (f64, f64, Mark)> = BTreeMap::new();
+        let mut found: BTreeMap<u32, (f64, f64, Option<u32>, Mark)> = BTreeMap::new();
         for piece in &shapes {
             let (object, outline) = (piece.object, &piece.outline);
             let is_poured = self.page.polygon_of(object).is_some();
-            for (is_cutout, edge) in &edges {
+            for (cutout, edge) in &edges {
                 let Some(mut distance) = piece.distance(edge, reach) else {
                     continue;
                 };
@@ -75,8 +88,8 @@ impl Check<'_> {
                     continue;
                 }
                 let subject = self.describe(object);
-                let wanted = self.edge_clearance(&subject, *is_cutout);
-                let slack = if is_poured { POUR_SLACK } else { SLACK };
+                let wanted = self.edge_clearance(&subject, cutout.is_some());
+                let slack = if is_poured { POUR_SLACK } else { EDGE_SLACK };
                 let Some(wanted) = wanted.filter(|w| distance < w - slack) else {
                     continue;
                 };
@@ -102,17 +115,26 @@ impl Check<'_> {
                     layer: self.layer_of(object),
                     limit: Some((wanted, false)),
                 };
-                found.insert(object, (distance, wanted, mark));
+                found.insert(object, (distance, wanted, *cutout, mark));
             }
         }
-        for (object, (distance, wanted, mark)) in found {
+        for (object, (distance, wanted, cutout, mark)) in found {
+            // In Altium's words, which have a place for cutouts.
+            let (edge, what) = match cutout {
+                Some(_) => ("Cutout Edge", "Board Cutout"),
+                None => ("Outline Edge", "Board Edge"),
+            };
+            let distance = match distance <= 0.0 {
+                true => "Collision".to_owned(),
+                false => mil(distance),
+            };
             let text = format!(
-                "Board Clearance Constraint: ({} < {}) Between Board Edge And {}",
-                mil(distance),
+                "Board Outline Clearance({edge}): ({distance} < {}) Between {what} And {}",
                 mil(wanted),
                 self.name(object)
             );
-            self.add(EDGE, text, vec![object], Some(mark));
+            let objects = std::iter::once(object).chain(cutout).collect();
+            self.add(EDGE, text, objects, Some(mark));
         }
     }
 
@@ -184,8 +206,10 @@ impl Check<'_> {
             let rule = self.rule_of(KIND, &subject);
             let limit = |key| rule.and_then(|r| r.length(key));
             let length = measure.length;
+            // Older versions didn't count how high vias are, and boards that were tuned with them would be too long.
+            let flat = length - measure.height;
             let wrong = match (limit("MINLIMIT"), limit("MAXLIMIT")) {
-                (_, Some(most)) if length > most + SLACK => {
+                (_, Some(most)) if flat > most + SLACK => {
                     format!("{} > {}", mil(length), mil(most))
                 }
                 (Some(least), _) if length < least - SLACK => {

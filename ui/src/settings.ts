@@ -68,6 +68,8 @@ export interface Settings {
   wheelChannel: Held;
   /** Whether two fingers on a trackpad move the page, whatever the wheel does. */
   trackpad: boolean;
+  /** Whether the list before ordering is shown before Gerber files are written. */
+  checkBeforeOrder: boolean;
   /** Whether a pinch on a trackpad zooms, and how quickly, from 1 to 5. */
   pinch: boolean;
   pinchSpeed: number;
@@ -114,6 +116,7 @@ export const DEFAULTS: Readonly<Settings> = {
   wheelLayer: "ctrl+shift",
   wheelChannel: "ctrl+shift",
   trackpad: true,
+  checkBeforeOrder: true,
   pinch: true,
   pinchSpeed: 3,
 };

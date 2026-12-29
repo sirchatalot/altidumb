@@ -50,6 +50,7 @@ import { PolygonDialog } from "./PolygonDialog";
 import { VariantsDialog } from "./VariantsDialog";
 import { variantFor } from "./variants";
 import { ProjectOptionsDialog } from "./ProjectOptionsDialog";
+import { needsLook, OrderDialog } from "./OrderDialog";
 import { PreferencesDialog } from "./PreferencesDialog";
 import { RuleCheckDialog } from "./RuleCheckDialog";
 import { RulesDialog } from "./RulesDialog";
@@ -659,6 +660,12 @@ export const commands: Record<string, Command> = {
       dialog.value = <AboutDialog />;
     },
   },
+  "reports.order": {
+    edits: "board",
+    run: async (space) => {
+      dialog.value = <OrderDialog space={space} list={await api.beforeOrder(space.place)} wasAsked />;
+    },
+  },
   "reports.board": {
     editor: "pcb",
     run: async (space) => {
@@ -1181,7 +1188,14 @@ export const commands: Record<string, Command> = {
     run: (space) =>
       change(space, () => ({ type: "boardShape", objects: [...space.selectedObjects], points: [] })),
   },
-  "output.gerbers": { edits: "board", run: (space) => makeOutput(space, "gerbers") },
+  "output.gerbers": {
+    edits: "board",
+    run: async (space) => {
+      const list = settings.value.checkBeforeOrder ? await api.beforeOrder(space.place) : null;
+      if (list && needsLook(list)) dialog.value = <OrderDialog space={space} list={list} wasAsked={false} />;
+      else await makeOutput(space, "gerbers");
+    },
+  },
   "output.drills": { edits: "board", run: (space) => makeOutput(space, "drills") },
   "output.positions": { edits: "board", run: (space) => makeOutput(space, "positions") },
   "design.layerStack": {

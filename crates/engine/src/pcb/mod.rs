@@ -50,6 +50,7 @@ pub(crate) use polygon::CopiedPolygon;
 pub use polygon::PolygonEntry;
 pub(crate) use room::KIND as ROOM_RULE;
 pub use room::ObjectClass;
+pub(crate) use rule::rule_label;
 pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
 pub(crate) use source::{Model, models};

@@ -274,6 +274,11 @@ impl Checks {
     }
 }
 
+/// What the rule editor calls a kind of rule.
+pub(crate) fn rule_label(name: &str) -> &str {
+    kind_of(name).map_or(name, |k| k.label)
+}
+
 fn kind_of(name: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.name == name)
 }

@@ -161,6 +161,7 @@ pub(super) struct Check<'a> {
     subjects: HashMap<u32, Subject>,
     /// How many pads each component has.
     pads_of: OnceCell<HashMap<u32, usize>>,
+    rooms: OnceCell<HashMap<u32, Vec<(String, bool)>>>,
     /// The kinds of rule to check, or none for all.
     kinds: Option<Vec<String>>,
     found: Vec<Violation>,
@@ -267,6 +268,7 @@ impl<'a> Check<'a> {
             page,
             subjects: HashMap::new(),
             pads_of: OnceCell::new(),
+            rooms: OnceCell::new(),
             kinds: None,
             found: Vec::new(),
         }
@@ -476,7 +478,40 @@ impl<'a> Check<'a> {
                 _ => String::new(),
             },
             stitching,
+            rooms: self.rooms_of(number),
         }
+    }
+
+    /// The rooms that the copper of an object touches, and whether they hold all of it. Only looked up if a
+    /// rule asks, because every object is compared with every room.
+    fn rooms_of(&self, object: u32) -> Vec<(String, bool)> {
+        let find = || {
+            let design = &self.board.design;
+            let mut found: HashMap<u32, Vec<(String, bool)>> = HashMap::new();
+            if !design.rules.iter().any(Rule::asks_for_rooms) {
+                return found;
+            }
+            let pieces = self.page.copper();
+            for room in &self.board.rooms {
+                let corners = crate::pcb::Contour::read(&room.fields).points();
+                let area = Outline::area(corners.clone(), Vec::new());
+                let area = Copper::new(0, None, u32::MAX, area, Vec::new());
+                let border = corners.iter().chain(corners.first()).copied().collect();
+                let border = Outline::line(border, 0.0);
+                let border = Copper::new(0, None, u32::MAX, border, Vec::new());
+                for piece in pieces.iter().filter(|p| p.distance(&area, 0.0).is_some()) {
+                    let is_whole = piece.distance(&border, 0.0).is_none();
+                    let own = found.entry(piece.object).or_default();
+                    match own.iter_mut().find(|(name, _)| *name == room.name) {
+                        Some((_, whole)) => *whole &= is_whole,
+                        None => own.push((room.name.clone(), is_whole)),
+                    }
+                }
+            }
+            found
+        };
+        let all = self.rooms.get_or_init(find);
+        all.get(&object).cloned().unwrap_or_default()
     }
 
     /// The first rule of a kind that applies to an object.

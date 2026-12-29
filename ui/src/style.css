@@ -1346,6 +1346,24 @@ dialog .tabs button[aria-selected="true"] {
   text-decoration: underline;
 }
 
+/* Before You Order. */
+.order td:first-child {
+  white-space: nowrap;
+}
+.order .fine {
+  color: #6fbf73;
+}
+.order .look {
+  color: #e0a93a;
+  font-weight: bold;
+}
+.order .wrong {
+  color: #e5605a;
+  font-weight: bold;
+}
+.order .leads {
+  cursor: pointer;
+}
 .duel {
   width: 100%;
   background: #0e2a16;

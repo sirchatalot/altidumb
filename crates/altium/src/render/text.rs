@@ -223,6 +223,14 @@ pub fn face_metrics(face: FontFace) -> FaceMetrics {
     resolve(face).metrics
 }
 
+/// Whether texts in a font are as large as they are elsewhere: if it is installed, or is one of those that others
+/// with the same widths stand in for.
+pub fn is_reliable(family: &str) -> bool {
+    let stood_in_for = [SANS[0], SERIF[0], MONO[0]];
+    stood_in_for.iter().any(|name| name.eq_ignore_ascii_case(family))
+        || resolve(FontFace { family, bold: false, italic: false }).family.is_some()
+}
+
 /// Run `f` with cosmic-text attributes for `face` and the locked font system.
 pub fn with_attrs<R>(
     face: FontFace,

@@ -15,10 +15,10 @@ use engine::{
     Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
     LayerInfo, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind,
     Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, Picture, PinEntry, PlanePart,
-    PolygonEntry, Preview, Printed, Privacy, Project, ProjectSettings, Replaced, Replacement,
-    Request, Rgb, Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown, Sizes, Solid,
-    StackLayer, StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned, Variant, Violation,
-    back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
+    PolygonEntry, Preview, Printed, Privacy, Project, ProjectSettings, Readiness, Replaced,
+    Replacement, Request, Rgb, Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown,
+    Sizes, Solid, StackLayer, StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned, Variant,
+    Violation, back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -522,6 +522,12 @@ pub fn component_problems(
 #[tauri::command(async)]
 pub fn board_information(workspace: State<Workspace>, place: Place) -> Result<Vec<Fact>> {
     Ok(place.open(&workspace)?.pages[place.page].facts())
+}
+
+/// What to look at before a board is ordered.
+#[tauri::command(async)]
+pub fn before_order(workspace: State<Workspace>, place: Place) -> Result<Readiness> {
+    Ok(place.open(&workspace)?.pages[place.page].readiness())
 }
 
 /// Writes a board as a STEP file. Returns what isn't in it as it should be.

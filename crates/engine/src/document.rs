@@ -265,6 +265,11 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    /// What to look at before the board is ordered.
+    fn readiness(&self, _: &Page) -> crate::Readiness {
+        crate::Readiness::default()
+    }
+
     /// How long a track or an arc is along its middle, in mils.
     fn length_of(&self, _: u32) -> Option<f64> {
         None
@@ -768,6 +773,11 @@ impl Page {
     /// What there is on a board, for a report.
     pub fn facts(&self) -> Vec<crate::Fact> {
         self.content.facts(self)
+    }
+
+    /// What to look at before the board is ordered.
+    pub fn readiness(&self) -> crate::Readiness {
+        self.content.readiness(self)
     }
 
     /// The nearest points of the copper of two objects, in mils. `None` if one of them has no copper.

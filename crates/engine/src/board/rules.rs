@@ -45,6 +45,8 @@ pub(super) struct Subject {
     /// A pad's component and number, such as `U1-3`.
     pub pad: String,
     pub stitching: bool,
+    /// The rooms that it touches, and whether all of it is inside.
+    pub rooms: Vec<(String, bool)>,
 }
 
 impl Subject {
@@ -97,7 +99,7 @@ const FLAGS: [(&str, &str); 16] = [
     ("iscomponent", "Component"),
 ];
 
-const NAMED: [(&str, &str); 11] = [
+const NAMED: [(&str, &str); 13] = [
     ("inpadclass", "PadClass"),
     ("inpolygonclass", "PolygonClass"),
     ("innamedpolygon", "NamedPolygon"),
@@ -109,6 +111,8 @@ const NAMED: [(&str, &str); 11] = [
     ("incomponentclass", "ComponentClass"),
     ("hasfootprint", "Footprint"),
     ("onlayer", "Layer"),
+    ("touchesroom", "RoomTouched"),
+    ("withinroom", "RoomAround"),
 ];
 
 impl Query {
@@ -132,6 +136,15 @@ impl Query {
             Self::Not(inner) => inner.unknown(),
             Self::And(all) | Self::Or(all) => all.iter().find_map(Self::unknown),
             _ => None,
+        }
+    }
+
+    fn asks_for_rooms(&self) -> bool {
+        match self {
+            Self::In(about, _) => about.starts_with("Room"),
+            Self::Not(inner) => inner.asks_for_rooms(),
+            Self::And(all) | Self::Or(all) => all.iter().any(Self::asks_for_rooms),
+            _ => false,
         }
     }
 
@@ -163,6 +176,11 @@ impl Query {
             }
             Self::In("Footprint", name) => same(&subject.footprint, name),
             Self::In("Layer", name) => same(&subject.layer, name),
+            Self::In("RoomTouched", name) => subject.rooms.iter().any(|(room, _)| same(room, name)),
+            Self::In("RoomAround", name) => {
+                let is_inside = |(room, whole): &(String, bool)| *whole && same(room, name);
+                subject.rooms.iter().any(is_inside)
+            }
             Self::In("NetClass", class) => {
                 same(class, "All Nets") && !subject.net.is_empty()
                     || classes.has(NETS, class, &subject.net)
@@ -292,6 +310,11 @@ impl Rule {
             scopes: ["SCOPE1EXPRESSION", "SCOPE2EXPRESSION"].map(|k| Query::parse(get(k))),
             fields,
         }
+    }
+
+    /// Whether it asks where something is, for which its place has to be compared with all rooms.
+    pub fn asks_for_rooms(&self) -> bool {
+        self.scopes.iter().any(Query::asks_for_rooms)
     }
 
     /// Whether it applies between two objects, either way around.

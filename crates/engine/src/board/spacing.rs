@@ -21,10 +21,24 @@ struct Prism {
 }
 
 impl Prism {
-    /// Whether something is entirely above, below or in a model, which can have room for it there.
+    /// Whether something is above, below or in a model, which can have room for it there. Much larger models, such as
+    /// connectors, can also have some at their rim: Altium looks at their real shape, and here only its outline
+    /// is known.
     fn may_hold(&self, other: &Self) -> bool {
+        const MUCH: f64 = 10.0;
+        let size = |o: &Outline| {
+            let [left, bottom, right, top] = o.bounds();
+            (right - left) * (top - bottom)
+        };
+        let is_in = |p: &At| inside(&self.outline.points, *p);
         let mut points = other.outline.points.iter();
-        self.is_model && points.all(|p| inside(&self.outline.points, *p))
+        let is_small = size(&other.outline) * MUCH < size(&self.outline);
+        self.is_model
+            && if is_small {
+                points.any(is_in)
+            } else {
+                points.all(is_in)
+            }
     }
 }
 

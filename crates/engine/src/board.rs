@@ -39,6 +39,7 @@ mod pairs;
 mod planes;
 pub(crate) mod pour;
 mod push;
+mod ready;
 mod route;
 mod rules;
 mod solid;
@@ -53,6 +54,7 @@ pub use length::{NetLength, TuneRequest, Tuned};
 pub use pairs::{PairEnd, PairRequest, PairRoute};
 pub use planes::PlanePart;
 pub use push::Pushed;
+pub use ready::{Advice, Readiness, Verdict};
 pub use route::{Conflicts, Corners, Dragged, Request, Route, Sizes, ViaSize};
 pub(crate) use solid::Models;
 pub use solid::{Body, Flat, Hole, Solid};
@@ -2418,6 +2420,10 @@ impl PageContent for Board {
 
     fn facts(&self, page: &Page) -> Vec<Fact> {
         self.facts(page)
+    }
+
+    fn readiness(&self, page: &Page) -> Readiness {
+        self.readiness(page)
     }
 
     fn length_of(&self, object: u32) -> Option<f64> {
