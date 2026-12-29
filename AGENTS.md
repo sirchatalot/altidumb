@@ -99,6 +99,13 @@ These have all cost someone time.
 
 ## Style
 
+- **Write in plain language, by ISO 24495-1:2023.** This holds for guides, release notes, commit messages, issues,
+  reports, and every text in the program. Its four principles, as questions to ask of what you wrote:
+  1. *Relevant:* does it have what this reader needs, and leave out the rest?
+  2. *Findable:* is the most important thing first, and do headings, lists and tables lead to the rest?
+  3. *Understandable:* are the words familiar, the sentences short and active, and is each term explained or
+     avoided? Keep Altium's names for commands, because readers look for those.
+  4. *Usable:* does the reader know what to do next, and can they do it? Try the steps yourself.
 - Plain words in names, comments and messages. Comments say why, or what a caller must know, not
   what the next line does. Doc comments on modules say what the module is for.
 - Prefer small functions, early returns, and iterators where they read well. No `unwrap` on
