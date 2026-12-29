@@ -560,6 +560,8 @@ const toolsSymbol = menu(
   item("&Update Schematic Sheets"),
   "-",
   item("&Document Options...", "tools.documentOptions"),
+  "-",
+  item("Preferences...", "tools.preferences"),
 );
 
 const toolsFootprint = menu(
@@ -569,6 +571,8 @@ const toolsFootprint = menu(
   item("IPC Compliant Footprint &Wizard...", "tools.footprintWizard"),
   item("Component Rule Chec&k...", "reports.components"),
   item("Update PCB With Current &Footprint"),
+  "-",
+  item("&Preferences...", "tools.preferences"),
 );
 
 const route = menu(
@@ -615,6 +619,7 @@ const empty = [
   file,
   menu("&View", menu("Pane&ls", ...panels("sch"))),
   project,
+  menu("&Tools", item("&Preferences...", "tools.preferences")),
   windowMenu,
   help,
 ];

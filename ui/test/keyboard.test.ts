@@ -193,3 +193,9 @@ test("the keypad turns a board, and other digits choose a view", () => {
   assert.equal(shortcut("3", "pcb"), "view.3d");
   assert.equal(shortcut("3", "sch"), undefined);
 });
+
+test("Preferences can be reached whatever is open, and with nothing open", () => {
+  const has = (items: Entry[]): boolean =>
+    items.some((i) => i !== "-" && (i.command === "tools.preferences" || has(i.items ?? [])));
+  for (const [name, bar] of Object.entries(bars)) assert.ok(has(bar), name);
+});

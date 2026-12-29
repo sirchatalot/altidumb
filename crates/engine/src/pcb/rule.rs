@@ -656,6 +656,7 @@ mod tests {
             "altiumsharp/TestData/SPI Isolator.PcbDoc",
             "lorabug/PCBFireflyCaseV4.PcbDoc",
             "odrive/v3/PCB.PcbDoc",
+            "oak/BG0250TG_DepthAI_Mono_Camera/PCB/BG0250TG.PcbDoc",
         ];
         let mut seen = BTreeSet::new();
         for file in files {
@@ -676,7 +677,11 @@ mod tests {
                     );
                     continue;
                 }
-                let kind = kind_of(&name).unwrap_or_else(|| panic!("{file} has {name}"));
+                let Some(kind) = kind_of(&name) else {
+                    // It is here for its rule about the length, and has others that aren't known yet.
+                    assert!(file.starts_with("oak"), "{file} has {name}");
+                    continue;
+                };
                 seen.insert(kind.name);
                 assert_eq!(record.head, [kind.head, 0], "{file}: {name}");
                 let mut listed = guids.iter().filter(|g| g[0] == kind.guid);

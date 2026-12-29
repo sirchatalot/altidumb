@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { active, documents } from "./app";
-import { commands } from "./commands";
+import { commands, run } from "./commands";
 import { keysFor } from "./keymap";
 import { choose, closeMenu, isUsable, menuSet, openFromBar, openMenu, point, type OpenMenu } from "./menu";
 import { bars, splitLabel, type Entry } from "./menus";
@@ -41,7 +41,24 @@ export function MenuBar() {
           <Label text={menu.label} />
         </button>
       ))}
+      {/* As in Altium, at the right end of the bar, whatever is open. */}
+      <button className="gear" title="Preferences" aria-label="Preferences" onClick={() => run("tools.preferences")}>
+        <Gear />
+      </button>
     </nav>
+  );
+}
+
+/** A wheel with eight teeth. */
+function Gear() {
+  const teeth = [0, 45, 90, 135, 180, 225, 270, 315];
+  return (
+    <svg viewBox="-8 -8 16 16">
+      {teeth.map((turn) => (
+        <rect key={turn} x={-1.3} y={-7} width={2.6} height={3} transform={`rotate(${turn})`} />
+      ))}
+      <path d="M0-5a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM0-2.2a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4z" fillRule="evenodd" />
+    </svg>
   );
 }
 

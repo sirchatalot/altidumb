@@ -97,6 +97,15 @@ canvas:focus-visible {
 .menu-bar button.open {
   background: var(--accent);
 }
+.menu-bar .gear {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.gear svg {
+  width: 14px;
+  fill: currentColor;
+}
 .menu-layer {
   position: fixed;
   inset: 0;
