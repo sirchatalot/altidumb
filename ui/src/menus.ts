@@ -376,7 +376,7 @@ const placeBoard = menu(
   menu(
     "&Arc",
     item("Arc (&Center)", "place.arc"),
-    item("Arc (&Edge)"),
+    item("Arc (&Edge)", "place.arcEdge"),
     item("F&ull Circle", "place.fullCircle"),
   ),
   item("&Fill", "place.fill"),

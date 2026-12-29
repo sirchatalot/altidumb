@@ -42,3 +42,11 @@ export const angle = (a: Point, b: Point) => (Math.atan2(b[1] - a[1], b[0] - a[0
 
 export const box = ([x1, y1]: Point, [x2, y2]: Point): Line[] =>
   joined([[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]]);
+
+/**
+ * The center of a quarter of a circle that goes counterclockwise from one point to another, as Altium's
+ * Arc (Edge) places them.
+ */
+export function quarterCenter([ax, ay]: Point, [bx, by]: Point): Point {
+  return [(ax + bx - (by - ay)) / 2, (ay + by + (bx - ax)) / 2];
+}

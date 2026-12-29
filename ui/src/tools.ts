@@ -36,6 +36,7 @@ import {
   outline,
   type Corner,
   type Line,
+  quarterCenter,
 } from "./geometry";
 import { isPlane } from "./planes";
 import { Ghost } from "./renderer";
@@ -1183,6 +1184,33 @@ function drawArc([center, edge, start, end]: Point[]): Line[] {
   const radius = distance(center, edge);
   if (!start) return outline(center, radius, radius);
   return outline(center, radius, radius, angle(center, start), end ? angle(center, end) : undefined);
+}
+
+/** Place, Arc, Arc (Edge): a quarter of a circle, from its start to its end. */
+export async function placeArcByEdge(space: Space) {
+  const going = space.startTool();
+  const electrical = ELECTRICAL.has("arc");
+  const keys = {
+    Tab: () => {
+      showPanel("properties");
+      attempt(showPending(space, "arc", () => {}));
+    },
+  };
+  while (going()) {
+    const start = await space.choose("Place Arc: Start of Arc", { snap: true, electrical, keys });
+    if (!start) break;
+    const points = (end: Point): Point[] => [quarterCenter(start, end), start, start, end];
+    const end = await space.choose("Place Arc: End of Arc", {
+      snap: true,
+      electrical,
+      preview: (at) => (distance(start, at) > 0 ? drawArc(points(at)) : []),
+      keys,
+    });
+    if (!end || distance(start, end) === 0) continue;
+    const placed = placing(space, "arc", points(end));
+    await change(space, () => placed, false);
+  }
+  if (going()) space.stopTool();
 }
 
 export async function placeShape(space: Space, kind: ItemKind, keepout = false) {

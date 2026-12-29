@@ -909,6 +909,7 @@ export const commands: Record<string, Command> = {
   "place.rectangle": { edits: "drawing", run: shape("rectangle") },
   "place.roundRectangle": { edits: "drawing", run: shape("roundRectangle") },
   "place.textFrame": { edits: "drawing", run: shape("textFrame") },
+  "place.arcEdge": { edits: "copper", run: tools.placeArcByEdge },
   "place.arc": { edits: true, run: shape("arc") },
   "place.fullCircle": { edits: true, run: shape("fullCircle") },
   "place.ellipse": { edits: "drawing", run: shape("ellipse") },
