@@ -71,6 +71,21 @@ fetch oak https://github.com/luxonis/oak-hardware.git \
     '/DD2090FFC_DepthAI_4-camera_FFC/**/Pick Place/*.csv' \
     '/OAK-T/EL6905_OAK-T_Power-board/**/EL6905.PcbDoc' '/OAK-T/EL6905_OAK-T_Power-board/**/*.GP[0-9]'
 
+# Boards with cutouts, and panels together with the boards that they repeat. Apache 2.0, MIT, Apache 2.0, MIT.
+fetch kuksa https://github.com/eclipse-kuksa/kuksa-hardware.git \
+    d20471a64a508959aa48063dd91c1130eddf3571 \
+    '/LICENSE' '/Hardware_v1/hardware/Altium/1fach_Nutzen.PcbDoc' \
+    '/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard*.PcbDoc'
+fetch can-bus https://github.com/VikingMotorsports/CAN-Bus-Capstone.git \
+    b0e7908fa80766a58d636aaf631b69ec211a9f50 \
+    '/LICENSE' '/Accumulator Shelf Board/AccShelf.PcbDoc'
+fetch hyperion https://github.com/AlbertaSat/ex2_hyperion_solar_panel_hardware.git \
+    8860d493125f0cea17049e519a6e9751b4dd9422 \
+    '/LICENSE' '/PCB_Design_Files/ExAlta2SolarPanels/Port_Deployable/*.PcbDoc'
+fetch lorawan https://github.com/lucasliano/lorawan_cubesat.git \
+    f71253db386db7639bcb3aac60e31eb931e3457b \
+    '/LICENSE.txt' '/HW/lorawan_gateway/panel.PcbDoc' '/HW/lorawan_gateway/pci_104.PcbDoc'
+
 # The tests inherited from altiumrs look for a testdata/ directory.
 [ -e "$root/testdata" ] || ln -s corpus/altiumsharp/TestData "$root/testdata"
 if [ ! -e "$root/testdata/DAC.SchDoc" ]; then

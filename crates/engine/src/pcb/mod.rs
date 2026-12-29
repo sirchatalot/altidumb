@@ -716,9 +716,21 @@ impl<'a> Board<'a> {
             (layers::TOP_PASTE, layers::BOTTOM_PASTE),
             (layers::TOP_SOLDER, layers::BOTTOM_SOLDER),
         ];
-        // Mechanical layers are pairs if both have the same purpose, such as `AssemblyTop` and
-        // `AssemblyBottom`.
         let fields = self.fields("Board6", 0)?;
+        // Pairs of mechanical layers, by their names. The last one can have a line end behind it.
+        let mechanical = |key: String| {
+            let name = fields.get(&key)?;
+            name.trim()
+                .strip_prefix("MECHANICAL")?
+                .parse::<i32>()
+                .ok()?;
+            Some(layers::by_name(name.trim(), layers::BOARD)).filter(|l| *l != layers::BOARD)
+        };
+        for pair in (0..).take_while(|i| fields.has(&format!("MECHPAIR{i}L1"))) {
+            let [one, other] = [1, 2].map(|side| mechanical(format!("MECHPAIR{pair}L{side}")));
+            found.extend(one.zip(other));
+        }
+        // They are also pairs if both have the same purpose, such as `AssemblyTop` and `AssemblyBottom`.
         let mut kinds: BTreeMap<String, i32> = BTreeMap::new();
         for key in fields.keys().filter(|key| key.ends_with("MECHKIND")) {
             let start = key.trim_end_matches("MECHKIND");
@@ -734,7 +746,11 @@ impl<'a> Board<'a> {
         }
         for (kind, top) in &kinds {
             let other = kind.strip_suffix("Top").map(|k| format!("{k}Bottom"));
-            if let Some(bottom) = other.and_then(|k| kinds.get(&k)) {
+            let is_new = |layer: &i32| !found.iter().any(|(a, b)| a == layer || b == layer);
+            if let Some(bottom) = other.and_then(|k| kinds.get(&k))
+                && is_new(top)
+                && is_new(bottom)
+            {
                 found.push((*top, *bottom));
             }
         }

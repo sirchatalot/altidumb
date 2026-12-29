@@ -88,7 +88,7 @@ fn rooms_take_their_components_along() {
         }
     }
     println!("{rooms} rooms, {moved} components moved");
-    assert!(rooms == 30 && moved > 500);
+    assert!(rooms >= 30 && moved > 500);
 }
 
 #[test]

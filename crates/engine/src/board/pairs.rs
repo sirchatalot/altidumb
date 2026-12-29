@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::drc::Check;
-use super::push::{Distances, Layout, OWN, Role};
+use super::push::{Distances, Layout, OWN, OWN_VIA, Role};
 use super::route::{
     Conflicts, Obstacles, SLACK, ViaSize, corner, layer_bit, search, straighten, tighten,
 };
@@ -573,9 +573,11 @@ fn find(check: &Check, layout: &Layout, request: &PairRequest, strict: bool) -> 
             let side = if start.is_left { apart } else { -apart };
             let ends = [plus(center, across, side), plus(center, across, -side)];
             let is_free = |who: usize| {
-                !router
-                    .obstacles(who, via.diameter, u32::MAX)
-                    .is_blocked(ends[who], ends[who])
+                let own = Obstacles {
+                    who: OWN_VIA,
+                    ..router.obstacles(who, via.diameter, u32::MAX)
+                };
+                !own.is_blocked(ends[who], ends[who])
             };
             if request.conflicts == Conflicts::Ignore || is_free(0) && is_free(1) {
                 vias = Some(ends);

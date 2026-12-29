@@ -71,6 +71,8 @@ fn largest(page: &Page) -> Option<(PolygonEntry, u32)> {
 #[test]
 fn outlines_are_reshaped_and_poured_again() {
     let counts = Mutex::new((0, 0));
+    // Where a side is off the board, a corner more on it can change nothing about the copper.
+    let unchanged = Mutex::new(0);
     common::check_all(&boards(), |path: &Path| {
         let (bytes, mut editor) = common::open(path);
         let original = streams(bytes);
@@ -123,7 +125,10 @@ fn outlines_are_reshaped_and_poured_again() {
             let is_split = matches!(edit, Edit::SplitSide { .. });
             assert_eq!(new.len() / 2, count + usize::from(is_split));
             if (of(&after).area - polygon.area).abs() < 1.0 {
-                return Err(format!("{edit:?} changed nothing"));
+                if !is_split {
+                    return Err(format!("{edit:?} changed nothing"));
+                }
+                *unchanged.lock().unwrap() += 1;
             }
             // All copper is inside the outline, which has no arcs that matter on these boards.
             let ring = &new[..new.len() / 2];
@@ -155,6 +160,7 @@ fn outlines_are_reshaped_and_poured_again() {
         Ok(())
     });
     let (polygons, edits) = *counts.lock().unwrap();
+    assert!(*unchanged.lock().unwrap() <= 1);
     assert!(
         polygons >= 14 && edits == 3 * polygons,
         "{polygons} {edits}"

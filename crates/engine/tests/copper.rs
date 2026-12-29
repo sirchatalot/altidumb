@@ -38,13 +38,16 @@ fn finished_boards_are_connected_and_have_no_shorts() {
             assert!(missing.len() > 300);
             continue;
         }
+        // One net has two halves here, each with its own pins on the connector to the other board.
+        let halves = usize::from(name == "CANOPi_Topboard.PcbDoc");
         // What planes connect isn't in the copper. The lines below know about it.
         if page.planes().is_empty() {
-            assert_eq!(missing.len(), 0, "{name}");
+            assert_eq!(missing.len(), halves, "{name}");
         }
         // Net ties and antennas join nets on purpose, and a few boards have mistakes.
         assert!(shorts.len() < 60, "{name}: {}", shorts.len());
         let lines = page.scene.layers.iter().filter(|l| l.id == 85);
-        assert!(lines.into_iter().all(|l| l.shapes.is_empty()), "{name}");
+        let drawn: usize = lines.map(|l| l.shapes.len()).sum();
+        assert_eq!(drawn, halves, "{name}");
     }
 }

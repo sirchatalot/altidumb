@@ -9,7 +9,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use super::drc::{Check, SLACK as CHECK_SLACK};
-use super::push::{Distances, Layout, OWN, Pushed, Pusher, Pushing, Role};
+use super::push::{Distances, Layout, OWN, OWN_VIA, Pushed, Pusher, Pushing, Role};
 use super::rules::Subject;
 use crate::copper::{At, Copper, Outline, between, gap};
 
@@ -541,6 +541,7 @@ fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
         let gone = layout.pieces.iter().enumerate();
         let gone = gone.filter(|(_, p)| moved.contains(&p.object));
         let everywhere = Obstacles {
+            who: OWN_VIA,
             layer: u32::MAX,
             width: via.diameter,
             gone: gone.map(|(i, _)| i as u32).collect(),
@@ -565,14 +566,16 @@ fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
                 layer: layer_bit(request.layer),
                 reach: check.largest_clearance(),
             };
-            let mut own = Pusher::new(OWN, net, &points, request.width);
+            let own = Pusher::new(OWN, net, &points, request.width);
             let end = points.last().copied().unwrap_or(from);
-            let mut with_via = own.clone();
-            if let Some(via) = request.via {
-                with_via.sides.push((end, end, via.diameter));
-            }
+            let mut both = vec![own.clone()];
+            both.extend(request.via.map(|via| Pusher {
+                who: OWN_VIA,
+                net,
+                sides: vec![(end, end, via.diameter)],
+            }));
             // With room for the via if that is possible.
-            let mut pushed = pushing.push(&with_via, HashSet::new());
+            let mut pushed = pushing.push(&both, HashSet::new());
             if let Some(pushed) = pushed.take_if(|p| ends_with(&points, p)) {
                 return Route {
                     points,
@@ -582,8 +585,7 @@ fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
                     loops: Vec::new(),
                 };
             }
-            own.sides.retain(|(a, b, _)| a != b);
-            if let Some(pushed) = pushing.push(&own, HashSet::new()) {
+            if let Some(pushed) = pushing.push(&[own], HashSet::new()) {
                 return Route {
                     points,
                     reached,

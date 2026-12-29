@@ -17,9 +17,12 @@ use super::drc::Check;
 use super::route::{Conflicts, Obstacles, SLACK, octile, search, straighten};
 use super::rules::Subject;
 use crate::copper::{At, Copper, Index, Outline, between, gap, inside, nearest};
+use crate::layers;
 
 /// Stands for what is being routed, which isn't on the board yet.
 pub(super) const OWN: u32 = u32::MAX - 1;
+/// Stands for the via at its end, which can have other clearances than its track.
+pub(super) const OWN_VIA: u32 = u32::MAX - 2;
 /// Stands for the edge of the board.
 pub(super) const EDGE: u32 = u32::MAX;
 
@@ -191,6 +194,7 @@ impl Layout {
 pub(super) struct Distances<'a> {
     check: &'a Check<'a>,
     own: Rc<Subject>,
+    own_via: Rc<Subject>,
     subjects: RefCell<HashMap<u32, Rc<Subject>>>,
     known: RefCell<HashMap<(u32, u32), f64>>,
 }
@@ -199,6 +203,11 @@ impl<'a> Distances<'a> {
     pub fn new(check: &'a Check<'a>, own: Subject) -> Self {
         Self {
             check,
+            own_via: Rc::new(Subject {
+                kind: "Via",
+                layer: check.layer_name(layers::MULTI),
+                ..own.clone()
+            }),
             own: Rc::new(own),
             subjects: RefCell::default(),
             known: RefCell::default(),
@@ -208,6 +217,9 @@ impl<'a> Distances<'a> {
     fn subject(&self, who: u32) -> Rc<Subject> {
         if who == OWN {
             return Rc::clone(&self.own);
+        }
+        if who == OWN_VIA {
+            return Rc::clone(&self.own_via);
         }
         let known = self.subjects.borrow().get(&who).cloned();
         known.unwrap_or_else(|| {
@@ -481,9 +493,9 @@ impl<'a> Pushing<'a> {
     }
 
     /// A line's new way around something.
-    fn shove(&self, line: &Line, pusher: &Pusher, own: &Pusher) -> Option<Vec<At>> {
+    fn shove(&self, line: &Line, pusher: &Pusher, own: &[Pusher]) -> Option<Vec<At>> {
         let clearance = self.distances.between(pusher.who, self.who(line));
-        let obstacles = self.obstacles(line, vec![pusher.clone(), own.clone()]);
+        let obstacles = self.obstacles(line, [std::slice::from_ref(pusher), own].concat());
         // A little more, because the ways are checked again.
         let rings = pusher.around(clearance + self.width(line) / 2.0 + 0.001);
         let is_fine = |points: &[At]| {
@@ -540,17 +552,18 @@ impl<'a> Pushing<'a> {
 
     /// Moves everything that is in the way of `own`. The pieces in `gone` are not there any more.
     /// `None` if there is no room.
-    pub fn push(&self, own: &Pusher, mut gone: HashSet<u32>) -> Option<Vec<Pushed>> {
+    pub fn push(&self, own: &[Pusher], mut gone: HashSet<u32>) -> Option<Vec<Pushed>> {
         let layout = self.layout;
         let mut lines: Vec<Line> = Vec::new();
         let mut before: Vec<Vec<At>> = Vec::new();
-        let mut queue = VecDeque::from([None]);
+        // What pushes: something of `own`, or one of the lines.
+        let mut queue: VecDeque<(bool, usize)> = (0..own.len()).map(|i| (true, i)).collect();
         let mut close = Vec::new();
         let mut moves = 0;
         while let Some(next) = queue.pop_front() {
             let pusher = match next {
-                None => own.clone(),
-                Some(i) => self.pusher(&lines[i]),
+                (true, i) => own[i].clone(),
+                (false, i) => self.pusher(&lines[i]),
             };
             for (a, b, width) in &pusher.sides {
                 let outline = Outline::line(vec![*a, *b], *width);
@@ -576,7 +589,7 @@ impl<'a> Pushing<'a> {
                 }
             }
             for (i, line) in lines.iter_mut().enumerate() {
-                if next == Some(i) || !self.is_near(&pusher, line) {
+                if next == (false, i) || !self.is_near(&pusher, line) {
                     continue;
                 }
                 moves += 1;
@@ -585,14 +598,15 @@ impl<'a> Pushing<'a> {
                     return None;
                 }
                 line.points = self.shove(line, &pusher, own)?;
-                queue.push_back(Some(i));
+                queue.push_back((false, i));
             }
         }
         // Pushing one line can bring it back to another, so look at all of them once more.
         for (i, line) in lines.iter().enumerate() {
             let pusher = self.pusher(line);
             let others = &lines[..i];
-            if self.is_near(own, line) || others.iter().any(|o| self.is_near(&pusher, o)) {
+            let is_near_own = own.iter().any(|o| self.is_near(o, line));
+            if is_near_own || others.iter().any(|o| self.is_near(&pusher, o)) {
                 return None;
             }
             let obstacles = Obstacles {
@@ -653,7 +667,7 @@ impl<'a> Pushing<'a> {
                 }
             }
             if pushes {
-                others = self.push(&self.pusher(&new), gone.clone())?;
+                others = self.push(&[self.pusher(&new)], gone.clone())?;
             }
             others.insert(0, self.pushed(new));
             Some(others)
