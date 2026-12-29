@@ -459,8 +459,8 @@ const toolsSheet = menu(
     item("Annotate Schematics &Quietly...", "annotate.new"),
     item("&Force Annotate All Schematics...", "annotate.all"),
   ),
-  item("Parameter Mana&ger..."),
-  item("Footprint Manager..."),
+  item("Parameter Mana&ger...", "tools.parameterManager"),
+  item("Foo&tprint Manager...", "tools.footprintManager"),
   "-",
   item("&Preferences...", "tools.preferences"),
 );

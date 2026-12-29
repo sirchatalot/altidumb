@@ -64,6 +64,7 @@ import { addExisting, addNew, newProject, removeFile, sheetFromSymbol, symbolFro
 import { AboutDialog, BoardInformationDialog, ShortcutsDialog } from "./HelpDialogs";
 import { unrouteAll, unrouteComponent, unrouteConnection, unrouteNet } from "./unroute";
 import { BodyDialog } from "./BodyDialog";
+import { PartsManager } from "./PartsManager";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { PinsDialog } from "./PinsDialog";
 import { SymbolWizard } from "./SymbolWizard";
@@ -567,11 +568,30 @@ const panels = Object.fromEntries(
 
 const withoutEnding = (path: string) => fileName(path).replace(/\.[^.]*$/, "");
 
-/** Design, Make Schematic Library: from all sheets of the project, or from this one if it is in none. */
-async function makeSymbols({ place }: Space) {
+/** The sheets of the project, or this one if it is in none. */
+function sheetsOf({ place }: Space): string[] {
   const own = project.value?.documents.some((d) => d.path === place.path) ? project.value : null;
-  const sheets = own?.documents.filter((d) => d.exists && d.kind === "schematic").map((d) => d.path);
-  await openDocument(await api.makeLibrary(sheets ?? [place.path], withoutEnding(own?.path ?? place.path)));
+  const sheets = own?.documents.filter((d) => d.exists && d.kind === "schematic");
+  return sheets?.map((d) => d.path) ?? [place.path];
+}
+
+async function manageParts(space: Space, withFootprints: boolean) {
+  const sheets = await api.partRows(sheetsOf(space));
+  let footprints: string[] | null = null;
+  if (withFootprints) {
+    const libraries = project.value?.documents.filter((d) => d.exists && d.kind === "footprintLibrary") ?? [];
+    // One that can't be read has no names to offer.
+    const found = await Promise.all(libraries.map((d) => api.openDocument(d.path).catch(() => null)));
+    footprints = [...new Set(found.flatMap((info) => info?.pages.map((p) => p.name) ?? []))].sort();
+  }
+  dialog.value = <PartsManager space={space} sheets={sheets} footprints={footprints} />;
+}
+
+/** Design, Make Schematic Library: from all sheets of the project, or from this one if it is in none. */
+async function makeSymbols(space: Space) {
+  const { place } = space;
+  const own = project.value?.documents.some((d) => d.path === place.path) ? project.value : null;
+  await openDocument(await api.makeLibrary(sheetsOf(space), withoutEnding(own?.path ?? place.path)));
 }
 
 async function makeFootprints({ place }: Space) {
@@ -634,6 +654,8 @@ export const commands: Record<string, Command> = {
   "route.unrouteComponent": { edits: "board", run: unrouteComponent },
   "place.note": { edits: "schematic", run: shape("note") },
   "reports.bill": { always: true, run: showBill },
+  "tools.parameterManager": { edits: "schematic", run: (space) => manageParts(space, false) },
+  "tools.footprintManager": { edits: "schematic", run: (space) => manageParts(space, true) },
   "design.sheetFromSymbol": { edits: "schematic", run: sheetFromSymbol },
   "design.symbolFromSheet": { edits: "schematic", run: symbolFromSheet },
   "design.makeSymbols": { edits: "schematic", run: makeSymbols },

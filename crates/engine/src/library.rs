@@ -162,6 +162,10 @@ pub(crate) trait Editable: Send {
     fn replaceable(&self, _: &Package, _: &crate::Replacement) -> Outcomes<Vec<crate::Replaced>> {
         Err(Fault::ReadOnly)
     }
+    /// The parts of a sheet with their parameters.
+    fn part_rows(&self, _: &Package) -> Outcomes<Vec<crate::PartRow>> {
+        Err(Fault::ReadOnly)
+    }
     /// The ports of a sheet.
     fn sheet_ports(&self, _: &Package) -> Outcomes<Vec<crate::SheetPort>> {
         Err(Fault::ReadOnly)

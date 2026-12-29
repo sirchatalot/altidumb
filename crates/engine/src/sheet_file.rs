@@ -161,6 +161,10 @@ fn change(
             let group = sheet::hierarchy::symbol(file, name, ports)?;
             place(sheet, vec![group], motions)
         }
+        Edit::PartValues { values } => {
+            sheet.set_part_values(values)?;
+            Vec::new()
+        }
         Edit::AddPorts { ports } => sheet.add(sheet::hierarchy::ports(ports)?),
         Edit::Annotate { designators } => {
             for (record, text) in designators {
@@ -280,6 +284,10 @@ impl Editable for SheetFile {
 
     fn copy_component(&self, _: &Package, _: usize) -> Outcomes<Clipboard> {
         Err(Fault::NothingCopied)
+    }
+
+    fn part_rows(&self, package: &Package) -> Outcomes<Vec<crate::PartRow>> {
+        Ok(Sheet::load(package)?.part_rows())
     }
 
     fn sheet_ports(&self, package: &Package) -> Outcomes<Vec<crate::SheetPort>> {

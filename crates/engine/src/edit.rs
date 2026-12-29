@@ -259,6 +259,10 @@ pub enum Edit {
     AddPorts {
         ports: Vec<crate::SheetPort>,
     },
+    /// Gives parts on a sheet other values of parameters, comments and footprints.
+    PartValues {
+        values: Vec<crate::PartValue>,
+    },
     /// Gives parts on a sheet other designators.
     Annotate {
         /// Records of designators with their new texts.
@@ -382,6 +386,7 @@ impl Edit {
             Self::ReplaceText { .. } => "Replace Text",
             Self::PlaceSheetSymbol { .. } => "Place Sheet Symbol",
             Self::AddPorts { .. } => "Add Ports",
+            Self::PartValues { .. } => "Change Parameters",
             Self::PlaceModel { .. } => "Place 3D Body",
             Self::Pins { .. } => "Change Pins",
             Self::NetColors { .. } => "Change Net Color",
@@ -760,6 +765,11 @@ impl Editor {
     /// The texts of a sheet that Replace Text would change.
     pub fn replaceable(&self, how: &crate::Replacement) -> Result<Vec<crate::Replaced>> {
         Ok(self.library.replaceable(&self.package, how)?)
+    }
+
+    /// The parts of a sheet with their parameters and footprints.
+    pub fn part_rows(&self) -> Result<Vec<crate::PartRow>> {
+        Ok(self.library.part_rows(&self.package)?)
     }
 
     /// The ports of a sheet, each name once.

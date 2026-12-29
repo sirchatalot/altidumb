@@ -80,6 +80,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::create_project,
             commands::create_file,
             commands::sheet_ports,
+            commands::part_rows,
             commands::sheet_symbol,
             commands::create_sheet,
             commands::add_to_project,

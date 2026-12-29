@@ -318,6 +318,7 @@ impl Format for Symbols {
             | Edit::PasteSpecial { .. }
             | Edit::PlaceComponent { .. }
             | Edit::PlaceModel { .. }
+            | Edit::PartValues { .. }
             | Edit::PlaceSheetSymbol { .. }
             | Edit::AddPorts { .. }
             | Edit::ReplaceText { .. }

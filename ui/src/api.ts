@@ -148,6 +148,24 @@ export interface Stance {
   standoff: number | null;
 }
 
+/** A part on a sheet, for the Parameter Manager and the Footprint Manager. */
+export interface PartRow {
+  record: number;
+  designator: string;
+  libraryRef: string;
+  description: string;
+  comment: string;
+  footprint: string | null;
+  parameters: [name: string, value: string][];
+}
+
+/** A new value of a parameter, or of `Comment` or `Footprint`. Null takes the parameter away. */
+export interface PartValue {
+  record: number;
+  name: string;
+  value: string | null;
+}
+
 /** What connects a sheet with the one above it. */
 export interface SheetPort {
   name: string;
@@ -429,6 +447,7 @@ export type Edit =
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
+  | { type: "partValues"; values: PartValue[] }
   | { type: "placeSheetSymbol"; file: string; name: string; ports: SheetPort[]; motions: Motion[] }
   | { type: "replaceText"; how: Replacement; records: number[] }
   | { type: "origin"; at: Point | null }
@@ -1006,6 +1025,7 @@ export const api = {
   createProject: (path: string) => invoke<void>("create_project", { path }),
   /** Writes an empty document, unless there is a file. */
   createFile: (path: string) => invoke<void>("create_file", { path }),
+  partRows: (paths: string[]) => invoke<[string, PartRow[]][]>("part_rows", { paths }),
   sheetPorts: (path: string) => invoke<SheetPort[]>("sheet_ports", { path }),
   /** The sheet symbol that an object is, or belongs to. */
   sheetSymbol: (place: Place, object: number) =>

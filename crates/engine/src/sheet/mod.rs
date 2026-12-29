@@ -11,6 +11,7 @@ mod new;
 mod part;
 mod replace;
 pub(crate) mod smart;
+mod values;
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -22,6 +23,7 @@ pub(crate) use new::build;
 pub(crate) use new::{new_sheet, set_field, set_parameter};
 pub(crate) use part::{LibraryPart, font_in, from_library};
 pub use replace::{Identifiers, Replaced, Replacement};
+pub use values::{PartRow, PartValue};
 
 use crate::edit::{Fault, FieldValue};
 use crate::handles::At;

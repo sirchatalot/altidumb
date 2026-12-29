@@ -14,11 +14,11 @@ use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
     Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
     LayerInfo, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind,
-    Page, Pair, PairRequest, PairRoute, PdfOptions, PinEntry, PlanePart, PolygonEntry, Preview,
-    Printed, Privacy, Project, ProjectSettings, Replaced, Replacement, Request, Rgb, Route,
-    RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown, Sizes, Solid, StackLayer, StepModel,
-    TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check, compile,
-    counterpart, print, relative_name, rule_kinds, wanted,
+    Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, PinEntry, PlanePart, PolygonEntry,
+    Preview, Printed, Privacy, Project, ProjectSettings, Replaced, Replacement, Request, Rgb,
+    Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown, Sizes, Solid, StackLayer,
+    StepModel, TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check,
+    compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -1064,6 +1064,19 @@ pub fn new_document(workspace: State<Workspace>, kind: Kind) -> Result<PathBuf> 
 #[tauri::command(async)]
 pub fn create_project(path: PathBuf) -> Result<()> {
     Project::create(&path).map_err(text)
+}
+
+/// The parts of sheets with their parameters and footprints.
+#[tauri::command(async)]
+pub fn part_rows(
+    workspace: State<Workspace>,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<(PathBuf, Vec<PartRow>)>> {
+    let rows = paths.into_iter().map(|path| {
+        let rows = workspace.ask(&path, Editor::part_rows).map_err(text)?;
+        Ok((path, rows.ok_or(READ_ONLY)?.map_err(text)?))
+    });
+    rows.collect()
 }
 
 /// The ports of a sheet, each name once.

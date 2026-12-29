@@ -1269,3 +1269,45 @@ dialog .tabs button[aria-selected="true"] {
 .replaced {
   height: 40vh;
 }
+
+.parts-tools {
+  display: flex;
+  gap: 8px;
+}
+.parts-tools input {
+  flex: 1 1 0;
+  width: 0;
+}
+.parts-tools input:first-child {
+  flex-grow: 3;
+}
+.parts-tools button {
+  white-space: nowrap;
+}
+.parts-manager {
+  height: 55vh;
+}
+.parts-manager th {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.parts-manager td {
+  max-width: 260px;
+  height: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.parts-manager tr.chosen td {
+  background: var(--accent);
+}
+.parts-manager td.typed {
+  color: #ffd479;
+}
+.parts-manager td.unknown {
+  color: #ff7b72;
+}
+.parts-manager td input {
+  width: 100%;
+  box-sizing: border-box;
+}
