@@ -62,7 +62,7 @@ fn entry(record: &Record) -> Option<(String, &[u8])> {
     let rest = data.strip_prefix(&[ENTRY])?;
     let (&length, rest) = rest.split_first()?;
     let (name, rest) = rest.split_at_checked(length.into())?;
-    Some((altium::encoding::decode(name), rest.get(4..)?))
+    Some((altium::encoding::decode_utf8_or_1252(name), rest.get(4..)?))
 }
 
 /// The name with a number before its ending.
@@ -96,8 +96,7 @@ pub(crate) fn with(stream: Option<&[u8]>, picture: &Picture) -> Outcomes<(Vec<u8
     let name = all
         .find(|n| !names.contains(&n.to_lowercase()))
         .ok_or(Fault::NoName)?;
-    let own = altium::encoding::encode(&name);
-    let own = &own[..own.len().min(255)];
+    let own = altium::encoding::encode_short(&name);
     let mut data = vec![ENTRY, own.len() as u8];
     data.extend(own);
     data.extend((picture.packed.len() as u32).to_le_bytes());

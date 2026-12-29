@@ -63,9 +63,8 @@ pub struct Shape(pub Record);
 
 /// A text with its length in front, as records have it.
 pub(super) fn pascal(text: &str) -> Vec<u8> {
-    let bytes = encoding::encode(text);
-    let bytes = &bytes[..bytes.len().min(255)];
-    [&[bytes.len() as u8], bytes].concat()
+    let bytes = encoding::encode_short(text);
+    [&[bytes.len() as u8], &bytes[..]].concat()
 }
 
 /// The layer id of newer versions, which many records repeat at their end.
@@ -210,7 +209,7 @@ impl Shape {
     pub(crate) fn number(&self) -> String {
         let data = &self.0.blocks[0].data;
         let length = data.first().map_or(0, |n| usize::from(*n));
-        encoding::decode(data.get(1..1 + length).unwrap_or_default())
+        encoding::decode_utf8_or_1252(data.get(1..1 + length).unwrap_or_default())
     }
 
     /// The id of a body's 3D model.
@@ -368,7 +367,7 @@ impl Shape {
     pub fn narrow_text(&self) -> Option<String> {
         let data = &self.0.blocks.get(1)?.data;
         let length = usize::from(*data.first()?);
-        Some(encoding::decode(data.get(1..1 + length)?))
+        Some(encoding::decode_utf8_or_1252(data.get(1..1 + length)?))
     }
 
     pub fn set_narrow_text(&mut self, text: &str) {

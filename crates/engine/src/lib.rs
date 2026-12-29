@@ -13,6 +13,7 @@ pub mod copper;
 mod cross_probe;
 mod document;
 mod edit;
+mod find;
 mod footprint;
 mod footprint_library;
 mod handles;
@@ -58,6 +59,7 @@ pub use document::{
     OutputKind, Page, RuleSet, Zone,
 };
 pub use edit::{BorderChange, Clipboard, Edit, Editor, Fault, Outcome, Preview};
+pub use find::{ListedComponent, libraries_in, list_components};
 pub use footprint::{Stance, StepModel};
 pub use net_color::{Colored, NetColor, Rgb};
 pub use pcb::{

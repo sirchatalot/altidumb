@@ -73,6 +73,28 @@ pub fn decode_utf8_or_1252(bytes: &[u8]) -> String {
     decode_local(bytes)
 }
 
+/// Writes text that [`decode_utf8_or_1252`] reads as it was: in Windows-1252 if it has all the letters, and in UTF-8
+/// otherwise, as current versions of Altium do.
+pub fn encode_local(text: &str) -> Vec<u8> {
+    let bytes = encode(text);
+    if fits_in_win1252(text) && decode_utf8_or_1252(&bytes) == text {
+        return bytes;
+    }
+    text.as_bytes().to_vec()
+}
+
+/// The same, with as many letters as have room behind one byte for the length.
+pub fn encode_short(text: &str) -> Vec<u8> {
+    let mut end = text.len();
+    loop {
+        let bytes = encode_local(&text[..end]);
+        if bytes.len() <= 255 {
+            return bytes;
+        }
+        end = text[..end].char_indices().last().map_or(0, |(at, _)| at);
+    }
+}
+
 /// Encode `s` as Windows-1252, falling back to numeric character references
 /// (`&#NNNN;`) for characters outside the Windows-1252 repertoire.
 ///
@@ -142,6 +164,17 @@ mod tests {
     fn round_trip_latin1() {
         let s = "Café résumé naïve";
         assert_eq!(decode(&encode(s)), s);
+    }
+
+    #[test]
+    fn every_text_can_be_read_again() {
+        for text in ["R_0603", "½ µF é", "Ω", "电阻", "Ã©", "Резистор", "抵抗", ""] {
+            assert_eq!(decode_utf8_or_1252(&encode_local(text)), text);
+        }
+        let long = "电阻".repeat(100);
+        let short = encode_short(&long);
+        assert_eq!(short.len(), 255);
+        assert!(long.starts_with(std::str::from_utf8(&short).unwrap()));
     }
 
     #[test]

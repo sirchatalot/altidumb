@@ -1346,6 +1346,28 @@ dialog .tabs button[aria-selected="true"] {
   text-decoration: underline;
 }
 
+/* Place Part and Place Component. */
+.found {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 2px 14px;
+  height: 54px;
+  margin: 6px 0;
+  overflow-y: auto;
+}
+.folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.folder span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+}
 /* What to take out of copies. */
 .kinds {
   display: flex;

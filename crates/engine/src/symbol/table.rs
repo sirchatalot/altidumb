@@ -56,7 +56,7 @@ impl PinEntry {
 impl Symbol {
     /// The pins, in the order of the file.
     pub fn pins(&self) -> Vec<PinEntry> {
-        let text = |bytes: &[u8]| altium::encoding::decode(bytes);
+        let text = |bytes: &[u8]| altium::encoding::decode_utf8_or_1252(bytes);
         let entries = self.items.iter().enumerate().filter_map(|(record, item)| {
             let pin = item.pin()?;
             let length = super::TextPin::of(&pin, &item.extras).length;

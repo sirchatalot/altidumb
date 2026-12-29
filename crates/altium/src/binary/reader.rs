@@ -154,7 +154,7 @@ impl<R: Read + Seek> BinaryReader<R> {
             let mut buf = vec![0u8; len as usize];
             self.read_exact(&mut buf)?;
             consumed += len;
-            encoding::decode(&buf)
+            encoding::decode_utf8_or_1252(&buf)
         };
         if consumed < size {
             self.skip(u64::from(size - consumed))?;

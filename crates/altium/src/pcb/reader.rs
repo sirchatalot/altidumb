@@ -231,8 +231,9 @@ fn strip_nulls(buf: &[u8]) -> Vec<u8> {
 }
 
 fn section_key_from_name(name: &str) -> String {
-    let trimmed = if name.len() > 31 { &name[..31] } else { name };
-    trimmed.replace('/', "_")
+    // What can't be in the name of a storage. Names can have letters of several bytes, so they are counted.
+    let allowed = |c| if "/\\:!*?\"<>|".contains(c) { '_' } else { c };
+    name.chars().map(allowed).take(31).collect()
 }
 
 fn read_footprint(

@@ -16,7 +16,8 @@ const PIN: i32 = 2;
 
 /// The binary record of a pin.
 fn pin_of(record: &Params) -> Item {
-    let bytes = |key: &str| altium::encoding::encode(&record.get(key).unwrap_or_default()).to_vec();
+    let bytes =
+        |key: &str| altium::encoding::encode_local(&record.get(key).unwrap_or_default()).to_vec();
     let small = |key: &str| fields::int(record, key) as u8;
     let mut rests = [0; 3];
     let mut whole = |place: usize, key: &str| {

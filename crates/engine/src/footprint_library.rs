@@ -31,14 +31,13 @@ pub(crate) struct Footprints;
 fn take_name(rest: &mut &[u8]) -> Option<String> {
     let length = u32::from_le_bytes(*rest.first_chunk()?) as usize;
     let text = rest.get(4..4 + length)?;
-    let name = encoding::decode(text.get(1..)?.get(..usize::from(text[0]))?);
+    let name = encoding::decode_utf8_or_1252(text.get(1..)?.get(..usize::from(text[0]))?);
     *rest = &rest[4 + length..];
     Some(name)
 }
 
 fn put_name(out: &mut Vec<u8>, name: &str) {
-    let name = encoding::encode(name);
-    let name = &name[..name.len().min(255)];
+    let name = encoding::encode_short(name);
     out.extend((name.len() as u32 + 1).to_le_bytes());
     out.push(name.len() as u8);
     out.extend(name);
@@ -69,7 +68,7 @@ fn write_table(transaction: &mut Transaction, entries: &[Entry], touched: &[&str
     let Some(table) = transaction.stream(TABLE).and_then(|t| t.get(4..)) else {
         return Ok(()); // Older files don't have it.
     };
-    let table = encoding::decode(table.strip_suffix(&[0]).unwrap_or(table));
+    let table = encoding::decode_utf8_or_1252(table.strip_suffix(&[0]).unwrap_or(table));
     let mut lines: Vec<String> = table
         .split("\r\n")
         .filter(|l| !l.is_empty())
@@ -92,7 +91,7 @@ fn write_table(transaction: &mut Transaction, entries: &[Entry], touched: &[&str
     }
     let mut out: Vec<u8> = lines
         .iter()
-        .flat_map(|l| [&*encoding::encode(l), b"\r\n"].concat())
+        .flat_map(|l| [&*encoding::encode_local(l), b"\r\n"].concat())
         .collect();
     out.push(0);
     let out = [&(out.len() as u32).to_le_bytes(), &out[..]].concat();

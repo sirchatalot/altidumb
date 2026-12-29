@@ -161,6 +161,8 @@ sees one large board. What comes from another file has no `record`, and `array_o
 
 **Lists in panels** are `panels/Table.tsx`, which sorts by a click on a header and finds what is typed.
 
+**Finding components.** `find.rs` lists what many libraries have without drawing it. `ui/src/find.ts` searches the list.
+
 **PDFs.** `print.rs` decides which pages there are and what is on them. `scene/src/pdf.rs` writes any scene,
 and has no font: letters are drawn as areas, and `Scene::words` says what they say, so that a PDF can be
 searched. If you draw text in a new place, add its words too. A drawing that needs several sheets of paper is in the file

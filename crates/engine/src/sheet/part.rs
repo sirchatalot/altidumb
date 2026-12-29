@@ -70,7 +70,7 @@ pub(crate) fn font_in(sheet: &mut Params, library: &Params, id: i32) -> i32 {
 }
 
 fn text(bytes: &[u8]) -> String {
-    altium::encoding::decode(bytes)
+    altium::encoding::decode_utf8_or_1252(bytes)
 }
 
 /// The text record of a pin.

@@ -717,6 +717,15 @@ export interface Made {
 
 export type PdfColors = "color" | "greyscale" | "monochrome";
 
+/** A symbol or a footprint in a library. */
+export interface ListedComponent {
+  library: string;
+  name: string;
+  description: string;
+  parts: number;
+  parameters: [string, string][];
+}
+
 /** The Smart PDF dialog: see crates/engine/src/print.rs. */
 export interface PdfOptions {
   sheetColors: PdfColors;
@@ -1092,6 +1101,13 @@ export const api = {
   choosePicture: (name: string, bitmap: string) => invoke<void>("choose_picture", { name, bitmap }),
   /** Chooses a STEP file to place, and returns its name. */
   chooseModel: (path: string) => invoke<string>("choose_model", { path }),
+  /** What some libraries have, and those in a folder, without opening them. */
+  availableComponents: (paths: string[], folder: string | null, footprints: boolean) =>
+    invoke<{ components: ListedComponent[]; unread: string[] }>("available_components", {
+      paths,
+      folder,
+      footprints,
+    }),
   chooseFootprint: (library: string, name: string) =>
     invoke<void>("choose_footprint", { library, name }),
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),

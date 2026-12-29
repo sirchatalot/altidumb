@@ -105,7 +105,7 @@ pub(super) fn body(outline: &[[f64; 2]], [low, high]: [f64; 2], color: u32, tail
          |TEXTURE=|TEXTURECENTERX=0mil|TEXTURECENTERY=0mil|TEXTURESIZEX=0mil|TEXTURESIZEY=0mil\
          |TEXTUREROTATION= 0.00000000000000E+0000|{tail}\0"
     );
-    let fields = altium::encoding::encode(&fields);
+    let fields = altium::encoding::encode_local(&fields);
     let mut out = Bytes(start(layer));
     out.until(18).ints(&[fields.len() as i32]);
     out.bytes(&fields).ints(&[outline.len() as i32]);

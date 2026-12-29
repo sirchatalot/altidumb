@@ -73,6 +73,8 @@ export interface Settings {
   /** Whether a pinch on a trackpad zooms, and how quickly, from 1 to 5. */
   pinch: boolean;
   pinchSpeed: number;
+  /** A folder whose libraries can be placed from, besides those of the project. */
+  libraryFolder: string;
 }
 
 /** With the names that Altium has for them. */
@@ -119,6 +121,7 @@ export const DEFAULTS: Readonly<Settings> = {
   checkBeforeOrder: true,
   pinch: true,
   pinchSpeed: 3,
+  libraryFolder: "",
 };
 
 const REMEMBERED = "preferences";

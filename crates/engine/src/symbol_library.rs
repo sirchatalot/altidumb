@@ -71,8 +71,7 @@ impl Header {
             let names = self.names();
             out.extend((names.len() as u32).to_le_bytes());
             for name in names {
-                let name = altium::encoding::encode(&name);
-                let name = &name[..name.len().min(255)];
+                let name = altium::encoding::encode_short(&name);
                 out.extend((name.len() as u32 + 1).to_le_bytes());
                 out.push(name.len() as u8);
                 out.extend(name);

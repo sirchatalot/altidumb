@@ -38,6 +38,8 @@ pub enum Fault {
     NoFootprint(String),
     #[error("objects can't be added or removed here, because {0} isn't understood")]
     PinStream(String),
+    #[error("this name is too long for a library")]
+    LongName,
     #[error("there is already a component called {0}")]
     NameTaken(String),
     #[error("this needs a name")]
@@ -752,7 +754,13 @@ impl Editor {
         })
     }
 
-    /// The same for an integrated library, which can't be edited. `page` counts as in its document.
+    /// Lists the components of this library as they are now, for finding one.
+    pub fn components(&self) -> Vec<crate::ListedComponent> {
+        let footprints = self.library.kind() == Kind::FootprintLibrary;
+        crate::find::components(&self.package, &self.path, footprints).unwrap_or_default()
+    }
+
+    /// The same as `library_part` for an integrated library, which can't be edited. `page` counts as in its document.
     pub fn integrated_part(path: &Path, mut page: usize) -> Result<Clipboard> {
         let sources = altium::IntegratedLibrary::schematic_sources(std::fs::read(path)?)?;
         for source in sources {

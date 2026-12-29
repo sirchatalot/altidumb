@@ -256,10 +256,12 @@ fn pin_field(
         parts[place] = rest;
     };
     match (key, value) {
-        ("Name", FieldValue::Text(text)) => pin.name = altium::encoding::encode(text),
-        ("Designator", FieldValue::Text(text)) => pin.designator = altium::encoding::encode(text),
+        ("Name", FieldValue::Text(text)) => pin.name = altium::encoding::encode_local(text),
+        ("Designator", FieldValue::Text(text)) => {
+            pin.designator = altium::encoding::encode_local(text)
+        }
         ("Description", FieldValue::Text(text)) => {
-            pin.description = altium::encoding::encode(text);
+            pin.description = altium::encoding::encode_local(text);
         }
         ("Location", FieldValue::Point([x, y])) => {
             set(0, &mut pin.x, *x);

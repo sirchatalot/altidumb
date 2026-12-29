@@ -272,7 +272,7 @@ fn picture(data: &[u8]) -> Option<(String, Vec<u8>)> {
         .take(LIMIT)
         .read_to_end(&mut contents)
         .ok()?;
-    Some((altium::encoding::decode(name), contents))
+    Some((altium::encoding::decode_utf8_or_1252(name), contents))
 }
 
 pub(crate) fn designator(component: &Component) -> &str {

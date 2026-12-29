@@ -361,6 +361,11 @@ impl<F: Format> Library<F> {
         if name.trim().is_empty() {
             return Err(Fault::NoName);
         }
+        // The list has one byte for its length.
+        let stored = altium::encoding::encode_local(name);
+        if stored.len() > 255 {
+            return Err(Fault::LongName);
+        }
         let taken = |e: &&Entry| {
             e.name.eq_ignore_ascii_case(name) && except.is_none_or(|storage| e.storage != storage)
         };

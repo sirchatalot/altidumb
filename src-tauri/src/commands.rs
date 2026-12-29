@@ -13,13 +13,13 @@ use engine::wizard::symbol::SymbolPlan;
 use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
     Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
-    LayerInfo, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind,
-    Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, Personal, Picture, PinEntry,
-    PlanePart, PolygonEntry, Preview, Printed, Privacy, Project, ProjectSettings, Readiness,
-    Replaced, Replacement, Request, Rgb, Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol,
-    Shown, Sizes, Solid, StackLayer, StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned,
-    Variant, Violation, back_changes, check, compile, counterpart, print, relative_name,
-    rule_kinds, wanted,
+    LayerInfo, ListedComponent, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass,
+    Outcome, OutputKind, Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, Personal,
+    Picture, PinEntry, PlanePart, PolygonEntry, Preview, Printed, Privacy, Project,
+    ProjectSettings, Readiness, Replaced, Replacement, Request, Rgb, Route, RuleKind, RuleSet,
+    Section, SheetPort, SheetSymbol, Shown, Sizes, Solid, StackLayer, StepModel, StepOptions,
+    TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check, compile,
+    counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -1175,6 +1175,42 @@ pub fn choose_part(workspace: State<Workspace>, place: Place) -> Result<()> {
     let chosen = chosen.ok_or("This library has no parts for a sheet")?;
     workspace.set_part(chosen.map_err(text)?);
     Ok(())
+}
+
+/// What can be placed, and which libraries couldn't be read.
+#[derive(Serialize)]
+pub struct Available {
+    components: Vec<ListedComponent>,
+    unread: Vec<PathBuf>,
+}
+
+/// Lists the symbols or footprints of some libraries, and of those in a folder.
+#[tauri::command(async)]
+pub fn available_components(
+    workspace: State<Workspace>,
+    mut paths: Vec<PathBuf>,
+    folder: Option<PathBuf>,
+    footprints: bool,
+) -> Result<Available> {
+    if let Some(folder) = folder {
+        let more = engine::libraries_in(&folder, footprints)
+            .map_err(|e| format!("Can't look into {}: {e}", folder.display()))?;
+        let new: Vec<_> = more.into_iter().filter(|p| !paths.contains(p)).collect();
+        paths.extend(new);
+    }
+    // Symbols are placed as they are now. Footprints come from the disk: see `choose_footprint`.
+    let open = workspace.open_paths();
+    let is_open =
+        |p: &PathBuf| !footprints && Kind::of(p) == Some(Kind::SymbolLibrary) && open.contains(p);
+    let (open, closed): (Vec<_>, Vec<_>) = paths.into_iter().partition(is_open);
+    let mut components = Vec::new();
+    for path in open {
+        let own = workspace.ask(&path, Editor::components).map_err(text)?;
+        components.extend(own.unwrap_or_default());
+    }
+    let (more, unread) = engine::list_components(&closed, footprints);
+    components.extend(more);
+    Ok(Available { components, unread })
 }
 
 /// Chooses a footprint from a library, for placing it on a board.

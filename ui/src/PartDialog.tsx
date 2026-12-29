@@ -1,50 +1,32 @@
 // Place, Part on a sheet, and Place, Component on a board: chooses one from the libraries.
 
+import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useState } from "react";
-import { api, type Place } from "./api";
-import { attempt, dialog, documents, fileName, project } from "./app";
+import { api, type ListedComponent, type Place } from "./api";
+import { attempt, dialog, documents, fileName, project, reason } from "./app";
 import { Dialog } from "./dialogs";
+import { search, textOf } from "./find";
+import { set, settings } from "./settings";
 import type { Space } from "./space";
 import { placeComponent, placePart } from "./tools";
 
-interface Part {
-  name: string;
-  description: string;
-  library: string;
-  /** Its first part's page in the library. */
-  place: Place;
-  parts: number;
-}
-
-/** Every symbol or footprint of the open libraries and those of the project. */
-async function availableParts(isBoard: boolean): Promise<Part[]> {
+/** Every symbol or footprint of the open libraries, those of the project, and those in the user's folder. */
+async function available(isBoard: boolean, folder: string) {
   const listed = project.value?.documents.filter((d) => d.exists).map((d) => d.path) ?? [];
   const open = documents.value.map((d) => d.path);
   const wanted = isBoard ? /\.(pcb|int)lib$/i : /\.(sch|int)lib$/i;
   const libraries = [...new Set([...open, ...listed])].filter((p) => wanted.test(p));
-  const found: Part[] = [];
-  for (const path of libraries) {
-    const { pages } = await api.openDocument(path);
-    pages.forEach((page, index) => {
-      // Integrated libraries have both.
-      if (/\.intlib$/i.test(path) && page.board !== isBoard) return;
-      if (isBoard) {
-        const { name, description } = page;
-        const place = { path, page: index };
-        found.push({ name, description, library: fileName(path), place, parts: 1 });
-        return;
-      }
-      const [, name, part] = /^(.*?)(?: \(Part (\d+)\))?$/.exec(page.name)!;
-      if (part && part !== "1") {
-        found[found.length - 1].parts++;
-        return;
-      }
-      const { description } = page;
-      const place = { path, page: index };
-      found.push({ name, description, library: fileName(path), place, parts: 1 });
-    });
-  }
-  return found;
+  return api.availableComponents(libraries, folder || null, isBoard);
+}
+
+/** Where the first part of a symbol is in its library. */
+async function placeOf({ library, name, parts }: ListedComponent): Promise<Place> {
+  const { pages } = await api.openDocument(library);
+  const title = parts > 1 ? `${name} (Part 1)` : name;
+  // Integrated libraries have footprints, too.
+  const page = pages.findIndex((page) => !page.board && page.name === title);
+  if (page < 0) throw new Error(`${name} isn't in ${fileName(library)} any more`);
+  return { path: library, page };
 }
 
 /** Remembered, because parts are often placed again. */
@@ -53,18 +35,43 @@ const last = { sheet: "", board: "" };
 let lastTexts = { designator: "Designator1", comment: "Comment" };
 
 export function PartDialog({ space }: { space: Space }) {
-  const [parts, setParts] = useState<Part[] | null>(null);
+  const [parts, setParts] = useState<ListedComponent[] | null>(null);
+  const [unread, setUnread] = useState<string[]>([]);
+  const [wrong, setWrong] = useState<string | null>(null);
+  const { libraryFolder: folder } = settings.use();
   const isBoard = space.kind === "board";
   const own = isBoard ? "board" : "sheet";
   const [text, setText] = useState(last[own]);
   const [texts, setTexts] = useState(lastTexts);
   const [at, setAt] = useState(0);
-  useEffect(() => void attempt(availableParts(isBoard).then(setParts)), [isBoard]);
-  const found = useMemo(() => {
-    const words = text.toLowerCase().split(/\s+/);
-    const all = (p: Part) => `${p.name} ${p.description} ${p.library}`.toLowerCase();
-    return (parts ?? []).filter((p) => words.every((word) => all(p).includes(word)));
-  }, [parts, text]);
+  useEffect(() => {
+    let isCurrent = true;
+    setParts(null);
+    const show = (list: ListedComponent[], unread: string[], wrong: string | null) => {
+      if (!isCurrent) return;
+      setParts(list);
+      setUnread(unread);
+      setWrong(wrong);
+    };
+    available(isBoard, folder)
+      .then(({ components, unread }) => show(components, unread, null))
+      .catch(async (error) => {
+        // A folder that is gone shouldn't be in the way of the project's libraries.
+        const own = await available(isBoard, "");
+        show(own.components, own.unread, reason(error));
+      })
+      .catch((error) => show([], [], reason(error)));
+    return () => void (isCurrent = false);
+  }, [isBoard, folder]);
+  const searched = useMemo(() => (parts ?? []).map(textOf), [parts]);
+  const found = useMemo(() => search(parts ?? [], searched, text), [parts, searched, text]);
+  const chosen = found[at];
+  const chooseFolder = async () => {
+    const chosen = await open({ directory: true, title: "A folder with libraries" });
+    if (typeof chosen !== "string") return;
+    set({ libraryFolder: chosen });
+    setAt(0);
+  };
   const accept = (part = found[at]) => {
     if (!part || (isBoard && texts.designator.trim() === "")) return;
     last[own] = text;
@@ -72,15 +79,14 @@ export function PartDialog({ space }: { space: Space }) {
     if (isBoard) {
       lastTexts = texts;
       const { designator, comment } = texts;
-      const footprint = { library: part.place.path, name: part.name };
-      attempt(placeComponent(space, footprint, designator, comment));
-    } else attempt(placePart(space, part.place, part.parts));
+      attempt(placeComponent(space, part, designator, comment));
+    } else attempt(placeOf(part).then((place) => placePart(space, place, part.parts)));
   };
   return (
     <Dialog title={isBoard ? "Place Component" : "Place Part"} accept={() => accept()}>
       <input
         autoFocus
-        placeholder="Search"
+        placeholder="Name, description, or a parameter such as value=10k"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -96,7 +102,7 @@ export function PartDialog({ space }: { space: Space }) {
       <ul className="choices">
         {found.slice(0, 500).map((part, index) => (
           <li
-            key={`${part.place.path}:${part.place.page}`}
+            key={`${part.library}:${part.name}`}
             className={index === at ? "chosen" : ""}
             ref={(row) => {
               if (index === at) row?.scrollIntoView({ block: "nearest" });
@@ -105,10 +111,22 @@ export function PartDialog({ space }: { space: Space }) {
             onDoubleClick={() => accept(part)}
           >
             {part.name}
-            <small>{part.description || part.library}</small>
+            <small>{part.description || fileName(part.library)}</small>
           </li>
         ))}
       </ul>
+      <p className="found">
+        {chosen
+          ? [
+              ["Library", fileName(chosen.library)],
+              ...chosen.parameters.slice(0, 12),
+            ].map(([name, value], i) => (
+              <span key={i}>
+                {name}: <b>{value}</b>
+              </span>
+            ))
+          : null}
+      </p>
       {isBoard &&
         (["designator", "comment"] as const).map((key) => (
           <label key={key}>
@@ -124,10 +142,23 @@ export function PartDialog({ space }: { space: Space }) {
           ? "Reading libraries"
           : parts.length === 0
             ? isBoard
-              ? "Open a footprint library, or a project that has one, to place its footprints."
-              : "Open a schematic library, or a project that has one, to place its parts."
+              ? "Open a footprint library or a project that has one, or choose a folder."
+              : "Open a schematic library or a project that has one, or choose a folder."
             : `${found.length} of ${parts.length} ${isBoard ? "footprints" : "parts"}`}
       </p>
+      {wrong && <p className="wrong">{wrong}</p>}
+      {unread.length > 0 && <p className="wrong">Can't read {unread.map(fileName).join(", ")}</p>}
+      <div className="folder">
+        <span title={folder}>{folder ? `Also in ${folder}` : "Libraries of the project, and open ones"}</span>
+        <button type="button" onClick={() => attempt(chooseFolder())}>
+          {folder ? "Change..." : "Add a Folder..."}
+        </button>
+        {folder && (
+          <button type="button" onClick={() => set({ libraryFolder: "" })}>
+            Remove
+          </button>
+        )}
+      </div>
     </Dialog>
   );
 }
