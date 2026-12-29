@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Library tools: wizards, pin table, placing 3D bodies, making libraries from sheets and boards. Then creating projects, notes and Reports | sirchatalot | `next` | 2026-12-29 | For 0.3.0. Touches `wizard/`, `library.rs`, `symbol_library.rs`, `menus.ts`, `commands.tsx` |
+| *Nothing at the moment* | | | | |
 
 ## Good first tasks
 
@@ -43,6 +43,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Rows in Properties:** texts, bodies and components have no Locked row in Properties, and the kind of a region can't be changed there | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
 | **Rooms, the rest:** checking that components are in their room, moving what else is inside, orthogonal and polygonal rooms around components, slicing, arranging, copying formats, making them from the schematic | M | `pcb/room.rs`, `board.rs` | Rooms are drawn, placed, reshaped, and take their components along. Two rooms in the samples say `ConfineOut`, and all others `ConfineIn` |
 | **Classes, the rest:** structure classes, the generator, keeping `Top Side Components` and the like up to date | S | `pcb/room.rs`, `ClassesDialog.tsx` | Classes of nets, components, pads, pairs and polygons can be changed |
+| **Measuring, the rest:** objects without copper, and Measure Selected Objects | S | `board/information.rs` | Measure Primitives works between copper, on any layers |
 | **Copying, the rest:** polygons and rooms, and Paste Array | S to M | `pcb/copy.rs` | Components, and what belongs to none, can be copied within a board and to another one |
 | **Teardrops, the rest:** at arcs, on tracks that go through a pad, a report as a file | S | `board/teardrops.rs` | Three quarters of ours are as good as the same as Altium's in `USB2CAN.PcbDoc`. The others are mostly at tracks that bend right after the pad, and where one was made smaller to keep clear |
 
@@ -53,7 +54,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Channels of a sheet:** showing a sheet that repeats as each of its channels, and going through them with the wheel | M | `compile.rs`, `space.ts` | `wheelChannel` in Preferences does nothing yet |
 | **List panel, the rest:** more than one object at a time, columns to choose, boards with more than 2000 objects, all components of a library | M | `ListPanel.tsx`, `Page::listed` | It shows the properties that all listed objects have |
 | **Harnesses and directives, the rest:** turning harness connectors, harness definition files (`.Harness`), dragging a connector with its harness, setting the harness type of ports by itself, taking differential pairs and classes from directives over to the board | M | `sheet/mod.rs`, `sheet/new.rs`, `compile.rs` | Harnesses are in a stream of their own, `/Additional`. `Sheet` has them after its other records |
-| **Notes, the rest:** placing them (`P, N, N`), their author, and closing and opening them with the red mark | S | `render_note_paper` in `render/sch.rs`, `symbol/new.rs`, `schematic.rs` | They are shown, moved and deleted, and their text can be changed in the List panel and Properties |
+| **Notes, the rest:** their author, and closing and opening them with the red mark | S | `render_note_paper` in `render/sch.rs`, `symbol/new.rs`, `schematic.rs` | They are placed, shown, moved and deleted, and their text can be changed in the List panel and Properties |
 | **Personal information, the rest:** taking it out, above all data that is no longer in use (our own saves keep it, too), older versions in `History`, `.OutJob` and other files of a project, and what is in PDFs and Gerber files that we make | S to M | `privacy.rs`, `PrivacyDialog.tsx` | It is found and listed |
 | **MCP, the rest:** components of several gates, routing and placing with less detail, making output files, working in the open window instead of on files | S to M | `src-tauri/src/mcp.rs` | It reads everything, draws, checks, and makes any edit that the program has |
 | **Smart paste, the rest:** sheet entries, harnesses, notes and pictures, choosing single objects, secondary increments, smart paste on boards | S | `sheet/smart.rs`, `SmartPasteDialog.tsx` | Signals become labels, ports, texts and back, in rows and columns. Altium's documentation doesn't say what its defaults are |
@@ -62,6 +63,12 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Project options, the rest:** class generation, comparator, multi-channel, output path | M | `project_options.rs`, `ProjectOptionsDialog.tsx` | Error reporting, connection matrix, names of nets and parameters work. Only lines that change are written |
 | **Variants, the rest:** choosing alternate parts, crosses for repeated sheets that differ, paste mask of parts that aren't fitted, parameters of a variant, a report | M | `variants.rs`, `VariantsDialog.tsx`, `print.rs` | Which parts are fitted and which values they have works, in the bill of materials and the part positions too. Alternate parts that are there are kept and listed |
 | IEEE symbols on pins and sheets | S | `schematic.rs` | Kept, but not drawn |
+| **Footprint wizard, the rest:** oscillators, SOJ, PLCC, DPAK, lead shapes for the 3D body, solder paste in parts under thermal pads, several footprints at once (IPC Footprints Batch Generator) | S to M | `wizard/package.rs`, `packages.ts` | Pads come out as Altium's in `STM32 F4.PcbLib` and `ActiveComp.PcbLib`, to within one step of rounding. The solder goals of molded parts, MELF and BGA aren't checked against anything yet, so the dialog shows them |
+| **Symbols, the rest:** pins that stand for several functions, splitting a pin table into parts, places and fonts of pin names in Make Schematic Library, the pin table for a part on a sheet | S to M | `wizard/symbol.rs`, `symbol/table.rs`, `sheet/library.rs` | New libraries draw pin names in their own font |
+| **3D bodies, the rest:** cylinders and spheres, a picture in the dialog, taking models out of a file that nothing uses any more, dropping a STEP file on a footprint | S to M | `footprint/model.rs`, `BodyDialog.tsx` | Models from STEP files and outlines with a height work |
+| **Make libraries, the rest:** asking what to do if parts with the same name look different. Now the first one is used | S | `sheet/library.rs`, `pcb/library.rs` | |
+| **Projects, the rest:** a menu for the right mouse button in the Projects panel, moving files, project groups | S | `project_files.rs`, `ProjectsPanel.tsx` | |
+| **Component Rule Check for footprints** | S | `symbol/check.rs` has the one for symbols, `Format::problems` is where it goes | Duplicate and missing pads, shorted copper, an origin that is far off |
 | Pad stacks and custom pad shapes can be changed | M | `footprint/shape.rs` | The bytes are described there |
 
 ## Output
@@ -72,7 +79,7 @@ Gerber X2, drill, and pick and place files work.
 |---|---|---|
 | **Output, the rest:** square and routed holes, a drill drawing, choosing layers and formats | M | `board/fabrication.rs`. Internal planes are plotted as copper, where Altium plots what is left out |
 | IPC-2581 or ODB++ | L | |
-| **3D, the rest:** perspective, colours and the other settings of View Configuration, measuring between parts, marks of violations, holes that are drilled from the back again, and what `step/` leaves out: curves on their own, and colors by name. Exporting a board as STEP | M | `ui/src/solid.ts` has the camera, `stage.ts` the drawing. Both are independent of each other. Holes are real: `Stage.drawHoles` takes the board away where they are, and draws their walls |
+| **3D, the rest:** perspective, the other settings of View Configuration, measuring between parts, marks of violations, holes that are drilled from the back again, and what `step/` leaves out: curves on their own, and colors by name. Exporting a board as STEP | M | `ui/src/solid.ts` has the camera, `stage.ts` the drawing. Both are independent of each other. Holes are real: `Stage.drawHoles` takes the board away where they are, and draws their walls |
 
 ## Smaller things
 

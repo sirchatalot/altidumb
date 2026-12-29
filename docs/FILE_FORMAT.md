@@ -193,6 +193,10 @@ first board goes if `ORIGINMODE` is 0, and else its lower left corner. The whole
   and raised by `MODEL.3D.DZ`. On the bottom side they are then turned over around X. Last come
   `MODEL.2D.ROTATION` and the place, `MODEL.2D.X` and `Y`. `Models/Data` has their ids, in the order of
   the streams `Models/0`, `Models/1` and so on, which are STEP files, compressed with zlib.
+- The outline of a body with a model is the box around the model as it stands there. `STANDOFFHEIGHT` is the
+  model's lowest point and `OVERALLHEIGHT` its highest. That holds for all 96 models in the sample libraries that
+  we can read. Nobody has found out what `CHECKSUM` is made of: it is none of the usual sums of the file, packed or
+  not. One sample has 0 for a model that it also has with another number, so new models get 0.
 - 3D bodies: only `MODEL.3D.ROTZ` (if `MODEL.MODELTYPE` is 1) and `TEXTUREROTATION` change.
   `MODEL.2D.ROTATION` stays. `BODYPROJECTION` changes with the side.
 
@@ -317,6 +321,9 @@ Curves come out about 0.35 mil further away than the clearance. We are closer to
   by designator and by the same ids that boards have. `Kind` is 0 for fitted, 1 for not fitted and 2 for an
   alternate part: `tests/variants.rs` compares that with a list that Altium made. Parts that aren't
   named are fitted. `ParamVariation5` is a value, and `ParamDesignator5` says of which part.
+
+Each file of a project has a section, `[Document1]` and so on, without gaps in the numbers. `DocumentPath` is
+written from the folder of the project, with backslashes. `project_files.rs` adds and removes these sections.
 
 ## Finding out more
 

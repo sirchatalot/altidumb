@@ -69,7 +69,8 @@ pointer movement, so it has to take milliseconds.
 **Schematics.** `schematic.rs` draws sheets and symbols. `nets.rs` traces nets on one sheet.
 `compile.rs` joins the sheets of a project into a netlist: hierarchy, repeated channels, buses,
 harnesses, net names. `check.rs` (validation), `annotate.rs` and `bom.rs` work on that. `project.rs` reads
-project files, and `project_options.rs` and `variants.rs` change single lines of them.
+project files, and `project_options.rs`, `project_files.rs` and `variants.rs` change single lines
+of them.
 
 A sheet is in two streams, because harnesses have their own. `sheet::Sheet` has all records in one list,
 harnesses last. On a page, their record numbers are marked (`sheet::HARNESS`), and `Sheet::place_of` turns
@@ -103,6 +104,18 @@ takes the text apart, only as far as needed, because models can have hundreds of
 coordinates of its surface; most of the care is for faces that go all the way around. `mod.rs` puts
 assemblies together. A face that can't be drawn is counted in `Model::missing`, and there are none in the
 samples.
+
+**Wizards.** `wizard/` turns a description into edits, and knows nothing about files. `ipc.rs` has the calculation
+of IPC-7351, `package.rs` the kinds of package, and `symbol.rs` the layouts of symbols. `Edit::AddDesigned` makes a
+component from the edits, as one step. The interface shows a picture of the same thing while somebody types. Common sizes
+to start from are in `ui/src/packages.ts`, and reading pasted tables of pins in `ui/src/pins.ts`.
+
+**STEP models in files.** `footprint/model.rs` puts a model into a library or board, and works out the outline and the
+heights of its body. `Format::finish` does that again after a body was turned or raised.
+
+**From a project back to libraries.** `sheet/library.rs` makes a symbol from a part, and `pcb/library.rs` a footprint
+from a component. Both give a `Clipboard` that `Editor::library_of` pastes into a new library. What a component needs from
+its file goes along in `Carried`: 3D models, and what the numbers of fonts mean.
 
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
 netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
@@ -167,6 +180,9 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 | `menus.ts` | The menus. `&` marks the letter that chooses an item |
 | `keymap.ts` | Shortcuts, from Altium's documentation |
 | `renderer.ts` | WebGL2. `Ghost` is a drawing that follows the pointer |
+| `shortcuts.ts` | The list in Help, Shortcut Keys. It is made from the menus and `keymap.ts`, so there is nothing to add |
+| `looks.ts` | Colors of solder mask, print and metal in 3D |
+| `projectfiles.tsx` | New projects, and adding and removing their files |
 | `solid.ts` | Boards in space, without anything that needs a browser: the triangles, the `Camera`, and which part is at a point. Tested in `ui/test/solid.test.ts` |
 | `stage.ts` | Draws them. Layers are the same shapes as in 2D, on the face of the board that is seen |
 | `panels/`, `*Dialog.tsx` | Panels and dialogs |
