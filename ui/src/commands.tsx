@@ -57,6 +57,7 @@ import { TeardropsDialog } from "./TeardropsDialog";
 import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
+import { PrivacyDialog } from "./PrivacyDialog";
 import { askForColor, clearNetColors, colorNets, toggleNetColors } from "./ColorDialog";
 import { NET_COLORS } from "./colors";
 import { areColorsShown } from "./netcolors";
@@ -603,6 +604,14 @@ export const commands: Record<string, Command> = {
     run: (space) => show(space, { hiddenPins: !shownOf()?.hiddenPins }),
   },
   "view.grid": { checked: (space) => space?.gridShown ?? false, run: (space) => space.toggleGrid() },
+  "file.privacy": {
+    run: async (space) => {
+      const own = project.value;
+      const isIn = own?.documents.some((d) => d.path === space.place.path);
+      const paths = own && isIn ? [own.path, ...own.documents.filter((d) => d.exists).map((d) => d.path)] : [space.place.path];
+      dialog.value = <PrivacyDialog files={await api.personalInformation(paths)} />;
+    },
+  },
   "view.netColors": {
     checked: (space) => space !== null && areColorsShown(space.editor),
     run: toggleNetColors,

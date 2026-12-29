@@ -1136,3 +1136,22 @@ dialog .tabs button[aria-selected="true"] {
 .variant-parameters input.varied {
   font-weight: bold;
 }
+
+.privacy {
+  display: flex;
+  flex-direction: column;
+  height: 45vh;
+  overflow: hidden;
+}
+.privacy th:first-child {
+  width: 9em;
+}
+.privacy th:nth-child(2) {
+  width: 45%;
+}
+.privacy th:last-child {
+  width: 5em;
+}
+.privacy td + td {
+  color: inherit;
+}

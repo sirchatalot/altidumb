@@ -22,6 +22,7 @@ mod net_color;
 mod nets;
 mod pcb;
 mod print;
+mod privacy;
 mod project;
 mod project_options;
 mod properties;
@@ -61,6 +62,7 @@ pub use pcb::{
     rule_kinds, wanted,
 };
 pub use print::{PdfColors, PdfOptions, Printed, print};
+pub use privacy::{Finding, Personal, Privacy, inspect};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use project_options::{CheckLevel, ProjectSettings};
 pub use properties::{Field, Row, Section, Value};

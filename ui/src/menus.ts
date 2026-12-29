@@ -45,6 +45,8 @@ const file = menu(
   ),
   menu("Assem&bly Outputs", item("&Generates pick and place files", "output.positions")),
   item("Smart P&DF...", "file.smartPdf"),
+  // Not in Altium.
+  item("Personal &Information...", "file.privacy"),
   "-",
   item("&Print..."),
 );

@@ -1,6 +1,7 @@
 //! The application window and the commands its interface uses.
 
 mod commands;
+pub mod mcp;
 #[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
@@ -51,6 +52,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::annotate,
             commands::compare_board,
             commands::colored_nets,
+            commands::personal_information,
             commands::project_nets,
             commands::set_net_colors,
             commands::clear_net_colors,

@@ -35,6 +35,7 @@ Windows and Linux. The Windows and Linux versions are new, and nobody has worked
 | **Schematics** | Parts, wires, buses, labels, ports, sheet symbols, harnesses, off-sheet connectors and directives. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, project options, variants, validation, annotation, bill of materials. Smart Paste |
 | **Boards** | Placing, moving, flipping, copying, and turning by any angle. Updating from the schematic, and the schematic from the board, with a direction for each difference and an Engineering Change Order. Rooms and object classes. Interactive routing that walks around or pushes and replaces old routes, also of differential pairs, length tuning, dragging tracks, vias and components with their tracks, polygon pours, solid or hatched, the shape of the board and cutouts in it, panels of several boards, keepouts, teardrops, internal planes that can be split, the layer stack, and design rules that are checked while editing |
 | **Output** | Gerber X2, drill, and pick and place files. PDFs that can be searched. [Compared with Altium's](docs/TESTING.md#what-the-tests-are-based-on) for the same boards, they match |
+| **Your files** | What they say about you, also where nobody sees it (File, Personal Information). [A server for AI agents](docs/MCP.md) that can look at them and check them |
 
 ## What doesn't, yet
 

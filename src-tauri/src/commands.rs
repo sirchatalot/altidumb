@@ -9,8 +9,8 @@ use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
     Copied, DesignRule, Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo,
     ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page,
-    Pair, PairRequest, PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Project,
-    ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section, Shown, Sizes, Solid,
+    Pair, PairRequest, PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Privacy,
+    Project, ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section, Shown, Sizes, Solid,
     StackLayer, TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check,
     compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
@@ -20,7 +20,7 @@ use tauri::{AppHandle, Runtime, State};
 
 use crate::workspace::Workspace;
 
-type Result<T> = std::result::Result<T, String>;
+pub(crate) type Result<T> = std::result::Result<T, String>;
 
 /// A page of an open file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -93,7 +93,7 @@ pub fn set_project_settings(path: PathBuf, settings: ProjectSettings) -> Result<
 
 /// Compiles a project from its sheets as they are now, saved or not. The project can also be a
 /// sheet that is in none.
-fn compiled(workspace: &Workspace, path: &Path) -> Result<(Project, Netlist)> {
+pub(crate) fn compiled(workspace: &Workspace, path: &Path) -> Result<(Project, Netlist)> {
     let project = match Kind::of(path) {
         Some(Kind::Schematic) => Project::of_sheet(path),
         _ => Project::open(path).map_err(|e| format!("Can't open the project: {e}"))?,
@@ -434,6 +434,19 @@ pub fn clear_net_colors(path: PathBuf) -> Result<()> {
     let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
     let all = project.net_colors.into_iter().map(|(name, _)| (name, None));
     set_net_colors(path, all.collect())
+}
+
+/// What files say about people and their computers, as they are on the disk. That is what somebody gets who
+/// is sent them.
+#[tauri::command(async)]
+pub fn personal_information(paths: Vec<PathBuf>) -> Vec<(PathBuf, Option<Privacy>)> {
+    let own = |path: PathBuf| {
+        let found = std::fs::read(&path)
+            .ok()
+            .map(|bytes| engine::inspect(&bytes));
+        (path, found)
+    };
+    paths.into_iter().map(own).collect()
 }
 
 /// Lists what a project's rules don't allow.

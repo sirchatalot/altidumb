@@ -138,6 +138,23 @@ export interface Flat {
 /** Red, green and blue, up to 255. */
 export type Rgb = [number, number, number];
 
+/** Something that a file says about a person or a computer. */
+export interface Finding {
+  kind: "name" | "email" | "folder" | "server" | "workspace" | "position" | "time" | "program";
+  value: string;
+  /** Parts of the file and fields that it is in, at most a few. */
+  places: string[];
+  count: number;
+  /** Whether it is only in parts of the file that are no longer in use. */
+  leftover: boolean;
+}
+
+export interface Privacy {
+  findings: Finding[];
+  /** Bytes from earlier versions that are still in the file. */
+  leftover: number;
+}
+
 /** What has the color of its net. */
 export interface Colored {
   color: Rgb;
@@ -930,6 +947,9 @@ export const api = {
   /** Points around the border of a board after a change. */
   borderAfter: (place: Place, change: BorderChange) =>
     invoke<Point[]>("border_after", { place, change }),
+  /** What files on the disk say about people. Null for those that can't be read. */
+  personalInformation: (paths: string[]) =>
+    invoke<[string, Privacy | null][]>("personal_information", { paths }),
   coloredNets: (place: Place, project: string | null, pending: [string, Rgb | null][]) =>
     invoke<Colored[]>("colored_nets", { place, project, pending }),
   /** What the net of an object on a sheet is called in its project. */
