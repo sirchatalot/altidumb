@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # By hand, for some of the systems: gh workflow run check.yml -f systems='["windows-latest"]'
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: A list in JSON
+        default: '["windows-latest", "ubuntu-22.04"]'
   # Releases run this first, for one system at a time.
   workflow_call:
     inputs:
