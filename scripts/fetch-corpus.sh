@@ -45,11 +45,14 @@ fetch altiumsharp https://github.com/issus/AltiumSharp.git \
 
 # Real projects, all MIT licensed. Only the Altium files and the licence.
 # project NAME REPOSITORY COMMIT PATTERN...
+# Some files end in .PCBLIB, say. Without both cases Git would leave those out on Linux, but not on other systems.
 project() {
     name=$1 repository=$2 commit=$3
     shift 3
     fetch "$name" "https://github.com/$repository.git" "$commit" \
-        '*.PrjPcb' '*.SchDoc' '*.PcbDoc' '*.SchLib' '*.PcbLib' '*.IntLib' '/LICENSE*' "$@"
+        '*.[Pp][Rr][Jj][Pp][Cc][Bb]' '*.[Ss][Cc][Hh][Dd][Oo][Cc]' '*.[Pp][Cc][Bb][Dd][Oo][Cc]' \
+        '*.[Ss][Cc][Hh][Ll][Ii][Bb]' '*.[Pp][Cc][Bb][Ll][Ii][Bb]' '*.[Ii][Nn][Tt][Ll][Ii][Bb]' \
+        '/LICENSE*' "$@"
 }
 project odrive odriverobotics/ODriveHardware 079f30ac58f193226fcc552e4d6ba24553027ee1
 project usb2can rm-controls/rm_usb2can d1b1335065ebdc5208f7ab43b1d73c406fbe0e91
