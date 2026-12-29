@@ -44,7 +44,7 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Rooms, the rest:** checking that components are in their room, moving what else is inside, orthogonal and polygonal rooms around components, slicing, arranging, copying formats, making them from the schematic | M | `pcb/room.rs`, `board.rs` | Rooms are drawn, placed, reshaped, and take their components along. Two rooms in the samples say `ConfineOut`, and all others `ConfineIn` |
 | **Classes, the rest:** structure classes, the generator, keeping `Top Side Components` and the like up to date | S | `pcb/room.rs`, `ClassesDialog.tsx` | Classes of nets, components, pads, pairs and polygons can be changed |
 | **Measuring, the rest:** objects without copper, and Measure Selected Objects | S | `board/information.rs` | Measure Primitives works between copper, on any layers |
-| **Copying, the rest:** polygons and rooms, and Paste Array | S to M | `pcb/copy.rs` | Components, and what belongs to none, can be copied within a board and to another one |
+| **Copying, the rest:** polygons and rooms | S to M | `pcb/copy.rs` | Components, and what belongs to none, can be copied within a board and to another one |
 | **Teardrops, the rest:** at arcs, on tracks that go through a pad, a report as a file | S | `board/teardrops.rs` | Three quarters of ours are as good as the same as Altium's in `USB2CAN.PcbDoc`. The others are mostly at tracks that bend right after the pad, and where one was made smaller to keep clear |
 
 ## Schematics and libraries
@@ -63,12 +63,13 @@ Add yourself when you start, and take yourself out when it is merged.
 | **Project options, the rest:** class generation, comparator, multi-channel, output path | M | `project_options.rs`, `ProjectOptionsDialog.tsx` | Error reporting, connection matrix, names of nets and parameters work. Only lines that change are written |
 | **Variants, the rest:** choosing alternate parts, crosses for repeated sheets that differ, paste mask of parts that aren't fitted, parameters of a variant, a report | M | `variants.rs`, `VariantsDialog.tsx`, `print.rs` | Which parts are fitted and which values they have works, in the bill of materials and the part positions too. Alternate parts that are there are kept and listed |
 | IEEE symbols on pins and sheets | S | `schematic.rs` | Kept, but not drawn |
-| **Footprint wizard, the rest:** oscillators, SOJ, PLCC, DPAK, lead shapes for the 3D body, solder paste in parts under thermal pads, several footprints at once (IPC Footprints Batch Generator) | S to M | `wizard/package.rs`, `packages.ts` | Pads come out as Altium's in `STM32 F4.PcbLib` and `ActiveComp.PcbLib`, to within one step of rounding. The solder goals of molded parts, MELF and BGA aren't checked against anything yet, so the dialog shows them |
+| **Footprint wizard, the rest:** oscillators, SOJ, PLCC, DPAK (its body isn't in the middle of its leads), lead shapes for the 3D body, solder paste in parts under thermal pads, several footprints at once (IPC Footprints Batch Generator) | S to M | `wizard/package.rs`, `packages.ts` | Pads come out as Altium's in `STM32 F4.PcbLib` and `ActiveComp.PcbLib`, to within one step of rounding. The solder goals of molded parts, MELF and BGA aren't checked against anything yet, so the dialog shows them |
 | **Symbols, the rest:** pins that stand for several functions, splitting a pin table into parts, places and fonts of pin names in Make Schematic Library, the pin table for a part on a sheet | S to M | `wizard/symbol.rs`, `symbol/table.rs`, `sheet/library.rs` | New libraries draw pin names in their own font |
 | **3D bodies, the rest:** cylinders and spheres, a picture in the dialog, taking models out of a file that nothing uses any more, dropping a STEP file on a footprint | S to M | `footprint/model.rs`, `BodyDialog.tsx` | Models from STEP files and outlines with a height work |
+| **Parameter and Footprint Manager, the rest:** renaming and removing parameters, a picture of the footprint, checking that pads fit the pins, sheets' own parameters | S to M | `sheet/values.rs`, `PartsManager.tsx` | |
+| **Sheet symbols, the rest:** updating a symbol after the ports of its sheet changed (Synchronize Sheet Entries and Ports), moving parts into a new sheet | S to M | `sheet/hierarchy.rs` | |
 | **Make libraries, the rest:** asking what to do if parts with the same name look different. Now the first one is used | S | `sheet/library.rs`, `pcb/library.rs` | |
 | **Projects, the rest:** a menu for the right mouse button in the Projects panel, moving files, project groups | S | `project_files.rs`, `ProjectsPanel.tsx` | |
-| **Component Rule Check for footprints** | S | `symbol/check.rs` has the one for symbols, `Format::problems` is where it goes | Duplicate and missing pads, shorted copper, an origin that is far off |
 | Pad stacks and custom pad shapes can be changed | M | `footprint/shape.rs` | The bytes are described there |
 
 ## Output
@@ -79,7 +80,7 @@ Gerber X2, drill, and pick and place files work.
 |---|---|---|
 | **Output, the rest:** square and routed holes, a drill drawing, choosing layers and formats | M | `board/fabrication.rs`. Internal planes are plotted as copper, where Altium plots what is left out |
 | IPC-2581 or ODB++ | L | |
-| **3D, the rest:** perspective, the other settings of View Configuration, measuring between parts, marks of violations, holes that are drilled from the back again, and what `step/` leaves out: curves on their own, and colors by name. Exporting a board as STEP | M | `ui/src/solid.ts` has the camera, `stage.ts` the drawing. Both are independent of each other. Holes are real: `Stage.drawHoles` takes the board away where they are, and draws their walls |
+| **3D, the rest:** the other settings of View Configuration, measuring between parts, marks of violations, holes that are drilled from the back again, and what `step/` leaves out: curves on their own, and colors by name. STEP export: holes that end inside the board, copper, and trying the files in other programs | M | `ui/src/solid.ts` has the camera, `stage.ts` the drawing. Both are independent of each other. Holes are real: `Stage.drawHoles` takes the board away where they are, and draws their walls |
 
 ## Smaller things
 

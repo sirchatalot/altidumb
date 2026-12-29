@@ -114,6 +114,13 @@ to start from are in `ui/src/packages.ts`, and reading pasted tables of pins in 
 **STEP models in files.** `footprint/model.rs` puts a model into a library or board, and works out the outline and the
 heights of its body. `Format::finish` does that again after a body was turned or raised.
 
+**Writing STEP files.** `step/write.rs` makes solids from outlines with a height, and puts whole STEP files into one
+assembly by giving their records other numbers. It knows nothing about boards. `board/export.rs` decides what goes into it.
+Each shape in a file can have units of its own, which `step/mod.rs` reads for each.
+
+**Between sheets.** `sheet/hierarchy.rs` makes a symbol from ports and the other way around. `sheet/values.rs` is the table of
+parts for the Parameter Manager and the Footprint Manager, and `sheet/replace.rs` Replace Text.
+
 **From a project back to libraries.** `sheet/library.rs` makes a symbol from a part, and `pcb/library.rs` a footprint
 from a component. Both give a `Clipboard` that `Editor::library_of` pastes into a new library. What a component needs from
 its file goes along in `Carried`: 3D models, and what the numbers of fonts mean.
@@ -182,6 +189,7 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 | `keymap.ts` | Shortcuts, from Altium's documentation |
 | `renderer.ts` | WebGL2. `Ghost` is a drawing that follows the pointer |
 | `shortcuts.ts` | The list in Help, Shortcut Keys. It is made from the menus and `keymap.ts`, so there is nothing to add |
+| `partvalues.ts` | What the Parameter Manager and the Footprint Manager do with their table |
 | `looks.ts` | Colors of solder mask, print and metal in 3D |
 | `projectfiles.tsx` | New projects, and adding and removing their files |
 | `solid.ts` | Boards in space, without anything that needs a browser: the triangles, the `Camera`, and which part is at a point. Tested in `ui/test/solid.test.ts` |
