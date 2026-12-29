@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Edit, Field, Point, Row, Section, Value } from "../api";
-import { active, attempt, change, documents, showTexts } from "../app";
+import { active, attempt, change, documents, show } from "../app";
 import { run } from "../commands";
 import type { Space } from "../space";
 import { length, parseLength, position, type Units } from "../units";
@@ -89,8 +89,8 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
           <label className="option">
             <input
               type="checkbox"
-              checked={document.info.state.texts}
-              onChange={(event) => attempt(showTexts(space, event.target.checked))}
+              checked={document.info.state.shown.texts}
+              onChange={(event) => attempt(show(space, { texts: event.target.checked }))}
             />
             Always Show Comment/Designator
           </label>
@@ -159,7 +159,15 @@ function Sections({ sections, space, units, set }: SectionsProps) {
 
 const degrees = (value: number) => Number((((value % 360) + 360) % 360).toFixed(3));
 
-export function ValueView({ value, space, units }: { value: Value; space: Space; units: Units }) {
+interface ViewProps {
+  value: Value;
+  space: Space;
+  units: Units;
+  /** What the choices of a field are called. */
+  choices?: [number, string][];
+}
+
+export function ValueView({ value, space, units, choices }: ViewProps) {
   switch (value.type) {
     case "text":
       return value.value;
@@ -184,7 +192,7 @@ export function ValueView({ value, space, units }: { value: Value; space: Space;
         </button>
       );
     case "choice":
-      return value.value;
+      return choices?.find(([number]) => number === value.value)?.[1] ?? value.value;
     case "mixed":
       return "*";
   }
@@ -197,7 +205,7 @@ interface EditorProps {
   set: (value: Value) => void;
 }
 
-function ValueEditor({ row, space, units, set }: EditorProps) {
+export function ValueEditor({ row, space, units, set }: EditorProps) {
   const { value, field, name } = row;
   if (field!.choices.length > 0) {
     const known = value.type === "choice" && field!.choices.some(([n]) => n === value.value);

@@ -21,8 +21,8 @@ pub use space::{Frame, Point};
 /// Triangles of one color. Positions are in mils.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Patch {
-    /// As in the file, if it says.
-    pub color: Option<[u8; 3]>,
+    /// Red, green, blue and opacity, as in the file, if it says.
+    pub color: Option<[u8; 4]>,
     /// Three for each triangle, counterclockwise as seen from outside.
     pub points: Vec<[f32; 3]>,
     /// Which way the surface looks at each of them.
@@ -129,11 +129,39 @@ fn size_of(records: &Records, unit: &Record, depth: usize) -> Option<f64> {
         .map(|size| size * times)
 }
 
-/// The colors of solids and faces.
-fn colors(records: &Records) -> HashMap<u32, [u8; 3]> {
+/// The colors of solids and faces, with their opacity.
+fn colors(records: &Records) -> HashMap<u32, [u8; 4]> {
     let styled = records.with(&["STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"]);
-    let color = |r: &Record| Some((r.value(2).reference()?, color_in(records, r.value(1), 0)?));
+    let color = |r: &Record| {
+        let [red, green, blue] = color_in(records, r.value(1), 0)?;
+        let clear = transparency_in(records, r.value(1), 0).unwrap_or(0.0);
+        // Some programs say that everything is invisible: 1 where they mean 0.
+        let is_clear = clear > 0.0 && clear < 1.0;
+        let opacity = if is_clear { 1.0 - clear } else { 1.0 };
+        let opacity = (opacity * 255.0).round().max(1.0) as u8;
+        Some((r.value(2).reference()?, [red, green, blue, opacity]))
+    };
     styled.iter().filter_map(|(_, r)| color(r)).collect()
+}
+
+/// How much can be seen through a surface with a style.
+fn transparency_in(records: &Records, value: &Value, depth: usize) -> Option<f64> {
+    if depth > 9 {
+        return None;
+    }
+    if let Value::List(list) = value {
+        let mut values = list.iter();
+        return values.find_map(|v| transparency_in(records, v, depth));
+    }
+    let record = records.get(value.reference()?)?;
+    match record.name() {
+        "SURFACE_STYLE_TRANSPARENT" => record.value(0).number(),
+        "COLOUR_RGB" | "CURVE_STYLE" | "POINT_STYLE" => None,
+        _ => {
+            let mut values = record.values().iter();
+            values.find_map(|v| transparency_in(records, v, depth + 1))
+        }
+    }
 }
 
 /// The first color of a surface in a style, which is several records away.
@@ -160,11 +188,11 @@ fn color_in(records: &Records, value: &Value, depth: usize) -> Option<[u8; 3]> {
 }
 
 /// Triangles of a solid, by their color, in the units of the file.
-type Drawn = Vec<(Option<[u8; 3]>, Vec<[Corner; 3]>)>;
+type Drawn = Vec<(Option<[u8; 4]>, Vec<[Corner; 3]>)>;
 
 struct Reader<'a> {
     geometry: Geometry<'a>,
-    colors: HashMap<u32, [u8; 3]>,
+    colors: HashMap<u32, [u8; 4]>,
     /// The points of each edge, for the faces on both sides of it.
     edges: HashMap<u32, Option<Rc<Vec<Point>>>>,
     solids: HashMap<u32, Rc<Drawn>>,

@@ -9,6 +9,7 @@ use altium::sch::{Component, Document, Implementation, Library, Parameter, Pin};
 use altium::{Coord, CoordPoint, CoordRect};
 use altium_io::{Layout, Records};
 use scene::{Painter, Scene};
+use serde::{Deserialize, Serialize};
 
 use crate::document::{PageContent, Zone};
 use crate::{Net, Object, Page, Section, nets};
@@ -951,30 +952,41 @@ pub(crate) fn library_pages(library: Library) -> Vec<Page> {
     library
         .components
         .into_iter()
-        .flat_map(|c| symbol_pages(c, &style, false))
+        .flat_map(|c| symbol_pages(c, &style, Shown::default()))
         .collect()
 }
 
 /// One page for each part of a symbol.
-pub(crate) fn symbol_pages(component: Component, style: &SchStyle, texts: bool) -> Vec<Page> {
+pub(crate) fn symbol_pages(component: Component, style: &SchStyle, shown: Shown) -> Vec<Page> {
     (1..=component.part_count.max(1))
-        .map(|part| symbol_page(component.clone(), part, style, texts))
+        .map(|part| symbol_page(component.clone(), part, style, shown))
         .collect()
 }
 
-/// Shows a part. Altium leaves out the designator and comment unless the user asks for these
-/// `texts`, because their places on a sheet are often automatic.
+/// What to show of symbols in a library beyond the usual.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shown {
+    /// The designator and comment. Altium leaves them out unless the user asks for them, because
+    /// their places on a sheet are often automatic.
+    pub texts: bool,
+    /// Pins that are hidden on sheets. Nobody sees where they are, so that can be anywhere.
+    pub hidden_pins: bool,
+}
+
+/// Shows a part.
 pub(crate) fn symbol_page(
     mut component: Component,
     part: i32,
     style: &SchStyle,
-    texts: bool,
+    shown: Shown,
 ) -> Page {
     component.current_part_id = part;
     let mut drawn = component.clone();
+    drawn.show_hidden_pins = shown.hidden_pins;
     let own = |p: &&mut Parameter| {
         let names = ["Designator", "Comment"];
-        !texts && names.iter().any(|n| p.name.eq_ignore_ascii_case(n))
+        !shown.texts && names.iter().any(|n| p.name.eq_ignore_ascii_case(n))
     };
     for parameter in drawn.parameters.iter_mut().filter(own) {
         parameter.is_visible = false;

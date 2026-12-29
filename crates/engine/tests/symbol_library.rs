@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use altium_io::{Layout, Params, Records};
 use common::{Streams, changed, objects, open, place, streams};
-use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Outcome, Page, Value};
+use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Outcome, Page, Shown, Value};
 
 fn libraries() -> Vec<PathBuf> {
     common::libraries("SchLib")
@@ -410,7 +410,11 @@ fn the_designator_stays_and_is_not_copied() {
     assert_eq!(own.len(), 1);
     let drawn = |editor: &Editor| editor.pages()[0].scene.bounds_of(|o| o == own[0]).is_some();
     assert!(!drawn(&editor), "hidden at first");
-    editor.show_texts(true).unwrap();
+    let shown = Shown {
+        texts: true,
+        ..Shown::default()
+    };
+    editor.show(shown).unwrap();
     assert!(drawn(&editor));
     assert!(
         editor
@@ -482,4 +486,142 @@ fn a_new_library_can_be_saved_and_read() {
 #[test]
 fn handles_are_where_objects_are() {
     for_each(common::handles_hold);
+}
+
+/// Hidden pins aren't drawn unless the user asks for them. The flag is a bit among others.
+#[test]
+fn hidden_pins_are_hidden() {
+    let (bytes, mut editor) = open(&small_library());
+    let none = Clipboard::default();
+    // They stay in the list of objects, so that they can be found there.
+    let pins = |editor: &Editor| {
+        let page = &editor.pages()[0];
+        let drawn = |o: &u32| page.scene.bounds_of(|other| other == *o).is_some();
+        objects(page, "Pin").iter().filter(|o| drawn(o)).count()
+    };
+    let before = pins(&editor);
+    let pin = objects(&editor.pages()[0], "Pin")[0];
+    let hide = Edit::Set {
+        objects: vec![pin],
+        record: None,
+        key: "!IsHidden".to_owned(),
+        value: Value::Flag(false),
+    };
+    editor.apply(0, &hide, &none).unwrap();
+    assert_eq!(pins(&editor), before - 1);
+    let shown = |hidden_pins: bool| Shown {
+        hidden_pins,
+        ..Shown::default()
+    };
+    editor.show(shown(true)).unwrap();
+    assert_eq!(pins(&editor), before);
+    // It can be made visible again from there.
+    let object = objects(&editor.pages()[0], "Pin")[0];
+    let show = Edit::Set {
+        objects: vec![object],
+        record: None,
+        key: "!IsHidden".to_owned(),
+        value: Value::Flag(true),
+    };
+    editor.apply(0, &show, &none).unwrap();
+    editor.show(shown(false)).unwrap();
+    assert_eq!(pins(&editor), before);
+    assert_eq!(streams(editor.to_bytes().unwrap()), streams(bytes));
+}
+
+/// What is brought to the front is drawn last, over the pins too, and nothing else changes.
+#[test]
+fn drawings_can_go_in_front_and_behind() {
+    let (bytes, mut editor) = open(&small_library());
+    let original = streams(bytes);
+    let none = Clipboard::default();
+    // The kinds of the objects, in the order they are drawn.
+    let order = |editor: &Editor| -> Vec<(u32, u32)> {
+        let page = &editor.pages()[0];
+        let mut seen = Vec::new();
+        for shape in page.scene.layers.iter().flat_map(|l| &l.shapes) {
+            let record = page.objects[shape.object as usize].record.unwrap();
+            if seen.last().is_none_or(|(o, _)| *o != shape.object) {
+                seen.push((shape.object, record));
+            }
+        }
+        seen
+    };
+    let before = order(&editor);
+    assert!(before.len() > 4, "{before:?}");
+    assert!(before.is_sorted_by_key(|(_, record)| *record), "{before:?}");
+    let restack = |objects: Vec<u32>, front: bool| Edit::Restack { objects, front };
+    let count = before.len();
+    let first = before[0].0;
+    let done = editor.apply(0, &restack(vec![first], true), &none).unwrap();
+    let after = order(&editor);
+    assert_eq!(after.len(), count);
+    assert_eq!(after.last().unwrap().0, done.objects[0]);
+    // Back to where it was.
+    editor
+        .apply(0, &restack(done.objects, false), &none)
+        .unwrap();
+    assert_eq!(streams(editor.to_bytes().unwrap()), original);
+    // Just in front of the third, so that two are behind it.
+    let of = restack(vec![before[0].0, before[2].0], true);
+    let done = editor.apply(0, &of, &none).unwrap();
+    let place = order(&editor).iter().position(|o| o.0 == done.objects[0]);
+    assert_eq!(place, Some(2));
+    // And just behind the third again.
+    let third = order(&editor)[1].0;
+    let of = restack(vec![order(&editor)[0].0, third], false);
+    editor.apply(0, &of, &none).unwrap();
+    for _ in 0..editor_steps(&editor) {
+        editor.undo().unwrap();
+    }
+    assert_eq!(streams(editor.to_bytes().unwrap()), original);
+    // The designator isn't a drawing.
+    editor
+        .show(Shown {
+            texts: true,
+            ..Shown::default()
+        })
+        .unwrap();
+    let designator = objects(&editor.pages()[0], "Designator")[0];
+    assert!(
+        editor
+            .apply(0, &restack(vec![designator], true), &none)
+            .is_err()
+    );
+}
+
+fn editor_steps(editor: &Editor) -> usize {
+    usize::from(editor.next_steps().0.is_some()) * 4
+}
+
+/// The List panel shows every object, with a color that all of them have, and says how to change it.
+#[test]
+fn everything_is_listed_with_a_color() {
+    let mut kinds = std::collections::BTreeSet::new();
+    let mut hidden = 0;
+    for path in libraries() {
+        let (_, editor) = open(&path);
+        for page in editor.pages() {
+            let listing = page.listed(None, usize::MAX);
+            assert_eq!(listing.total, listing.objects.len());
+            let expected = page.objects.iter().filter(|o| o.kind != "Symbol").count();
+            assert_eq!(listing.total, expected, "{}: {}", path.display(), page.name);
+            assert_eq!(page.listed(None, 1).objects.len(), 1.min(listing.total));
+            for object in &listing.objects {
+                kinds.insert(object.kind);
+                let mut names: Vec<_> = object.rows.iter().map(|r| &r.name).collect();
+                let count = names.len();
+                names.sort_unstable();
+                names.dedup();
+                assert_eq!(names.len(), count, "{}: {:?}", path.display(), object.rows);
+                let color = object.rows.iter().find(|r| r.name == "Color");
+                assert!(object.kind == "Image" || color.is_some(), "{object:?}");
+                assert!(color.is_none_or(|c| c.field.is_some()), "{object:?}");
+                let visible = object.rows.iter().find(|r| r.name == "Visible");
+                hidden += usize::from(visible.is_some_and(|r| r.value == Value::Flag(false)));
+            }
+        }
+    }
+    println!("{kinds:?}, {hidden} hidden");
+    assert!(kinds.len() > 6 && hidden > 100);
 }

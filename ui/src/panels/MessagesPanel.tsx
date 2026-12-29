@@ -1,26 +1,38 @@
-import { useEffect, useRef } from "react";
-import { attempt, goTo, messages } from "../app";
+import { useEffect, useRef, useState } from "react";
+import { attempt, goTo, messages, type Message } from "../app";
+import { sorted, type Key, type Sorting } from "../sorting";
+import { SortHeader } from "./SortHeader";
+
+const COLUMNS: Record<string, (message: Message) => Key> = {
+  Class: (message) => message.kind,
+  Document: (message) => message.document ?? "",
+  Source: (message) => message.source,
+  Message: (message) => message.text,
+};
 
 export function MessagesPanel() {
-  const list = messages.use();
+  const all = messages.use();
+  // In the order they came, until a header is clicked.
+  const [sorting, setSorting] = useState<Sorting>({ column: "", down: false });
+  const key = COLUMNS[sorting.column];
+  const list = key ? sorted(all, key, sorting.down) : all;
   const body = useRef<HTMLTableSectionElement>(null);
-  const before = useRef(list);
+  const before = useRef(all);
   // Shows the first message that is new.
   useEffect(() => {
     const seen = new Set(before.current.map((m) => m.text));
-    before.current = list;
+    before.current = all;
     const first = list.findIndex((m) => !seen.has(m.text));
     if (first >= 0) body.current?.children[first]?.scrollIntoView({ block: "nearest" });
-  }, [list]);
+  }, [all]);
   return (
     <div className="panel messages">
       <table>
         <thead>
           <tr>
-            <th>Class</th>
-            <th>Document</th>
-            <th>Source</th>
-            <th>Message</th>
+            {Object.keys(COLUMNS).map((column) => (
+              <SortHeader key={column} column={column} sorting={sorting} sort={setSorting} />
+            ))}
             <th>
               <button onClick={() => (messages.value = [])}>Clear All</button>
             </th>

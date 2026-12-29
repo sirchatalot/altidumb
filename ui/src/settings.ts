@@ -3,6 +3,7 @@
 import type { Conflicts } from "./api";
 import { Signal } from "./signal.ts";
 import type { Units } from "./units";
+import { isHeld, type Held } from "./wheel.ts";
 
 /** The cross at the pointer while a tool is in use: small, across the window, or small and slanted. */
 export type Cursor = "small90" | "large90" | "small45";
@@ -33,6 +34,15 @@ export interface Settings {
   boardSnap: number;
   /** The units of documents that are opened, or their own. */
   units: Units | "document";
+  /** Which keys go with the mouse wheel: see wheel.ts. */
+  wheelZoom: Held;
+  wheelVertical: Held;
+  wheelHorizontal: Held;
+  wheelInsight: Held;
+  wheelLayer: Held;
+  wheelChannel: Held;
+  /** Whether two fingers on a trackpad move the page, whatever the wheel does. */
+  trackpad: boolean;
 }
 
 /** With the names that Altium has for them. */
@@ -56,6 +66,13 @@ export const DEFAULTS: Readonly<Settings> = {
   sheetSnap: 100,
   boardSnap: 5,
   units: "document",
+  wheelZoom: "",
+  wheelVertical: "ctrl",
+  wheelHorizontal: "shift",
+  wheelInsight: "ctrl",
+  wheelLayer: "ctrl+shift",
+  wheelChannel: "ctrl+shift",
+  trackpad: true,
 };
 
 const REMEMBERED = "preferences";
@@ -72,7 +89,9 @@ export function read(text: string | null): Settings {
   for (const [key, value] of Object.entries(kept ?? {})) {
     const usual = found[key];
     const isSize = typeof value !== "number" || (Number.isFinite(value) && value > 0);
-    const isKnown = key !== "cursor" || CURSORS.some(([cursor]) => cursor === value);
+    const isKnown =
+      (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
+      (!key.startsWith("wheel") || isHeld(value));
     if (typeof value === typeof usual && isSize && isKnown) found[key] = value;
   }
   return found as unknown as Settings;

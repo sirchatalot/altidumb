@@ -56,6 +56,10 @@ pub enum Fault {
     NoClearance,
     #[error("there is more than one rule called {0}")]
     RuleName(String),
+    #[error("a panel can have 1 to {0} boards in each direction")]
+    ArrayCount(i32),
+    #[error("arrays of boards can't be mirrored or put on the other side yet")]
+    ArrayFlip,
     #[error("there is another class called {0}")]
     ClassName(String),
     #[error("a library needs at least one component")]
@@ -145,6 +149,16 @@ pub enum Edit {
     Room {
         points: Vec<[f64; 2]>,
         objects: Vec<u32>,
+    },
+    /// Puts the first object in front of all others or behind them. With a second one, just in front
+    /// of that or behind it.
+    Restack {
+        objects: Vec<u32>,
+        front: bool,
+    },
+    /// Adds an array of other boards.
+    BoardArray {
+        array: crate::BoardArray,
     },
     /// Adds teardrops to pads, vias and tracks, in place of those that are there, or takes them away.
     Teardrops {
@@ -308,6 +322,9 @@ impl Edit {
             Self::Teardrops { .. } => "Teardrops",
             Self::Classes { .. } => "Object Classes",
             Self::Room { .. } => "Place Room",
+            Self::Restack { front: true, .. } => "Bring To Front",
+            Self::Restack { .. } => "Send To Back",
+            Self::BoardArray { .. } => "Place Embedded Board Array",
             Self::SmartPaste { .. } => "Smart Paste",
             Self::UpdateParts { .. } => "Update From PCB",
             Self::Polygons { .. } => "Polygon Pour Manager",
@@ -530,12 +547,12 @@ impl Editor {
     }
 
     /// Whether the designator and comment of symbols are drawn.
-    pub fn shows_texts(&self) -> bool {
-        self.library.shows_texts()
+    pub fn shown(&self) -> crate::Shown {
+        self.library.shown()
     }
 
-    pub fn show_texts(&mut self, shown: bool) -> Result<()> {
-        self.library.show_texts(&self.package, shown)
+    pub fn show(&mut self, shown: crate::Shown) -> Result<()> {
+        self.library.show(&self.package, shown)
     }
 
     pub fn is_modified(&self) -> bool {

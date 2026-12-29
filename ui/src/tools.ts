@@ -1521,6 +1521,39 @@ export async function deleteEach(space: Space) {
   }
 }
 
+/**
+ * Puts what is clicked in front of everything else or behind it, or next to a second object, until the
+ * user cancels. A selected object is taken at once.
+ */
+export async function restack(space: Space, front: boolean, next = false) {
+  const command = `${front ? "Bring To Front" : "Send To Back"}${next ? " Of" : ""}`;
+  const going = space.startTool();
+  const find = async (question: string) => {
+    for (;;) {
+      const at = await space.choose(`${command}: ${question}`);
+      if (!at) return null;
+      const object = await space.objectAt(at);
+      if (object !== null) return object;
+    }
+  };
+  const [selected, ...others] = space.selectedObjects;
+  let object = selected !== undefined && others.length === 0 ? selected : null;
+  const isGiven = object !== null;
+  while (going()) {
+    object ??= await find("Choose Object");
+    if (object === null) break;
+    const target = next ? await find("Choose Target") : null;
+    if (next && target === null) break;
+    const objects = target === null ? [object] : [object, target];
+    if (await mayChange(space, [object])) {
+      await change(space, () => ({ type: "restack", objects, front }));
+    }
+    object = null;
+    if (isGiven) break;
+  }
+  if (going()) space.stopTool();
+}
+
 /** Changes the selection without the pointer: turning it in place, or moving it a little. */
 export function transformSelection(
   space: Space,

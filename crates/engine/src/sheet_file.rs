@@ -10,7 +10,7 @@ use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of, only};
 use crate::sheet::{self, Sheet};
 use crate::symbol::{Item, ItemKind, Motion, raw};
-use crate::{Kind, Page, Result, schematic};
+use crate::{Kind, Page, Result, Shown, schematic};
 
 pub(crate) struct SheetFile {
     /// The file's name, which sheets can show.
@@ -44,7 +44,14 @@ impl SheetFile {
     ) -> Outcomes<(Sheet, Vec<usize>)> {
         let mut sheet = Sheet::load(package)?;
         let dots = sheet.automatic_junctions();
-        let records = self.records(&sheet, objects_of(edit));
+        let records = match edit {
+            // Which one comes first matters here.
+            Edit::Restack { objects, .. } => {
+                let one = |o: &u32| self.records(&sheet, &[*o]);
+                objects.iter().flat_map(one).collect()
+            }
+            _ => self.records(&sheet, objects_of(edit)),
+        };
         let select = match edit {
             Edit::Arrange { how, .. } => {
                 self.arrange(&mut sheet, &records, how)?;
@@ -158,6 +165,10 @@ fn change(
             }
             records
         }
+        Edit::Restack { front, .. } => {
+            let record = *records.first().ok_or(Fault::Missing)?;
+            vec![sheet.restack(record, *front, records.get(1).copied())?]
+        }
         Edit::Delete { .. } => {
             sheet.remove(&records)?;
             Vec::new()
@@ -212,11 +223,14 @@ impl Editable for SheetFile {
         Kind::Schematic
     }
 
-    fn shows_texts(&self) -> bool {
-        true
+    fn shown(&self) -> Shown {
+        Shown {
+            texts: true,
+            hidden_pins: false,
+        }
     }
 
-    fn show_texts(&mut self, _: &Package, _: bool) -> Result<()> {
+    fn show(&mut self, _: &Package, _: Shown) -> Result<()> {
         Ok(())
     }
 

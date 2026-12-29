@@ -430,15 +430,6 @@ pub(crate) fn flatten_into(
 
         match board.resolve_with(loader) {
             Ok(sub) => {
-                if board.origin_mode != 0 {
-                    diagnostics.push(Diagnostic::warning(format!(
-                        "embedded board {:?}: ORIGINMODE={} (\"link location to \
-                         embedded board origin\" variant) has not been verified \
-                         against Altium; placement may be off",
-                        board.document_path.as_deref().unwrap_or("<unset>"),
-                        board.origin_mode
-                    )));
-                }
                 if board.mirror_flag {
                     diagnostics.push(Diagnostic::warning(format!(
                         "embedded board {:?}: mirrored placement is geometric \
@@ -447,15 +438,26 @@ pub(crate) fn flatten_into(
                         board.document_path.as_deref().unwrap_or("<unset>")
                     )));
                 }
-                let child_origin = sub.board_origin();
+                // The location is where the board's own origin goes, or its lower left corner.
+                let child_origin = match board.origin_mode {
+                    0 => sub.board_origin(),
+                    _ => lower_left(&sub).unwrap_or_else(|| sub.board_origin()),
+                };
                 let cols = board.col_count.max(1);
                 let rows = board.row_count.max(1);
                 let mut merged_streams = false;
                 for col in 0..cols {
                     for row in 0..rows {
+                        // The whole array turns around its location, not each board in place.
+                        let step = (
+                            f64::from(board.col_spacing.to_raw()) * f64::from(col),
+                            f64::from(board.row_spacing.to_raw()) * f64::from(row),
+                        );
+                        let (sin, cos) = board.rotation.to_radians().sin_cos();
+                        let step = (step.0 * cos - step.1 * sin, step.0 * sin + step.1 * cos);
                         let translation = CoordPoint::new(
-                            board.x_location + board.col_spacing * col,
-                            board.y_location + board.row_spacing * row,
+                            board.x_location + Coord::from_raw(step.0.round() as i32),
+                            board.y_location + Coord::from_raw(step.1.round() as i32),
                         );
                         let local =
                             WorldTransform::from_embedded_instance(board, translation, child_origin);
@@ -495,6 +497,14 @@ pub(crate) fn flatten_into(
             }
         }
     }
+}
+
+/// The lower left corner of a board's shape.
+fn lower_left(board: &Document) -> Option<CoordPoint> {
+    let corners = board.board_outline().ok()??;
+    let x = corners.iter().map(|c| c.point.x.to_raw()).min()?;
+    let y = corners.iter().map(|c| c.point.y.to_raw()).min()?;
+    Some(CoordPoint::new(Coord::from_raw(x), Coord::from_raw(y)))
 }
 
 /// Remap `component_index` / `net_index` on a component's owned primitive

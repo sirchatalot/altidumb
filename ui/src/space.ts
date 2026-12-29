@@ -24,6 +24,7 @@ import { Signal } from "./signal";
 import { Camera, mesh, unpack, type Mesh, type Model, type Vector } from "./solid";
 import { SIDES, THROUGH } from "./stage";
 import type { Units } from "./units";
+import { actionFor, heldIn, Trackpad, zoomBy } from "./wheel";
 import { covered, drawMarks } from "./violations";
 
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
@@ -180,6 +181,8 @@ export class Space {
   /** What to do about a double click, a click with the right button, and a click on a net. */
   onOpen: () => void = () => {};
   onMenu: (at: { x: number; y: number }) => void = () => {};
+  /** Lists what is under the pointer, at a place in the window. */
+  onInsight: (at: { x: number; y: number }) => void = () => {};
   /** What to do when the user starts dragging objects. */
   onGrab: (objects: number[], at: Point, keepWires: boolean) => Promise<void> = async () => {};
   /** What to do when the user starts dragging one of the selected object's handles. */
@@ -996,9 +999,8 @@ export class Space {
     pick.resolve(aimed);
   }
 
-  // The mouse, as in Altium: drag the right button to pan, Ctrl and the wheel to zoom, the wheel
-  // to scroll, Shift and the wheel to scroll sideways, drag the middle button to zoom. A pinch on
-  // a trackpad arrives as Ctrl and the wheel.
+  // The mouse: drag the right button to pan, and the middle button to zoom. What the wheel does is in
+  // Preferences. On a trackpad two fingers pan, and a pinch zooms, which arrives as Ctrl and the wheel.
 
   private listen(canvas: HTMLCanvasElement): () => void {
     let down: {
@@ -1116,6 +1118,11 @@ export class Space {
       const start = down;
       down = null;
       if (!start) return;
+      if (start.button === 1 && !start.moved) {
+        const action = actionFor(settings.value, heldIn(event), this.editor, true);
+        if (action === "wheelInsight") this.onInsight({ x: event.clientX, y: event.clientY });
+        return;
+      }
       if (start.pivot) this.bump();
       aim(event.shiftKey);
       const at = this.toScene(event.offsetX, event.offsetY);
@@ -1155,17 +1162,44 @@ export class Space {
     });
     // macOS sends this for Ctrl and click as well, which Altium uses for nets.
     on("contextmenu", (event) => event.preventDefault());
+    /** Whether Ctrl is really held down. A pinch says so, too. */
+    let isControl = false;
+    for (const name of ["keydown", "keyup"] as const) {
+      const watch = (event: KeyboardEvent) => (isControl = event.ctrlKey);
+      window.addEventListener(name, watch, { signal: stop.signal, capture: true });
+    }
+    const trackpad = new Trackpad();
+    let stepped = 0;
     on("wheel", (event) => {
       event.preventDefault();
-      if (event.ctrlKey || event.metaKey) {
-        const at = this.toScene(event.offsetX, event.offsetY);
+      const at = this.toScene(event.offsetX, event.offsetY);
+      if (event.ctrlKey && !isControl) {
         this.zoom(Math.exp(-event.deltaY / 200), at);
         return;
       }
-      // macOS already turns Shift and a mouse wheel sideways.
-      const sideways = event.shiftKey && event.deltaX === 0;
-      if (sideways) this.pan(event.deltaY, 0);
-      else this.pan(event.deltaX, event.deltaY);
+      const held = heldIn(event);
+      if (settings.value.trackpad && trackpad.sees(event) && (held === "" || held === "shift")) {
+        this.pan(event.deltaX, event.deltaY);
+        return;
+      }
+      // macOS turns Shift and a wheel sideways.
+      const turned = event.deltaY || event.deltaX;
+      switch (actionFor(settings.value, held, this.editor)) {
+        case "wheelZoom":
+          this.zoom(zoomBy(turned), at);
+          break;
+        case "wheelVertical":
+          this.pan(0, turned);
+          break;
+        case "wheelHorizontal":
+          this.pan(turned, 0);
+          break;
+        case "wheelLayer":
+          // A quick turn is many small ones on macOS.
+          if (event.timeStamp - stepped < 80 || turned === 0) break;
+          stepped = event.timeStamp;
+          this.stepLayer(turned > 0 ? 1 : -1, false);
+      }
     });
     return () => stop.abort();
   }

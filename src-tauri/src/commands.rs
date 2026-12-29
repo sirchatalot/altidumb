@@ -8,11 +8,11 @@ use engine::copper::{Copper, Outline};
 use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Condition, Copied,
     DesignRule, Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo,
-    ListedPart, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest,
-    PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Project, ProjectSettings,
-    Request, Route, RuleKind, RuleSet, Section, Sizes, Solid, StackLayer, TeardropOptions,
-    TuneRequest, Tuned, Variant, Violation, back_changes, check, compile, counterpart, print,
-    rule_kinds, wanted,
+    ListedPart, Listing, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page, Pair,
+    PairRequest, PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Project,
+    ProjectSettings, Request, Route, RuleKind, RuleSet, Section, Shown, Sizes, Solid, StackLayer,
+    TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check, compile,
+    counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -697,7 +697,7 @@ pub struct EditState {
     undo: Option<&'static str>,
     redo: Option<&'static str>,
     /// Whether symbols show their designator and comment.
-    texts: bool,
+    shown: Shown,
 }
 
 impl EditState {
@@ -708,7 +708,7 @@ impl EditState {
             is_new: editor.is_new(),
             undo,
             redo,
-            texts: editor.shows_texts(),
+            shown: editor.shown(),
         }
     }
 }
@@ -815,10 +815,44 @@ pub fn preview_properties(
     Ok(previewed(&workspace, &place, &edit)?.sections)
 }
 
-/// Shows or hides the designator and comment of a library's symbols.
+#[derive(Serialize)]
+pub struct BoardFile {
+    document: String,
+    size: [f64; 2],
+}
+
+/// Looks at a board that is to go into a panel.
 #[tauri::command(async)]
-pub fn show_texts(workspace: State<Workspace>, place: Place, shown: bool) -> Result<Changed> {
-    let done = workspace.edit(&place.path, |editor| editor.show_texts(shown));
+pub fn board_file(workspace: State<Workspace>, panel: PathBuf, path: PathBuf) -> Result<BoardFile> {
+    if panel == path {
+        return Err("A panel can't have itself in it".to_owned());
+    }
+    let folder = panel.parent().unwrap_or(Path::new(""));
+    let document = relative_name(folder, &path).ok_or("The board is on another drive")?;
+    let file = workspace.open(&path).map_err(text)?;
+    let bounds = file.pages.first().and_then(|p| p.board_bounds());
+    let [left, bottom, right, top] = bounds.ok_or("The file is no board with a shape")?;
+    let size = [right - left, top - bottom];
+    Ok(BoardFile { document, size })
+}
+
+/// Lists objects with their properties: all of a page, or some.
+#[tauri::command(async)]
+pub fn list_objects(
+    workspace: State<Workspace>,
+    place: Place,
+    objects: Option<Vec<u32>>,
+) -> Result<Listing> {
+    // As many as a window can show without a delay.
+    const MANY: usize = 2000;
+    let document = place.open(&workspace)?;
+    Ok(document.pages[place.page].listed(objects.as_deref(), MANY))
+}
+
+/// Chooses what is shown of a library's symbols.
+#[tauri::command(async)]
+pub fn show(workspace: State<Workspace>, place: Place, shown: Shown) -> Result<Changed> {
+    let done = workspace.edit(&place.path, |editor| editor.show(shown));
     done.map_err(text)?.ok_or(READ_ONLY)?;
     let outcome = Outcome {
         page: place.page,
@@ -1035,9 +1069,10 @@ pub fn board_models(
         bytes.resize(bytes.len().next_multiple_of(4), 0);
         bytes.extend((model.patches.len() as u32).to_le_bytes());
         for patch in &model.patches {
+            // Nothing is quite invisible, so that 0 can stand for no color.
             let color = patch
                 .color
-                .map_or(-1, |[r, g, b]| i32::from_be_bytes([0, r, g, b]));
+                .map_or(0, |[r, g, b, a]| u32::from_be_bytes([a, r, g, b]));
             bytes.extend(color.to_le_bytes());
             bytes.extend((patch.points.len() as u32).to_le_bytes());
             let corners = patch.points.iter().zip(&patch.normals);

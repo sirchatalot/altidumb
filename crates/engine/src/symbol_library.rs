@@ -12,7 +12,7 @@ use crate::handles::At;
 use crate::library::{Entry, Format, Outcomes, Streams};
 use crate::sheet::LibraryPart;
 use crate::symbol::{Item, Symbol, fields, kind, raw, unique_id};
-use crate::{Kind, Page, Result, schematic};
+use crate::{Kind, Page, Result, Shown, schematic};
 
 const HEADER: &str = "/FileHeader";
 
@@ -183,18 +183,18 @@ impl Format for Symbols {
         [&(fields.len() as u32).to_le_bytes(), &fields[..]].concat()
     }
 
-    fn pages(package: &Package, streams: Streams, texts: bool) -> Result<Vec<Page>> {
+    fn pages(package: &Package, streams: Streams, shown: Shown) -> Result<Vec<Page>> {
         let style = style(&header(package)?);
-        Ok(schematic::symbol_pages(decode(streams)?, &style, texts))
+        Ok(schematic::symbol_pages(decode(streams)?, &style, shown))
     }
 
-    fn page(package: &Package, streams: Streams, part: i32, texts: bool) -> Result<Page> {
+    fn page(package: &Package, streams: Streams, part: i32, shown: Shown) -> Result<Page> {
         let style = style(&header(package)?);
         Ok(schematic::symbol_page(
             decode(streams)?,
             part,
             &style,
-            texts,
+            shown,
         ))
     }
 
@@ -240,6 +240,10 @@ impl Format for Symbols {
                     symbol.items[record].reshape(*handle, (raw(to[0]), raw(to[1])))?;
                 }
                 records
+            }
+            Edit::Restack { front, .. } => {
+                let record = *records.first().ok_or(Fault::Missing)?;
+                vec![symbol.restack(record, *front, records.get(1).copied())?]
             }
             Edit::Delete { .. } => {
                 let (own, others): (Vec<_>, Vec<_>) = records
@@ -329,6 +333,7 @@ impl Format for Symbols {
             | Edit::Teardrops { .. }
             | Edit::Classes { .. }
             | Edit::Room { .. }
+            | Edit::BoardArray { .. }
             | Edit::SmartPaste { .. }
             | Edit::UpdateParts { .. }
             | Edit::Repour { .. } => {

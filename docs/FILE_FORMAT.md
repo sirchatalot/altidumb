@@ -49,6 +49,8 @@ missing field usually means that the file is older than the field.
 - Fields have a fixed order, listed in `symbol/fields.rs`.
 - Pins on sheets are text records. In libraries they are binary, with more about them in streams
   beside `Data`: `PinFrac`, `PinTextData`, `PinSymbolLineWidth` and so on.
+- `PINCONGLOMERATE`, a byte in libraries, has the direction of a pin in its low two bits. 4 hides the pin, 8
+  shows its name and 16 its number.
 - The dots where three or more wire ends meet are junction records too. Altium adds and removes them
   as wires change, and so do we (`Sheet::update_junctions`). Dots that don't follow that rule were
   placed by hand, and are left alone.
@@ -165,9 +167,10 @@ fields in the same order. `ISSHAPEBASED` is `TRUE` for those that were made from
 is only in `Board6` and `BoardRegions`, and says nothing of its holes. `BoardRegions` has one region that says
 `ISBOARDCUTOUT=TRUE` too, which is the board itself.
 
-A panel has other boards in `EmbeddedBoards6`: text records with `DOCUMENTPATH`, `X`, `Y`, `ROTATION`,
-`MIRROR`, `ROWCOUNT`, `COLCOUNT`, `ROWSPACING`, `COLSPACING` (from one board to the next) and `ORIGINMODE`.
-We keep them as they are, and don't show them yet.
+A panel has other boards in `EmbeddedBoards6`: text records with `DOCUMENTPATH`, `ROWCOUNT`, `COLCOUNT`,
+`ROWSPACING`, `COLSPACING` (from one board to the next) and `ROTATION`. `X` and `Y` are where the origin of the
+first board goes if `ORIGINMODE` is 0, and else its lower left corner. The whole array turns around that place.
+`X1` to `Y2` are its bounds before it is turned. Nobody has seen a record with `MIRROR=TRUE` yet.
 
 ### Turning and flipping
 

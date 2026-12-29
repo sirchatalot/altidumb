@@ -65,13 +65,12 @@ pub struct EmbeddedBoard {
     pub moveable: bool,
     pub paste_mask_expansion: Coord,
     pub is_hidden: bool,
-    /// Placement translation (`X`/`Y`): where the sub-board's own board
-    /// origin lands, in the parent's absolute frame. Altium's UI shows it
-    /// relative to the parent's board origin.
+    /// Placement translation (`X`/`Y`), in the parent's absolute frame: where the
+    /// sub-board's own board origin lands, or with another `origin_mode` than 0
+    /// the lower left corner of its shape. The array turns around it.
     pub x_location: Coord,
     pub y_location: Coord,
-    /// Cached world-space bounding box of the placed instance (`X1`..`Y2`),
-    /// not the placement anchor.
+    /// Bounding box of the whole array (`X1`..`Y2`) before it is turned.
     pub x1_location: Coord,
     pub y1_location: Coord,
     pub x2_location: Coord,

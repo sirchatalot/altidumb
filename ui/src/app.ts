@@ -13,6 +13,7 @@ import {
   type Kind,
   type OutputKind,
   type PartUpdate,
+  type Shown,
   type Place,
   type Project,
   type Rect,
@@ -315,8 +316,12 @@ export function stepPart(step: 1 | -1) {
 }
 
 /** Shows or hides the designator and comment of a library's symbols. */
-export function showTexts(space: Space, shown: boolean): Promise<void> {
-  return inTurn(async () => showChange(await api.showTexts(space.place, shown)));
+export function show(space: Space, part: Partial<Shown>): Promise<void> {
+  return inTurn(async () => {
+    const document = documents.value.find((d) => d.path === space.place.path);
+    const state = document?.info.state;
+    if (state) await showChange(await api.show(space.place, { ...state.shown, ...part }));
+  });
 }
 
 /** Takes back the last change of the active document, or makes it again. */
@@ -530,6 +535,7 @@ export const PANELS = {
   navigator: { title: "Navigator", side: "left" },
   pcb: { title: "PCB", side: "left" },
   library: { title: "Library", side: "left" },
+  list: { title: "List", side: "below" },
   properties: { title: "Properties", side: "right" },
   layers: { title: "View Configuration", side: "right" },
   messages: { title: "Messages", side: "below" },
@@ -555,7 +561,7 @@ export function showPanel(id: PanelId) {
     title,
     ...(group
       ? { position: { referenceGroup: group.id } }
-      : { position: { direction: side }, initialWidth: 300, initialHeight: 180 }),
+      : { position: { direction: side }, initialWidth: 300, initialHeight: 240 }),
   });
 }
 
@@ -563,6 +569,18 @@ export function showPanel(id: PanelId) {
 export function nameLibraryPanel(space: Space | null) {
   const title = { sch: "SCH Library", pcb: "PCB Library" };
   layout?.getPanel("library")?.api.setTitle(space ? title[space.editor] : PANELS.library.title);
+}
+
+/** What Altium calls the List panel for each kind of document. */
+export function nameListPanel(space: Space | null) {
+  const names: Partial<Record<Kind, string>> = {
+    schematic: "SCH List",
+    symbolLibrary: "SCHLIB List",
+    board: "PCB List",
+    footprintLibrary: "PCBLIB List",
+  };
+  const title = (space && names[space.kind]) ?? PANELS.list.title;
+  layout?.getPanel("list")?.api.setTitle(title);
 }
 
 export function panelIsOpen(id: PanelId): boolean {

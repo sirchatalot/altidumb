@@ -240,7 +240,16 @@ fn changed(own: &str, layer: &StackLayer) -> Outcomes<String> {
         let Some((place, _)) = property(text, name) else {
             return;
         };
-        let is_same = |old: f64| value.is_none_or(|v| (v - old).abs() < 0.0006);
+        // The other lists of layers say 0.4mil for the 0.01mm here.
+        let rounded = |old: f64| {
+            if name == "Thickness" {
+                (old * 10.0).round() / 10.0
+            } else {
+                old
+            }
+        };
+        let is_near = |v: f64, old: f64| (v - old).abs() < 0.0006;
+        let is_same = |old: f64| value.is_none_or(|v| is_near(v, old) || is_near(v, rounded(old)));
         if !read(&text[place.clone()]).is_some_and(is_same) {
             text.replace_range(place, &new);
         }

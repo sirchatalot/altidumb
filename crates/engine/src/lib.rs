@@ -49,19 +49,20 @@ pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance,
 pub use connected::Reach;
 pub use cross_probe::counterpart;
 pub use document::{
-    Condition, Document, Group, Kind, LayerGroup, LayerInfo, Net, Object, OutputKind, Page,
-    RuleSet, Zone,
+    Condition, Document, Group, Kind, LayerGroup, LayerInfo, Listed, Listing, Net, Object,
+    OutputKind, Page, RuleSet, Zone,
 };
 pub use edit::{BorderChange, Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use pcb::{
-    Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair, PasteOptions,
-    PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted, rule_kinds, wanted,
+    BoardArray, Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair,
+    PasteOptions, PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted, relative_name,
+    rule_kinds, wanted,
 };
 pub use print::{PdfColors, PdfOptions, Printed, print};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use project_options::{CheckLevel, ProjectSettings};
 pub use properties::{Field, Row, Section, Value};
-pub use schematic::Sheet;
+pub use schematic::{Sheet, Shown};
 pub use sheet::smart::{
     Copied, Increment, PasteArray, PasteAs, PortWidth, SignalNames, SmartPaste, SortOrder,
 };

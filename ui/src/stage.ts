@@ -247,11 +247,10 @@ export class Stage {
 
     this.startSolids(matrix, camera);
     gl.enable(gl.DEPTH_TEST);
-    const isClear = (part: Part) => part.color[3] < 1;
-    for (const part of mesh.parts) if (!isClear(part)) this.drawPart(part, models);
+    for (const part of mesh.parts) this.drawPart(part, models, false);
     // What can be seen through doesn't hide what is behind it.
     gl.depthMask(false);
-    for (const part of mesh.parts) if (isClear(part)) this.drawPart(part, models);
+    for (const part of mesh.parts) this.drawPart(part, models, true);
     gl.depthMask(true);
     gl.disable(gl.DEPTH_TEST);
   }
@@ -268,23 +267,28 @@ export class Stage {
     gl.bindVertexArray(this.board.vertices);
   }
 
-  private drawPart(part: Part, models: Models) {
+  /** Draws what can be seen through of a part, or the rest of it. */
+  private drawPart(part: Part, models: Models, clear: boolean) {
     const [r, g, b, opacity] = part.color;
     const lit = (c: number) => (this.back.isSelected(part.object) ? c * 0.4 + 0.6 : c);
-    const color = ([r, g, b]: Vector): Parameters<Stage["drawSection"]>[1] => {
+    const color = ([r, g, b]: Vector, opacity: number): Parameters<Stage["drawSection"]>[1] => {
       return [lit(r), lit(g), lit(b), opacity];
     };
     const model = this.modelOf(part, models);
     if (!model || !part.model) {
-      this.drawSection(part, color([r, g, b]));
+      if (opacity < 1 === clear) this.drawSection(part, color([r, g, b], opacity));
       return;
     }
+    const patches = model.patches.filter((patch) => patch.opacity * opacity < 1 === clear);
+    if (patches.length === 0) return;
     const { gl } = this.back;
     const [x, y, z, middle] = part.model.frame;
     const place = new Float32Array([...x, 0, ...y, 0, ...z, 0, ...middle, 1]);
     gl.bindVertexArray(this.loadModel(model).vertices);
     gl.uniformMatrix4fv(this.solids.at("place"), false, place);
-    for (const patch of model.patches) this.drawSection(patch, color(patch.color ?? [r, g, b]));
+    for (const patch of patches) {
+      this.drawSection(patch, color(patch.color ?? [r, g, b], patch.opacity * opacity));
+    }
     gl.uniformMatrix4fv(this.solids.at("place"), false, HERE);
     gl.bindVertexArray(this.board.vertices);
   }

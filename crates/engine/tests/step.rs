@@ -316,7 +316,7 @@ fn assemblies_units_and_colors() {
     let inch = 25.4_f64.powi(3);
     check_closed(&model, 2.0 * PI * 0.75 * inch);
     let colors: Vec<_> = model.patches.iter().map(|p| p.color).collect();
-    assert_eq!(colors, [Some([255, 127, 0]), None]);
+    assert_eq!(colors, [Some([255, 127, 0, 255]), None]);
     let all = || model.patches.iter().flat_map(|p| &p.points);
     let [left, right] = [f32::min, f32::max].map(|f| all().map(|p| p[0]).reduce(f).unwrap());
     let back = all().map(|p| p[1]).reduce(f32::max).unwrap();
@@ -356,7 +356,8 @@ enum Fit {
     /// It leans, and Altium's outline is then a box with room around it.
     Inside,
     /// Some have been changed since. The covers in WE-SHC.PcbLib, for example, have the outline and the place
-    /// of a model that is turned over, though their records say that it isn't.
+    /// of a model that is turned over, though their records say that it isn't. Many parts of `AccShelf.PcbDoc`
+    /// got another model, in the same place, and kept their outline.
     Different,
 }
 
@@ -441,5 +442,31 @@ fn models_of_samples_are_where_altium_has_them() {
     println!("{count} models, {faces} faces, {worst} of an area turned, {below} below");
     println!("{exact} exact, {inside} inside, {different} different");
     assert!(count > 150 && faces > 40_000 && worst < 0.01);
-    assert!(exact > 1000 && below > 200 && inside < 30 && different < 15);
+    assert!(exact > 1000 && below > 200 && inside < 30 && 40 * different < exact);
+}
+
+/// Something can be seen through if its style says so. Inventor 2019 wrote that solid parts are
+/// invisible, which doesn't count.
+#[test]
+fn what_is_clear_is_seen_through() {
+    let mut w = Writer::new();
+    let faces = tube(&mut w, 1.0, 0.5, 1.0);
+    for (face, clear) in faces.iter().zip(["0.25", "0.", "1."]) {
+        let color = w.add("COLOUR_RGB('',0.,1.,0.)");
+        let clear = w.add(format!("SURFACE_STYLE_TRANSPARENT({clear})"));
+        let style = w.add(format!(
+            "SURFACE_STYLE_RENDERING_WITH_PROPERTIES($,{color},({clear}))"
+        ));
+        let style = w.add(format!("SURFACE_SIDE_STYLE('',({style}))"));
+        let style = w.add(format!("SURFACE_STYLE_USAGE(.BOTH.,{style})"));
+        let style = w.add(format!("PRESENTATION_STYLE_ASSIGNMENT(({style}))"));
+        w.add(format!("STYLED_ITEM('',({style}),{face})"));
+    }
+    let solid = w.solid(&faces);
+    w.shape("ADVANCED_BREP_SHAPE_REPRESENTATION", &[solid]);
+    let model = w.finish();
+    let mut colors: Vec<_> = model.patches.iter().map(|p| p.color).collect();
+    colors.sort_unstable();
+    let green = |opacity: u8| Some([0, 255, 0, opacity]);
+    assert_eq!(colors, [None, green(191), green(255)]);
 }

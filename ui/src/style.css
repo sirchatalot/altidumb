@@ -391,6 +391,134 @@ canvas:focus-visible {
   white-space: nowrap;
 }
 
+.list table,
+.objects table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.list td,
+.objects td {
+  padding: 2px 6px;
+  vertical-align: top;
+}
+.list table {
+  table-layout: fixed;
+}
+.list th:first-child {
+  width: 62%;
+}
+.list th:only-child {
+  width: auto;
+}
+.list td:first-child {
+  overflow-wrap: anywhere;
+}
+.list td + td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list td + td {
+  color: var(--faint);
+}
+.list tbody tr:hover,
+.objects tbody tr:hover {
+  background: #434343;
+}
+.list tbody tr.chosen,
+.objects tbody tr.chosen {
+  color: inherit;
+  background: var(--accent);
+}
+.list tr.chosen td {
+  color: inherit;
+}
+.list th,
+.objects th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 0;
+  background: var(--raised);
+}
+button.sort {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+  padding: 3px 6px;
+  color: inherit;
+  white-space: nowrap;
+  background: none;
+  border: none;
+}
+.objects {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+}
+.library section {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+.list .rows:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.list .rows,
+.objects .rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.objects th {
+  min-width: 90px;
+}
+.objects th:last-child {
+  width: 99%;
+}
+.objects td textarea {
+  min-height: 0;
+  padding: 1px 4px;
+}
+.objects td.color {
+  white-space: nowrap;
+}
+.objects td.color span {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.objects td.color input,
+.objects td.color .swatch {
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  vertical-align: middle;
+  background: none;
+  border: none;
+}
+.objects .sentence,
+.objects .hint {
+  margin: 0;
+  padding: 0;
+}
+.objects .sentence select {
+  width: auto;
+  padding: 0;
+  color: #6cb6ff;
+  background: none;
+  border: none;
+}
+.objects td textarea,
+.objects td select {
+  width: 100%;
+  min-width: 80px;
+  box-sizing: border-box;
+}
+
 .messages table {
   width: 100%;
   border-collapse: collapse;
@@ -710,24 +838,27 @@ dialog th {
   grid-template-columns: 230px 1fr;
   gap: 16px;
 }
+.wheel {
+  border-collapse: collapse;
+}
+.wheel th,
+.wheel td {
+  padding: 3px 12px;
+  text-align: center;
+  border: 1px solid #555;
+}
+.wheel td:first-child {
+  text-align: left;
+}
+.wheel input {
+  width: auto;
+}
 .preferences h3 {
   margin-top: 0;
 }
 
 /* Layer Stack Manager */
 
-.lengths header,
-.lengths li {
-  display: grid;
-  grid-template-columns: 1fr 40px 90px;
-  text-align: right;
-}
-.lengths header > span:first-child,
-.lengths li > span:first-child {
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-}
 .lengths .wrong {
   color: #ff8a80;
 }

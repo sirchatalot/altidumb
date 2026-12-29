@@ -27,6 +27,7 @@ import {
   step,
   stepDocument,
   stepPart,
+  show,
   togglePanel,
   type PanelId,
   validate,
@@ -34,6 +35,7 @@ import {
 import { askForText, askYesNo, FindDialog, JumpDialog, LocationDialog, MeasureDialog, tell } from "./dialogs";
 import { AlignDialog } from "./AlignDialog";
 import { BillDialog } from "./BillDialog";
+import { ArrayDialog } from "./ArrayDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { boardOrder, sheetOrder } from "./differences";
 import { DifferencesDialog } from "./DifferencesDialog";
@@ -449,6 +451,10 @@ async function findSimilar(space: Space) {
   dialog.value = <SimilarDialog space={space} model={objects[0]} sections={sections} />;
 }
 
+/** What is drawn of the symbols in the library in front. */
+const shownOf = () =>
+  documents.value.find((d) => d.path === active.value?.place.path)?.info.state?.shown;
+
 /** The open project, and its board that is in front, or open, or the first one. */
 function boardOfProject(): [project: string, board: string] {
   const open = project.value;
@@ -583,6 +589,10 @@ export const commands: Record<string, Command> = {
   "view.400": { run: (space) => space.zoomTo(4) },
   "view.center": { run: (space) => space.center() },
   "view.refresh": { run: (space) => space.redraw() },
+  "view.hiddenPins": {
+    checked: () => shownOf()?.hiddenPins ?? false,
+    run: (space) => show(space, { hiddenPins: !shownOf()?.hiddenPins }),
+  },
   "view.grid": { checked: (space) => space?.gridShown ?? false, run: (space) => space.toggleGrid() },
   "view.units": { run: (space) => space.toggleUnits() },
   "view.flip": {
@@ -647,6 +657,18 @@ export const commands: Record<string, Command> = {
   "edit.moveSelection": { edits: true, run: (space) => tools.moveSelection(space) },
   "edit.drag": { edits: "design", run: (space) => tools.moveOne(space, true) },
   "edit.dragSelection": { edits: "schematic", run: (space) => tools.moveSelection(space, true) },
+  "edit.bringToFront": { editor: "sch", edits: true, run: (space) => tools.restack(space, true) },
+  "edit.sendToBack": { editor: "sch", edits: true, run: (space) => tools.restack(space, false) },
+  "edit.bringToFrontOf": {
+    editor: "sch",
+    edits: true,
+    run: (space) => tools.restack(space, true, true),
+  },
+  "edit.sendToBackOf": {
+    editor: "sch",
+    edits: true,
+    run: (space) => tools.restack(space, false, true),
+  },
   "edit.moveBy": { edits: true, run: moveBy },
   "edit.rotateBy": { editor: "pcb", edits: true, run: rotateBy },
   "edit.flipSelection": {
@@ -940,6 +962,12 @@ export const commands: Record<string, Command> = {
     run: (space) => {
       const found = violationsHere(space);
       if (found.length > 0) openAt(found, lastPlace());
+    },
+  },
+  "place.boardArray": {
+    edits: "board",
+    run: (space) => {
+      dialog.value = <ArrayDialog space={space} />;
     },
   },
   "tools.teardrops": {

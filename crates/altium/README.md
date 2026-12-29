@@ -25,4 +25,7 @@ Changes from upstream:
 - Fonts that are missing, such as Arial on Linux, are replaced by installed ones with the same widths.
 - Footprints with empty records of type 16 are read to the end.
 - Symbols whose storage name ends in a space are found.
+- Pins are hidden if their flags say so, which is the only place where Altium writes it.
+- Shapes, pins and texts of a symbol, and the drawings on a sheet, are drawn in the order of the file.
+- Embedded boards that are linked to their corner are in the right place, and arrays turn as a whole.
 - Tests that fail on our sample files are ignored, each with its reason.

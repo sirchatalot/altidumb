@@ -301,6 +301,7 @@ fn dxp_pair_to_params(
 // Pin
 
 const PIN_CONG_ORIENTATION: i32 = 0x03;
+const PIN_CONG_HIDDEN: i32 = 0x04;
 const PIN_CONG_SHOW_NAME: i32 = 0x08;
 const PIN_CONG_SHOW_DESIGNATOR: i32 = 0x10;
 
@@ -345,7 +346,7 @@ pub fn pin_from_params(params: &ParameterMap) -> Pin {
         color: d.color,
         area_color: d.area_color,
         default_value: d.default_value.clone(),
-        is_hidden: d.is_hidden,
+        is_hidden: d.is_hidden || (cong & PIN_CONG_HIDDEN) != 0,
         designator_custom_color: d.designator_custom_color,
         designator_custom_position_margin: d.designator_custom_position_margin.saturating_mul(100_000),
         designator_custom_position_rotation_anchor: i32::from(pin_text_flag(
@@ -405,6 +406,9 @@ pub fn pin_to_params(pin: &Pin, params: &mut ParameterMap) {
     d.description = pin.description.clone();
     d.electrical = pin.electrical_type as i32;
     let mut cong = pin.orientation as i32 & PIN_CONG_ORIENTATION;
+    if pin.is_hidden {
+        cong |= PIN_CONG_HIDDEN;
+    }
     if pin.show_name {
         cong |= PIN_CONG_SHOW_NAME;
     }
@@ -427,7 +431,6 @@ pub fn pin_to_params(pin: &Pin, params: &mut ParameterMap) {
     d.width = pin.width;
     d.area_color = pin.area_color;
     d.default_value = pin.default_value.clone();
-    d.is_hidden = pin.is_hidden;
     d.designator_custom_color = pin.designator_custom_color;
     d.designator_custom_position_margin = pin.designator_custom_position_margin / 100_000;
     d.designator_position_conglomerate = pin_text_conglomerate(

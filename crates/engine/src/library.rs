@@ -11,7 +11,7 @@ use crate::align::{self, Arrangement, Unit};
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::handles::At;
 use crate::symbol::Motion;
-use crate::{Kind, Page, Result};
+use crate::{Kind, Page, Result, Shown};
 
 /// Lists the components whose names can't be storage names.
 const KEYS: &str = "/SectionKeys";
@@ -50,8 +50,8 @@ pub(crate) trait Format: Send + 'static {
     fn read_keys(stream: &[u8]) -> Vec<(String, String)>;
     fn write_keys(keys: &[(String, String)]) -> Vec<u8>;
 
-    fn pages(package: &Package, streams: Streams, texts: bool) -> Result<Vec<Page>>;
-    fn page(package: &Package, streams: Streams, part: i32, texts: bool) -> Result<Page>;
+    fn pages(package: &Package, streams: Streams, shown: Shown) -> Result<Vec<Page>>;
+    fn page(package: &Package, streams: Streams, part: i32, shown: Shown) -> Result<Page>;
 
     fn load(streams: &Streams) -> Outcomes<Self::Component>;
     /// The streams that have to change to turn `before` into `after`. `None` removes one.
@@ -91,8 +91,8 @@ pub(crate) trait Format: Send + 'static {
 /// Any library, for the [`Editor`](crate::Editor).
 pub(crate) trait Editable: Send {
     fn kind(&self) -> Kind;
-    fn shows_texts(&self) -> bool;
-    fn show_texts(&mut self, package: &Package, shown: bool) -> Result<()>;
+    fn shown(&self) -> Shown;
+    fn show(&mut self, package: &Package, shown: Shown) -> Result<()>;
     /// Catches up with streams that changed.
     fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()>;
     fn pages(&self) -> Vec<Arc<Page>>;
@@ -156,7 +156,7 @@ pub(crate) struct Library<F> {
     /// Pages of each storage, one per part.
     built: HashMap<String, Vec<Arc<Page>>>,
     /// Whether designators and comments are drawn.
-    texts: bool,
+    shown: Shown,
     format: std::marker::PhantomData<F>,
 }
 
@@ -203,6 +203,7 @@ pub(crate) fn objects_of(edit: &Edit) -> &[u32] {
         Edit::Set { objects, .. }
         | Edit::Transform { objects, .. }
         | Edit::Arrange { objects, .. }
+        | Edit::Restack { objects, .. }
         | Edit::Delete { objects } => objects,
         Edit::Repour {
             objects: Some(objects),
@@ -254,7 +255,7 @@ impl<F: Format> Library<F> {
         let mut library = Self {
             entries: Vec::new(),
             built: HashMap::new(),
-            texts: false,
+            shown: Shown::default(),
             format: std::marker::PhantomData,
         };
         library.refresh(package, &[])?;
@@ -405,7 +406,14 @@ impl<F: Format> Library<F> {
         part: i32,
         clipboard: &Clipboard,
     ) -> Outcomes<(i32, Vec<usize>)> {
-        let records = self.records(page, objects_of(edit));
+        let records = match edit {
+            // Which one comes first matters here.
+            Edit::Restack { objects, .. } => {
+                let one = |o: &u32| self.records(page, &[*o]);
+                objects.iter().flat_map(one).collect()
+            }
+            _ => self.records(page, objects_of(edit)),
+        };
         let Edit::Arrange { how, .. } = edit else {
             return F::change(component, edit, records, part, clipboard);
         };
@@ -494,12 +502,12 @@ impl<F: Format> Editable for Library<F> {
         F::KIND
     }
 
-    fn shows_texts(&self) -> bool {
-        self.texts
+    fn shown(&self) -> Shown {
+        self.shown
     }
 
-    fn show_texts(&mut self, package: &Package, shown: bool) -> Result<()> {
-        self.texts = shown;
+    fn show(&mut self, package: &Package, shown: Shown) -> Result<()> {
+        self.shown = shown;
         self.built.clear();
         self.refresh(package, &[])
     }
@@ -512,7 +520,7 @@ impl<F: Format> Editable for Library<F> {
         }
         for entry in &self.entries {
             if !self.built.contains_key(&entry.storage) {
-                let pages = F::pages(package, streams_of(package, &entry.storage), self.texts)?;
+                let pages = F::pages(package, streams_of(package, &entry.storage), self.shown)?;
                 let pages = pages.into_iter().map(Arc::new).collect();
                 self.built.insert(entry.storage.clone(), pages);
             }
@@ -631,7 +639,7 @@ impl<F: Format> Editable for Library<F> {
                 None => streams.remove(&name),
             };
         }
-        let page = F::page(package, streams, part, self.texts)?;
+        let page = F::page(package, streams, part, self.shown)?;
         Ok(only(page, &records))
     }
 }

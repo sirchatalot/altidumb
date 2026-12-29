@@ -2106,6 +2106,13 @@ pub fn part_visible(c: &PrimitiveCommon, component: &Component) -> bool {
     component.shows(c)
 }
 
+/// Sorts by the position in the file, if that is known of all.
+fn in_file_order(items: &mut [(Option<i32>, SchItem)]) {
+    if items.iter().all(|(at, _)| at.is_some()) {
+        items.sort_by_key(|(at, _)| *at);
+    }
+}
+
 fn render_component_in<C: RenderContext>(
     ctx: &mut C,
     s: &Scene,
@@ -2118,84 +2125,70 @@ fn render_component_in<C: RenderContext>(
     ctx.set_item(SchItem::Component(index));
     let comp = Some(component);
     let vis = |c: &PrimitiveCommon| component.shows(c);
-    // Filled shapes first, then strokes, then pins and text.
-    for (i, r) in component.rectangles.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Rectangle(i)));
-        render_rectangle(ctx, s, r);
+    // In the order of the file, so that what comes later covers the rest. Without that: filled shapes
+    // first, then strokes, then pins and text.
+    let mut order: Vec<(Option<i32>, SchItem)> = Vec::new();
+    macro_rules! add {
+        ($($list:ident => $item:expr),* $(,)?) => {$(
+            let own = component.$list.iter().enumerate().filter(|(_, x)| vis(&x.common));
+            order.extend(own.map(|(i, x)| (x.common.source_index, $item(i))));
+        )*};
     }
-    for (i, r) in component.rounded_rectangles.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::RoundedRectangle(i)));
-        render_rounded_rect(ctx, s, r);
-    }
-    for (i, p) in component.polygons.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Polygon(i)));
-        render_polygon(ctx, s, p);
-    }
-    for (i, e) in component.ellipses.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Ellipse(i)));
-        render_ellipse(ctx, s, e);
-    }
-    for (i, p) in component.pies.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Pie(i)));
-        render_pie(ctx, s, p);
-    }
-    for (i, tf) in component.text_frames.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::TextFrame(i)));
-        render_text_frame(ctx, s, tf);
-    }
-    for (i, img) in component.images.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Image(i)));
-        render_image(ctx, s, img);
-    }
-    for (i, ea) in component.elliptical_arcs.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::EllipticalArc(i)));
-        render_elliptical_arc(ctx, s, ea);
-    }
-    for (i, l) in component.lines.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Line(i)));
-        render_line(ctx, s, l);
-    }
-    for (i, a) in component.arcs.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Arc(i)));
-        render_arc(ctx, s, a);
-    }
-    for (i, p) in component.polylines.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Polyline(i)));
-        render_polyline(ctx, s, p);
-    }
-    for (i, b) in component.beziers.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Bezier(i)));
-        render_bezier(ctx, s, b);
-    }
-    for (i, w) in component.wires.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Wire(i)));
-        render_wire(ctx, s, w);
-    }
-    for (i, j) in component.junctions.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Junction(i)));
-        render_junction(ctx, s, j);
-    }
-    for (i, pin) in component.pins.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(SchItem::Pin(index, i));
-        render_pin(ctx, s, pin, component.show_hidden_pins);
-    }
-    ctx.set_item(SchItem::Component(index));
-    for (i, l) in component.labels.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::Label(i)));
-        render_label(ctx, s, l, comp);
-    }
-    for (i, p) in component.parameters.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(SchItem::ComponentParameter(index, i));
-        render_parameter(ctx, s, p, comp);
-    }
-    ctx.set_item(SchItem::Component(index));
-    for (i, nl) in component.net_labels.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::NetLabel(i)));
-        render_net_label(ctx, s, nl);
-    }
-    for (i, po) in component.power_objects.iter().enumerate().filter(|(_, x)| vis(&x.common)) {
-        ctx.set_item(item(SchItem::PowerObject(i)));
-        render_power_object(ctx, s, po, comp);
+    add!(
+        rectangles => SchItem::Rectangle,
+        rounded_rectangles => SchItem::RoundedRectangle,
+        polygons => SchItem::Polygon,
+        ellipses => SchItem::Ellipse,
+        pies => SchItem::Pie,
+        text_frames => SchItem::TextFrame,
+        images => SchItem::Image,
+        elliptical_arcs => SchItem::EllipticalArc,
+        lines => SchItem::Line,
+        arcs => SchItem::Arc,
+        polylines => SchItem::Polyline,
+        beziers => SchItem::Bezier,
+        wires => SchItem::Wire,
+        junctions => SchItem::Junction,
+        pins => |i| SchItem::Pin(index, i),
+        labels => SchItem::Label,
+        parameters => |i| SchItem::ComponentParameter(index, i),
+        net_labels => SchItem::NetLabel,
+        power_objects => SchItem::PowerObject,
+    );
+    in_file_order(&mut order);
+    for (_, own) in order {
+        ctx.set_item(match own {
+            SchItem::Pin(..) | SchItem::ComponentParameter(..) => own,
+            _ => item(own),
+        });
+        match own {
+            SchItem::Pin(_, i) => {
+                render_pin(ctx, s, &component.pins[i], component.show_hidden_pins)
+            }
+            SchItem::ComponentParameter(_, i) => {
+                render_parameter(ctx, s, &component.parameters[i], comp)
+            }
+            SchItem::Label(i) => render_label(ctx, s, &component.labels[i], comp),
+            SchItem::NetLabel(i) => render_net_label(ctx, s, &component.net_labels[i]),
+            SchItem::PowerObject(i) => {
+                render_power_object(ctx, s, &component.power_objects[i], comp)
+            }
+            SchItem::Wire(i) => render_wire(ctx, s, &component.wires[i]),
+            SchItem::Junction(i) => render_junction(ctx, s, &component.junctions[i]),
+            SchItem::Rectangle(i) => render_rectangle(ctx, s, &component.rectangles[i]),
+            SchItem::RoundedRectangle(i) => render_rounded_rect(ctx, s, &component.rounded_rectangles[i]),
+            SchItem::Polygon(i) => render_polygon(ctx, s, &component.polygons[i]),
+            SchItem::Ellipse(i) => render_ellipse(ctx, s, &component.ellipses[i]),
+            SchItem::Pie(i) => render_pie(ctx, s, &component.pies[i]),
+            SchItem::TextFrame(i) => render_text_frame(ctx, s, &component.text_frames[i]),
+            SchItem::Image(i) => render_image(ctx, s, &component.images[i]),
+            SchItem::EllipticalArc(i) => render_elliptical_arc(ctx, s, &component.elliptical_arcs[i]),
+            SchItem::Line(i) => render_line(ctx, s, &component.lines[i]),
+            SchItem::Arc(i) => render_arc(ctx, s, &component.arcs[i]),
+            SchItem::Polyline(i) => render_polyline(ctx, s, &component.polylines[i]),
+            SchItem::Bezier(i) => render_bezier(ctx, s, &component.beziers[i]),
+            _ => {}
+        }
     }
 }
 
@@ -2275,62 +2268,56 @@ pub fn render_document_with_style<C: RenderContext>(
         render_sheet(ctx, &s, &sheet, grid);
     }
 
-    // Filled document-level shapes behind everything else.
-    for (i, r) in document.rectangles.iter().enumerate() {
-        ctx.set_item(SchItem::Rectangle(i));
-        render_rectangle(ctx, &s, r);
+    // Drawings and components in the order of the file, behind everything electrical. Without that:
+    // filled shapes first, then components, then strokes.
+    let mut order: Vec<(Option<i32>, SchItem)> = Vec::new();
+    macro_rules! add {
+        ($($list:ident => $item:expr),* $(,)?) => {$(
+            let own = document.$list.iter().enumerate();
+            order.extend(own.map(|(i, x)| (x.common.source_index, $item(i))));
+        )*};
     }
-    for (i, r) in document.rounded_rectangles.iter().enumerate() {
-        ctx.set_item(SchItem::RoundedRectangle(i));
-        render_rounded_rect(ctx, &s, r);
-    }
-    for (i, p) in document.polygons.iter().enumerate() {
-        ctx.set_item(SchItem::Polygon(i));
-        render_polygon(ctx, &s, p);
-    }
-    for (i, e) in document.ellipses.iter().enumerate() {
-        ctx.set_item(SchItem::Ellipse(i));
-        render_ellipse(ctx, &s, e);
-    }
-    for (i, p) in document.pies.iter().enumerate() {
-        ctx.set_item(SchItem::Pie(i));
-        render_pie(ctx, &s, p);
-    }
-    for (i, b) in document.blankets.iter().enumerate() {
-        ctx.set_item(SchItem::Blanket(i));
-        render_blanket(ctx, &s, b);
-    }
-    for (i, tf) in document.text_frames.iter().enumerate() {
-        ctx.set_item(SchItem::TextFrame(i));
-        render_text_frame(ctx, &s, tf);
-    }
-    for (i, img) in document.images.iter().enumerate() {
-        ctx.set_item(SchItem::Image(i));
-        render_image(ctx, &s, img);
-    }
-    for (i, c) in document.components.iter().enumerate() {
-        ctx.set_item(SchItem::Component(i));
-        render_component_in(ctx, &s, c, i, false);
-    }
-    for (i, l) in document.lines.iter().enumerate() {
-        ctx.set_item(SchItem::Line(i));
-        render_line(ctx, &s, l);
-    }
-    for (i, a) in document.arcs.iter().enumerate() {
-        ctx.set_item(SchItem::Arc(i));
-        render_arc(ctx, &s, a);
-    }
-    for (i, ea) in document.elliptical_arcs.iter().enumerate() {
-        ctx.set_item(SchItem::EllipticalArc(i));
-        render_elliptical_arc(ctx, &s, ea);
-    }
-    for (i, p) in document.polylines.iter().enumerate() {
-        ctx.set_item(SchItem::Polyline(i));
-        render_polyline(ctx, &s, p);
-    }
-    for (i, b) in document.beziers.iter().enumerate() {
-        ctx.set_item(SchItem::Bezier(i));
-        render_bezier(ctx, &s, b);
+    add!(
+        rectangles => SchItem::Rectangle,
+        rounded_rectangles => SchItem::RoundedRectangle,
+        polygons => SchItem::Polygon,
+        ellipses => SchItem::Ellipse,
+        pies => SchItem::Pie,
+        blankets => SchItem::Blanket,
+        text_frames => SchItem::TextFrame,
+        images => SchItem::Image,
+    );
+    let components = document.components.iter().enumerate();
+    order.extend(components.map(|(i, c)| (c.source_index, SchItem::Component(i))));
+    add!(
+        lines => SchItem::Line,
+        arcs => SchItem::Arc,
+        elliptical_arcs => SchItem::EllipticalArc,
+        polylines => SchItem::Polyline,
+        beziers => SchItem::Bezier,
+    );
+    in_file_order(&mut order);
+    for (_, own) in order {
+        ctx.set_item(own);
+        match own {
+            SchItem::Component(i) => {
+                render_component_in(ctx, &s, &document.components[i], i, false)
+            }
+            SchItem::Blanket(i) => render_blanket(ctx, &s, &document.blankets[i]),
+            SchItem::Rectangle(i) => render_rectangle(ctx, &s, &document.rectangles[i]),
+            SchItem::RoundedRectangle(i) => render_rounded_rect(ctx, &s, &document.rounded_rectangles[i]),
+            SchItem::Polygon(i) => render_polygon(ctx, &s, &document.polygons[i]),
+            SchItem::Ellipse(i) => render_ellipse(ctx, &s, &document.ellipses[i]),
+            SchItem::Pie(i) => render_pie(ctx, &s, &document.pies[i]),
+            SchItem::TextFrame(i) => render_text_frame(ctx, &s, &document.text_frames[i]),
+            SchItem::Image(i) => render_image(ctx, &s, &document.images[i]),
+            SchItem::EllipticalArc(i) => render_elliptical_arc(ctx, &s, &document.elliptical_arcs[i]),
+            SchItem::Line(i) => render_line(ctx, &s, &document.lines[i]),
+            SchItem::Arc(i) => render_arc(ctx, &s, &document.arcs[i]),
+            SchItem::Polyline(i) => render_polyline(ctx, &s, &document.polylines[i]),
+            SchItem::Bezier(i) => render_bezier(ctx, &s, &document.beziers[i]),
+            _ => {}
+        }
     }
     for (i, b) in document.buses.iter().enumerate() {
         ctx.set_item(SchItem::Bus(i));

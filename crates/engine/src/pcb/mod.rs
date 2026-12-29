@@ -4,6 +4,7 @@
 //! by position, and several lists refer to objects by kind and position, so those have to follow
 //! when something is added or removed. Everything else keeps its bytes.
 
+mod array;
 #[cfg(test)]
 mod compare;
 mod contour;
@@ -34,6 +35,8 @@ use crate::layers;
 use crate::library::Outcomes;
 use crate::symbol::{Motion, unique_id};
 
+pub(crate) use array::{ARRAYS, corners, margins};
+pub use array::{BoardArray, relative_name};
 pub(crate) use contour::Contour;
 pub use copy::PasteOptions;
 pub(crate) use copy::{CopiedComponent, CopiedThing};
@@ -53,6 +56,8 @@ pub(crate) const POLYGON: u8 = 101;
 const NET_KIND: u8 = 102;
 /// A room, by the position of its rule.
 pub(crate) const ROOM: u8 = 103;
+/// An array of other boards.
+pub(crate) const ARRAY: u8 = 104;
 
 /// Where an object says what it belongs to.
 const NET: usize = 3;
@@ -342,7 +347,7 @@ impl<'a> Board<'a> {
     pub fn grouped(&mut self, ids: &[Id]) -> Outcomes<Vec<Id>> {
         let mut found = BTreeSet::new();
         for &id in ids {
-            if matches!(id.0, COMPONENT | POLYGON | ROOM) {
+            if matches!(id.0, COMPONENT | POLYGON | ROOM | ARRAY) {
                 found.insert(id);
                 continue;
             }
@@ -366,7 +371,7 @@ impl<'a> Board<'a> {
             .collect();
         let mut kept = Vec::new();
         for id in found {
-            let drawn = !matches!(id.0, COMPONENT | POLYGON | ROOM);
+            let drawn = !matches!(id.0, COMPONENT | POLYGON | ROOM | ARRAY);
             let owner = if drawn {
                 self.thing(id)?.component()
             } else {
@@ -393,7 +398,7 @@ impl<'a> Board<'a> {
             match id {
                 Id(COMPONENT, at) => all.extend(self.members(IN_COMPONENT, at)?),
                 Id(POLYGON, at) => all.extend(self.members(IN_POLYGON, at)?),
-                Id(ROOM, _) => {}
+                Id(ROOM | ARRAY, _) => {}
                 _ => all.push(id),
             }
         }
@@ -575,6 +580,7 @@ impl<'a> Board<'a> {
             (Id(COMPONENT, at), _, _) => return self.set_component_field(at, key, value),
             (Id(POLYGON, at), _, _) => self.set_polygon_field(at, key, value)?,
             (Id(ROOM, at), _, _) => return self.set_room_field(at, key, value),
+            (Id(ARRAY, at), _, _) => return self.set_array_field(at, key, value),
             (_, "Net", FieldValue::Choice(net)) => {
                 let net = usize::try_from(*net).ok();
                 let count = self.list(NETS)?.items.len();
@@ -642,6 +648,7 @@ impl<'a> Board<'a> {
             COMPONENT => COMPONENTS,
             POLYGON => POLYGONS,
             ROOM => rule::RULES,
+            ARRAY => ARRAYS,
             _ => return Ok(self.thing_without_text(id)?.shape.unit()),
         };
         let fields = self.fields(storage, id.1)?;
@@ -656,7 +663,10 @@ impl<'a> Board<'a> {
             });
         }
         // Its copper may cover only a part of it.
-        let outline = Settings::read(None, 0, &fields).outline;
+        let outline = match id.0 {
+            ARRAY => corners(&fields).to_vec(),
+            _ => Settings::read(None, 0, &fields).outline,
+        };
         Ok(Unit {
             bounds: align::around(&outline),
             anchor: outline.first().copied(),
@@ -671,6 +681,9 @@ impl<'a> Board<'a> {
         } else {
             HashMap::new()
         };
+        if side && ids.iter().any(|id| id.0 == ARRAY) {
+            return Err(Fault::ArrayFlip);
+        }
         let all = self.spread(ids)?;
         for &id in &all {
             self.change_thing(id, |thing| {
@@ -702,6 +715,7 @@ impl<'a> Board<'a> {
                         place::flip_polygon(fields);
                     }
                 })?,
+                Id(ARRAY, at) => self.move_array(at, motions)?,
                 _ => {}
             }
         }
@@ -827,6 +841,10 @@ impl<'a> Board<'a> {
         let rooms: BTreeSet<_> = ids.iter().filter(|i| i.0 == ROOM).map(|i| i.1).collect();
         if !rooms.is_empty() {
             self.remove_rules(&rooms, &BTreeSet::new())?;
+        }
+        let arrays: BTreeSet<_> = ids.iter().filter(|i| i.0 == ARRAY).map(|i| i.1).collect();
+        if !arrays.is_empty() {
+            retain(self.list(ARRAYS)?, &arrays);
         }
         for (group, storage, link_at) in [
             (COMPONENT, COMPONENTS, IN_COMPONENT),

@@ -206,7 +206,7 @@ function packed(): ArrayBuffer {
   words.setUint8(at, "M".charCodeAt(0));
   at += 4;
   int(2);
-  for (const [color, z] of [[0xff8000, 20], [-1, 10]]) {
+  for (const [color, z] of [[0x80ff8000, 20], [0, 10]]) {
     int(color);
     int(3);
     for (const [x, y] of [[-40, -40], [40, -40], [40, 40]]) [x, y, z, 0, 0, 1].forEach(float);
@@ -218,8 +218,8 @@ test("models are unpacked, and are clicked by their own shape", () => {
   const models = unpack(packed());
   const model = models.get("M")!;
   assert.deepEqual(model.patches, [
-    { color: [1, 128 / 255, 0], first: 0, count: 3 },
-    { color: null, first: 3, count: 3 },
+    { color: [1, 128 / 255, 0], opacity: 128 / 255, first: 0, count: 3 },
+    { color: null, opacity: 1, first: 3, count: 3 },
   ]);
   assert.equal(model.corners.length, 6 * CORNER);
   assert.equal(model.corners[2], 20);

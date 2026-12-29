@@ -21,7 +21,7 @@ pub(crate) use part::{LibraryPart, from_library};
 use crate::edit::{Fault, FieldValue};
 use crate::handles::At;
 use crate::library::Outcomes;
-use crate::symbol::{Item, Motion, fields, pin, unique_id};
+use crate::symbol::{Item, Motion, fields, moved_place, pin, unique_id};
 
 pub(crate) const STREAM: &str = "/FileHeader";
 /// Harnesses are kept apart. They name each other only, by their positions there.
@@ -361,6 +361,74 @@ impl Sheet {
         self.items.insert(at, item);
         self.number_children(owner);
         at
+    }
+
+    /// Puts something with what it owns in front of all others or behind them, or next to one. What
+    /// comes later is drawn over the rest. Returns its new position.
+    pub fn restack(&mut self, record: usize, front: bool, of: Option<usize>) -> Outcomes<usize> {
+        let root = |record: usize| self.roots(&[record]).into_iter().next();
+        let record = root(record).ok_or(Fault::Missing)?;
+        let of = of.map(|o| root(o).ok_or(Fault::Missing)).transpose()?;
+        // Harnesses are in a list of their own.
+        let is_free = |r: usize| (1..self.own).contains(&r) && self.owner(r).is_none();
+        if !is_free(record) || of.is_some_and(|o| !is_free(o) || o == record) {
+            return Err(Fault::Missing);
+        }
+        let group = self.group(record);
+        let left = |at: usize| {
+            if at >= group.end {
+                at - group.len()
+            } else {
+                at
+            }
+        };
+        let dots = self.items[..self.own].iter().rev();
+        let dots = dots.take_while(|i| is_automatic_junction(i)).count();
+        let to = match (of, front) {
+            (Some(of), true) => left(self.group(of).end),
+            (Some(of), false) => left(of),
+            (None, true) => left(self.own - dots).max(1),
+            (None, false) => 1,
+        };
+        let place = |old: usize| moved_place(old, group.clone(), to);
+        for item in &mut self.items {
+            if let Some(owner) = owner_of(item) {
+                set_owner(item, place(owner));
+            }
+        }
+        let own: Vec<_> = self.items.drain(group).collect();
+        self.items.splice(to..to, own);
+        self.number_top(to);
+        Ok(to)
+    }
+
+    /// Gives what is on the sheet itself its numbers again, in order, if they were before one group
+    /// was moved. Not all have one.
+    fn number_top(&mut self, moved: usize) {
+        let number = |item: &Item| {
+            fields::int(
+                &item.params().unwrap_or_else(|| Params::parse(b"")),
+                "IndexInSheet",
+            )
+        };
+        let has_number = |item: &Item| item.params().is_some_and(|p| p.has("IndexInSheet"));
+        let top = (1..self.own).filter(|&i| owner_of(&self.items[i]).is_none());
+        let top: Vec<_> = top.filter(|&i| has_number(&self.items[i])).collect();
+        let others: Vec<_> = top
+            .iter()
+            .filter(|&&i| i != moved)
+            .map(|&i| number(&self.items[i]))
+            .collect();
+        if !top.contains(&moved) || !others.is_sorted() {
+            return;
+        }
+        let mut numbers: Vec<_> = top.iter().map(|&i| number(&self.items[i])).collect();
+        numbers.sort_unstable();
+        for (at, wanted) in top.into_iter().zip(numbers) {
+            if number(&self.items[at]) != wanted {
+                self.items[at].change(|p| fields::set_int(p, "IndexInSheet", wanted));
+            }
+        }
     }
 
     /// Removes records with what they own.

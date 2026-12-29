@@ -90,7 +90,8 @@ export interface EditState {
   undo: string | null;
   redo: string | null;
   /** Whether symbols show their designator and comment. */
-  texts: boolean;
+  /** What is drawn of symbols in a library beyond the usual. */
+  shown: Shown;
 }
 
 export interface LayerInfo {
@@ -290,6 +291,10 @@ export type Edit =
   | { type: "updateParts"; parts: PartUpdate[] }
   /** A room with an outline, and a class for its components if there are any. */
   | { type: "room"; points: Point[]; objects: number[] }
+  /** Adds an array of other boards. */
+  | { type: "boardArray"; array: BoardArray }
+  /** Puts the first object in front of all others or behind them, or next to the second one. */
+  | { type: "restack"; objects: number[]; front: boolean }
   | { type: "smartPaste"; how: SmartPaste; motions: Motion[] }
   /** Makes a board's design rules what they are here. */
   | { type: "rules"; rules: DesignRule[] }
@@ -435,6 +440,41 @@ export interface DesignRule {
 
 /** What files say instead of a plane's net if its parts have different ones. */
 export const MULTIPLE_NETS = "(Multiple Nets)";
+
+/** Copies of another board in a panel: see crates/engine/src/pcb/array.rs. */
+export interface BoardArray {
+  /** The file, as the panel names it. */
+  document: string;
+  size: Point;
+  /** The lower left corner, which the array turns around. */
+  at: Point;
+  rotation: number;
+  /** Columns and rows. */
+  count: Point;
+  /** From each column to the next, and from each row. */
+  spacing: Point;
+}
+
+export type BoardFile = Pick<BoardArray, "document" | "size">;
+
+/** An object with its properties, each by a name of its own. */
+export interface Listed {
+  object: number;
+  kind: string;
+  rows: Row[];
+}
+
+export interface Listing {
+  /** How many there are. Not all are listed if they are very many. */
+  total: number;
+  objects: Listed[];
+}
+
+/** See crates/engine/src/schematic.rs. */
+export interface Shown {
+  texts: boolean;
+  hiddenPins: boolean;
+}
 
 /** What changes about a part on a sheet, or a net label: see crates/engine/src/back.rs. */
 export interface PartUpdate {
@@ -840,7 +880,11 @@ export const api = {
   },
   previewProperties: (place: Place, edit: Edit) =>
     invoke<Section[]>("preview_properties", { place, edit }),
-  showTexts: (place: Place, shown: boolean) => invoke<Changed>("show_texts", { place, shown }),
+  /** How a panel names a board, and how large that is. */
+  boardFile: (panel: string, path: string) => invoke<BoardFile>("board_file", { panel, path }),
+  listObjects: (place: Place, objects: number[] | null) =>
+    invoke<Listing>("list_objects", { place, objects }),
+  show: (place: Place, shown: Shown) => invoke<Changed>("show", { place, shown }),
   copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
   newDocument: (kind: Kind) => invoke<string>("new_document", { kind }),
   connection: (place: Place, at: Point, reach: number) =>

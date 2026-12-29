@@ -133,6 +133,11 @@ pub(crate) trait PageContent: Send + Sync {
         false
     }
 
+    /// The array of boards that something from another file is in.
+    fn array_of(&self, _: u32) -> Option<u32> {
+        None
+    }
+
     /// Finds a way for a track.
     fn route(&self, _: &Page, _: &crate::Request) -> crate::Route {
         crate::Route::default()
@@ -289,6 +294,21 @@ pub struct Object {
 pub struct Net {
     pub name: String,
     pub objects: Vec<u32>,
+}
+
+/// An object with its properties, each by a name of its own.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Listed {
+    pub object: u32,
+    pub kind: &'static str,
+    pub rows: Vec<properties::Row>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Listing {
+    /// How many there are, also if not all are listed.
+    pub total: usize,
+    pub objects: Vec<Listed>,
 }
 
 /// Which kinds of design rule to check.
@@ -458,6 +478,50 @@ impl Page {
         self.content.properties(self, object)
     }
 
+    /// Objects with their properties for a table: all of the page, or only some. A property that an
+    /// object has twice goes by its section too. What stands for all of a library's component is left out.
+    pub fn listed(&self, objects: Option<&[u32]>, most: usize) -> Listing {
+        let is_wanted = |o: &u32| {
+            let object = self.object(*o);
+            object.is_some_and(|o| !matches!(o.kind, "Symbol" | "Footprint"))
+        };
+        let all = match objects {
+            Some(objects) => objects.to_vec(),
+            None => (0..self.objects.len() as u32).collect(),
+        };
+        let all: Vec<_> = all.into_iter().filter(is_wanted).collect();
+        let list = |&object: &u32| {
+            let mut rows: Vec<properties::Row> = Vec::new();
+            for section in self.properties(object) {
+                for mut row in section.rows {
+                    if rows.iter().any(|r| r.name == row.name) {
+                        row.name = format!("{} {}", section.title, row.name);
+                    }
+                    rows.push(row);
+                }
+            }
+            // Shapes have the color of their border as their color, so that all of them can be compared.
+            if !rows.iter().any(|r| r.name == "Color") {
+                let is_color = |r: &&mut properties::Row| {
+                    matches!(r.value, properties::Value::Color(_))
+                        && ["Border", "Text Color"].contains(&&*r.name)
+                };
+                if let Some(row) = rows.iter_mut().find(is_color) {
+                    row.name = "Color".to_owned();
+                }
+            }
+            Listed {
+                object,
+                kind: self.objects[object as usize].kind,
+                rows,
+            }
+        };
+        Listing {
+            total: all.len(),
+            objects: all.iter().take(most).map(list).collect(),
+        }
+    }
+
     /// Every object of the same kind as one that is like it, or unlike it, in some of its
     /// properties. They are named by section and row.
     pub fn similar(&self, object: u32, conditions: &[Condition]) -> Vec<u32> {
@@ -534,6 +598,19 @@ impl Page {
     /// understood.
     pub fn matching(&self, scope: &str) -> std::result::Result<Vec<u32>, String> {
         self.content.matching(self, scope)
+    }
+
+    /// The left, bottom, right and top of a board's shape.
+    pub fn board_bounds(&self) -> Option<[f64; 4]> {
+        let border = self.edges().first()?;
+        let bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        Some(
+            border
+                .iter()
+                .fold(bounds, |[left, bottom, right, top], [x, y]| {
+                    [left.min(*x), bottom.min(*y), right.max(*x), top.max(*y)]
+                }),
+        )
     }
 
     /// What a board's rules prefer for new tracks and vias of a net.
@@ -693,6 +770,10 @@ impl Page {
             // Clicking the drawing of a component means the component. Pads and texts are
             // useful on their own, so they come before it.
             let object = &self.objects[hit.object as usize];
+            if let Some(array) = self.content.array_of(hit.object) {
+                add(array);
+                continue;
+            }
             match object.owner {
                 Some(owner) if object.kind != "Pad" && !is_text(object.kind) => {
                     add(owner);
@@ -715,7 +796,8 @@ impl Page {
         let mut zones: Vec<_> = self.zones.iter().filter(inside).collect();
         let area = |z: &Zone| (z.bounds[2] - z.bounds[0]) * (z.bounds[3] - z.bounds[1]);
         zones.sort_by(|a, b| area(a).total_cmp(&area(b)));
-        zones.iter().for_each(|z| add(z.object));
+        let whole = |z: &&Zone| self.content.array_of(z.object).unwrap_or(z.object);
+        zones.iter().map(whole).for_each(add);
         found
     }
 
@@ -733,6 +815,10 @@ impl Page {
         // Parts of components stand for the component, except for texts.
         let mut owners = std::collections::BTreeSet::new();
         for object in self.scene.in_rect(area, touching, visible) {
+            if let Some(array) = self.content.array_of(object) {
+                owners.insert(array);
+                continue;
+            }
             match self.object(object) {
                 Some(Object {
                     owner: Some(owner),

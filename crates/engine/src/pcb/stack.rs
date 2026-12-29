@@ -387,6 +387,10 @@ impl Board<'_> {
     pub fn set_stack(&mut self, wanted: &[StackLayer]) -> Outcomes<()> {
         let mut fields = self.fields(BOARD, 0)?;
         let now = read(&fields).ok_or(Fault::ReadOnly)?;
+        // Files with two lists that differ, such as panels, stay as they are.
+        if wanted == now {
+            return Ok(());
+        }
         if let Some(problem) = problem(wanted, &now) {
             return Err(Fault::Stack(problem));
         }

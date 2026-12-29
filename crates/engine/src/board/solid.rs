@@ -10,11 +10,12 @@ use altium::pcb::{ComponentBody, Model3d, model3d};
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
+use i_overlay::core::overlay_rule::OverlayRule;
 use serde::Serialize;
 
-use crate::step::{self, Frame, Model};
-
+use super::pour;
 use super::{Board, Item, layers};
+use crate::step::{self, Frame, Model};
 
 /// A flat shape as triangles, with the rings around it. Positions are in mils, x before y.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -170,9 +171,33 @@ fn flat(rings: &[Vec<[f32; 2]>]) -> Flat {
     }
 }
 
+/// The border of a board and its cutouts. Those that overlap become one, because where two of them are
+/// would count as board again.
+fn without_overlaps(edges: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
+    let Some((outline, holes @ [_, _, ..])) = edges.split_first() else {
+        return edges.to_vec();
+    };
+    let one_way = |ring: &Vec<[f64; 2]>| {
+        let next = ring.iter().cycle().skip(1);
+        let twice = ring
+            .iter()
+            .zip(next)
+            .map(|(a, b)| a[0] * b[1] - b[0] * a[1]);
+        let mut ring = ring.clone();
+        if twice.sum::<f64>() < 0.0 {
+            ring.reverse();
+        }
+        ring
+    };
+    let holes: Vec<_> = holes.iter().map(one_way).collect();
+    let whole = [vec![one_way(outline)]];
+    let left = pour::combined(&whole, &pour::merged(&holes), OverlayRule::Difference);
+    left.into_iter().flatten().collect()
+}
+
 pub(super) fn solid(board: &Board) -> Solid {
     let ring = |r: &Vec<[f64; 2]>| r.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
-    let rings: Vec<Vec<[f32; 2]>> = board.edges.iter().map(ring).collect();
+    let rings: Vec<Vec<[f32; 2]>> = without_overlaps(&board.edges).iter().map(ring).collect();
     let items = board.items.iter().enumerate();
     let components: HashMap<i32, u32> = items
         .filter_map(|(object, item)| match item {

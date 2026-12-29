@@ -7,6 +7,7 @@ import { CURSORS, DEFAULTS, set, settings, type Settings } from "./settings";
 import { CONFLICTS } from "./tools";
 import { length, parseLength, type Units } from "./units";
 import { watch } from "./violations";
+import { clashes, has, KEYS, toggled, WHEEL } from "./wheel";
 
 type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
@@ -21,6 +22,8 @@ interface Form {
     choices: [Settings[K], string][],
   ) => ReactNode;
   size: (key: Size, label: string) => ReactNode;
+  now: Settings;
+  change: (changed: Partial<Settings>) => void;
 }
 
 const UNITS: [Settings["units"], string][] = [
@@ -35,6 +38,52 @@ interface PageOf {
   show: (form: Form) => ReactNode;
 }
 
+function WheelTable({ now, change }: Pick<Form, "now" | "change">) {
+  const both = clashes(now);
+  return (
+    <>
+      <table className="wheel">
+        <thead>
+          <tr>
+            <th rowSpan={2}>Action</th>
+            <th colSpan={4}>Button Configuration</th>
+          </tr>
+          <tr>
+            <th>Ctrl</th>
+            <th>Shift</th>
+            <th>Alt</th>
+            <th>Mouse</th>
+          </tr>
+        </thead>
+        <tbody>
+          {WHEEL.map(({ key, name, click }) => (
+            <tr key={key}>
+              <td>{name}</td>
+              {KEYS.map((k) => (
+                <td key={k}>
+                  <input
+                    type="checkbox"
+                    aria-label={`${name}: ${k}`}
+                    checked={has(now[key], k)}
+                    onChange={() => change({ [key]: toggled(now[key], k) })}
+                  />
+                </td>
+              ))}
+              <td>{click ? "Wheel Click" : "Wheel"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {both.map(([a, b]) => (
+        <p key={a + b} className="wrong">
+          {a} and {b} have the same keys, so only the first works.
+        </p>
+      ))}
+      <p className="hint">Command works like Ctrl. Changing the channel has no effect yet.</p>
+    </>
+  );
+}
+
 const PAGES: PageOf[] = [
   {
     name: "System - General",
@@ -44,6 +93,16 @@ const PAGES: PageOf[] = [
         {flag("leftRightSelection", "Use Left/Right Selection")}
         {flag("clickClears", "Click Clears Selection")}
         {choice("units", "Units of documents", UNITS)}
+      </>
+    ),
+  },
+  {
+    name: "System - Mouse Wheel Configuration",
+    keys: [...WHEEL.map((action) => action.key), "trackpad"],
+    show: ({ flag, now, change }) => (
+      <>
+        <WheelTable now={now} change={change} />
+        {flag("trackpad", "Two fingers on a trackpad scroll, whatever the wheel does")}
       </>
     ),
   },
@@ -94,7 +153,9 @@ export function PreferencesDialog() {
   const units: Units = active.value?.units.value ?? "mil";
   const [now, setNow] = useState(settings.value);
   const isBoard = active.value?.editor === "pcb";
-  const [at, setAt] = useState(isBoard ? 2 : 0);
+  const [at, setAt] = useState(
+    isBoard ? PAGES.findIndex((p) => p.name === "PCB Editor - General") : 0,
+  );
   // What was typed, until it is a length.
   const [typed, setTyped] = useState<Partial<Record<keyof Settings, string>>>({});
   const change = (changed: Partial<Settings>) => setNow({ ...now, ...changed });
@@ -116,6 +177,8 @@ export function PreferencesDialog() {
   };
 
   const form: Form = {
+    now,
+    change,
     flag: (key, label) => (
       <label className="option">
         <input

@@ -12,9 +12,9 @@ use crate::edit::{BorderChange, Clipboard, Edit, Fault, Outcome, Preview, Transa
 use crate::footprint::{Shape, kind};
 use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
-use crate::pcb::{Board, COMPONENT, Contour, Id, POLYGON, PasteOptions, ROOM, Thing, build};
+use crate::pcb::{ARRAY, Board, COMPONENT, Contour, Id, POLYGON, PasteOptions, ROOM, Thing, build};
 use crate::symbol::{ItemKind, Motion, NewItem, raw};
-use crate::{Kind, Page, Pushed, Result, Value, board};
+use crate::{Kind, Page, Pushed, Result, Shown, Value, board};
 
 /// An empty board with two layers. See `templates/LICENSE.txt`.
 const TEMPLATE: &[u8] = include_bytes!("../templates/Blank.PcbDoc");
@@ -268,6 +268,7 @@ impl BoardFile {
                 board.set_classes(classes)?;
                 Vec::new()
             }
+            Edit::BoardArray { array } => vec![board.add_array(array)?],
             Edit::Room { points, objects } => {
                 let ids = self.ids(objects);
                 let ids = board.grouped(&ids)?.into_iter();
@@ -709,11 +710,14 @@ impl Editable for BoardFile {
         Kind::Board
     }
 
-    fn shows_texts(&self) -> bool {
-        true
+    fn shown(&self) -> Shown {
+        Shown {
+            texts: true,
+            hidden_pins: false,
+        }
     }
 
-    fn show_texts(&mut self, _: &Package, _: bool) -> Result<()> {
+    fn show(&mut self, _: &Package, _: Shown) -> Result<()> {
         Ok(())
     }
 
@@ -890,7 +894,7 @@ impl Editable for BoardFile {
                 let object = page.objects.get(s.object as usize);
                 let id = object.and_then(|o| o.record).map(|r| Id::of(r as usize));
                 // All polygons are there, because copper refers to them by position.
-                let is_group = |id: Id| matches!(id.0, POLYGON | ROOM);
+                let is_group = |id: Id| matches!(id.0, POLYGON | ROOM | ARRAY);
                 object.is_some() && id.is_none_or(|id| !is_group(id) || select.contains(&id))
             });
         }

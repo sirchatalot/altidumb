@@ -13,7 +13,7 @@ pub(super) fn number(fields: &Params, key: &str) -> f64 {
 }
 
 /// Moves a point that is two fields.
-fn move_point(fields: &mut Params, x: &str, y: &str, motion: Motion) {
+pub(super) fn move_point(fields: &mut Params, x: &str, y: &str, motion: Motion) {
     let units = 10_000.0;
     let at = (mils_of(fields, x) * units, mils_of(fields, y) * units);
     let (to_x, to_y) = motion.exact((at.0.round(), at.1.round()));

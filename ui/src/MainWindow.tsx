@@ -14,6 +14,7 @@ import { Guard } from "./Guard";
 import { MenuBar, MenuLayer } from "./MenuBar";
 import { LayersPanel } from "./panels/LayersPanel";
 import { LibraryPanel } from "./panels/LibraryPanel";
+import { ListPanel } from "./panels/ListPanel";
 import { MessagesPanel } from "./panels/MessagesPanel";
 import { NavigatorPanel } from "./panels/NavigatorPanel";
 import { ProjectsPanel } from "./panels/ProjectsPanel";
@@ -36,6 +37,7 @@ const components = {
   navigator: guarded(NavigatorPanel),
   pcb: guarded(NavigatorPanel),
   library: guarded(LibraryPanel),
+  list: guarded(ListPanel),
   properties: guarded(PropertiesPanel),
   layers: guarded(LayersPanel),
   messages: guarded(MessagesPanel),

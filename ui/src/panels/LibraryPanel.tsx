@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { active, documents, nameLibraryPanel, type OpenDocument } from "../app";
 import { isEnabled, run } from "../commands";
 import { openAt } from "../menu";
 import { component } from "../menus";
+import { Signal } from "../signal";
+import type { Sorting } from "../sorting";
+import { Table } from "./Table";
 
 /** The components of an open library: SCH Library and PCB Library in Altium. */
 export function LibraryPanel() {
@@ -15,48 +18,45 @@ export function LibraryPanel() {
   return <Library key={library.path} library={library} />;
 }
 
+/** Stays while other libraries are looked at. Altium begins with the names, too. */
+const order = new Signal<Sorting>({ column: "", down: false });
+
 function Library({ library }: { library: OpenDocument }) {
-  const [text, setText] = useState("");
   const page = library.page.use();
-  const wanted = text.toLowerCase();
   const pages = library.info.pages.map((p, index) => ({ ...p, index }));
-  const found = pages.filter((p) => `${p.name} ${p.description}`.toLowerCase().includes(wanted));
-  const groups: [string, typeof found][] = [
-    ["Symbols", found.filter((p) => !p.board)],
-    ["Footprints", found.filter((p) => p.board)],
+  const groups: [string, string, typeof pages][] = [
+    ["Symbols", "Design Item ID", pages.filter((p) => !p.board)],
+    ["Footprints", "Name", pages.filter((p) => p.board)],
   ];
+  const choose = (index: number) => (library.page.value = index);
   return (
-    <div className="panel list">
-      <input
-        placeholder="Filter"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
+    <div className="panel list library">
       {groups.map(
-        ([title, items]) =>
+        ([title, name, items]) =>
           items.length > 0 && (
             <section key={title}>
               <header>
                 <span>{title}</span>
                 <span>{items.length}</span>
               </header>
-              <ul>
-                {items.map((item) => (
-                  <li
-                    key={item.index}
-                    className={item.index === page ? "chosen" : ""}
-                    onClick={() => (library.page.value = item.index)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      library.page.value = item.index;
-                      openAt(component, { x: event.clientX, y: event.clientY });
-                    }}
-                  >
-                    <span>{item.name}</span>
-                    <small>{item.description}</small>
-                  </li>
-                ))}
-              </ul>
+              <Table
+                label={title}
+                columns={[
+                  { name, key: (p) => p.name },
+                  { name: "Description", key: (p) => p.description },
+                ]}
+                items={items}
+                id={(p) => p.index}
+                sorting={order}
+                isChosen={(p) => p.index === page}
+                choose={(p) => choose(p.index)}
+                text={(p) => `${p.name} ${p.description}`}
+                onContextMenu={(p, event) => {
+                  event.preventDefault();
+                  choose(p.index);
+                  openAt(component, { x: event.clientX, y: event.clientY });
+                }}
+              />
             </section>
           ),
       )}

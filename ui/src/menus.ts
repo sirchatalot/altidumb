@@ -49,6 +49,7 @@ const file = menu(
 
 const panels = (editor: "sch" | "pcb"): Entry[] => [
   item(editor === "sch" ? "SCH &Library" : "PCB &Library", "panel.library"),
+  item(editor === "sch" ? "SCH L&ist" : "PCB L&ist", "panel.list"),
   item("&Messages", "panel.messages"),
   ...(editor === "sch" ? [item("&Navigator", "panel.navigator")] : [item("P&CB", "panel.pcb")]),
   item("&Projects", "panel.projects"),
@@ -137,6 +138,11 @@ const move = (editor: "sch" | "pcb"): Entry[] =>
         "-",
         item("Move Selection by X, &Y...", "edit.moveBy"),
         item("Rotate Selection", "edit.rotate"),
+        "-",
+        item("&Bring To Front", "edit.bringToFront"),
+        item("Send To Bac&k", "edit.sendToBack"),
+        item("Bring To Front &Of", "edit.bringToFrontOf"),
+        item("Send To Back O&f", "edit.sendToBackOf"),
       ]
     : [
         item("&Move", "edit.move"),
@@ -243,7 +249,7 @@ const view3d = menu(
   item("&Show 3D Bodies", "view.bodies"),
 );
 
-const view = (editor: "sch" | "pcb"): Item =>
+const view = (editor: "sch" | "pcb", library = false): Item =>
   menu(
     "&View",
     ...(editor === "pcb"
@@ -259,6 +265,7 @@ const view = (editor: "sch" | "pcb"): Item =>
       item("Toggle Snap Grid"),
       item("&Set Snap Grid...", "grid.set"),
     ),
+    ...(editor === "sch" && library ? [item("Show &Hidden Pins", "view.hiddenPins")] : []),
     item("Toggle &Units", "view.units"),
   );
 
@@ -346,6 +353,8 @@ const placeBoard = menu(
     item("&Fill", "place.keepoutFill"),
     item("Solid &Region", "place.keepoutRegion"),
   ),
+  "-",
+  item("Embedded Board Arra&y/Panelize...", "place.boardArray"),
 );
 
 const placeSymbol = menu(
@@ -581,7 +590,7 @@ export const bars: Record<MenuSet, Item[]> = {
   schlib: [
     file,
     edit("sch"),
-    view("sch"),
+    view("sch", true),
     project,
     placeSymbol,
     toolsSymbol,

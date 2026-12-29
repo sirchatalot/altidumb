@@ -26,7 +26,7 @@ export interface Model {
   /** As in a mesh. */
   corners: Float32Array;
   /** Which corners have which color. Those without one have the color of the part. */
-  patches: { color: Vector | null; first: number; count: number }[];
+  patches: { color: Vector | null; opacity: number; first: number; count: number }[];
 }
 
 export type Models = ReadonlyMap<string, Model>;
@@ -45,10 +45,11 @@ export function unpack(bytes: ArrayBuffer): Map<string, Model> {
     const patches: Model["patches"] = [];
     let first = 0;
     for (let left = word(); left > 0; left--) {
-      const rgb = word();
+      const argb = word();
       const count = word();
-      const color = [16, 8, 0].map((shift) => ((rgb >> shift) & 255) / 255) as Vector;
-      patches.push({ color: rgb < 0 ? null : color, first, count });
+      const color = [16, 8, 0].map((shift) => ((argb >> shift) & 255) / 255) as Vector;
+      const opacity = argb === 0 ? 1 : (argb >>> 24) / 255;
+      patches.push({ color: argb === 0 ? null : color, opacity, first, count });
       parts.push(new Float32Array(bytes, at, count * CORNER));
       at += count * CORNER * 4;
       first += count;

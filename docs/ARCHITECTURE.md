@@ -123,6 +123,14 @@ component. A sheet that repeats is one file, so a change has to be the same in a
 `BackChange` says which of the board's changes it settles. `differences.ts` makes one row of those, so that
 half of a swap can't go one way and half the other.
 
+**What is in front.** Symbols and drawings on sheets are drawn in the order of their records, so `restack` in
+`symbol/mod.rs` and `sheet/mod.rs` moves records. Everything electrical on a sheet is in front of its drawings.
+
+**Panels.** The `altium` crate puts the boards of a panel into its own `Document`, so nearly everything here
+sees one large board. What comes from another file has no `record`, and `array_of` says which array it is in.
+
+**Lists in panels** are `panels/Table.tsx`, which sorts by a click on a header and finds what is typed.
+
 **PDFs.** `print.rs` decides which pages there are and what is on them. `scene/src/pdf.rs` writes any scene,
 and has no font: letters are drawn as areas, and `Scene::words` says what they say, so that a PDF can be
 searched. If you draw text in a new place, add its words too.

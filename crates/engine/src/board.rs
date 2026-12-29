@@ -80,6 +80,8 @@ enum Item {
     Polygon(usize),
     /// A room, by the position of its rule.
     Room(usize),
+    /// An array of other boards.
+    Array(usize),
 }
 
 /// An area for the components that a scope has.
@@ -112,6 +114,51 @@ impl Room {
     fn is_on(&self, key: &str) -> bool {
         let value = self.fields.get(key);
         value.is_some_and(|v| v.trim().eq_ignore_ascii_case("TRUE"))
+    }
+}
+
+/// An array of other boards, with where all of it is.
+#[derive(Debug)]
+struct Array {
+    fields: Params,
+    corners: [[f64; 2]; 4],
+}
+
+impl Array {
+    fn read(board: &altium::pcb::EmbeddedBoard) -> Self {
+        let mil =
+            |key: &str, value: Coord| format!("|{key}={}", crate::footprint::mil(value.to_mils()));
+        let text = [
+            ("X", board.x_location),
+            ("Y", board.y_location),
+            ("X1", board.x1_location),
+            ("Y1", board.y1_location),
+            ("X2", board.x2_location),
+            ("Y2", board.y2_location),
+            ("COLSPACING", board.col_spacing),
+            ("ROWSPACING", board.row_spacing),
+        ];
+        let text: String = text.map(|(key, value)| mil(key, value)).concat();
+        let text = format!(
+            "{text}|ROTATION={}|COLCOUNT={}|ROWCOUNT={}|MIRROR={}|LOCKED={}|DOCUMENTPATH={}\0",
+            board.rotation,
+            board.col_count,
+            board.row_count,
+            board.mirror_flag,
+            board.additional_parameters.get("LOCKED").map_or("", |v| v),
+            board.document_path.as_deref().unwrap_or_default(),
+        );
+        let fields = Params::parse(text.as_bytes());
+        let corners = pcb::corners(&fields);
+        Self { fields, corners }
+    }
+
+    /// Whether a point is in it. Its corners go around counterclockwise.
+    fn has(&self, at: [f64; 2]) -> bool {
+        let sides = self.corners.iter().zip(self.corners.iter().cycle().skip(1));
+        let mut left =
+            sides.map(|(a, b)| (b[0] - a[0]) * (at[1] - a[1]) - (b[1] - a[1]) * (at[0] - a[0]));
+        left.all(|side| side >= 0.0)
     }
 }
 
@@ -172,6 +219,7 @@ pub(crate) fn board_page(
     let mut diagnostics = document.diagnostics.clone();
     // Before anything from other files joins them.
     let own_nets = document.nets.len();
+    let arrays: Vec<_> = document.embedded_boards.iter().map(Array::read).collect();
     let own = [
         (kind::ARC, document.arcs.len()),
         (kind::PAD, document.pads.len()),
@@ -184,6 +232,7 @@ pub(crate) fn board_page(
         (pcb::COMPONENT, document.components.len()),
         (pcb::POLYGON, document.polygons.len()),
         (pcb::ROOM, document.rules.len()),
+        (pcb::ARRAY, arrays.len()),
     ];
     if !document.embedded_boards.is_empty() {
         // Panels refer to other files, whose contents are drawn in place.
@@ -229,6 +278,7 @@ pub(crate) fn board_page(
     builder.whole = whole;
     builder.design = design;
     builder.rooms = rooms;
+    builder.arrays = arrays;
     builder.stack = stack;
     let page = builder.page(info, &nets, datum, metric);
     (page, diagnostics)
@@ -419,6 +469,7 @@ struct Builder {
     design: Design,
     rooms: Vec<Room>,
     placed_rooms: Vec<Room>,
+    arrays: Vec<Array>,
     stack: length::Stack,
 }
 
@@ -442,6 +493,7 @@ impl Builder {
             design: Design::default(),
             rooms: Vec::new(),
             placed_rooms: Vec::new(),
+            arrays: Vec::new(),
             stack: length::Stack::default(),
         }
     }
@@ -654,6 +706,7 @@ impl Builder {
             }
         }
         self.draw_rooms();
+        self.draw_arrays();
         self.number_records();
         self.mark_keepouts(&parts);
         let has_planes = self.whole && info.planes().next().is_some();
@@ -677,6 +730,22 @@ impl Builder {
             let color = opaque(layers::color(room.layer).map(|c| c / 2 + 64));
             self.draw_outline(room.layer, object, &points, 2.0, color);
             self.placed_rooms.push(room);
+        }
+    }
+
+    /// An array has a thin border, and is selected by clicking anything in it.
+    fn draw_arrays(&mut self) {
+        for at in 0..self.arrays.len() {
+            let array = &self.arrays[at];
+            let points = array.corners.map(|p| p.map(|v| v as f32));
+            let object = Object {
+                kind: "Embedded Board Array",
+                name: array.fields.get("DOCUMENTPATH").unwrap_or_default(),
+                ..Object::default()
+            };
+            let object = self.add(Item::Array(at), object);
+            let color = opaque(layers::color(KEEP_OUT).map(|c| c / 2 + 64));
+            self.draw_outline(KEEP_OUT, object, &points, 2.0, color);
         }
     }
 
@@ -1187,6 +1256,7 @@ impl Builder {
                 Item::Component(i) => (pcb::COMPONENT, i),
                 Item::Polygon(i) => (pcb::POLYGON, i),
                 Item::Room(i) => (pcb::ROOM, i),
+                Item::Array(i) => (pcb::ARRAY, i),
             };
             object.record = match self.footprint {
                 Some(_) => records.get(&kind).and_then(|r| r.get(index)).copied(),
@@ -1250,6 +1320,7 @@ impl Builder {
                 members[net as usize].objects.push(i as u32);
             }
         }
+        let in_arrays = objects_in(&self.arrays, &self.items, &self.objects, &scene);
         let zones = component_zones(&scene, &self.objects, &parts.components, &described);
         let area = match self.footprint {
             Some(_) => scene::join(area.unwrap_or_default(), [-100.0, -100.0, 100.0, 100.0]),
@@ -1276,6 +1347,8 @@ impl Builder {
             layout: OnceLock::new(),
             design: self.design,
             rooms: self.placed_rooms,
+            arrays: self.arrays,
+            in_arrays,
             stack: self.stack,
             own_nets: self.own_nets,
             own_polygons: self.own.get(&pcb::POLYGON).copied().unwrap_or(0),
@@ -1496,7 +1569,8 @@ fn all_copper(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> 
             | Item::Text(_)
             | Item::Body(_)
             | Item::Polygon(_)
-            | Item::Room(_) => {}
+            | Item::Room(_)
+            | Item::Array(_) => {}
         }
     }
     pieces
@@ -1842,6 +1916,9 @@ struct Board {
     layout: OnceLock<push::Layout>,
     design: Design,
     rooms: Vec<Room>,
+    arrays: Vec<Array>,
+    /// Which array each object from another file is in, by the arrays' objects.
+    in_arrays: HashMap<u32, u32>,
     stack: length::Stack,
     own_nets: usize,
     own_polygons: usize,
@@ -1856,10 +1933,49 @@ struct Board {
     planes: Vec<planes::Part>,
 }
 
+/// Which array each object from another file is in. Those have no record here.
+fn objects_in(
+    arrays: &[Array],
+    items: &[Item],
+    objects: &[Object],
+    scene: &Scene,
+) -> HashMap<u32, u32> {
+    let mut found = HashMap::new();
+    if arrays.is_empty() {
+        return found;
+    }
+    for shape in scene.layers.iter().flat_map(|l| &l.shapes) {
+        let object = objects.get(shape.object as usize);
+        if object.is_none_or(|o| o.record.is_some()) || found.contains_key(&shape.object) {
+            continue;
+        }
+        let [left, bottom, right, top] = shape.bounds().map(f64::from);
+        let middle = [(left + right) / 2.0, (bottom + top) / 2.0];
+        let array = arrays.iter().position(|a| a.has(middle));
+        let own = |at: usize| {
+            items
+                .iter()
+                .position(|i| matches!(i, Item::Array(a) if *a == at))
+        };
+        if let Some(array) = array.and_then(own) {
+            found.insert(shape.object, array as u32);
+            // Components draw nothing themselves.
+            if let Some(owner) = object.and_then(|o| o.owner) {
+                found.insert(owner, array as u32);
+            }
+        }
+    }
+    found
+}
+
 impl PageContent for Board {
+    fn array_of(&self, object: u32) -> Option<u32> {
+        self.in_arrays.get(&object).copied()
+    }
+
     fn is_group(&self, object: u32) -> bool {
         match self.items.get(object as usize) {
-            Some(Item::Component(_) | Item::Polygon(_) | Item::Room(_)) => true,
+            Some(Item::Component(_) | Item::Polygon(_) | Item::Room(_) | Item::Array(_)) => true,
             Some(item) => self.parts.polygon_of(item).is_some(),
             None => false,
         }
@@ -1891,6 +2007,7 @@ impl PageContent for Board {
             Some(&Item::Body(i)) => parts.bodies[i].is_locked,
             Some(&Item::Polygon(i)) => polygon(i),
             Some(&Item::Room(rule)) => self.room(rule).is_some_and(|r| r.is_on("LOCKED")),
+            Some(&Item::Array(at)) => on(self.arrays[at].fields.get("LOCKED").as_ref()),
             None => false,
         }
     }
@@ -2125,7 +2242,7 @@ impl PageContent for Board {
             Item::Region(i) => parts.regions[i].layer == layer,
             Item::Polygon(i) => parts.polygons[i].layer == layer,
             Item::Via(i) => [parts.vias[i].start_layer, parts.vias[i].end_layer].contains(&layer),
-            Item::Component(_) | Item::Body(_) | Item::Room(_) => false,
+            Item::Component(_) | Item::Body(_) | Item::Room(_) | Item::Array(_) => false,
         };
         self.items.iter().any(is_on)
     }
@@ -2336,6 +2453,7 @@ impl PageContent for Board {
             }
             Item::Polygon(i) => self.polygon_sections(&net, &parts.polygons[i]),
             Item::Room(rule) => self.room_sections(page, object, rule),
+            Item::Array(at) => self.array_sections(at),
             Item::Body(i) => {
                 let body = &parts.bodies[i];
                 vec![
@@ -2403,6 +2521,45 @@ impl Board {
 
     fn room(&self, rule: usize) -> Option<&Room> {
         self.rooms.iter().find(|r| r.rule == rule)
+    }
+
+    fn array_sections(&self, at: usize) -> Vec<Section> {
+        let fields = &self.arrays[at].fields;
+        let get = |key: &str| fields.get(key).unwrap_or_default();
+        let mils = |key: &str| pcb::mils_of(fields, key);
+        let [across, up] = pcb::margins(fields);
+        vec![
+            Section::new("Embedded Board Array")
+                .row(
+                    "Location",
+                    crate::properties::Value::Point([mils("X"), mils("Y")]),
+                )
+                .key("Location")
+                .angle("Rotation", get("ROTATION").trim().parse().unwrap_or(0.0))
+                .key("Rotation")
+                .text("PCB Document", get("DOCUMENTPATH"))
+                .text("Column Count", get("COLCOUNT"))
+                .key("Columns")
+                .text("Row Count", get("ROWCOUNT"))
+                .key("Rows")
+                .row(
+                    "Column Spacing",
+                    crate::properties::Value::Length(mils("COLSPACING")),
+                )
+                .key("ColumnSpacing")
+                .row(
+                    "Row Spacing",
+                    crate::properties::Value::Length(mils("ROWSPACING")),
+                )
+                .key("RowSpacing")
+                .row("Column Margin", crate::properties::Value::Length(across))
+                .key("ColumnMargin")
+                .row("Row Margin", crate::properties::Value::Length(up))
+                .key("RowMargin")
+                .flag("Locked", get("LOCKED").eq_ignore_ascii_case("TRUE"))
+                .key("Locked")
+                .flag("Mirrored", get("MIRROR").eq_ignore_ascii_case("TRUE")),
+        ]
     }
 
     fn room_sections(&self, page: &Page, object: u32, rule: usize) -> Vec<Section> {

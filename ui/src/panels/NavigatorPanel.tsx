@@ -1,11 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type NetLength, type Pair, type PlanePart } from "../api";
 import { active, attempt, change, goTo } from "../app";
 import { askForText } from "../dialogs";
 import { pairsByName } from "../pairs";
 import { choosePlaneNet } from "../planes";
+import { Signal } from "../signal";
+import type { Sorting } from "../sorting";
 import type { Space } from "../space";
 import { length } from "../units";
+import { Table, type Column } from "./Table";
+
+/** How each list is sorted, which stays while others are looked at. */
+const orders = {
+  nets: new Signal<Sorting>({ column: "", down: false }),
+  components: new Signal<Sorting>({ column: "", down: false }),
+  pairs: new Signal<Sorting>({ column: "", down: false }),
+  planes: new Signal<Sorting>({ column: "", down: false }),
+};
 
 type Mode = "nets" | "components" | "pairs" | "planes";
 
@@ -37,7 +48,6 @@ function Navigator({ space }: { space: Space }) {
 }
 
 function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
-  const [text, setText] = useState("");
   const highlight = space.highlight.use();
   const units = space.units.use();
   space.selection.use();
@@ -72,56 +82,39 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
       </span>
     );
   };
-  const natural = useMemo(() => new Intl.Collator(undefined, { numeric: true }), []);
-  const rows = useMemo(() => {
-    const wanted = text.toLowerCase();
-    const items =
-      mode === "nets"
-        ? info.nets.map((n) => ({ name: n.name, detail: String(n.nodes), object: -1 }))
-        : info.components.map((c) => ({ ...c, detail: "" }));
-    return items
-      .filter((r) => r.name.toLowerCase().includes(wanted))
-      .sort((a, b) => natural.compare(a.name, b.name));
-  }, [info, mode, text, natural]);
-
-  return (
-    <>
-      <input
-        placeholder="Filter"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
+  if (mode === "components") {
+    return (
+      <Table
+        label="Components"
+        columns={[{ name: "Designator", key: (c) => c.name }]}
+        items={info.components}
+        id={(c) => c.object}
+        sorting={orders.components}
+        isChosen={(c) => space.selectedObjects.includes(c.object)}
+        choose={(c) => attempt(goTo(space.place, [c.object]))}
+        text={(c) => c.name}
       />
-      <header>
-        <span>{mode === "nets" ? "Name" : "Designator"}</span>
-        <span>{mode === "nets" ? "Nodes" : ""}</span>
-        {isRouted && <span>Routed Length</span>}
-      </header>
-      <ul>
-        {rows.map((row, index) => {
-          const chosen =
-            mode === "nets"
-              ? highlight?.name === row.name
-              : space.selectedObjects.includes(row.object);
-          return (
-            <li
-              key={index}
-              className={chosen ? "chosen" : ""}
-              onClick={() =>
-                attempt(
-                  mode === "nets"
-                    ? space.highlightNet(row.name, true)
-                    : goTo(space.place, [row.object]),
-                )
-              }
-            >
-              <span>{row.name}</span>
-              <span>{row.detail}</span>
-              {isRouted && routed(row.name)}
-            </li>
-          );
-        })}
-      </ul>
-    </>
+    );
+  }
+  const columns: Column<(typeof info.nets)[number]>[] = [
+    { name: "Name", key: (net) => net.name },
+    { name: "Nodes", key: (net) => net.nodes },
+  ];
+  if (isRouted) {
+    const key = (net: { name: string }) => lengths?.get(net.name)?.length ?? -1;
+    columns.push({ name: "Routed Length", key, view: (net) => routed(net.name) });
+  }
+  return (
+    <Table
+      label="Nets"
+      columns={columns}
+      items={info.nets}
+      id={(net) => net.name}
+      sorting={orders.nets}
+      isChosen={(net) => highlight?.name === net.name}
+      choose={(net) => attempt(space.highlightNet(net.name, true))}
+      text={(net) => net.name}
+    />
   );
 }
 
@@ -147,27 +140,19 @@ function Planes({ space }: { space: Space }) {
     if (part.net) await space.highlightNet(part.net);
   };
   return (
-    <>
-      <header>
-        <span>Split Planes</span>
-        <span>Nodes</span>
-      </header>
-      <ul>
-        {parts.map((part, at) => (
-          <li
-            key={at}
-            className={at === chosen ? "chosen" : ""}
-            onClick={() => attempt(show(part, at))}
-            onDoubleClick={() => attempt(choosePlaneNet(space, part.layer, inside(part)))}
-          >
-            <span>
-              {part.net ?? "No Net"} ({name(part.layer)})
-            </span>
-            <span>{part.objects.length}</span>
-          </li>
-        ))}
-      </ul>
-    </>
+      <Table
+        label="Split Planes"
+        columns={[
+          { name: "Split Planes", key: ({ part }) => `${part.net ?? "No Net"} (${name(part.layer)})` },
+          { name: "Nodes", key: ({ part }) => part.objects.length },
+        ]}
+        items={parts.map((part, at) => ({ part, at }))}
+        id={({ at }) => at}
+        sorting={orders.planes}
+        isChosen={({ at }) => at === chosen}
+        choose={({ part, at }) => attempt(show(part, at))}
+        onDoubleClick={({ part }) => attempt(choosePlaneNet(space, part.layer, inside(part)))}
+      />
   );
 }
 
@@ -228,25 +213,19 @@ function Pairs({ space }: { space: Space }) {
           Create From Nets
         </button>
       </div>
-      <header>
-        <span>Differential Pair</span>
-        <span>Nets</span>
-      </header>
-      <ul>
-        {pairs.map((pair) => (
-          <li
-            key={pair.name}
-            className={pair === own ? "chosen" : ""}
-            onClick={() => attempt(show(pair))}
-            onDoubleClick={() => attempt(edit(pair))}
-          >
-            <span>{pair.name}</span>
-            <span>
-              {pair.positive}, {pair.negative}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <Table
+        label="Differential Pairs"
+        columns={[
+          { name: "Differential Pair", key: (pair) => pair.name },
+          { name: "Nets", key: (pair) => `${pair.positive}, ${pair.negative}` },
+        ]}
+        items={pairs}
+        id={(pair) => pair.name}
+        sorting={orders.pairs}
+        isChosen={(pair) => pair === own}
+        choose={(pair) => attempt(show(pair))}
+        onDoubleClick={(pair) => attempt(edit(pair))}
+      />
     </>
   );
 }

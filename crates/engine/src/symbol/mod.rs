@@ -272,6 +272,35 @@ fn pin_field(
     true
 }
 
+/// Where a record goes, once it was taken out, to be the last or first of a range, or next to one.
+pub(crate) fn to_place(
+    record: usize,
+    all: std::ops::Range<usize>,
+    front: bool,
+    of: Option<usize>,
+) -> usize {
+    let without = |at: usize| at - usize::from(at > record);
+    match (of, front) {
+        (Some(of), true) => without(of) + 1,
+        (Some(of), false) => without(of),
+        (None, true) => all.end - 1,
+        (None, false) => all.start,
+    }
+}
+
+/// Where something is after a group was taken out, and put in at a place among what is left.
+pub(crate) fn moved_place(old: usize, group: std::ops::Range<usize>, to: usize) -> usize {
+    if group.contains(&old) {
+        return to + old - group.start;
+    }
+    let left = if old >= group.end {
+        old - group.len()
+    } else {
+        old
+    };
+    if left >= to { left + group.len() } else { left }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Symbol {
     /// The component record comes first.
@@ -382,6 +411,33 @@ impl Symbol {
     /// Adds drawn objects and returns their positions.
     pub fn draw(&mut self, items: Vec<Item>) -> Result<Vec<usize>, Fault> {
         self.insert(self.end_of_drawing(), items)
+    }
+
+    /// Puts a drawn record in front of all others or behind them, or next to one. What comes later is
+    /// drawn over the rest. Returns its new position.
+    pub fn restack(
+        &mut self,
+        record: usize,
+        front: bool,
+        of: Option<usize>,
+    ) -> Result<usize, Fault> {
+        let end = self.end_of_drawing();
+        let is_drawn = |r: usize| (1..end).contains(&r);
+        if !is_drawn(record) || of.is_some_and(|o| !is_drawn(o) || o == record) {
+            return Err(Fault::Missing);
+        }
+        let to = to_place(record, 1..end, front, of);
+        if self.items[record.min(to)..=record.max(to)]
+            .iter()
+            .any(Item::is_pin)
+            && self.items[record].is_pin()
+        {
+            self.check_pins_can_change()?;
+        }
+        self.renumber(|old| Some(moved_place(old, record..record + 1, to)));
+        let item = self.items.remove(record);
+        self.items.insert(to, item);
+        Ok(to)
     }
 
     /// Adds records at a position, and keeps every reference to a position right.

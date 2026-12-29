@@ -11,7 +11,7 @@ use crate::footprint::{Footprint, build, guid_text};
 use crate::handles::At;
 use crate::library::{Entry, Format, Outcomes, Streams};
 use crate::symbol::{raw, unique_id};
-use crate::{Kind, Page, Result, board};
+use crate::{Kind, Page, Result, Shown, board};
 
 /// An empty library with the usual layers. See `templates/LICENSE.txt`.
 const TEMPLATE: &[u8] = include_bytes!("../templates/Blank.PcbLib");
@@ -146,11 +146,11 @@ impl Format for Footprints {
         out
     }
 
-    fn pages(package: &Package, streams: Streams, texts: bool) -> Result<Vec<Page>> {
-        Ok(vec![Self::page(package, streams, 1, texts)?])
+    fn pages(package: &Package, streams: Streams, shown: Shown) -> Result<Vec<Page>> {
+        Ok(vec![Self::page(package, streams, 1, shown)?])
     }
 
-    fn page(package: &Package, streams: Streams, _: i32, _: bool) -> Result<Page> {
+    fn page(package: &Package, streams: Streams, _: i32, _: Shown) -> Result<Page> {
         let footprint = decode(streams)?;
         let used = footprint.component_bodies.iter();
         let used = used.filter_map(|b| Some(b.model_id.as_ref()?.to_uppercase()));

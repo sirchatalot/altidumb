@@ -39,10 +39,12 @@ export function DocumentView({ path, panel }: { path: string; panel: DockviewPan
     };
   }, [document, path, page]);
 
-  // Panels such as Projects can be active too, which doesn't change what is being worked on.
+  // Panels such as Projects can be active too, which doesn't change what is being worked on. But they can
+  // choose another component of the library in front.
   useEffect(() => {
-    if (space && current && visible) active.value = space;
-  }, [space, current, visible]);
+    const isInFront = current || active.value?.place.path === path;
+    if (space && isInFront && visible) active.value = space;
+  }, [space, current, visible, path]);
 
   if (document && document.info.pages.length === 0) {
     return <p className="empty">This library has no components.</p>;
@@ -68,6 +70,18 @@ async function openHere(space: Space) {
   showPanel("properties");
 }
 
+/** Board Insight: a list of all that is under the pointer, to choose from. */
+async function insight(space: Space, at: { x: number; y: number }) {
+  const found = await space.hit(space.pointer.value);
+  if (found.length === 0) return;
+  const items = found.map(({ object, kind, name }) => ({
+    // An ampersand would underline the letter after it.
+    label: `${kind} ${name}`.replaceAll("&", "+"),
+    act: () => space.select([object]),
+  }));
+  openAt(items, at);
+}
+
 function Canvas({ space }: { space: Space }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -80,6 +94,7 @@ function Canvas({ space }: { space: Space }) {
       const violations: Entry[] = found.length > 0 ? [{ label: "V&iolations", items: found }, "-"] : [];
       openAt([...violations, ...contextMenu(space.editor)], at);
     };
+    space.onInsight = (at) => attempt(insight(space, at));
     return space.attach(canvas.current!);
   }, [space]);
   const choosing = space.prompt.use() !== null;
