@@ -74,6 +74,7 @@ export function AboutDialog() {
           <p>An open source schematic and PCB editor for Altium Designer files.</p>
           <p className="selectable">https://github.com/sirchatalot/altidumb</p>
           <p>Licensed under MIT or Apache 2.0, as you like.</p>
+          <p>Special shout-outs to the GD32 fan club.</p>
           <p className="hint">
             An independent project. It is not affiliated with or endorsed by Altium. Altium Designer is a trademark of
             its owner.

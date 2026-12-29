@@ -167,7 +167,10 @@ mod tests {
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                boards(&path, found);
+                // Those in `corpus/more` have texts in other fonts, which end elsewhere.
+                if !path.ends_with("more") {
+                    boards(&path, found);
+                }
             } else if path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("PcbDoc"))

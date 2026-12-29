@@ -40,6 +40,13 @@ In this order. Reports from users still go first. A step is done when it has tes
 **Size:** the downloads stay about as large as those of 0.4.0 (Windows 6.0 MB, Mac 16.9 MB). Avoid new libraries, and don't add sounds or
 pictures as files.
 
+## Planned for 0.6.0
+
+| Step | Size | Where | Done when |
+|---|---|---|---|
+| **Other languages,** Chinese first. Move all texts of menus, dialogs, panels and messages into files, one for each language. The letters of menus stay those of Altium's documentation, so `P`, `T` starts a track in every language | L | `ui/src/menus.ts`, all dialogs, messages of `crates/engine` | A language can be chosen in Preferences, and a test finds texts that no file has |
+| **Chinese in designs:** look at texts on sheets, boards, in PDFs and Gerber files, in new and old files | S to M | `render/text.rs`, `encoding.rs`, `board/gerber.rs` | Samples or made-up files show the right characters everywhere |
+
 ## Good first tasks
 
 | Task | Size | Where | Done when |
@@ -122,6 +129,18 @@ Found by a tester, and all **S**:
   Ways around something always have slanted corners.
 - Old files don't say which encoding their texts have. Chinese is recognised, others such as Japanese
   and Cyrillic aren't (`encoding::decode_local`).
+
+## Found with the new samples
+
+`corpus/more` has large, modern boards. Two tests that compare with Altium leave them out, because there is more to do
+(take out `!path.ends_with("more")` to see it), and `ALL_SAMPLES=1 cargo test -p engine` runs all others on them.
+
+- Boxes of dimensions: 7 more of 18 differ from Altium's by over 5 mil, mostly by the size of their texts
+  (`board/dimensions.rs`).
+- Components that are moved: 96 of 100 pads are like Altium's, where 99 are in the other samples (`pcb/compare.rs`).
+- The Novena mainboard takes half a second for an edit if polygons pour again. Half of that is drawing the board, which
+  happens twice: before pouring, to see what changed, and after.
+- Old text files (`ASCII`), such as Novena's Romulator board, don't open.
 
 ## Known problems
 

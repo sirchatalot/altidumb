@@ -8,8 +8,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use altium_io::Package;
 use engine::{Clipboard, Edit, Editor, ItemKind, NewItem, Page};
 
+/// All files of a kind, without the large ones in `corpus/more`, unless `ALL_SAMPLES` is set.
 pub fn libraries(extension: &str) -> Vec<PathBuf> {
+    let mut found = files_in("", extension);
+    if std::env::var_os("ALL_SAMPLES").is_none() {
+        let is_large = |p: &PathBuf| p.components().any(|c| c.as_os_str() == "more");
+        found.retain(|p| !is_large(p));
+    }
+    found
+}
+
+/// All files of a kind in a folder of `corpus`.
+pub fn files_in(folder: &str, extension: &str) -> Vec<PathBuf> {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let corpus = corpus.join(folder);
     assert!(
         corpus.is_dir(),
         "no sample files: run scripts/fetch-corpus.sh"

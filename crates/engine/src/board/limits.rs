@@ -28,7 +28,8 @@ impl Check<'_> {
         let edges: Vec<_> = edges
             .map(|(number, ring)| {
                 let points: Vec<_> = ring.iter().chain(ring.first()).copied().collect();
-                (number > 0, Outline::line(points, 0.0))
+                let edge = Outline::line(points, 0.0);
+                (number > 0, Copper::new(0, None, u32::MAX, edge, Vec::new()))
             })
             .collect();
         let pads: Vec<_> = pieces
@@ -56,7 +57,9 @@ impl Check<'_> {
             let drawn = [self.drawn(layer), self.letters(layer)]
                 .concat()
                 .into_iter();
-            shapes.extend(drawn.map(|(object, o)| Copper::new(object, None, 0, o, Vec::new())));
+            shapes.extend(
+                drawn.map(|(object, o)| Copper::new(object, None, u32::MAX, o, Vec::new())),
+            );
         }
         // The nearest place for each object.
         let mut found: BTreeMap<u32, (f64, f64, Mark)> = BTreeMap::new();
@@ -64,8 +67,11 @@ impl Check<'_> {
             let (object, outline) = (piece.object, &piece.outline);
             let is_poured = self.page.polygon_of(object).is_some();
             for (is_cutout, edge) in &edges {
-                let mut distance = outline.distance(edge, reach);
-                if distance > reach || found.get(&object).is_some_and(|f| f.0 <= distance) {
+                let Some(mut distance) = piece.distance(edge, reach) else {
+                    continue;
+                };
+                let edge = &edge.outline;
+                if found.get(&object).is_some_and(|f| f.0 <= distance) {
                     continue;
                 }
                 let subject = self.describe(object);

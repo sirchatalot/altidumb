@@ -19,7 +19,9 @@ fn boards() -> Vec<PathBuf> {
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                pending.push(path);
+                if !path.ends_with("more") {
+                    pending.push(path);
+                }
             } else if path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("PcbDoc"))
@@ -173,7 +175,9 @@ fn placed_footprints_look_like_altiums() {
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                pending.push(path);
+                if !path.ends_with("more") {
+                    pending.push(path);
+                }
             } else {
                 libraries.push(path);
             }

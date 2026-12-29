@@ -4,7 +4,10 @@
 //! clearance. Pads of the polygon's own net get a gap with spokes across, if the rules want that.
 //! Then parts that are too narrow go, and islands that are small or connected to nothing.
 
+use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
+use std::hash::{Hash, Hasher};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use altium::pcb::Polygon;
 use altium_io::Params;
@@ -409,7 +412,9 @@ pub(super) fn grown(outline: &Outline, by: f64, precision: f64, into: &mut Vec<R
         let style = OutlineStyle::new(radius / (step / 2.0).cos()).line_join(LineJoin::Round(step));
         let mut whole = vec![turned(outline.points.clone(), true)];
         whole.extend(outline.holes.iter().map(|h| turned(h.clone(), false)));
-        into.extend(whole.outline(&style).into_iter().flatten());
+        let what = format!("grown {:x}", radius.to_bits());
+        let areas = remembered(&what, &[&whole], || whole.outline(&style));
+        into.extend(areas.into_iter().flatten());
     } else if outline.filled {
         into.push(turned(outline.points.clone(), true));
         ring_sides(&outline.points, into);
@@ -428,10 +433,63 @@ pub(super) fn grown(outline: &Outline, by: f64, precision: f64, into: &mut Vec<R
 
 /// Merges areas that may overlap. Holes go the other way around than outlines.
 pub(super) fn merged(rings: &[Ring]) -> Vec<Area> {
-    rings.to_vec().simplify_shape(FillRule::NonZero)
+    remembered("merged", &[rings], || {
+        rings.to_vec().simplify_shape(FillRule::NonZero)
+    })
 }
 
-/// The same for rings without holes of which each overlaps those near it in the list, such as the pieces
+/// Results of the last large areas, by their input. After an edit, most planes and polygons are the same.
+#[derive(Default)]
+struct Results {
+    known: HashMap<[u64; 2], Vec<Area>>,
+    /// How many points that are.
+    size: usize,
+}
+
+/// Does something with rings, or takes what came out of it the last time. `work` may only depend on `what` and
+/// the rings.
+fn remembered(what: &str, rings: &[&[Ring]], work: impl FnOnce() -> Vec<Area>) -> Vec<Area> {
+    static RESULTS: OnceLock<Mutex<Results>> = OnceLock::new();
+    // About 32 MB. Once it is full, it starts again with what is still there.
+    const MOST: usize = 2_000_000;
+    // Smaller ones are done as quickly as they are found.
+    const FEW: usize = 200;
+    let points = |rings: &[Ring]| rings.iter().map(Vec::len).sum::<usize>();
+    if rings.iter().map(|r| points(r)).sum::<usize>() < FEW {
+        return work();
+    }
+    // Two different sums, so that two inputs that happen to have the same don't exist for practical purposes.
+    let key = [1u8, 2].map(|seed| {
+        let mut sum = std::hash::DefaultHasher::new();
+        (seed, what, rings.len()).hash(&mut sum);
+        for ring in rings.iter().flat_map(|r| r.iter()) {
+            ring.len().hash(&mut sum);
+            for value in ring.iter().flatten() {
+                sum.write_u64(value.to_bits());
+            }
+        }
+        for part in rings {
+            part.len().hash(&mut sum);
+        }
+        sum.finish()
+    });
+    let results = RESULTS.get_or_init(Mutex::default);
+    let known = results.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(areas) = known.known.get(&key) {
+        return areas.clone();
+    }
+    drop(known);
+    let areas = work();
+    let mut results = results.lock().unwrap_or_else(PoisonError::into_inner);
+    if results.size > MOST {
+        *results = Results::default();
+    }
+    results.size += areas.iter().map(|a| points(a)).sum::<usize>();
+    results.known.insert(key, areas.clone());
+    areas
+}
+
+/// The same as `merged` for rings without holes of which each overlaps those near it in the list, such as the pieces
 /// of a border. All at once takes seconds for thousands of them.
 pub(super) fn merged_in_order(rings: &[Ring]) -> Vec<Area> {
     const FEW: usize = 32;
@@ -444,11 +502,24 @@ pub(super) fn merged_in_order(rings: &[Ring]) -> Vec<Area> {
 }
 
 pub(super) fn combined(a: &[Area], b: &[Area], rule: OverlayRule) -> Vec<Area> {
-    a.to_vec().overlay(&b.to_vec(), rule, FillRule::NonZero)
+    // Where one area ends and the next begins matters as well: an area's first ring is the outer one.
+    let count = |areas: &[Area]| areas.iter().map(Vec::len).collect::<Vec<_>>();
+    let what = format!("{rule:?} {:?} {:?}", count(a), count(b));
+    let rings: Vec<&[Ring]> = a.iter().chain(b).map(Vec::as_slice).collect();
+    remembered(&what, &rings, || {
+        a.to_vec().overlay(&b.to_vec(), rule, FillRule::NonZero)
+    })
 }
 
 /// Takes away what is narrower than a width: first everything shrinks, then it grows back.
 fn without_necks(areas: &[Area], width: f64) -> Vec<Area> {
+    let count: Vec<_> = areas.iter().map(Vec::len).collect();
+    let what = format!("necks {:x} {count:?}", width.to_bits());
+    let rings: Vec<&[Ring]> = areas.iter().map(Vec::as_slice).collect();
+    remembered(&what, &rings, || cut_necks(areas, width))
+}
+
+fn cut_necks(areas: &[Area], width: f64) -> Vec<Area> {
     let radius = width / 2.0;
     let shrunk = areas
         .to_vec()

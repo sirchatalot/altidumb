@@ -29,7 +29,7 @@ compiler and WebKitGTK: `libwebkit2gtk-4.1-dev` on Debian and Ubuntu, `webkit2gt
 
 ```sh
 npm install
-scripts/fetch-corpus.sh   # sample files for the tests, about 300 MB
+scripts/fetch-corpus.sh   # sample files for the tests, about 450 MB
 npm run tauri dev         # run the app
 scripts/check.sh quick    # format, lint, types and the fast tests
 scripts/check.sh          # everything

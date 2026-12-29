@@ -4,6 +4,7 @@
 //! point, a rounded rectangle a smaller rectangle. Everything is in mils.
 
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 pub type At = [f64; 2];
 
@@ -32,6 +33,97 @@ pub struct Copper {
     pub anchors: Vec<At>,
     /// Left, bottom, right and top.
     pub bounds: [f64; 4],
+    /// The sides by where they are, once they are needed. Only for outlines with many of them.
+    strips: OnceLock<Arc<Strips>>,
+}
+
+type Side = (At, At);
+
+/// The sides of a large outline, sorted into level strips, so that only a few have to be looked at.
+#[derive(Debug)]
+struct Strips {
+    bottom: f64,
+    height: f64,
+    /// The sides with the number of their ring: 0 is the outer one, and the others are holes.
+    sides: Vec<(usize, Side)>,
+    /// The sides in each strip, by their numbers, in order.
+    strips: Vec<Vec<u32>>,
+}
+
+impl Strips {
+    /// With fewer sides it is quicker to look at all of them.
+    const MANY: usize = 64;
+
+    fn new(outline: &Outline, bounds: [f64; 4]) -> Self {
+        let outer = ring_sides(&outline.points, outline.filled).map(|side| (0, side));
+        let holes = outline.holes.iter().enumerate();
+        let holes = holes.flat_map(|(i, h)| ring_sides(h, true).map(move |side| (i + 1, side)));
+        let sides: Vec<_> = outer.chain(holes).collect();
+        let count = (sides.len() / 8).clamp(1, 4096);
+        let height = ((bounds[3] - bounds[1]) / count as f64).max(1e-6);
+        let mut found = Self {
+            bottom: bounds[1],
+            height,
+            strips: vec![Vec::new(); count],
+            sides,
+        };
+        for (i, (_, (a, b))) in found.sides.iter().enumerate() {
+            let (low, high) = (a[1].min(b[1]), a[1].max(b[1]));
+            for strip in found.strip(low)..=found.strip(high) {
+                found.strips[strip].push(i as u32);
+            }
+        }
+        found
+    }
+
+    fn strip(&self, y: f64) -> usize {
+        // Numbers below 0 become 0.
+        (((y - self.bottom) / self.height) as usize).min(self.strips.len() - 1)
+    }
+
+    /// Whether a point is on the area: the same as `Outline::covers`.
+    fn covers(&self, at: At) -> bool {
+        let (mut ring, mut is_inside, mut is_covered) = (0, false, false);
+        for &i in &self.strips[self.strip(at[1])] {
+            let (own, side) = self.sides[i as usize];
+            if own != ring {
+                match ring {
+                    0 => is_covered = is_inside,
+                    _ if is_inside => return false,
+                    _ => {}
+                }
+                (ring, is_inside) = (own, false);
+            }
+            if is_right_of(side, at) {
+                is_inside = !is_inside;
+            }
+        }
+        match ring {
+            0 => is_inside,
+            _ => is_covered && !is_inside,
+        }
+    }
+
+    /// All sides that may be within some bounds, each once.
+    fn near(&self, [left, bottom, right, top]: [f64; 4]) -> Vec<Side> {
+        let (first, last) = (self.strip(bottom), self.strip(top));
+        let mut found = Vec::new();
+        for strip in first..=last {
+            for &i in &self.strips[strip] {
+                let (a, b) = self.sides[i as usize].1;
+                let low = a[1].min(b[1]);
+                let is_near = a[0].max(b[0]) >= left
+                    && a[0].min(b[0]) <= right
+                    && a[1].max(b[1]) >= bottom
+                    && low <= top;
+                // It is in all strips that it goes through, and counts in the first of these.
+                if is_near && self.strip(low).max(first) == strip {
+                    found.push((a, b));
+                }
+            }
+        }
+        found
+    }
 }
 
 impl Outline {
@@ -185,46 +277,60 @@ impl Outline {
         {
             return 0.0;
         }
-        // Only sides near the other shape can matter.
-        let near = |bounds: [f64; 4], (a, b): &(At, At)| {
-            let margin = limit + reach;
-            a[0].max(b[0]) + margin >= bounds[0]
-                && a[0].min(b[0]) - margin <= bounds[2]
-                && a[1].max(b[1]) + margin >= bounds[1]
-                && a[1].min(b[1]) - margin <= bounds[3]
-        };
-        let mut others: Vec<_> = other.sides().filter(|s| near(own_bounds, s)).collect();
-        // Of many sides, only those that begin near one's own have to be looked at, from left to right.
-        const MANY: usize = 32;
-        let left = |(a, b): &(At, At)| a[0].min(b[0]);
-        let mut widest = f64::INFINITY;
-        if others.len() > MANY {
-            others.sort_unstable_by(|a, b| left(a).total_cmp(&left(b)));
-            let widths = others.iter().map(|(a, b)| (a[0] - b[0]).abs());
-            widest = widths.fold(0.0, f64::max);
-        }
         let margin = limit + reach;
-        let mut least = f64::MAX;
-        for own in self.sides().filter(|s| near(other_bounds, s)) {
-            let first = left(&own) - margin - widest;
-            let last = own.0[0].max(own.1[0]) + margin;
-            let start = others.partition_point(|s| left(s) < first);
-            for side in &others[start..] {
-                if left(side) > last {
-                    // Without an order, there may be more.
-                    if widest.is_finite() {
-                        break;
-                    }
-                    continue;
+        let own = self.sides_near(wider(other_bounds, margin));
+        let others = other.sides_near(wider(own_bounds, margin));
+        apart(&own, others, limit, reach)
+    }
+
+    /// Only sides near the other shape can matter.
+    fn sides_near(&self, [left, bottom, right, top]: [f64; 4]) -> Vec<Side> {
+        let near = |(a, b): &Side| {
+            a[0].max(b[0]) >= left
+                && a[0].min(b[0]) <= right
+                && a[1].max(b[1]) >= bottom
+                && a[1].min(b[1]) <= top
+        };
+        self.sides().filter(near).collect()
+    }
+}
+
+fn wider([left, bottom, right, top]: [f64; 4], by: f64) -> [f64; 4] {
+    [left - by, bottom - by, right + by, top + by]
+}
+
+/// How far apart sides are, less the `reach` around both, and 0 if that touches. More than `limit` may be too much.
+fn apart(own: &[Side], mut others: Vec<Side>, limit: f64, reach: f64) -> f64 {
+    // Of many sides, only those that begin near one's own have to be looked at, from left to right.
+    const MANY: usize = 32;
+    let left = |(a, b): &Side| a[0].min(b[0]);
+    let mut widest = f64::INFINITY;
+    if others.len() > MANY {
+        others.sort_unstable_by(|a, b| left(a).total_cmp(&left(b)));
+        let widths = others.iter().map(|(a, b)| (a[0] - b[0]).abs());
+        widest = widths.fold(0.0, f64::max);
+    }
+    let margin = limit + reach;
+    let mut least = f64::MAX;
+    for &side in own {
+        let first = left(&side) - margin - widest;
+        let last = side.0[0].max(side.1[0]) + margin;
+        let start = others.partition_point(|s| left(s) < first);
+        for other in &others[start..] {
+            if left(other) > last {
+                // Without an order, there may be more.
+                if widest.is_finite() {
+                    break;
                 }
-                least = least.min(between(own, *side));
-                if least <= reach {
-                    return 0.0;
-                }
+                continue;
+            }
+            least = least.min(between(side, *other));
+            if least <= reach {
+                return 0.0;
             }
         }
-        (least - reach).max(0.0)
     }
+    (least - reach).max(0.0)
 }
 
 /// The sides of a ring, or of a line that isn't closed. A single point is a side without length.
@@ -238,22 +344,15 @@ fn ring_sides(points: &[At], closed: bool) -> impl Iterator<Item = (At, At)> + '
 }
 
 /// Whether a point is inside a ring, by counting the sides to its right.
-pub fn inside(ring: &[At], [x, y]: At) -> bool {
-    let mut is_inside = false;
-    let mut from = match ring.last() {
-        Some(last) => *last,
-        None => return false,
-    };
-    for &to in ring {
-        if (from[1] > y) != (to[1] > y) {
-            let cross = from[0] + (y - from[1]) / (to[1] - from[1]) * (to[0] - from[0]);
-            if x < cross {
-                is_inside = !is_inside;
-            }
-        }
-        from = to;
-    }
-    is_inside
+pub fn inside(ring: &[At], at: At) -> bool {
+    let sides = ring_sides(ring, true);
+    sides.filter(|side| is_right_of(*side, at)).count() % 2 == 1
+}
+
+/// Whether a level line from a point to the right goes through a side.
+fn is_right_of((from, to): Side, [x, y]: At) -> bool {
+    (from[1] > y) != (to[1] > y)
+        && x < from[0] + (y - from[1]) / (to[1] - from[1]) * (to[0] - from[0])
 }
 
 /// The nearest point of a side to a point.
@@ -330,6 +429,22 @@ impl Copper {
             bounds: outline.bounds(),
             outline,
             anchors,
+            strips: OnceLock::new(),
+        }
+    }
+
+    /// The sides sorted by place, if there are many.
+    fn strips(&self) -> Option<&Strips> {
+        let holes = self.outline.holes.iter().map(Vec::len);
+        let count = self.outline.points.len() + holes.sum::<usize>();
+        let new = || Arc::new(Strips::new(&self.outline, self.bounds));
+        (count > Strips::MANY).then(|| &**self.strips.get_or_init(new))
+    }
+
+    fn covers(&self, at: At) -> bool {
+        match self.strips() {
+            Some(strips) => self.outline.filled && strips.covers(at),
+            None => self.outline.covers(at),
         }
     }
 
@@ -339,8 +454,27 @@ impl Copper {
         if self.layers & other.layers == 0 || !near(self.bounds, other.bounds, limit) {
             return None;
         }
-        let (own, its) = (&self.outline, &other.outline);
-        let distance = own.distance_within(its, limit, self.bounds, other.bounds);
+        if self.strips().is_none() && other.strips().is_none() {
+            let (own, its) = (&self.outline, &other.outline);
+            let distance = own.distance_within(its, limit, self.bounds, other.bounds);
+            return (distance <= limit).then_some(distance);
+        }
+        let first = |piece: &Self| piece.outline.points.first().copied();
+        if first(other).is_some_and(|p| self.covers(p))
+            || first(self).is_some_and(|p| other.covers(p))
+        {
+            return Some(0.0);
+        }
+        let reach = self.outline.radius + other.outline.radius;
+        let sides = |piece: &Self, bounds: [f64; 4]| {
+            let bounds = wider(bounds, limit + reach);
+            match piece.strips() {
+                Some(strips) => strips.near(bounds),
+                None => piece.outline.sides_near(bounds),
+            }
+        };
+        let (own, others) = (sides(self, other.bounds), sides(other, self.bounds));
+        let distance = apart(&own, others, limit, reach);
         (distance <= limit).then_some(distance)
     }
 
@@ -546,6 +680,56 @@ mod tests {
             Outline::line(vec![from, to], 10.0),
             vec![from, to],
         )
+    }
+
+    /// Large outlines have their sides sorted, which must not change any answer.
+    #[test]
+    fn sorted_sides_give_the_same_distances() {
+        let mut state = 7u64;
+        let mut dice = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) as f64 / f64::from(1u32 << 31)
+        };
+        let mut star = |x: f64, y: f64, size: f64, corners: usize| -> Vec<At> {
+            let corner = |i: usize| {
+                let (sin, cos) = (i as f64 / corners as f64 * std::f64::consts::TAU).sin_cos();
+                let far = size * (0.6 + 0.4 * dice());
+                [x + far * cos, y + far * sin]
+            };
+            (0..corners).map(corner).collect()
+        };
+        let holes = vec![star(-300.0, 0.0, 200.0, 50), star(350.0, 100.0, 250.0, 90)];
+        let large = Outline::area(star(0.0, 0.0, 1000.0, 700), holes);
+        let other = Outline::area(star(1700.0, 0.0, 900.0, 300), Vec::new());
+        let new = |outline: &Outline| Copper::new(0, None, 1, outline.clone(), Vec::new());
+        let (large, other) = (new(&large), new(&other));
+        assert!(large.strips().is_some() && other.strips().is_some());
+        let (mut inside, mut near, mut far) = (0, 0, 0);
+        for i in 0..4000 {
+            let [x, y] = [2600.0 * dice() - 1300.0, 2600.0 * dice() - 1300.0];
+            let ends = vec![[x, y], [x + 60.0 * dice(), y - 60.0 * dice()]];
+            let small = new(&Outline::line(ends, 10.0 * dice()));
+            assert_eq!(large.covers([x, y]), large.outline.covers([x, y]), "{i}");
+            let limit = 100.0 * dice();
+            let plain = large.outline.distance(&small.outline, limit);
+            let sorted = large.distance(&small, limit);
+            assert_eq!(sorted, small.distance(&large, limit), "{i}");
+            match sorted {
+                Some(distance) => assert_eq!(distance, plain, "{i}"),
+                None => assert!(plain > limit, "{i}: {plain}"),
+            }
+            inside += usize::from(sorted == Some(0.0));
+            near += usize::from(sorted.is_some_and(|d| d > 0.0));
+            far += usize::from(sorted.is_none());
+        }
+        assert!(
+            inside > 500 && near > 100 && far > 500,
+            "{inside} {near} {far}"
+        );
+        let plain = large.outline.distance(&other.outline, 500.0);
+        assert_eq!(large.distance(&other, 500.0), Some(plain));
     }
 
     #[test]

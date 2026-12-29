@@ -1,5 +1,6 @@
 //! Checks a board against its design rules.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use altium::pcb::Document;
@@ -158,6 +159,8 @@ pub(super) struct Check<'a> {
     pub board: &'a Board,
     pub page: &'a Page,
     subjects: HashMap<u32, Subject>,
+    /// How many pads each component has.
+    pads_of: OnceCell<HashMap<u32, usize>>,
     /// The kinds of rule to check, or none for all.
     kinds: Option<Vec<String>>,
     found: Vec<Violation>,
@@ -263,6 +266,7 @@ impl<'a> Check<'a> {
             board,
             page,
             subjects: HashMap::new(),
+            pads_of: OnceCell::new(),
             kinds: None,
             found: Vec::new(),
         }
@@ -421,9 +425,17 @@ impl<'a> Check<'a> {
             Item::Component(i) => parts.components.get(i),
             _ => None,
         });
-        let pads = owner_number.map(|owner| {
-            let own = self.page.objects.iter().filter(|o| o.owner == Some(owner));
-            own.filter(|o| o.kind == "Pad").count()
+        let pads = owner_number.and_then(|owner| {
+            // All components at once: this is asked for each of their pads.
+            let count = || {
+                let pads = self.page.objects.iter().filter(|o| o.kind == "Pad");
+                let mut counts = HashMap::new();
+                for owner in pads.filter_map(|o| o.owner) {
+                    *counts.entry(owner).or_insert(0) += 1;
+                }
+                counts
+            };
+            self.pads_of.get_or_init(count).get(&owner).copied()
         });
         let name = |layer: i32| self.board.info.name(layer);
         let polygon = parts.polygon_of(&self.board.items[number as usize]);
@@ -1033,9 +1045,10 @@ impl<'a> Check<'a> {
                 .collect();
             let is_loose = |end: At| {
                 let tip = Outline::line(vec![end], 2.0 * piece.outline.radius);
-                !others
-                    .iter()
-                    .any(|other| other.outline.distance(&tip, SLACK) <= 0.0)
+                let tip = Copper::new(0, None, piece.layers, tip, Vec::new());
+                let touches =
+                    |other: &&Copper| other.distance(&tip, SLACK).is_some_and(|d| d <= 0.0);
+                !others.iter().any(touches)
             };
             if let Some(end) = [from, to].into_iter().find(|end| is_loose(*end)) {
                 let text = format!("Net Antennae: {}", self.name(piece.object));

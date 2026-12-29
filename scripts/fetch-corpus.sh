@@ -89,6 +89,58 @@ fetch lorawan https://github.com/lucasliano/lorawan_cubesat.git \
     f71253db386db7639bcb3aac60e31eb931e3457b \
     '/LICENSE.txt' '/HW/lorawan_gateway/panel.PcbDoc' '/HW/lorawan_gateway/pci_104.PcbDoc'
 
+# Large, modern boards, for tests/more_samples.rs. They are apart in corpus/more, because nearly every other test
+# goes through all files elsewhere in corpus/, which would take several times as long with these.
+
+# CERN-OHL-S 2.0.
+project more/pi-mx8 OV-Tech-GmbH/Pi.MX8 25bef74335cf939554c54e5a5aa8ff00191458be '/01_Electronics/LICENSE'
+# CC BY 4.0. A user found it slow to edit.
+project more/titan jsloan256/titan 015399f62680a524f9cd8b7144e4a87863364a6e
+
+# archive NAME URL SHA256
+# Only the Altium files of a zip file. These come from the projects' own servers, which may be down, and one test
+# has to do without them then.
+archive() {
+    dest="$corpus/more/$1"
+    if [ "$(cat "$dest/.sha256" 2>/dev/null || true)" = "$3" ]; then
+        echo "more/$1: up to date"
+        return
+    fi
+    echo "more/$1: fetching"
+    zip="$corpus/more/$1.zip"
+    if ! curl -sSfL --retry 2 -o "$zip" "$2"; then
+        echo "more/$1: left out, because its server doesn't answer" >&2
+        rm -f "$zip"
+        return
+    fi
+    sum=$( (sha256sum "$zip" 2>/dev/null || shasum -a 256 "$zip") | cut -d' ' -f1)
+    if [ "$sum" != "$3" ]; then
+        echo "more/$1: the file at $2 isn't the one we know" >&2
+        rm -f "$zip"
+        exit 1
+    fi
+    mkdir -p "$dest"
+    unzip -q -o "$zip" '*.[Pp][Rr][Jj][Pp][Cc][Bb]' '*.[Ss][Cc][Hh][Dd][Oo][Cc]' '*.[Pp][Cc][Bb][Dd][Oo][Cc]' -d "$dest"
+    rm -f "$zip"
+    echo "$3" > "$dest/.sha256"
+}
+# Novena, an open laptop. CC BY-SA 3.0. https://www.kosagi.com/w/index.php?title=Novena_PVT_Design_Source
+novena=https://bunniefoo.com/novena
+archive novena $novena/pvt2_release/novena_pvt2.zip \
+    a8322aaa3147044ae3dbaf229de44980b92d9ec920f20d50e140769281ff5b4c
+archive novena-battery $novena/senoko_pvt1_altium.zip \
+    755b578c1e12d7c2388661224e49c22ace98e02badd4da541377850094414020
+archive novena-display $novena/pvt1_release/eDP_adapter_dvt1_source.zip \
+    45e60be85be16b592a595a1392559cab04c21374709b241fa4635fe2784a0c27
+archive novena-breakout $novena/pvt2_release/source-gpbb-pvt1.zip \
+    2574997fc0cd04b3376ec43f6f599c2ddf55d8102ccab4867ec41221203dbb2e
+# foxBMS 2, battery management. CC BY 4.0. https://iisb-foxbms.iisb.fraunhofer.de/foxbms/gen2/
+foxbms=https://iisb-foxbms.iisb.fraunhofer.de/foxbms/gen2/hardware/release
+archive foxbms-slave $foxbms/slave-18-ltc-ltc6813-1-v1.1.6.zip \
+    8a6535879f220aa4181776dd2c52f9ca16fe5dd3586ba09530a3356ed8c03495
+archive foxbms-interface $foxbms/interface-ltc-ltc6820-v1.0.3.zip \
+    3e33c296218f3005bd7c151064928b873d29327b4cea16c6ba10aea6b6168d4e
+
 # The tests inherited from altiumrs look for a testdata/ directory.
 [ -e "$root/testdata" ] || ln -s corpus/altiumsharp/TestData "$root/testdata"
 if [ ! -e "$root/testdata/DAC.SchDoc" ]; then
