@@ -417,6 +417,18 @@ pub(super) fn merged(rings: &[Ring]) -> Vec<Area> {
     rings.to_vec().simplify_shape(FillRule::NonZero)
 }
 
+/// The same for rings without holes of which each overlaps those near it in the list, such as the pieces
+/// of a border. All at once takes seconds for thousands of them.
+pub(super) fn merged_in_order(rings: &[Ring]) -> Vec<Area> {
+    const FEW: usize = 32;
+    if rings.len() <= FEW {
+        return merged(rings);
+    }
+    let (first, others) = rings.split_at(rings.len() / 2);
+    let (first, others) = (merged_in_order(first), merged_in_order(others));
+    combined(&first, &others, OverlayRule::Union)
+}
+
 pub(super) fn combined(a: &[Area], b: &[Area], rule: OverlayRule) -> Vec<Area> {
     a.to_vec().overlay(&b.to_vec(), rule, FillRule::NonZero)
 }

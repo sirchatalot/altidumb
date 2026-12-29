@@ -10,7 +10,7 @@ use i_overlay::core::overlay_rule::OverlayRule;
 use serde::Serialize;
 
 use super::drc::Check;
-use super::pour::{Area, Ring, area_of, combined, grown, merged, turned};
+use super::pour::{Area, Ring, area_of, combined, grown, merged, merged_in_order, turned};
 use super::{Board, Corner, Item, SPLIT_PLANE, place as at, trace};
 use crate::copper::{At, Copper, Outline, gap, inside};
 use crate::pcb::{LayerKind, old_number};
@@ -118,7 +118,7 @@ fn split(board: &Board, page: &Page, layer: i32) -> Vec<Part> {
         grown(&outline, 0.0, PRECISION, &mut away);
     }
     let whole = vec![vec![turned(edge.clone(), true)]];
-    let areas = combined(&whole, &merged(&away), OverlayRule::Difference);
+    let areas = combined(&whole, &merged_in_order(&away), OverlayRule::Difference);
     let new = |area| Part {
         layer,
         net,
