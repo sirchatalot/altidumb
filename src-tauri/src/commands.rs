@@ -15,9 +15,10 @@ use engine::{
     Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
     LayerInfo, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind,
     Page, Pair, PairRequest, PairRoute, PdfOptions, PinEntry, PlanePart, PolygonEntry, Preview,
-    Printed, Privacy, Project, ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section,
-    Shown, Sizes, Solid, StackLayer, StepModel, TeardropOptions, TuneRequest, Tuned, Variant,
-    Violation, back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
+    Printed, Privacy, Project, ProjectSettings, Replaced, Replacement, Request, Rgb, Route,
+    RuleKind, RuleSet, Section, Shown, Sizes, Solid, StackLayer, StepModel, TeardropOptions,
+    TuneRequest, Tuned, Variant, Violation, back_changes, check, compile, counterpart, print,
+    relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -1570,6 +1571,25 @@ pub fn find_text(
                 }
             }
         }
+    }
+    Ok(found)
+}
+
+/// The texts of sheets that Replace Text would change, with the sheet of each.
+#[tauri::command(async)]
+pub fn replaceable(
+    workspace: State<Workspace>,
+    how: Replacement,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<(PathBuf, Replaced)>> {
+    let mut found = Vec::new();
+    for path in paths {
+        if Kind::of(&path) != Some(Kind::Schematic) {
+            continue;
+        }
+        let own = workspace.ask(&path, |sheet| sheet.replaceable(&how));
+        let own = own.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
+        found.extend(own.into_iter().map(|one| (path.clone(), one)));
     }
     Ok(found)
 }

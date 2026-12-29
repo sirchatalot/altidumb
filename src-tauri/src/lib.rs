@@ -101,6 +101,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::describe,
             commands::net_objects,
             commands::find_text,
+            commands::replaceable,
             commands::cross_probe,
             commands::startup,
             commands::finish_benchmark,

@@ -26,6 +26,13 @@ Windows and Linux. The Windows and Linux versions are new, and nobody has worked
 > checked that Altium accepts the files it saves. Every save keeps the version before it in a
 > `History` folder next to the file, up to 20 of them.
 
+## Footprints from a screenshot
+
+The vendor only has a drawing of the footprint? Take a screenshot, paste it into your AI, and get a footprint with the
+right measurements, without working out pad centers by hand. Altidumb has a
+[server for AI agents](docs/MCP.md#a-footprint-from-a-screenshot) (MCP) that makes this possible: the AI reads the
+dimensions, and Altidumb draws the pads. An AI can misread a number, so compare the result with the datasheet.
+
 ## What works
 
 | | |
@@ -35,7 +42,7 @@ Windows and Linux. The Windows and Linux versions are new, and nobody has worked
 | **Schematics** | Parts, wires, buses, labels, ports, sheet symbols, harnesses, off-sheet connectors and directives. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, project options, variants, validation, annotation, bill of materials. Smart Paste |
 | **Boards** | Placing, moving, flipping, copying, and turning by any angle. Updating from the schematic, and the schematic from the board, with a direction for each difference and an Engineering Change Order. Rooms and object classes. Interactive routing that walks around or pushes and replaces old routes, also of differential pairs, length tuning, dragging tracks, vias and components with their tracks, polygon pours, solid or hatched, the shape of the board and cutouts in it, panels of several boards, keepouts, teardrops, internal planes that can be split, the layer stack, and design rules that are checked while editing |
 | **Output** | Gerber X2, drill, and pick and place files. PDFs that can be searched. [Compared with Altium's](docs/TESTING.md#what-the-tests-are-based-on) for the same boards, they match |
-| **Your files** | What they say about you, also where nobody sees it (File, Personal Information). [A server for AI agents](docs/MCP.md) that can look at them and check them |
+| **Your files** | What they say about you, also where nobody sees it (File, Personal Information). [A server for AI agents](docs/MCP.md) that can look at them, check them, and draw parts from a datasheet |
 
 ## What doesn't, yet
 

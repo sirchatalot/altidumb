@@ -243,6 +243,11 @@ pub enum Edit {
     Border {
         change: BorderChange,
     },
+    /// Replaces something in the texts of a sheet that were chosen, by their records.
+    ReplaceText {
+        how: crate::Replacement,
+        records: BTreeSet<u32>,
+    },
     /// Gives parts on a sheet other designators.
     Annotate {
         /// Records of designators with their new texts.
@@ -363,6 +368,7 @@ impl Edit {
             Self::PlaneNet { .. } => "Split Plane",
             Self::AddDesigned { .. } => "Component Wizard",
             Self::Origin { .. } => "Set Origin",
+            Self::ReplaceText { .. } => "Replace Text",
             Self::PlaceModel { .. } => "Place 3D Body",
             Self::Pins { .. } => "Change Pins",
             Self::NetColors { .. } => "Change Net Color",
@@ -736,6 +742,11 @@ impl Editor {
     /// The layer stack of a board.
     pub fn stack(&self) -> Result<Vec<crate::StackLayer>> {
         Ok(self.library.stack(&self.package)?)
+    }
+
+    /// The texts of a sheet that Replace Text would change.
+    pub fn replaceable(&self, how: &crate::Replacement) -> Result<Vec<crate::Replaced>> {
+        Ok(self.library.replaceable(&self.package, how)?)
     }
 
     /// What a Component Rule Check finds in a library, with the page of each component.

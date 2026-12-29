@@ -318,6 +318,7 @@ impl Format for Symbols {
             | Edit::PasteSpecial { .. }
             | Edit::PlaceComponent { .. }
             | Edit::PlaceModel { .. }
+            | Edit::ReplaceText { .. }
             | Edit::Origin { .. }
             | Edit::Route { .. }
             | Edit::Drag { .. }

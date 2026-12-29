@@ -106,7 +106,8 @@ assemblies together. A face that can't be drawn is counted in `Model::missing`, 
 samples.
 
 **Wizards.** `wizard/` turns a description into edits, and knows nothing about files. `ipc.rs` has the calculation
-of IPC-7351, `package.rs` the kinds of package, and `symbol.rs` the layouts of symbols. `Edit::AddDesigned` makes a
+of IPC-7351, `package.rs` the kinds of package, `drawn.rs` footprints from the
+pads of a drawing, which the MCP server uses, and `symbol.rs` the layouts of symbols. `Edit::AddDesigned` makes a
 component from the edits, as one step. The interface shows a picture of the same thing while somebody types. Common sizes
 to start from are in `ui/src/packages.ts`, and reading pasted tables of pins in `ui/src/pins.ts`.
 

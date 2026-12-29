@@ -148,6 +148,10 @@ fn change(
             }
             records
         }
+        Edit::ReplaceText { how, records } => {
+            sheet.replace(how, records)?;
+            Vec::new()
+        }
         Edit::Annotate { designators } => {
             for (record, text) in designators {
                 let value = crate::Value::Text(text.clone());
@@ -266,6 +270,14 @@ impl Editable for SheetFile {
 
     fn copy_component(&self, _: &Package, _: usize) -> Outcomes<Clipboard> {
         Err(Fault::NothingCopied)
+    }
+
+    fn replaceable(
+        &self,
+        package: &Package,
+        how: &crate::Replacement,
+    ) -> Outcomes<Vec<crate::Replaced>> {
+        Ok(Sheet::load(package)?.replaceable(how))
     }
 
     fn library_parts(&self, package: &Package) -> Outcomes<Vec<Clipboard>> {

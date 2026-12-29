@@ -94,12 +94,26 @@ fn row_name(row: usize) -> String {
     }
 }
 
-struct Pad {
-    name: String,
-    at: [f64; 2],
-    size: [f64; 2],
-    hole: Option<f64>,
-    round: bool,
+pub(super) struct Pad {
+    pub name: String,
+    pub at: [f64; 2],
+    pub size: [f64; 2],
+    pub hole: Option<f64>,
+    pub round: bool,
+}
+
+impl Pad {
+    /// How far apart two are, and less than 0 if they overlap.
+    pub fn gap(&self, other: &Self) -> f64 {
+        let away =
+            |i: usize| (self.at[i] - other.at[i]).abs() - (self.size[i] + other.size[i]) / 2.0;
+        let (x, y) = (away(0), away(1));
+        if x > 0.0 && y > 0.0 {
+            x.hypot(y)
+        } else {
+            x.max(y)
+        }
+    }
 }
 
 /// A length as names have it: hundredths of a millimeter.
@@ -112,6 +126,36 @@ fn tenths(mm: f64) -> String {
 }
 
 impl Package {
+    /// One without any sizes.
+    pub(super) fn plain() -> Self {
+        let none = Range { min: 0.0, max: 0.0 };
+        Self {
+            family: Family::Sop,
+            density: Density::Nominal,
+            prefix: String::new(),
+            span: none,
+            span_y: none,
+            body_x: none,
+            body_y: none,
+            height: 0.0,
+            standoff: 0.0,
+            lead_length: none,
+            lead_width: none,
+            pitch: 0.0,
+            pins: 0,
+            pins_left: 0,
+            rows: 0,
+            thermal: None,
+            goals: None,
+            tolerances: Tolerances::default(),
+            rounded: false,
+            courtyard: false,
+            assembly: false,
+            model: false,
+            silkscreen: 0.0,
+        }
+    }
+
     fn terminal(&self) -> Terminal {
         match self.family {
             Family::Chip if self.span.middle() < 1.55 => Terminal::SmallChip,
@@ -513,7 +557,7 @@ impl Package {
     }
 
     /// The outline of the body, where no pad is in the way, and a mark at the first pin.
-    fn silkscreen(&self, pads: &[Pad]) -> Vec<Edit> {
+    pub(super) fn silkscreen(&self, pads: &[Pad]) -> Vec<Edit> {
         const ROOM: f64 = 0.2;
         let width = self.silkscreen;
         if width <= 0.0 {
@@ -597,7 +641,7 @@ impl Package {
     }
 
     /// The courtyard, the outline for assembly drawings, and the body.
-    fn outlines(&self, pads: &[Pad]) -> Vec<Edit> {
+    pub(super) fn outlines(&self, pads: &[Pad]) -> Vec<Edit> {
         let frame = |[left, bottom, right, top]: [f64; 4], layer: i32, width: f64| {
             let corners = [[left, bottom], [right, bottom], [right, top], [left, top]];
             (0..4).map(move |i| {
@@ -674,20 +718,11 @@ fn ring(density: Density) -> f64 {
 }
 
 /// The least distance between two pads, if there are two.
-fn smallest_gap(pads: &[Pad]) -> Option<f64> {
-    let gap = |a: &Pad, b: &Pad| {
-        let away = |i: usize| (a.at[i] - b.at[i]).abs() - (a.size[i] + b.size[i]) / 2.0;
-        let (x, y) = (away(0), away(1));
-        if x > 0.0 && y > 0.0 {
-            x.hypot(y)
-        } else {
-            x.max(y)
-        }
-    };
+pub(super) fn smallest_gap(pads: &[Pad]) -> Option<f64> {
     // Those near each other in the list are near each other in space, and the thermal pad is last.
-    let near = pads.windows(2).map(|p| gap(&p[0], &p[1]));
+    let near = pads.windows(2).map(|p| p[0].gap(&p[1]));
     let last = pads.split_last().into_iter();
-    let last = last.flat_map(|(last, others)| others.iter().map(move |p| gap(p, last)));
+    let last = last.flat_map(|(last, others)| others.iter().map(move |p| p.gap(last)));
     near.chain(last).reduce(f64::min)
 }
 

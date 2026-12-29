@@ -158,6 +158,10 @@ pub(crate) trait Editable: Send {
     fn stack(&self, _: &Package) -> Outcomes<Vec<crate::StackLayer>> {
         Err(Fault::ReadOnly)
     }
+    /// The texts that Replace Text would change, on a sheet.
+    fn replaceable(&self, _: &Package, _: &crate::Replacement) -> Outcomes<Vec<crate::Replaced>> {
+        Err(Fault::ReadOnly)
+    }
     /// What is wrong with the components of a library, with the page of each.
     fn problems(&self, _: &Package) -> Vec<(usize, String)> {
         Vec::new()

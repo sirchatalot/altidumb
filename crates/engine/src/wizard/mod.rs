@@ -1,6 +1,7 @@
 //! Makes footprints and symbols from what a datasheet says. The result is a list of ordinary edits, so that
 //! a new component is added like one that was drawn by hand.
 
+pub mod drawn;
 pub mod ipc;
 pub mod package;
 pub mod symbol;

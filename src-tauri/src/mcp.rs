@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use base64::Engine;
+use engine::wizard::Design;
+use engine::wizard::drawn::DrawnFootprint;
+use engine::wizard::symbol::{Layout, Side, SymbolPlan, WizardPin};
 use engine::{
     Clipboard, Document, Edit, Editor, Kind, Page, Project, RuleSet, bill_of_materials, check,
     inspect, parts_of, wanted,
@@ -58,6 +61,8 @@ struct Server {
 enum Reply {
     Data(Value),
     Picture(Vec<u8>),
+    /// Both, for what somebody made and should look at.
+    Shown(Value, Vec<u8>),
 }
 
 #[derive(Deserialize)]
@@ -123,6 +128,66 @@ struct Change {
     edits: Vec<Value>,
 }
 
+/// Where a new component goes. The library is made if there is none.
+#[derive(Deserialize)]
+struct NewFootprint {
+    path: PathBuf,
+    /// Whether one with the same name may go.
+    #[serde(default)]
+    replace: bool,
+    footprint: DrawnFootprint,
+}
+
+#[derive(Deserialize)]
+struct NewSymbol {
+    path: PathBuf,
+    #[serde(default)]
+    replace: bool,
+    symbol: AskedSymbol,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AskedSymbol {
+    name: String,
+    #[serde(default)]
+    description: String,
+    /// Such as `U?`.
+    designator: Option<String>,
+    #[serde(default)]
+    layout: Layout,
+    pins: Vec<AskedPin>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AskedPin {
+    number: String,
+    #[serde(default)]
+    name: String,
+    r#type: Option<PinType>,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    group: String,
+    #[serde(default)]
+    side: Side,
+}
+
+/// In the order of the numbers that files have.
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum PinType {
+    Input,
+    Io,
+    Output,
+    OpenCollector,
+    Passive,
+    HiZ,
+    OpenEmitter,
+    Power,
+}
+
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
@@ -171,6 +236,13 @@ impl Server {
                         let data = base64::engine::general_purpose::STANDARD.encode(png);
                         json!({"content": [{"type": "image", "data": data, "mimeType": "image/png"}]})
                     }
+                    Ok(Reply::Shown(data, png)) => {
+                        let picture = base64::engine::general_purpose::STANDARD.encode(png);
+                        json!({"content": [
+                            {"type": "text", "text": data.to_string()},
+                            {"type": "image", "data": picture, "mimeType": "image/png"},
+                        ]})
+                    }
                     // So that the model sees it, and can do better.
                     Err(problem) => {
                         json!({"content": [{"type": "text", "text": problem}], "isError": true})
@@ -198,7 +270,23 @@ impl Server {
                 json!(inspect(&bytes))
             }
             "edit" if self.may_write => self.edit(&read(arguments)?)?,
-            "edit" => {
+            "add_footprint" if self.may_write => {
+                let asked: NewFootprint = read(arguments)?;
+                let design = asked.footprint.design()?;
+                let measured = json!(asked.footprint.measured());
+                return self.add(&asked.path, "PcbLib", design, asked.replace, measured);
+            }
+            "add_symbol" if self.may_write => {
+                let NewSymbol {
+                    path,
+                    replace,
+                    symbol,
+                } = read(arguments)?;
+                let count = symbol.pins.len();
+                let design = plan_of(symbol).design()?;
+                return self.add(&path, "SchLib", design, replace, json!({"pins": count}));
+            }
+            "edit" | "add_footprint" | "add_symbol" => {
                 return Err("This server may only read. It has to be started with --write".into());
             }
             _ => return Err(format!("There is no tool called {name}")),
@@ -419,6 +507,78 @@ impl Server {
         picture.ok_or_else(|| "There is nothing to draw there".into())
     }
 
+    /// Adds a component to a library, which is made if there is none, and draws it.
+    fn add(
+        &mut self,
+        path: &Path,
+        extension: &str,
+        design: Design,
+        replace: bool,
+        measured: Value,
+    ) -> Result<Reply> {
+        let own = path.extension().and_then(|e| e.to_str());
+        if !own.is_some_and(|e| e.eq_ignore_ascii_case(extension)) {
+            return Err(format!("The path has to end in .{extension}"));
+        }
+        let is_new = !path.exists();
+        let Design {
+            name,
+            edits,
+            warnings,
+            ..
+        } = design;
+        let none = Clipboard::default();
+        let add = Edit::AddDesigned {
+            name: name.clone(),
+            edits,
+        };
+        let work = |editor: &mut Editor| -> engine::Result<()> {
+            let place = |editor: &Editor, name: &str| {
+                let document = editor.document();
+                let named = |p: &std::sync::Arc<Page>| p.component.eq_ignore_ascii_case(name);
+                document.pages.iter().position(named)
+            };
+            if let Some(old) = place(editor, &name).filter(|_| replace) {
+                // Libraries can't be empty, so the old one goes last.
+                let aside = format!("{name} (old)");
+                let rename = Edit::Rename {
+                    name: aside.clone(),
+                };
+                editor.apply(old, &rename, &none)?;
+                editor.apply(0, &add, &none)?;
+                let old = place(editor, &aside).unwrap_or(old);
+                editor.apply(old, &Edit::RemoveComponent, &none)?;
+            } else {
+                editor.apply(0, &add, &none)?;
+                if is_new {
+                    editor.apply(0, &Edit::RemoveComponent, &none)?;
+                }
+            }
+            editor.save(Some(path))
+        };
+        if is_new {
+            let mut editor = Editor::create(path).map_err(text)?;
+            work(&mut editor).map_err(text)?;
+        } else {
+            self.document(path)?;
+            let done = self.workspace.edit(path, work).map_err(text);
+            self.workspace.close(path);
+            done?.ok_or("Altidumb can't change this kind of file")?;
+        }
+        let of = OfPage {
+            path: path.to_owned(),
+            page: Some(PageName::Name(name.clone())),
+        };
+        let picture = self.draw(&Draw {
+            of,
+            area: None,
+            width: Some(900),
+            layers: None,
+        })?;
+        let said = json!({"saved": path, "name": name, "warnings": warnings, "measured": measured});
+        Ok(Reply::Shown(said, picture))
+    }
+
     /// Makes changes, and saves them if all of them work.
     fn edit(&mut self, asked: &Change) -> Result<Value> {
         let path = &asked.of.path;
@@ -462,6 +622,24 @@ impl Server {
         let document = self.workspace.open(path).map_err(text)?;
         let listing = document.pages[page].listed(Some(&objects), USUAL);
         Ok(json!({"saved": path, "page": page, "objects": listing.objects}))
+    }
+}
+
+fn plan_of(symbol: AskedSymbol) -> SymbolPlan {
+    let pins = symbol.pins.into_iter().map(|pin| WizardPin {
+        designator: pin.number,
+        name: pin.name,
+        electrical: pin.r#type.unwrap_or(PinType::Passive) as i32,
+        description: pin.description,
+        group: pin.group,
+        side: pin.side,
+    });
+    SymbolPlan {
+        name: symbol.name,
+        description: symbol.description,
+        designator: symbol.designator.unwrap_or_else(|| "U?".into()),
+        layout: symbol.layout,
+        pins: pins.collect(),
     }
 }
 
@@ -589,6 +767,91 @@ fn tools(may_write: bool) -> Vec<Value> {
         ),
     ];
     if may_write {
+        let replace = json!({"type": "boolean", "description": "Whether a component with the same name may be replaced"});
+        all.push(tool(
+            "add_footprint",
+            "Adds a footprint to a .PcbLib from a drawing with dimensions, such as a screenshot of the recommended land \
+             pattern in a datasheet. Makes the library if there is none. Work like this: 1. Read every dimension, and say \
+             which units the drawing has. 2. Work out the center and size of each pad. Drawings often give the distance \
+             between outer or inner edges, so a pad is (outer - inner) / 2 long and its center is at (outer + inner) / 4. \
+             Check that it is the view from the top, and not from below. 3. Put the origin in the middle of the part, X to \
+             the right and Y up. 4. Compare `measured` and the picture in the answer with the drawing, and correct the \
+             footprint with `replace` if anything differs. If a dimension can't be read or two don't agree, ask the user \
+             instead of guessing. Tell the user to check the result before ordering boards.",
+            json!({
+                "path": {"type": "string", "description": "Absolute path of the .PcbLib"}, "replace": replace,
+                "footprint": {
+                    "type": "object", "required": ["name", "pads"],
+                    "properties": {
+                        "name": {"type": "string"}, "description": {"type": "string"},
+                        "units": {"enum": ["mm", "mil"], "description": "Of all numbers here: mm without it"},
+                        "pads": {"type": "array", "items": {
+                            "type": "object", "required": ["number", "x", "y", "width", "height"],
+                            "properties": {
+                                "number": {"type": "string", "description": "Empty for a hole that connects nothing"},
+                                "x": {"type": "number", "description": "Of the center"}, "y": {"type": "number", "description": "Of the center, up"},
+                                "width": {"type": "number", "description": "Along X, before it is rotated"},
+                                "height": {"type": "number", "description": "Along Y, before it is rotated"},
+                                "shape": {"enum": ["rectangle", "round", "roundedRectangle", "octagonal"]},
+                                "hole": {"type": "number", "description": "Diameter. Without it the pad is on the top layer only"},
+                                "plated": {"type": "boolean", "description": "False for holes without copper, which are as wide as their hole"},
+                                "rotation": {"type": "number", "description": "Degrees counterclockwise"},
+                            },
+                        }},
+                        "body": {
+                            "type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2,
+                            "description": "Width and length of the part. Gives the silkscreen around the pads, the outline for assembly and the mark at the first pad",
+                        },
+                        "bodyCenter": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                        "height": {"type": "number", "description": "Of the part, for the 3D view. Needs `body`"},
+                        "courtyard": {"type": "number", "description": "Room around everything: 0.25 mm without it, 0 for none"},
+                        "lines": {"type": "array", "items": {
+                            "type": "object", "required": ["layer", "points"],
+                            "properties": {
+                                "layer": {"enum": ["silkscreen", "assembly", "courtyard"]},
+                                "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+                                "width": {"type": "number"},
+                            },
+                        }},
+                    },
+                },
+            }),
+            &["path", "footprint"],
+            true,
+        ));
+        all.push(tool(
+            "add_symbol",
+            "Adds a symbol to a .SchLib from a table of pins, such as a screenshot of a datasheet. Makes the library if there \
+             is none. Take all pins, with the numbers of the package that the user has. Compare the picture and the number of \
+             pins in the answer with the table, and ask the user about what can't be read.",
+            json!({
+                "path": {"type": "string", "description": "Absolute path of the .SchLib"}, "replace": replace,
+                "symbol": {
+                    "type": "object", "required": ["name", "pins"],
+                    "properties": {
+                        "name": {"type": "string"}, "description": {"type": "string"},
+                        "designator": {"type": "string", "description": "Such as U? or J?"},
+                        "layout": {
+                            "enum": ["dualInLine", "quadSide", "connectorZigZag", "connector", "singleInLine", "manual"],
+                            "description": "Manual goes by the `side` of each pin, which often reads best: inputs and supplies left, outputs right",
+                        },
+                        "pins": {"type": "array", "items": {
+                            "type": "object", "required": ["number", "name"],
+                            "properties": {
+                                "number": {"type": "string"},
+                                "name": {"type": "string", "description": "A backslash after a letter draws a line over it"},
+                                "type": {"enum": ["input", "io", "output", "openCollector", "passive", "hiZ", "openEmitter", "power"]},
+                                "description": {"type": "string"},
+                                "group": {"type": "string", "description": "Pins on a side in different groups have a space between them"},
+                                "side": {"enum": ["left", "right", "top", "bottom"]},
+                            },
+                        }},
+                    },
+                },
+            }),
+            &["path", "symbol"],
+            true,
+        ));
         all.push(tool(
             "edit",
             "Changes a page and saves the file, if all edits work. The version before goes to the folder `History`. \
@@ -716,6 +979,79 @@ mod tests {
         assert!(!data(&answers[8])["findings"].as_array().unwrap().is_empty());
         assert_eq!(answers[9]["result"]["isError"], true);
         assert_eq!(answers[10]["result"]["isError"], true, "it may only read");
+    }
+
+    /// The numbers are those of a drawing: 7.35 mm from edge to edge, and 4.57 between the rows.
+    #[test]
+    fn it_makes_footprints_and_symbols_from_datasheets() {
+        let folder = std::env::temp_dir().join(format!("altidumb-new-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("Vendor.PcbLib");
+        let pad = |n: usize| {
+            let (row, x) = if n < 6 { (n, -2.98) } else { (11 - n, 2.98) };
+            json!({"number": (n + 1).to_string(), "x": x, "y": 1.625 - 0.65 * row as f64, "width": 1.39, "height": 0.36})
+        };
+        let mut pads: Vec<_> = (0..12).map(pad).collect();
+        pads.push(json!({"number": "13", "x": 0, "y": -0.25, "width": 2.86, "height": 2.61}));
+        for y in [3.31, -3.31] {
+            pads.push(
+                json!({"number": "", "x": 0, "y": y, "width": 1.2, "height": 1.2, "shape": "round",
+                "hole": 1.2, "plated": false}),
+            );
+        }
+        let footprint =
+            json!({"name": "VENDOR-12", "pads": pads, "body": [5.0, 4.4], "height": 1.1});
+        let add = |footprint: &Value, replace: bool| {
+            call(
+                "add_footprint",
+                json!({"path": path, "footprint": footprint, "replace": replace}),
+            )
+        };
+        let mut wrong = footprint.clone();
+        wrong["pads"][0]["width"] = json!(0);
+        let symbols = folder.join("Vendor.SchLib");
+        let symbol = json!({"name": "VENDOR", "layout": "manual", "pins": [
+            {"number": "1", "name": "VDD", "type": "power"},
+            {"number": "2", "name": "OUT", "type": "output", "side": "right"},
+        ]});
+        let answers = talk(
+            true,
+            &[
+                add(&footprint, false),
+                add(&footprint, false),
+                add(&footprint, true),
+                add(&wrong, true),
+                call("open", json!({"path": path})),
+                call(
+                    "list_objects",
+                    json!({"path": path, "page": "VENDOR-12", "kind": "Pad"}),
+                ),
+                call("add_symbol", json!({"path": symbols, "symbol": symbol})),
+                call(
+                    "list_objects",
+                    json!({"path": symbols, "page": "VENDOR", "kind": "Pin"}),
+                ),
+            ],
+        );
+        let measured = &data(&answers[0])["measured"];
+        assert_eq!(measured["columns"][0]["pitch"], 0.65);
+        assert_eq!(measured["columns"][0]["edges"], json!([-3.675, -2.285]));
+        assert_eq!(measured["overall"], json!([7.35, 7.82]));
+        assert_eq!(answers[0]["result"]["content"][1]["mimeType"], "image/png");
+        assert_eq!(answers[1]["result"]["isError"], true, "the name is taken");
+        data(&answers[2]);
+        assert_eq!(answers[3]["result"]["isError"], true, "a pad has no width");
+        // The empty footprint of a new library is gone, and so is the one that was replaced.
+        assert_eq!(data(&answers[4])["pages"].as_array().unwrap().len(), 1);
+        let pads = data(&answers[5]);
+        assert_eq!(pads["objects"].as_array().unwrap().len(), 15);
+        let size = &pads["objects"][0]["properties"]["Size X"]["value"]["value"];
+        assert!((size.as_f64().unwrap() * 0.0254 - 1.39).abs() < 1e-4);
+        assert_eq!(data(&answers[6])["measured"]["pins"], 2);
+        assert_eq!(data(&answers[7])["objects"].as_array().unwrap().len(), 2);
+        let refused = talk(false, &[add(&footprint, true)]);
+        assert_eq!(refused[0]["result"]["isError"], true);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// All edits are made, or none of them.

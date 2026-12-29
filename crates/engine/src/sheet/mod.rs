@@ -8,6 +8,7 @@ mod library;
 mod links;
 mod new;
 mod part;
+mod replace;
 pub(crate) mod smart;
 
 use std::collections::BTreeSet;
@@ -18,6 +19,7 @@ use altium_io::{Layout, Package, Params, Record, Records};
 pub(crate) use new::build;
 pub(crate) use new::{new_sheet, set_field, set_parameter};
 pub(crate) use part::{LibraryPart, font_in, from_library};
+pub use replace::{Identifiers, Replaced, Replacement};
 
 use crate::edit::{Fault, FieldValue};
 use crate::handles::At;
