@@ -71,7 +71,7 @@ const file = menu(
   recentMenu("&Recent Documents", "recent.document", recentDocuments),
   recentMenu("Recent Projects", "recent.project", recentProjects),
   "-",
-  item("&Print..."),
+  item("&Print...", "file.print"),
   "-",
   item("E&xit", "file.exit"),
 );

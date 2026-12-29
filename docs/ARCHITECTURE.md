@@ -163,7 +163,8 @@ sees one large board. What comes from another file has no `record`, and `array_o
 
 **PDFs.** `print.rs` decides which pages there are and what is on them. `scene/src/pdf.rs` writes any scene,
 and has no font: letters are drawn as areas, and `Scene::words` says what they say, so that a PDF can be
-searched. If you draw text in a new place, add its words too.
+searched. If you draw text in a new place, add its words too. A drawing that needs several sheets of paper is in the file
+once, and each page shows a part of it. Print writes such a PDF to the program's cache folder and opens it.
 
 **What belongs to internal planes.** `pcb/planes.rs` keeps the record of each part, the pullback lines and
 the name of the net in step. `BoardFile::apply` calls it after an edit that changes the planes

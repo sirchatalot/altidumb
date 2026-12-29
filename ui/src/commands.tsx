@@ -704,6 +704,11 @@ export const commands: Record<string, Command> = {
       dialog.value = <PdfDialog space={space} />;
     },
   },
+  "file.print": {
+    run: (space) => {
+      dialog.value = <PdfDialog space={space} printing />;
+    },
+  },
   "file.close": { run: closeActive },
   "file.save": { edits: true, run: (space) => save(space.place.path) },
   "file.saveAs": { edits: true, run: (space) => save(space.place.path, true) },

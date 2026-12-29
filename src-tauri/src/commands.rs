@@ -23,7 +23,7 @@ use engine::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::workspace::Workspace;
 
@@ -244,7 +244,56 @@ pub fn make_output(
     })
 }
 
-/// Puts sheets and boards into one PDF, among the outputs of the project or beside the document.
+/// The name of a file without what is behind the last dot.
+fn stem(path: &Path) -> String {
+    let stem = path.file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
+}
+
+/// Puts sheets and boards into one PDF.
+fn pdf_of(
+    workspace: &Workspace,
+    paths: &[PathBuf],
+    project: Option<&PathBuf>,
+    variant: Option<&str>,
+    options: &PdfOptions,
+) -> Result<Vec<u8>> {
+    let mut documents = Vec::new();
+    for path in paths {
+        documents.push((path, workspace.open(path).map_err(text)?));
+    }
+    // What a variant leaves out has a cross.
+    let varied = match (project, variant) {
+        (Some(project), Some(_)) => Some(compiled(workspace, project)?),
+        _ => None,
+    };
+    let crossed = |path: &Path| -> Result<Vec<u32>> {
+        let Some((project, netlist)) = &varied else {
+            return Ok(Vec::new());
+        };
+        let variant = variant_of(project, variant)?;
+        Ok(variant
+            .map(|v| engine::left_out(netlist, v, path))
+            .unwrap_or_default())
+    };
+    let pages = documents.iter().map(|(path, document)| {
+        Ok(Printed {
+            name: stem(path),
+            document,
+            crossed: crossed(path)?,
+        })
+    });
+    let main = project
+        .or(paths.first())
+        .ok_or("There is nothing to print")?;
+    Ok(print(
+        &stem(main),
+        &pages.collect::<Result<Vec<_>>>()?,
+        options,
+    ))
+}
+
+/// Smart PDF: writes sheets and boards among the outputs of the project or beside the document.
 #[tauri::command(async)]
 pub fn export_pdf(
     workspace: State<Workspace>,
@@ -253,42 +302,11 @@ pub fn export_pdf(
     variant: Option<String>,
     options: PdfOptions,
 ) -> Result<Made> {
-    let named = |path: &PathBuf| {
-        let stem = path.file_stem().unwrap_or_default();
-        stem.to_string_lossy().into_owned()
-    };
-    let mut documents = Vec::new();
-    for path in &paths {
-        documents.push((path, workspace.open(path).map_err(text)?));
-    }
-    // What a variant leaves out has a cross.
-    let varied = match (&project, &variant) {
-        (Some(project), Some(_)) => Some(compiled(&workspace, project)?),
-        _ => None,
-    };
-    let crossed = |path: &Path| -> Result<Vec<u32>> {
-        let Some((project, netlist)) = &varied else {
-            return Ok(Vec::new());
-        };
-        let variant = variant_of(project, variant.as_deref())?;
-        Ok(variant
-            .map(|v| engine::left_out(netlist, v, path))
-            .unwrap_or_default())
-    };
-    let main = project
-        .as_ref()
-        .or(paths.first())
-        .ok_or("There is nothing to print")?;
-    let pages = documents.iter().map(|(path, document)| {
-        Ok(Printed {
-            name: named(path),
-            document,
-            crossed: crossed(path)?,
-        })
-    });
-    let contents = print(&named(main), &pages.collect::<Result<Vec<_>>>()?, &options);
-    let folder = main.with_file_name(format!("Project Outputs for {}", named(main)));
-    let name = named(main) + ".PDF";
+    let own = project.as_ref();
+    let contents = pdf_of(&workspace, &paths, own, variant.as_deref(), &options)?;
+    let main = own.or(paths.first()).ok_or("There is nothing to print")?;
+    let folder = main.with_file_name(format!("Project Outputs for {}", stem(main)));
+    let name = stem(main) + ".PDF";
     let failed = |e: std::io::Error| format!("Can't write to {}: {e}", folder.display());
     std::fs::create_dir_all(&folder).map_err(failed)?;
     std::fs::write(folder.join(&name), contents).map_err(failed)?;
@@ -297,6 +315,57 @@ pub fn export_pdf(
         files: vec![name],
         warnings: Vec::new(),
     })
+}
+
+/// Shows sheets and boards in the system's program for PDFs, which has the printers.
+#[tauri::command(async)]
+pub fn print_documents<R: Runtime>(
+    app: AppHandle<R>,
+    workspace: State<Workspace>,
+    paths: Vec<PathBuf>,
+    project: Option<PathBuf>,
+    variant: Option<String>,
+    options: PdfOptions,
+) -> Result<()> {
+    let own = project.as_ref();
+    let contents = pdf_of(&workspace, &paths, own, variant.as_deref(), &options)?;
+    let main = own.or(paths.first()).ok_or("There is nothing to print")?;
+    // Only the user can read this folder, unlike the one for temporary files on some systems.
+    let folder = app.path().app_cache_dir().map_err(text)?.join("print");
+    let file = printout(&folder, &stem(main), &contents)?;
+    open_outside(&file).map_err(|e| format!("Can't open the PDF to print: {e}"))
+}
+
+/// Writes a PDF to print, and removes the ones from before.
+fn printout(folder: &Path, name: &str, contents: &[u8]) -> Result<PathBuf> {
+    let failed = |e: std::io::Error| format!("Can't write to {}: {e}", folder.display());
+    std::fs::create_dir_all(folder).map_err(failed)?;
+    for old in std::fs::read_dir(folder).map_err(failed)?.flatten() {
+        // Windows keeps files that are still open.
+        let _ = std::fs::remove_file(old.path());
+    }
+    let mut names = std::iter::once(format!("{name}.pdf"));
+    let mut more = (2..100).map(|i| format!("{name} {i}.pdf"));
+    let free = names.by_ref().chain(more.by_ref());
+    let file = free.map(|n| folder.join(n)).find(|f| !f.exists());
+    let file = file.ok_or("Close the printouts that are open in other programs first")?;
+    std::fs::write(&file, contents).map_err(failed)?;
+    Ok(file)
+}
+
+/// Opens a file in the program that the user has for it.
+fn open_outside(file: &Path) -> std::io::Result<()> {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(file)
+        .spawn()
+        .map(drop)
 }
 
 /// Objects of the same kind as one, that have some properties in common with it.
@@ -1851,6 +1920,17 @@ pub fn finish_benchmark<R: Runtime>(app: AppHandle<R>, report: serde_json::Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the last printout stays.
+    #[test]
+    fn printouts_dont_pile_up() {
+        let folder = std::env::temp_dir().join(format!("altidumb-print-{}", std::process::id()));
+        let first = printout(&folder, "Board", b"one").unwrap();
+        let second = printout(&folder, "Sheet", b"two").unwrap();
+        assert!(!first.exists() && second == folder.join("Sheet.pdf"));
+        assert_eq!(std::fs::read(&second).unwrap(), b"two");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     /// A project keeps its folders, the originals stay as they are, and nothing is written over.
     #[test]

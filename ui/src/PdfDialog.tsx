@@ -1,9 +1,10 @@
-// File, Smart PDF: sheets and boards as a PDF that can be searched.
+// File, Smart PDF: sheets and boards as a PDF that can be searched. File, Print: the same on paper.
 
 import { useState } from "react";
 import { api, type PdfColors, type PdfOptions } from "./api";
 import { attempt, dialog, fileName, inFolder, project, report, showPanel } from "./app";
 import { Dialog } from "./dialogs";
+import { last, PAPERS, toOptions } from "./papers";
 import type { Space } from "./space";
 import { NO_VARIATIONS, variantFor } from "./variants";
 
@@ -13,15 +14,6 @@ const COLORS: [PdfColors, string][] = [
   ["monochrome", "Monochrome"],
 ];
 
-/** What was chosen last. */
-let last: PdfOptions = {
-  sheetColors: "color",
-  boardColors: "color",
-  composite: true,
-  eachLayer: false,
-  bookmarks: true,
-};
-
 async function print(paths: string[], own: string | null, options: PdfOptions) {
   const { folder, files } = await api.exportPdf(paths, own, variantFor(own), options);
   const source = "Smart PDF";
@@ -29,7 +21,8 @@ async function print(paths: string[], own: string | null, options: PdfOptions) {
   showPanel("messages");
 }
 
-export function PdfDialog({ space }: { space: Space }) {
+export function PdfDialog({ space, printing = false }: { space: Space; printing?: boolean }) {
+  const purpose = printing ? "paper" : "pdf";
   const { path } = space.place;
   const open = project.value;
   // Sheets and boards that are in the project, in its order.
@@ -37,14 +30,16 @@ export function PdfDialog({ space }: { space: Space }) {
     .filter((d) => d.exists && (d.kind === "schematic" || d.kind === "board"))
     .map((d) => d.path);
   const isPart = all.includes(path);
-  const [whole, setWhole] = useState(isPart);
-  const [now, setNow] = useState(last);
+  const [whole, setWhole] = useState(isPart && !printing);
+  const [now, setNow] = useState(last[purpose]);
   const owner = whole ? open!.path : null;
   const accept = () => {
-    last = now;
+    last[purpose] = now;
     dialog.value = null;
     // Outputs of a document go to those of its project, if it has one.
-    attempt(print(whole ? all : [path], owner, now), "Smart PDF");
+    const [paths, options] = [whole ? all : [path], toOptions(now)];
+    if (printing) attempt(api.printDocuments(paths, owner, variantFor(owner), options), "Print");
+    else attempt(print(paths, owner, options), "Smart PDF");
   };
   const flag = (key: "composite" | "eachLayer" | "bookmarks", label: string) => (
     <label className="option">
@@ -72,8 +67,8 @@ export function PdfDialog({ space }: { space: Space }) {
     </label>
   );
   return (
-    <Dialog title="Smart PDF" accept={accept}>
-      <h3>Export Target</h3>
+    <Dialog title={printing ? "Print" : "Smart PDF"} buttons={[printing ? "Preview and Print" : "OK"]} accept={accept}>
+      <h3>{printing ? "Documents" : "Export Target"}</h3>
       <label className="option">
         <input type="radio" checked={whole} disabled={!isPart} onChange={() => setWhole(true)} />
         Current Project{isPart && ` (${all.length} documents)`}
@@ -82,6 +77,49 @@ export function PdfDialog({ space }: { space: Space }) {
         <input type="radio" checked={!whole} onChange={() => setWhole(false)} />
         Current Document ({fileName(path)})
       </label>
+      <h3>{printing ? "Printer Paper" : "Page"}</h3>
+      <label>
+        Size
+        <select value={now.size ?? ""} onChange={(event) => setNow({ ...now, size: event.target.value || null })}>
+          {!printing && <option value="">As large as the drawing</option>}
+          {Object.keys(PAPERS).map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      </label>
+      {now.size && (
+        <>
+          <label>
+            Scale Mode
+            <select
+              value={now.fits ? "fit" : "scaled"}
+              onChange={(event) => setNow({ ...now, fits: event.target.value === "fit" })}
+            >
+              <option value="fit">Fit Document On Page</option>
+              <option value="scaled">Scaled Print</option>
+            </select>
+          </label>
+          {!now.fits && (
+            <label>
+              Scale (%)
+              <input
+                type="number"
+                min={10}
+                max={2000}
+                step="any"
+                required
+                value={now.scale || ""}
+                onChange={(event) => setNow({ ...now, scale: event.target.valueAsNumber || 0 })}
+              />
+            </label>
+          )}
+          <p>
+            {now.fits
+              ? "Pages are turned so that each drawing is as large as it can be."
+              : "At 100 %, things have their real size. What is larger than a page goes on several, to put together."}
+          </p>
+        </>
+      )}
       <h3>Schematics</h3>
       {colors("sheetColors")}
       {whole && <p>Variant: {variantFor(owner) ?? NO_VARIATIONS}. Parts that it leaves out get a cross.</p>}
@@ -89,8 +127,17 @@ export function PdfDialog({ space }: { space: Space }) {
       {colors("boardColors")}
       {flag("composite", "A page with all layers on show")}
       {flag("eachLayer", "A page for each layer")}
-      <h3>Bookmarks</h3>
-      {flag("bookmarks", "Components and nets")}
+      {printing ? (
+        <p>
+          This opens the pages in your program for PDFs. Print them there, at 100 % or “actual size”, so that the
+          scale stays right.
+        </p>
+      ) : (
+        <>
+          <h3>Bookmarks</h3>
+          {flag("bookmarks", "Components and nets")}
+        </>
+      )}
     </Dialog>
   );
 }

@@ -42,6 +42,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::plan_teardrops,
             commands::make_output,
             commands::export_pdf,
+            commands::print_documents,
             commands::copied,
             commands::rules,
             commands::matching,

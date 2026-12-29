@@ -55,6 +55,80 @@ pub struct Sheet<'a> {
     pub colors: Colors,
     /// Places to list under the page, in groups.
     pub bookmarks: Vec<(String, Vec<Bookmark>)>,
+    /// What it is printed on, or none for a page as large as the drawing.
+    pub paper: Option<Paper>,
+}
+
+/// Paper, in points of 1/72 inch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Paper {
+    /// It is turned so that the drawing fits best.
+    pub size: [f32; 2],
+    /// What most printers leave white on each side.
+    pub margin: f32,
+    /// 1 is the real size. As large as fits on a page if there is none.
+    pub scale: Option<f32>,
+}
+
+/// Where a drawing is on a page: its size is multiplied by the scale, and then it is moved.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Place {
+    size: [f32; 2],
+    scale: f32,
+    shift: [f32; 2],
+    /// Left, bottom, width and height of what may be drawn on.
+    clip: Option<[f32; 4]>,
+}
+
+/// The pages that a drawing needs, from left to right and then from top to bottom.
+fn places(drawing: [f32; 2], paper: Option<&Paper>) -> Vec<Place> {
+    let Some(paper) = paper else {
+        return vec![Place {
+            size: drawing,
+            scale: 1.0,
+            shift: [0.0; 2],
+            clip: None,
+        }];
+    };
+    let room = |size: [f32; 2]| size.map(|v| (v - 2.0 * paper.margin).max(1.0));
+    let fit = |size: [f32; 2]| {
+        let [wide, high] = room(size);
+        (wide / drawing[0].max(1e-3)).min(high / drawing[1].max(1e-3))
+    };
+    let count = |size: [f32; 2], scale: f32| {
+        let room = room(size);
+        // A hair more than the page isn't worth another one.
+        [0, 1].map(|i| ((drawing[i] * scale / room[i] - 1e-3).ceil() as usize).clamp(1, 100))
+    };
+    let [a, b] = paper.size;
+    let (upright, level) = ([a.min(b), a.max(b)], [a.max(b), a.min(b)]);
+    let is_better = match paper.scale {
+        None => fit(level) > fit(upright),
+        Some(scale) => {
+            let pages = |size| count(size, scale).iter().product::<usize>();
+            let is_wide = drawing[0] > drawing[1];
+            pages(level) < pages(upright) || pages(level) == pages(upright) && is_wide
+        }
+    };
+    let size = if is_better { level } else { upright };
+    let scale = paper.scale.unwrap_or_else(|| fit(size));
+    let ([wide, high], [across, down]) = (room(size), count(size, scale));
+    let margin = paper.margin;
+    // All pages together have the drawing in their middle.
+    let left = (across as f32 * wide - drawing[0] * scale) / 2.0;
+    let below = (down as f32 * high - drawing[1] * scale) / 2.0;
+    let pages = (0..down).flat_map(|row| (0..across).map(move |column| (row, column)));
+    pages
+        .map(|(row, column)| Place {
+            size,
+            scale,
+            shift: [
+                margin + left - column as f32 * wide,
+                margin + below - (down - 1 - row) as f32 * high,
+            ],
+            clip: Some([margin, margin, wide, high]),
+        })
+        .collect()
 }
 
 /// Objects of a PDF, which are numbered from 1.
@@ -125,6 +199,11 @@ fn string(text: &str) -> String {
         let _ = write!(out, "{unit:04X}");
     }
     out + ">"
+}
+
+/// Scales need more digits than places, because places are multiplied by them.
+fn number_exact(value: f32) -> String {
+    format!("{value:.7}")
 }
 
 /// A number, as short as it can be.
@@ -482,15 +561,35 @@ pub fn write_pdf(title: &str, sheets: &[Sheet]) -> Vec<u8> {
             })
             .collect();
         let [left, bottom, right, top] = sheet.area;
-        numbers.push(objects.add(&format!(
-            "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 {} {}] /Contents {content} 0 R \
-             /Resources << /Font << /T {font} 0 R >> /ExtGState << {states}>> \
-             /XObject << {pictures}>> >> >>",
-            number((right - left) * POINTS),
-            number((top - bottom) * POINTS)
-        )));
+        let whole = [(right - left) * POINTS, (top - bottom) * POINTS];
+        let mut own = Vec::new();
+        for place in places(whole, sheet.paper.as_ref()) {
+            // All pages of a large drawing share what is drawn, and only put it somewhere else.
+            let contents = match place.clip {
+                None => format!("{content} 0 R"),
+                Some(clip) => {
+                    let [left, bottom, wide, high] = clip.map(number);
+                    let (scale, [x, y]) = (number_exact(place.scale), place.shift.map(number));
+                    let before = format!(
+                        "q {left} {bottom} {wide} {high} re W n {scale} 0 0 {scale} {x} {y} cm\n"
+                    );
+                    let before = objects.add_stream("", before.as_bytes());
+                    let after = objects.add_stream("", b"\nQ\n");
+                    format!("[{before} 0 R {content} 0 R {after} 0 R]")
+                }
+            };
+            let [wide, high] = place.size.map(number);
+            let page = objects.add(&format!(
+                "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 {wide} {high}] /Contents {contents} \
+                 /Resources << /Font << /T {font} 0 R >> /ExtGState << {states}>> \
+                 /XObject << {pictures}>> >> >>"
+            ));
+            own.push((page, place));
+        }
+        numbers.push(own);
     }
-    let kids: Vec<_> = numbers.iter().map(|n| format!("{n} 0 R")).collect();
+    let kids = numbers.iter().flatten();
+    let kids: Vec<_> = kids.map(|(page, _)| format!("{page} 0 R")).collect();
     let list = format!(
         "<< /Type /Pages /Count {} /Kids [{}] >>",
         kids.len(),
@@ -517,12 +616,24 @@ struct Entry {
     below: Vec<Entry>,
 }
 
-fn outline(objects: &mut Objects, sheets: &[Sheet], pages: &[usize]) -> usize {
-    let entries = sheets.iter().zip(pages).map(|(sheet, page)| {
+fn outline(objects: &mut Objects, sheets: &[Sheet], pages: &[Vec<(usize, Place)>]) -> usize {
+    let entries = sheets.iter().zip(pages).map(|(sheet, pages)| {
         let place = |[left, bottom, right, top]: [f32; 4]| {
-            let x = |v: f32| number((v - sheet.area[0]) * POINTS);
-            let y = |v: f32| number((v - sheet.area[1]) * POINTS);
-            let [l, b, r, t] = [x(left), y(bottom), x(right), y(top)];
+            let on = |place: &Place, axis: usize, v: f32| {
+                (v - sheet.area[axis]) * POINTS * place.scale + place.shift[axis]
+            };
+            // The page that has its middle.
+            let middle = [(left + right) / 2.0, (bottom + top) / 2.0];
+            let has_it = |(_, place): &&(usize, Place)| {
+                [0, 1]
+                    .iter()
+                    .all(|i| (0.0..=place.size[*i]).contains(&on(place, *i, middle[*i])))
+            };
+            let Some((page, at)) = pages.iter().find(has_it).or(pages.first()) else {
+                return String::new();
+            };
+            let [l, r] = [left, right].map(|v| number(on(at, 0, v)));
+            let [b, t] = [bottom, top].map(|v| number(on(at, 1, v)));
             format!("[{page} 0 R /FitR {l} {b} {r} {t}]")
         };
         let groups = sheet
@@ -543,7 +654,7 @@ fn outline(objects: &mut Objects, sheets: &[Sheet], pages: &[usize]) -> usize {
         });
         Entry {
             title: sheet.name.clone(),
-            target: Some(format!("[{page} 0 R /Fit]")),
+            target: pages.first().map(|(page, _)| format!("[{page} 0 R /Fit]")),
             below: groups.collect(),
         }
     });

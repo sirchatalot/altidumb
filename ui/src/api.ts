@@ -724,6 +724,16 @@ export interface PdfOptions {
   composite: boolean;
   eachLayer: boolean;
   bookmarks: boolean;
+  /** Pages are as large as the drawings if there is none. */
+  paper: Paper | null;
+}
+
+export interface Paper {
+  /** In millimeters. */
+  width: number;
+  height: number;
+  /** 1 is the real size. As large as fits on a page if there is none. */
+  scale: number | null;
 }
 
 /** Length and width in percent. */
@@ -1138,6 +1148,9 @@ export const api = {
     invoke<number[]>("select_group", { place, group, shown }),
   /** What Smart Paste can choose from. */
   copied: () => invoke<Copied[]>("copied"),
+  /** Shows them in the system's program for PDFs, which has the printers. */
+  printDocuments: (paths: string[], project: string | null, variant: string | null, options: PdfOptions) =>
+    invoke<void>("print_documents", { paths, project, variant, options }),
   exportPdf: (paths: string[], project: string | null, variant: string | null, options: PdfOptions) =>
     invoke<Made>("export_pdf", { paths, project, variant, options }),
 classes: (path: string) => invoke<ObjectClass[]>("classes", { path }),

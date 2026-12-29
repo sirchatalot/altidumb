@@ -11,6 +11,7 @@ export const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+Shift+Tab", "window.previous"],
 
   ["Ctrl+S", "file.save"],
+  ["Ctrl+P", "file.print"],
 
   ["Ctrl+Z", "edit.undo"],
   ["Ctrl+Y", "edit.redo"],

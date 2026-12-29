@@ -1,6 +1,6 @@
 //! Smart PDF: sheets and boards as pages of a PDF, with bookmarks for their parts and nets.
 
-use scene::{Bookmark, Color, Colors, Scene, Shape, Sheet, write_pdf};
+use scene::{Bookmark, Color, Colors, Paper, Scene, Shape, Sheet, write_pdf};
 use serde::Deserialize;
 
 use crate::layers;
@@ -17,6 +17,33 @@ pub struct PdfOptions {
     /// A page for each layer that has something on it.
     pub each_layer: bool,
     pub bookmarks: bool,
+    /// Pages are as large as the drawings if there is none.
+    #[serde(default)]
+    pub paper: Option<PaperChoice>,
+}
+
+/// Paper to print on.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperChoice {
+    /// In millimeters.
+    pub width: f32,
+    pub height: f32,
+    /// 1 is the real size. As large as fits on a page if there is none.
+    pub scale: Option<f32>,
+}
+
+impl PdfOptions {
+    fn paper(&self) -> Option<Paper> {
+        let points = |mm: f32| mm / 25.4 * 72.0;
+        // Most printers can't get closer to the edge.
+        const MARGIN: f32 = 6.0;
+        self.paper.map(|paper| Paper {
+            size: [points(paper.width), points(paper.height)],
+            margin: points(MARGIN),
+            scale: paper.scale.filter(|s| s.is_finite() && *s > 0.0),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -106,6 +133,7 @@ fn sheet<'a>(name: String, page: &Page, scene: &'a Scene, options: &PdfOptions) 
         recolor: Vec::new(),
         colors: options.sheet_colors.into(),
         bookmarks: bookmarks(page, options),
+        paper: options.paper(),
     }
 }
 
@@ -178,6 +206,7 @@ fn board<'a>(name: &str, page: &Page, scene: &'a Scene, options: &PdfOptions) ->
             recolor: holes.iter().map(|i| (*i, WHITE)).collect(),
             colors,
             bookmarks,
+            paper: options.paper(),
         }
     };
     let mut sheets = Vec::new();
