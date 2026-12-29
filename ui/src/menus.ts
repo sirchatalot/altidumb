@@ -511,6 +511,7 @@ const toolsSymbol = menu(
   ...component,
   "-",
   item("Symbol Wi&zard...", "tools.symbolWizard"),
+  item("C&omponent Pin Editor...", "tools.pins"),
   "-",
   item("Ne&w Part", "tools.newPart"),
   item("Remove Par&t", "tools.removePart"),

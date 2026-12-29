@@ -58,6 +58,7 @@ import { rect, type Space } from "./space";
 import * as tools from "./tools";
 import { length, parseLength } from "./units";
 import { FootprintWizard } from "./FootprintWizard";
+import { PinsDialog } from "./PinsDialog";
 import { SymbolWizard } from "./SymbolWizard";
 import { PrivacyDialog } from "./PrivacyDialog";
 import { askForColor, clearNetColors, colorNets, toggleNetColors } from "./ColorDialog";
@@ -862,6 +863,13 @@ export const commands: Record<string, Command> = {
     edits: "footprintLibrary",
     run: (space) => {
       dialog.value = <FootprintWizard space={space} />;
+    },
+  },
+  "tools.pins": {
+    edits: "symbolLibrary",
+    run: async (space) => {
+      const [pins, parts] = await api.pins(space.place);
+      dialog.value = <PinsDialog space={space} pins={pins} parts={parts} />;
     },
   },
   "tools.symbolWizard": {

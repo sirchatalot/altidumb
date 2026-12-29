@@ -1226,3 +1226,22 @@ dialog .tabs button[aria-selected="true"] {
 .wizard img.old {
   opacity: 0.35;
 }
+
+.pins td {
+  padding: 1px 2px;
+}
+.pins th {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pins td input:not([type="checkbox"]),
+.pins td select {
+  width: 100%;
+  box-sizing: border-box;
+}
+.pins .flag {
+  text-align: center;
+}
+.pins tr.chosen td {
+  background: var(--accent);
+}

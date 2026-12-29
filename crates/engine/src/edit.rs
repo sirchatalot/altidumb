@@ -299,6 +299,10 @@ pub enum Edit {
         name: String,
         edits: Vec<Edit>,
     },
+    /// Makes the pins of a symbol what a table of them says. Those that aren't in it are removed.
+    Pins {
+        pins: Vec<crate::PinEntry>,
+    },
     AddFootprint {
         name: String,
     },
@@ -347,6 +351,7 @@ impl Edit {
             Self::Polygons { .. } => "Polygon Pour Manager",
             Self::PlaneNet { .. } => "Split Plane",
             Self::AddDesigned { .. } => "Component Wizard",
+            Self::Pins { .. } => "Change Pins",
             Self::NetColors { .. } => "Change Net Color",
             Self::SplitSide { .. } | Self::RemoveCorner { .. } => "Reshape",
             Self::Drag { .. } => "Drag Track",
@@ -681,6 +686,19 @@ impl Editor {
     /// The layer stack of a board.
     pub fn stack(&self) -> Result<Vec<crate::StackLayer>> {
         Ok(self.library.stack(&self.package)?)
+    }
+
+    /// How many parts the component of a page in a library has.
+    pub fn parts(&self, page: usize) -> usize {
+        let storage = |page: usize| self.library.place(page).map(|(storage, _)| storage);
+        let own = storage(page);
+        let all = 0..self.library.pages().len();
+        all.filter(|&p| own.is_some() && storage(p) == own).count()
+    }
+
+    /// The pins of a symbol in a library.
+    pub fn pins(&self, page: usize) -> Result<Vec<crate::PinEntry>> {
+        Ok(self.library.pins(&self.package, page)?)
     }
 
     /// The border of a board as handles: its corners, and then the middle of each side.

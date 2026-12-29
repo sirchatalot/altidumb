@@ -140,6 +140,22 @@ export interface Flat {
 /** Red, green and blue, up to 255. */
 export type Rgb = [number, number, number];
 
+/** A pin in the Component Pin Editor. */
+export interface PinEntry {
+  /** New ones have none. */
+  record: number | null;
+  /** Those of part 0 are in every part. */
+  part: number;
+  designator: string;
+  name: string;
+  description: string;
+  electrical: number;
+  hidden: boolean;
+  showDesignator: boolean;
+  showName: boolean;
+  length: number;
+}
+
 /** A component that a wizard would make. */
 export interface Designed {
   design: { name: string; description: string; edits: Edit[]; warnings: string[] };
@@ -379,6 +395,7 @@ export type Edit =
   | { type: "addParameter"; name: string; value: string; object?: number }
   | { type: "addFootprint"; name: string }
   | { type: "removeRecord"; record: number }
+  | { type: "pins"; pins: PinEntry[] }
   | { type: "addDesigned"; name: string; edits: Edit[] }
   | { type: "addPart" | "removePart" | "removeComponent" | "pasteComponent" }
   | { type: "addComponent" | "rename" | "duplicateComponent"; name: string };
@@ -962,6 +979,7 @@ export const api = {
   /** What files on the disk say about people. Null for those that can't be read. */
   personalInformation: (paths: string[]) =>
     invoke<[string, Privacy | null][]>("personal_information", { paths }),
+  pins: (place: Place) => invoke<[PinEntry[], number]>("pins", { place }),
   designFootprint: (own: Package) => invoke<Designed>("design_footprint", { package: own }),
   designSymbol: (plan: SymbolPlan) => invoke<Designed>("design_symbol", { plan }),
   coloredNets: (place: Place, project: string | null, pending: [string, Rgb | null][]) =>

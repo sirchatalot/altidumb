@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { COMMON, complete, FAMILIES, starting, type Family } from "../src/packages.ts";
 import { electricalOf, pinsFrom, resized, sidesOf } from "../src/pins.ts";
+import { merged, numbered, repeated } from "../src/pintable.ts";
 
 const short = (text: string) => pinsFrom(text).map((p) => [p.designator, p.name, p.electrical]);
 
@@ -52,4 +53,24 @@ test("every package has what the engine asks for", () => {
       assert.ok(own.height > 0, name);
     }
   }
+});
+
+test("a pasted table changes pins that are there and adds the others", () => {
+  const pin = (record: number, designator: string, name: string) => ({
+    ...{ record, designator, name, part: 2, description: "old", electrical: 4, hidden: true },
+    ...{ showDesignator: true, showName: false, length: 150 },
+  });
+  const rows = numbered([pin(3, "1", "A"), pin(5, "2", "B"), pin(6, "3", "C")]);
+  const [table, changed, added] = merged(rows, pinsFrom("Pin\tName\tType\n2\tBB\tInput\n3\tC\t-\n4\tD\tOutput"));
+  assert.deepEqual([changed, added], [1, 1]);
+  assert.deepEqual(table.map((row) => [row.id, row.record, row.name, row.electrical]), [
+    [0, 3, "A", 4],
+    [1, 5, "BB", 0],
+    [2, 6, "C", 4],
+    [3, null, "D", 2],
+  ]);
+  // What the table didn't say stays, and new pins are like the last one.
+  assert.deepEqual([table[1].description, table[1].hidden], ["old", true]);
+  assert.deepEqual([table[3].part, table[3].length], [2, 150]);
+  assert.deepEqual(repeated([...table, table[0]]), ["1"]);
 });

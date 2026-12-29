@@ -5,6 +5,7 @@ mod motion;
 mod new;
 pub mod pin;
 mod reshape;
+mod table;
 
 use std::collections::BTreeMap;
 
@@ -13,6 +14,7 @@ use altium_io::{Layout, Params, Record, Records};
 pub use motion::Motion;
 pub use new::{ItemKind, NewItem, unique_id};
 pub(crate) use reshape::put_bounds;
+pub use table::PinEntry;
 
 use crate::edit::{Fault, FieldValue};
 use crate::handles::At;

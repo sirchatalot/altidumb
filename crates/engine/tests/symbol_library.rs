@@ -3,10 +3,11 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use altium_io::{Layout, Params, Records};
 use common::{Streams, changed, objects, open, place, streams};
-use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Outcome, Page, Shown, Value};
+use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Outcome, Page, PinEntry, Shown, Value};
 
 fn libraries() -> Vec<PathBuf> {
     common::libraries("SchLib")
@@ -624,4 +625,77 @@ fn everything_is_listed_with_a_color() {
     }
     println!("{kinds:?}, {hidden} hidden");
     assert!(kinds.len() > 6 && hidden > 100);
+}
+
+/// Pins without the numbers of their records, which change.
+fn plain(pins: &[PinEntry]) -> Vec<PinEntry> {
+    let without = |p: &PinEntry| PinEntry {
+        record: None,
+        ..p.clone()
+    };
+    pins.iter().map(without).collect()
+}
+
+#[test]
+fn a_table_changes_adds_and_removes_pins() {
+    let tried = AtomicUsize::new(0);
+    for_each(|path| {
+        let (bytes, mut editor) = open(path);
+        let clipboard = Clipboard::default();
+        let page = (0..editor.pages().len())
+            .find(|&page| editor.pins(page).is_ok_and(|pins| pins.len() > 3));
+        let Some(page) = page else {
+            return Ok(());
+        };
+        let original = streams(bytes);
+        let before = editor.pins(page).unwrap();
+        // The same table changes nothing.
+        let same = Edit::Pins {
+            pins: before.clone(),
+        };
+        editor.apply(page, &same, &clipboard).unwrap();
+        let different = changed(&original, &streams(editor.to_bytes().unwrap()));
+        if !different.is_empty() {
+            return Err(format!("the same table changed {different:?}"));
+        }
+        let mut table = before.clone();
+        table[0].name = "FIRST".into();
+        table[1].hidden = true;
+        table[1].electrical = 7;
+        table[2].length = 350.0;
+        table.remove(3);
+        table.push(PinEntry {
+            designator: "999".into(),
+            name: "NEW".into(),
+            part: before[0].part,
+            ..PinEntry::default()
+        });
+        let edit = Edit::Pins {
+            pins: table.clone(),
+        };
+        if let Err(error) = editor.apply(page, &edit, &clipboard) {
+            // Some libraries say things about pins that we can't keep in step.
+            return match error.to_string().contains("pin") {
+                true => Ok(()),
+                false => Err(error.to_string()),
+            };
+        }
+        let after = editor.pins(page).unwrap();
+        if plain(&after) != plain(&table) {
+            return Err("the pins aren't those of the table".into());
+        }
+        check_rules(&streams(editor.to_bytes().unwrap()))?;
+
+        // A part that isn't there is refused, and nothing is changed.
+        let mut wrong = after.clone();
+        wrong[0].part = 999;
+        let refused = editor.apply(page, &Edit::Pins { pins: wrong }, &clipboard);
+        if refused.is_ok() || editor.pins(page).unwrap() != after {
+            return Err("a part that isn't there".into());
+        }
+        tried.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    });
+    let tried = tried.into_inner();
+    assert!(tried > 50, "{tried}");
 }

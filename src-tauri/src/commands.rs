@@ -14,10 +14,10 @@ use engine::{
     Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
     Copied, DesignRule, Document, Edit, Editor, Failed, FootprintLibraries, Group, Kind, LayerInfo,
     ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass, Outcome, OutputKind, Page,
-    Pair, PairRequest, PairRoute, PdfOptions, PlanePart, PolygonEntry, Preview, Printed, Privacy,
-    Project, ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section, Shown, Sizes, Solid,
-    StackLayer, TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check,
-    compile, counterpart, print, relative_name, rule_kinds, wanted,
+    Pair, PairRequest, PairRoute, PdfOptions, PinEntry, PlanePart, PolygonEntry, Preview, Printed,
+    Privacy, Project, ProjectSettings, Request, Rgb, Route, RuleKind, RuleSet, Section, Shown,
+    Sizes, Solid, StackLayer, TeardropOptions, TuneRequest, Tuned, Variant, Violation,
+    back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -505,6 +505,16 @@ pub fn matching(workspace: State<Workspace>, place: Place, scope: String) -> Res
 pub fn stack(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<StackLayer>> {
     let stack = workspace.ask(&path, Editor::stack).map_err(text)?;
     stack.ok_or(READ_ONLY)?.map_err(text)
+}
+
+/// The pins of a symbol in a library, and how many parts it has.
+#[tauri::command(async)]
+pub fn pins(workspace: State<Workspace>, place: Place) -> Result<(Vec<PinEntry>, usize)> {
+    let pins = workspace.ask(&place.path, |editor| {
+        let pins = editor.pins(place.page)?;
+        engine::Result::Ok((pins, editor.parts(place.page)))
+    });
+    pins.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// The corners of a board's border, and then the middle of each side.

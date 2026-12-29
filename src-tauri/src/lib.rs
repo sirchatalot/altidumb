@@ -28,6 +28,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::check_rules,
             commands::rule_sets,
             commands::stack,
+            commands::pins,
             commands::border,
             commands::border_after,
             commands::classes,

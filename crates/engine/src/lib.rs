@@ -71,7 +71,7 @@ pub use schematic::{Sheet, Shown};
 pub use sheet::smart::{
     Copied, Increment, PasteArray, PasteAs, PortWidth, SignalNames, SmartPaste, SortOrder,
 };
-pub use symbol::{ItemKind, Motion, NewItem};
+pub use symbol::{ItemKind, Motion, NewItem, PinEntry};
 pub use variants::{Fitting, Variant, Variation, VariedParameter, left_out};
 
 #[derive(Debug, thiserror::Error)]

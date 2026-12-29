@@ -38,8 +38,9 @@ export function Dialog(props: DialogProps) {
       className={wide ? "wide" : undefined}
       onCancel={onClose}
       onKeyDown={(event) => {
-        // After a click beside the fields, the dialog itself has the focus and the form wouldn't hear Enter.
-        if (event.key === "Enter" && event.target === element.current) form.current!.requestSubmit();
+        // Fields and buttons do this themselves. After a click beside them, the form wouldn't hear Enter.
+        const isField = (event.target as Element).closest("input, select, textarea, button, a") !== null;
+        if (event.key === "Enter" && !isField && !event.defaultPrevented) form.current!.requestSubmit();
       }}
     >
       <form ref={form} onSubmit={submit}>

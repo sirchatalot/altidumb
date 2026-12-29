@@ -122,6 +122,18 @@ impl Pin {
         self.set_flag(HIDDEN, on);
     }
 
+    pub fn is_hidden(&self) -> bool {
+        self.flags & HIDDEN != 0
+    }
+
+    pub fn shows_name(&self) -> bool {
+        self.flags & SHOW_NAME != 0
+    }
+
+    pub fn shows_designator(&self) -> bool {
+        self.flags & SHOW_DESIGNATOR != 0
+    }
+
     pub fn show_name(&mut self, on: bool) {
         self.set_flag(SHOW_NAME, on);
     }

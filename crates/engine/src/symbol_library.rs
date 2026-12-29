@@ -11,7 +11,7 @@ use crate::edit::{Clipboard, Edit, Fault, Transaction};
 use crate::handles::At;
 use crate::library::{Entry, Format, Outcomes, Streams};
 use crate::sheet::LibraryPart;
-use crate::symbol::{Item, Symbol, fields, kind, raw, unique_id};
+use crate::symbol::{Item, PinEntry, Symbol, fields, kind, raw, unique_id};
 use crate::{Kind, Page, Result, Shown, schematic};
 
 const HEADER: &str = "/FileHeader";
@@ -267,6 +267,7 @@ impl Format for Symbols {
                 }
                 symbol.draw(items)?
             }
+            Edit::Pins { pins } => symbol.set_pins(pins, part)?,
             Edit::AddParameter { name, value, .. } => {
                 symbol.add_parameter(name, value)?;
                 Vec::new()
@@ -343,6 +344,10 @@ impl Format for Symbols {
             }
         };
         Ok((part, select))
+    }
+
+    fn pins(symbol: &Symbol) -> Outcomes<Vec<PinEntry>> {
+        Ok(symbol.pins())
     }
 
     fn unit(symbol: &Symbol, record: usize) -> Unit {

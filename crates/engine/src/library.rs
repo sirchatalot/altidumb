@@ -70,6 +70,10 @@ pub(crate) trait Format: Send + 'static {
         clipboard: &Clipboard,
     ) -> Outcomes<(i32, Vec<usize>)>;
 
+    /// A symbol's pins.
+    fn pins(_: &Self::Component) -> Outcomes<Vec<crate::PinEntry>> {
+        Err(Fault::ReadOnly)
+    }
     /// An object as something to line up, with its bounds only if the file says them exactly.
     fn unit(component: &Self::Component, record: usize) -> Unit;
 
@@ -114,6 +118,10 @@ pub(crate) trait Editable: Send {
     }
     /// The layer stack, which only boards have.
     fn stack(&self, _: &Package) -> Outcomes<Vec<crate::StackLayer>> {
+        Err(Fault::ReadOnly)
+    }
+    /// The pins of a symbol, which only symbol libraries have.
+    fn pins(&self, _: &Package, _page: usize) -> Outcomes<Vec<crate::PinEntry>> {
         Err(Fault::ReadOnly)
     }
     /// The border of a board, after a change if there is one.
@@ -549,6 +557,11 @@ impl<F: Format> Editable for Library<F> {
             page,
             objects: objects.unwrap_or_default(),
         }
+    }
+
+    fn pins(&self, package: &Package, page: usize) -> Outcomes<Vec<crate::PinEntry>> {
+        let (storage, _) = self.place(page).ok_or(Fault::Missing)?;
+        F::pins(&F::load(&streams_of(package, &storage))?)
     }
 
     fn copy(&self, package: &Package, page: usize, objects: &[u32]) -> Outcomes<Clipboard> {
