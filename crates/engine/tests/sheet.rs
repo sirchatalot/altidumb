@@ -701,3 +701,55 @@ fn blankets_are_changed_and_nothing_else() {
     });
     assert_eq!(count.into_inner(), 9);
 }
+
+/// What can be seen through in a part is behind its pins and texts, wherever it is in the file. PDFs that
+/// Altium exported from these sheets show it.
+#[test]
+fn text_is_not_behind_what_can_be_seen_through() {
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    for_each(|path| {
+        let (bytes, editor) = open(path);
+        let main = records(&streams(bytes));
+        // Parts with a filled shape that comes after a pin.
+        let is = |r: &Params, key: &str| r.get(key).is_some_and(|v| v == "T");
+        let mut pins: BTreeSet<usize> = BTreeSet::new();
+        let mut late: BTreeSet<usize> = BTreeSet::new();
+        for record in &main[1..] {
+            let Some(owner) = owner(record) else { continue };
+            match number(record, "RECORD") {
+                2 => {
+                    pins.insert(owner);
+                }
+                7 | 8 | 9 | 10 | 14 if is(record, "Transparent") && is(record, "IsSolid") => {
+                    late.extend(pins.contains(&owner).then_some(owner));
+                }
+                _ => {}
+            }
+        }
+        let page = &editor.pages()[0];
+        for part in late {
+            let is_part = |o: &engine::Object| o.record == Some(part as u32);
+            let Some(object) = page.objects.iter().position(is_part) else {
+                continue;
+            };
+            let object = object as u32;
+            let shapes = page.scene.layers.iter().flat_map(|l| &l.shapes);
+            let mut seen_pin = false;
+            for shape in shapes {
+                let owner = page
+                    .objects
+                    .get(shape.object as usize)
+                    .and_then(|o| o.owner);
+                seen_pin |= owner == Some(object);
+                if shape.object == object && (1..255).contains(&shape.color[3]) && seen_pin {
+                    return Err(format!("part {part} covers its pins"));
+                }
+            }
+            assert!(seen_pin);
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        Ok(())
+    });
+    println!("{count:?} parts");
+    assert!(count.into_inner() > 15);
+}

@@ -2106,6 +2106,13 @@ pub fn part_visible(c: &PrimitiveCommon, component: &Component) -> bool {
     component.shows(c)
 }
 
+/// Where a shape is in the drawing order, by its position in the file. What can be seen through is behind
+/// everything else, and the last of those furthest. PDFs that Altium exported show that for the shapes
+/// of components. For those on the sheet itself we assume the same.
+fn place_of(at: Option<i32>, is_transparent: bool) -> Option<i32> {
+    at.map(|at| if is_transparent { -1 - at } else { at })
+}
+
 /// Sorts by the position in the file, if that is known of all.
 fn in_file_order(items: &mut [(Option<i32>, SchItem)]) {
     if items.iter().all(|(at, _)| at.is_some()) {
@@ -2128,18 +2135,27 @@ fn render_component_in<C: RenderContext>(
     // In the order of the file, so that what comes later covers the rest. Without that: filled shapes
     // first, then strokes, then pins and text.
     let mut order: Vec<(Option<i32>, SchItem)> = Vec::new();
+    macro_rules! add_shapes {
+        ($($list:ident => $item:expr),* $(,)?) => {$(
+            let own = component.$list.iter().enumerate().filter(|(_, x)| vis(&x.common));
+            let place = |x: &PrimitiveCommon, clear| place_of(x.source_index, clear);
+            order.extend(own.map(|(i, x)| (place(&x.common, x.is_transparent), $item(i))));
+        )*};
+    }
     macro_rules! add {
         ($($list:ident => $item:expr),* $(,)?) => {$(
             let own = component.$list.iter().enumerate().filter(|(_, x)| vis(&x.common));
             order.extend(own.map(|(i, x)| (x.common.source_index, $item(i))));
         )*};
     }
-    add!(
+    add_shapes!(
         rectangles => SchItem::Rectangle,
         rounded_rectangles => SchItem::RoundedRectangle,
         polygons => SchItem::Polygon,
         ellipses => SchItem::Ellipse,
         pies => SchItem::Pie,
+    );
+    add!(
         text_frames => SchItem::TextFrame,
         images => SchItem::Image,
         elliptical_arcs => SchItem::EllipticalArc,
@@ -2275,18 +2291,27 @@ pub fn render_document_with_style<C: RenderContext>(
     // Drawings and components in the order of the file, behind everything electrical. Without that:
     // filled shapes first, then components, then strokes.
     let mut order: Vec<(Option<i32>, SchItem)> = Vec::new();
+    macro_rules! add_shapes {
+        ($($list:ident => $item:expr),* $(,)?) => {$(
+            let own = document.$list.iter().enumerate();
+            let place = |x: &PrimitiveCommon, clear| place_of(x.source_index, clear);
+            order.extend(own.map(|(i, x)| (place(&x.common, x.is_transparent), $item(i))));
+        )*};
+    }
     macro_rules! add {
         ($($list:ident => $item:expr),* $(,)?) => {$(
             let own = document.$list.iter().enumerate();
             order.extend(own.map(|(i, x)| (x.common.source_index, $item(i))));
         )*};
     }
-    add!(
+    add_shapes!(
         rectangles => SchItem::Rectangle,
         rounded_rectangles => SchItem::RoundedRectangle,
         polygons => SchItem::Polygon,
         ellipses => SchItem::Ellipse,
         pies => SchItem::Pie,
+    );
+    add!(
         text_frames => SchItem::TextFrame,
         images => SchItem::Image,
     );
