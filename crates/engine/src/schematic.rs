@@ -291,10 +291,19 @@ pub(crate) fn parameter<'a>(component: &'a Component, name: &str) -> Option<&'a 
 
 /// Follows a value like `=Voltage` to the parameter it names.
 pub(crate) fn resolve<'a>(component: &'a Component, value: &'a str) -> &'a str {
-    let target = value
-        .strip_prefix('=')
-        .and_then(|name| parameter(component, name.trim()));
-    target.unwrap_or(value)
+    let Some(name) = value.strip_prefix('=').map(str::trim) else {
+        return value;
+    };
+    if let Some(own) = parameter(component, name) {
+        return own;
+    }
+    if name.eq_ignore_ascii_case("CurrentFootprint") {
+        let own = component.current_footprint();
+        return own
+            .and_then(|m| m.model_name.as_deref())
+            .unwrap_or_default();
+    }
+    value
 }
 
 fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>) -> Object {

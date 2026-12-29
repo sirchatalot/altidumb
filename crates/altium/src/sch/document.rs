@@ -73,7 +73,7 @@ pub struct Document {
     pub sheet_filename_annotations: Vec<BTreeMap<String, String>>,
     /// Of what lies on the sheet itself, in the main stream: `INDEXINSHEET` and position. Tells where
     /// what is in the `Additional` stream belongs in the drawing order.
-    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "serde", serde(default))]
     pub sheet_order: Vec<(i32, i32)>,
     /// Raw records that don't map to a known type. Held in the order the
     /// reader encountered them so writes can replay them in position.

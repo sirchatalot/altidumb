@@ -283,7 +283,8 @@ A record in `Polygons6` has the settings and the outline (`KIND0`, `VX0`, `VY0`,
 | `AREATHRESHOLD` | Smallest island, in square units: divide by 1e8 for square mils |
 | `NECKWIDTHTHRESHOLD`, `ARCRESOLUTION` | Narrowest copper, and how exact curves are |
 
-`SHELVED=TRUE` puts a polygon away. We take its copper out then. What `RESTORELAYER` and `RESTORENET` are
+`SHELVED=TRUE` puts a polygon away. Altium can leave its copper in the file, so we ignore that, and take it out when
+we shelve one. What `RESTORELAYER` and `RESTORENET` are
 for isn't known, so they stay as they are. `HATCHSTYLE` is `Solid` in all samples. The other names,
 `90Degree`, `45Degree`, `Horizontal`, `Vertical` and `None`, are from the vendored decoder. A hatched
 polygon has tracks that name it, as wide as `TRACKWIDTH` and `GRIDSIZE` apart. Its edge is the middle of

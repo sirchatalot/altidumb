@@ -481,6 +481,7 @@ sch_record! {
     "16" => SheetEntryDto {
         #[altium(name = "SIDE")] pub side: i32,
         #[altium(name = "DISTANCEFROMTOP")] pub distance_from_top: i32,
+        #[altium(name = "DISTANCEFROMTOP_FRAC1")] pub distance_from_top_frac: i32,
         #[altium(name = "NAME")] pub name: Option<String>,
         #[altium(name = "IOTYPE")] pub io_type: i32,
         #[altium(name = "STYLE")] pub style: i32,

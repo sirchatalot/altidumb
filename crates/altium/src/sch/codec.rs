@@ -1232,6 +1232,9 @@ pub fn text_frame_to_params(t: &TextFrame, params: &mut ParameterMap) {
     d.text_margin = t.text_margin;
     d.apply_common_from(&t.common);
     d.to_params(params);
+    if t.is_note {
+        params.insert("RECORD", "209");
+    }
 }
 
 pub fn image_from_params(params: &ParameterMap) -> Image {
@@ -1609,10 +1612,7 @@ pub fn sheet_entry_from_params(params: &ParameterMap) -> SheetEntry {
     let d = dto::SheetEntryDto::from_params(params);
     SheetEntry {
         side: d.side,
-        distance_from_top: entry_distance_from_slots(
-            d.distance_from_top,
-            params.get_i32("DISTANCEFROMTOP_FRAC").unwrap_or(0),
-        ),
+        distance_from_top: entry_distance_from_slots(d.distance_from_top, d.distance_from_top_frac),
         name: d.name.clone().unwrap_or_default(),
         io_type: d.io_type,
         style: d.style,
@@ -1632,6 +1632,7 @@ pub fn sheet_entry_to_params(e: &SheetEntry, params: &mut ParameterMap) {
     let mut d = dto::SheetEntryDto::default();
     d.side = e.side;
     d.distance_from_top = entry_slots_from_distance(e.distance_from_top);
+    d.distance_from_top_frac = entry_frac_from_distance(e.distance_from_top);
     d.name = if e.name.is_empty() {
         None
     } else {

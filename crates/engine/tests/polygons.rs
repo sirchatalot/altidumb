@@ -500,3 +500,45 @@ fn moving_a_side_changes_nothing_else() {
     }
     assert!(count >= 8, "{count}");
 }
+
+/// Altium leaves the copper of polygons in the file when it shelves them, and only their flag says so.
+#[test]
+fn polygons_that_altium_shelved_have_no_copper() {
+    let mut count = 0;
+    for path in common::libraries("PcbDoc") {
+        let mut bytes = std::fs::read(&path).unwrap();
+        let copper = |editor: &Editor| {
+            let page = &editor.pages()[0];
+            let own: Vec<_> = page.polygons().iter().map(|p| p.shelved).collect();
+            (page.objects.len(), own)
+        };
+        let (before, polygons) = copper(&Editor::open(&path, bytes.clone()).unwrap().unwrap());
+        // As long as before, so that nothing else in the file has to change.
+        const NO: &[u8] = b"|SHELVED=FALSE|";
+        let found = bytes
+            .windows(NO.len())
+            .enumerate()
+            .filter(|(_, w)| *w == NO);
+        let found: Vec<usize> = found.map(|(at, _)| at).collect();
+        for at in found {
+            bytes[at..at + NO.len()].copy_from_slice(b"|SHELVED=TRUE||");
+        }
+        let mut editor = Editor::open(&path, bytes).unwrap().unwrap();
+        let (after, now) = copper(&editor);
+        if polygons.is_empty() || now.contains(&false) {
+            // Without any, or from a version that has no such flag.
+            continue;
+        }
+        assert!(after < before, "{}: {after} of {before}", path.display());
+        // Restoring it pours it again.
+        let mut polygons = editor.pages()[0].polygons();
+        polygons.iter_mut().for_each(|p| p.shelved = false);
+        let edit = Edit::Polygons { polygons };
+        editor.apply(0, &edit, &Clipboard::default()).unwrap();
+        let (restored, _) = copper(&editor);
+        assert!(restored > after, "{}: {restored}", path.display());
+        count += 1;
+    }
+    println!("{count} boards");
+    assert!(count > 3);
+}

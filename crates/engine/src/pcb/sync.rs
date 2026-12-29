@@ -136,13 +136,7 @@ pub fn wanted(options: &Options, netlist: &Netlist) -> Vec<Wanted> {
         };
         let key = natural(&part.designator);
         names.push(Some(key.clone()));
-        let is_footprint = |m: &&altium::sch::Implementation| {
-            m.is_current
-                && m.model_type
-                    .as_deref()
-                    .is_some_and(|t| t.eq_ignore_ascii_case("PCBLIB"))
-        };
-        let model = component.implementations.iter().find(is_footprint);
+        let model = component.current_footprint();
         if let Some(model) = model {
             let other = model.map_definers.iter().filter(|m| !m.is_trivial);
             let other = other.filter_map(|m| {

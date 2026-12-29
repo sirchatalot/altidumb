@@ -30,7 +30,8 @@ fn inside(at: At, from: At, to: At) -> bool {
 pub(super) fn entry_point(symbol: &Params, entry: &Params) -> Option<At> {
     let of = |key: &str| fields::length(symbol, key);
     let (x, y) = (of("Location.X"), of("Location.Y"));
-    let along = fields::int(entry, "DistanceFromTop").checked_mul(ENTRY_STEP)?;
+    let steps = fields::int(entry, "DistanceFromTop").checked_mul(ENTRY_STEP)?;
+    let along = steps.checked_add(fields::int(entry, "DistanceFromTop_Frac1"))?;
     Some(match fields::int(entry, "Side") {
         1 => (x + of("XSize"), y - along),
         2 => (x + along, y),

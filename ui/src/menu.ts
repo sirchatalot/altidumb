@@ -41,9 +41,9 @@ export function menuSet(): MenuSet {
   return space.editor === "sch" ? "schlib" : "pcblib";
 }
 
-export function openFromBar(index: number) {
+export function openFromBar(index: number, still?: OpenMenu["still"]) {
   const { items } = bars[menuSet()][index];
-  openMenu.value = { items: items ?? [], at: null, bar: index, path: [-1] };
+  openMenu.value = { items: items ?? [], at: null, bar: index, path: [-1], still };
 }
 
 export function openAt(items: Entry[], at: { x: number; y: number }) {
@@ -208,11 +208,17 @@ export function handleKey(event: KeyboardEvent) {
     if (isEnabled(command)) run(command);
     return;
   }
-  // A letter alone opens a menu at the pointer. With Alt it always means the menu bar.
+  // A letter alone opens a menu at the pointer. With Alt it opens the one in the menu bar.
   const letter = key.replace(/^Alt\+/, "");
   if (!/^[A-Z]$/.test(letter)) return;
+  const inBar = bars[menuSet()].findIndex((menu) => letterOf(menu) === letter);
+  if (letter !== key && inBar >= 0) {
+    event.preventDefault();
+    openFromBar(inBar, { ...lastPointer });
+    return;
+  }
   const popup = space && letter === key ? popups(editor)[letter] : undefined;
-  const items = popup ?? bars[menuSet()].find((menu) => letterOf(menu) === letter)?.items;
+  const items = popup ?? bars[menuSet()][inBar]?.items;
   if (items) {
     event.preventDefault();
     openAt(items, { ...lastPointer });

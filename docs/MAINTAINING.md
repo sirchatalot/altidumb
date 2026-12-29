@@ -51,7 +51,8 @@ somebody attached, unless they say under which licence.
 
 1. Try to reproduce it. A sample from `corpus/` is best, because then it can become a test.
 2. Fix it, or add it to the roadmap with what you found.
-3. Put `Fixes #NUMBER` into the commit. GitHub closes the issue when that reaches `main`.
+3. Name the issue in the commit, as in `(#12)`. Don't write `Fixes`, because GitHub would then close it before anybody
+   can download the fix.
 4. Write a proposed answer for the owner.
 
 Reports also reach the owner in other ways, and then have no issue. Name those in the release notes just the same.

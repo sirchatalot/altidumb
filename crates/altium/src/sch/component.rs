@@ -307,6 +307,13 @@ impl Component {
         c.owner_part_id <= 0 || c.owner_part_id == part
     }
 
+    /// The footprint that is chosen, which `=CurrentFootprint` in a text stands for.
+    pub fn current_footprint(&self) -> Option<&super::Implementation> {
+        let is_footprint = |kind: &str| kind.eq_ignore_ascii_case("PCBLIB");
+        let mut all = self.implementations.iter();
+        all.find(|m| m.is_current && m.model_type.as_deref().is_some_and(is_footprint))
+    }
+
     /// Bounding box across every graphical primitive owned by the component.
     pub fn bounds(&self) -> CoordRect {
         let mut acc = CoordRect::EMPTY;

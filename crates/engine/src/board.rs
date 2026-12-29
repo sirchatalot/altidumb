@@ -560,7 +560,16 @@ impl Builder {
                 .map(|&i| i as u32)
         };
 
+        // Altium leaves the copper of a shelved polygon in the file, but it isn't there until the polygon
+        // is restored, which pours it again.
+        let shelved = |item: Item| {
+            let polygon = parts.polygon_of(&item);
+            polygon.is_some_and(|p| parts.polygons.get(p).is_some_and(|p| p.is_hidden))
+        };
         for (i, region) in parts.regions.iter().enumerate() {
+            if shelved(Item::Region(i)) {
+                continue;
+            }
             let link = Link::of(region);
             let polygon = link.polygon.and_then(|p| parts.polygons.get(p));
             // A polygon gives its net by number.
@@ -629,6 +638,9 @@ impl Builder {
             self.draw_body(body, object);
         }
         for (i, track) in parts.tracks.iter().enumerate() {
+            if shelved(Item::Track(i)) {
+                continue;
+            }
             let object = Object {
                 kind: "Track",
                 name: track.net.clone().unwrap_or_default(),
@@ -647,6 +659,9 @@ impl Builder {
                 .draw_line(mils(track.start), mils(track.end), width, color);
         }
         for (i, arc) in parts.arcs.iter().enumerate() {
+            if shelved(Item::Arc(i)) {
+                continue;
+            }
             let object = Object {
                 kind: "Arc",
                 name: arc.net.clone().unwrap_or_default(),

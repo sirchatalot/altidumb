@@ -290,6 +290,10 @@ impl<'a> Scene<'a> {
             {
                 return Cow::Owned(p.value.clone());
             }
+            if name.eq_ignore_ascii_case("CurrentFootprint") {
+                let own = c.current_footprint().and_then(|m| m.model_name.clone());
+                return Cow::Owned(own.unwrap_or_default());
+            }
         }
         match self.style.parameters.get(&name.to_ascii_uppercase()) {
             Some(v) => Cow::Owned(v.clone()),

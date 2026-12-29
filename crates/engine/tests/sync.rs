@@ -539,3 +539,26 @@ fn swaps_come_back_to_the_sheets() {
     println!("{counts:?}");
     assert!(counts["Pins"] > 50 && counts["Labels"] > 30 && counts["Parts"] > 1);
 }
+
+/// This board belongs to its schematic, and Altium has brought them in line. Entries halfway between two steps
+/// and `=CurrentFootprint` used to make differences that aren't there.
+#[test]
+fn a_board_that_altium_updated_has_few_differences() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/oak/DD2090FFC_DepthAI_4-camera_FFC/PCB");
+    let project = engine::Project::open(&folder.join("DD2090.PrjPcb")).unwrap();
+    let open = |path: &Path| engine::Document::open(path).ok().map(std::sync::Arc::new);
+    let netlist = engine::compile(&project, open);
+    for name in ["GND", "I2C0_SCL", "I2C0_SDA"] {
+        let own = netlist.nets.iter().filter(|n| n.name == name);
+        assert_eq!(own.count(), 1, "{name}");
+    }
+    let (_, board) = common::open_as_it_is(&folder.join("DD2090_4CAM_FFC.PcbDoc"));
+    let wanted = engine::wanted(&project.options, &netlist);
+    let changes = board.compare_with(&wanted).unwrap();
+    // Two connectors were replaced after that.
+    for change in &changes {
+        let text = format!("{change:?}");
+        assert!(text.contains("\"J1\"") || text.contains("\"J3\""), "{text}");
+    }
+}

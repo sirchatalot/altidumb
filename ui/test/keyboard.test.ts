@@ -127,6 +127,8 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcb", "PU"), "place.polygonCutout");
   assert.equal(follow("pcb", "AA"), "align.dialog");
   assert.equal(follow("pcb", "AD"), "align.distributeHorizontally");
+  assert.equal(follow("pcb", "TGH"), "polygons.shelveAll");
+  assert.equal(follow("pcb", "TGE"), "polygons.restoreAll");
   assert.equal(follow("pcb", "TGA"), "polygons.repourAll");
   assert.equal(follow("pcb", "TGM"), "polygons.manager");
   assert.equal(follow("pcb", "TGV"), "polygons.repourViolating");

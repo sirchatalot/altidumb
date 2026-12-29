@@ -26,8 +26,10 @@ Changes from upstream:
 - Footprints with empty records of type 16 are read to the end.
 - Symbols whose storage name ends in a space are found.
 - Pins are hidden if their flags say so, which is the only place where Altium writes it.
-- Shapes, pins and texts of a symbol, and everything on a sheet, are drawn in the order of the file. What is in the
-  `Additional` stream goes between the rest by its `INDEXINSHEET`.
+- Shapes, pins and texts of a symbol, and everything on a sheet, are drawn in the order of the file, after
+  those that can be seen through. What is in the `Additional` stream goes between the rest by its `INDEXINSHEET`.
+- Notes are read as text frames, and drawn. Sheet entries point by their I/O type, and harnesses have their pattern.
+- Texts of a part show in all its display modes, and stay where they are if they are mirrored.
 - `source_index` tells blankets in the `Additional` stream from those in the main one.
 - Embedded boards that are linked to their corner are in the right place, and arrays turn as a whole.
 - Tests that fail on our sample files are ignored, each with its reason.

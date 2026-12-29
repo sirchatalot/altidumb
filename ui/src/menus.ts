@@ -457,7 +457,8 @@ const toolsSheet = menu(
 );
 
 const polygonActions: Entry[] = [
-  item("&Shelve All Polygons", "polygons.shelveAll"),
+  // Altium calls it Shelve, with the number of polygons that it is about. The letter is the same.
+  item("S&helve All Polygons", "polygons.shelveAll"),
   item("R&estore All Shelved Polygons", "polygons.restoreAll"),
   "-",
   item("&Repour Selected", "polygons.repour"),
@@ -666,7 +667,7 @@ export const contextMenu = (editor: "sch" | "pcb"): Entry[] => [
   item("&Delete", "edit.clear"),
   "-",
   ...(editor === "pcb"
-    ? [menu("Pol&ygon Actions", item("S&helve Selected", "polygons.shelve"), ...polygonActions)]
+    ? [menu("Pol&ygon Actions", item("&Shelve Selected", "polygons.shelve"), ...polygonActions)]
     : []),
   item("P&roperties...", "panel.properties"),
 ];
