@@ -5,7 +5,7 @@ projects, sheets, boards and libraries, check them, look at pictures of them, an
 To work on Altidumb's own code instead, see [AGENTS.md](../AGENTS.md).
 
 It is in the program itself, and needs nothing else. It talks over standard input and output, opens no window and no
-network connection, and only reads files that the agent names. **What it reads goes to your agent, and so to whoever runs
+network connection, and only reads files that the agent names, and those that belong to them. **What it reads goes to your agent, and so to whoever runs
 the model.**
 
 ## Setting it up
