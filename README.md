@@ -13,6 +13,8 @@ Altium's code or artwork.
 
 ![The ODrive v3 board open in Altidumb](docs/images/board.jpg)
 
+![The same board in 3D](docs/images/board-3d.jpg)
+
 *The [ODrive v3](https://github.com/odriverobotics/ODriveHardware) board, by ODrive Robotics, MIT
 licensed.*
 
