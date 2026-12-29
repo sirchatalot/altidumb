@@ -9,6 +9,7 @@ mod array;
 mod compare;
 mod contour;
 mod copy;
+pub(crate) mod dimension;
 mod library;
 mod lists;
 mod outline;
@@ -42,6 +43,7 @@ pub use array::{BoardArray, relative_name};
 pub(crate) use contour::Contour;
 pub use copy::PasteOptions;
 pub(crate) use copy::{CopiedComponent, CopiedThing};
+pub use dimension::NewDimension;
 pub use pair::Pair;
 pub(crate) use planes::EDGE;
 pub use polygon::PolygonEntry;
@@ -61,6 +63,8 @@ const NET_KIND: u8 = 102;
 pub(crate) const ROOM: u8 = 103;
 /// An array of other boards.
 pub(crate) const ARRAY: u8 = 104;
+/// A dimension.
+pub(crate) const DIMENSION: u8 = 105;
 
 /// Where an object says what it belongs to.
 const NET: usize = 3;
@@ -350,7 +354,7 @@ impl<'a> Board<'a> {
     pub fn grouped(&mut self, ids: &[Id]) -> Outcomes<Vec<Id>> {
         let mut found = BTreeSet::new();
         for &id in ids {
-            if matches!(id.0, COMPONENT | POLYGON | ROOM | ARRAY) {
+            if matches!(id.0, COMPONENT | POLYGON | ROOM | ARRAY | DIMENSION) {
                 found.insert(id);
                 continue;
             }
@@ -374,7 +378,7 @@ impl<'a> Board<'a> {
             .collect();
         let mut kept = Vec::new();
         for id in found {
-            let drawn = !matches!(id.0, COMPONENT | POLYGON | ROOM | ARRAY);
+            let drawn = !matches!(id.0, COMPONENT | POLYGON | ROOM | ARRAY | DIMENSION);
             let owner = if drawn {
                 self.thing(id)?.component()
             } else {
@@ -401,7 +405,7 @@ impl<'a> Board<'a> {
             match id {
                 Id(COMPONENT, at) => all.extend(self.members(IN_COMPONENT, at)?),
                 Id(POLYGON, at) => all.extend(self.members(IN_POLYGON, at)?),
-                Id(ROOM | ARRAY, _) => {}
+                Id(ROOM | ARRAY | DIMENSION, _) => {}
                 _ => all.push(id),
             }
         }
@@ -596,6 +600,7 @@ impl<'a> Board<'a> {
             (Id(POLYGON, at), _, _) => self.set_polygon_field(at, key, value)?,
             (Id(ROOM, at), _, _) => return self.set_room_field(at, key, value),
             (Id(ARRAY, at), _, _) => return self.set_array_field(at, key, value),
+            (Id(DIMENSION, at), _, _) => return self.set_dimension_field(at, key, value),
             (_, "Net", FieldValue::Choice(net)) => {
                 let net = usize::try_from(*net).ok();
                 let count = self.list(NETS)?.items.len();
@@ -678,6 +683,7 @@ impl<'a> Board<'a> {
             POLYGON => POLYGONS,
             ROOM => rule::RULES,
             ARRAY => ARRAYS,
+            DIMENSION => dimension::DIMENSIONS,
             _ => return Ok(self.thing_without_text(id)?.shape.unit()),
         };
         let fields = self.fields(storage, id.1)?;
@@ -694,6 +700,10 @@ impl<'a> Board<'a> {
         // Its copper may cover only a part of it.
         let outline = match id.0 {
             ARRAY => corners(&fields).to_vec(),
+            DIMENSION => vec![
+                [mils_of(&fields, "LX"), mils_of(&fields, "LY")],
+                [mils_of(&fields, "HX"), mils_of(&fields, "HY")],
+            ],
             _ => Settings::read(None, 0, &fields).outline,
         };
         Ok(Unit {
@@ -745,6 +755,7 @@ impl<'a> Board<'a> {
                     }
                 })?,
                 Id(ARRAY, at) => self.move_array(at, motions)?,
+                Id(DIMENSION, at) => self.move_dimension(at, motions)?,
                 _ => {}
             }
         }
@@ -875,6 +886,11 @@ impl<'a> Board<'a> {
         if !arrays.is_empty() {
             retain(self.list(ARRAYS)?, &arrays);
         }
+        let dimensions = ids.iter().filter(|i| i.0 == DIMENSION);
+        let dimensions: BTreeSet<_> = dimensions.map(|i| i.1).collect();
+        if !dimensions.is_empty() {
+            retain(self.list(dimension::DIMENSIONS)?, &dimensions);
+        }
         for (group, storage, link_at) in [
             (COMPONENT, COMPONENTS, IN_COMPONENT),
             (POLYGON, POLYGONS, IN_POLYGON),
@@ -997,6 +1013,7 @@ impl<'a> Board<'a> {
             }
         }
         self.follow_guids(kind, gone);
+        self.follow_in_dimensions(kind, gone)?;
         if kind == COMPONENT {
             self.follow_parameters(gone)?;
         }
@@ -1055,7 +1072,14 @@ impl<'a> Board<'a> {
                 streams.insert(data(storage), some.to_bytes());
             }
         }
-        let shared = [COMPONENTS, POLYGONS, NETS, "Rules6", "Board6"];
+        let shared = [
+            COMPONENTS,
+            POLYGONS,
+            NETS,
+            dimension::DIMENSIONS,
+            "Rules6",
+            "Board6",
+        ];
         for path in shared.map(data).into_iter().chain([TEXTS.to_owned()]) {
             let storage = path.trim_start_matches('/').trim_end_matches("/Data");
             let bytes = match (self.lists.get(storage), self.streams.get(&path)) {

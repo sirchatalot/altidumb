@@ -1189,6 +1189,33 @@ function drawArc([center, edge, start, end]: Point[]): Line[] {
   return outline(center, radius, radius, angle(center, start), end ? angle(center, end) : undefined);
 }
 
+/** Place, Dimension, Linear: two points to measure between, and then where the line goes. */
+export async function placeDimension(space: Space) {
+  const going = space.startTool();
+  const options = { snap: true, electrical: true };
+  while (going()) {
+    const from = await space.choose("Place Dimension: First Point to Measure", options);
+    if (!from) break;
+    const to = await space.choose("Place Dimension: Second Point to Measure", {
+      ...options,
+      preview: (at) => [[from, at]],
+    });
+    if (!to || distance(from, to) === 0) continue;
+    const edit = (line: Point): Edit => ({
+      type: "placeDimension",
+      dimension: { from, to, line, layer: space.currentLayer, metric: space.units.value === "mm" },
+    });
+    // Nothing can be measured until the pointer is off the two points.
+    const start: Point = [to[0], to[1] + 100];
+    const line = await live(space, "Place Dimension: Where the Line Goes", start, edit, {
+      hide: [],
+      failed: () => {},
+    });
+    if (line) await attempt(change(space, () => edit(line), false), "Place Dimension");
+  }
+  if (going()) space.stopTool();
+}
+
 /** Place, Arc, Arc (Edge): a quarter of a circle, from its start to its end. */
 export async function placeArcByEdge(space: Space) {
   const going = space.startTool();

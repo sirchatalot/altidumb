@@ -25,7 +25,7 @@ impl Layout {
         let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
         match parts[..] {
             ["FileHeader" | "Additional" | "Storage"] => Some(Self::Blocks),
-            ["Rules6", "Data"] => Some(Self::Kinds),
+            ["Rules6" | "Dimensions6", "Data"] => Some(Self::Kinds),
             [
                 "Arcs6"
                 | "Pads6"

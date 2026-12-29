@@ -325,6 +325,10 @@ pub enum Edit {
         object: u32,
         at: [f64; 2],
     },
+    /// Adds a linear dimension to a board.
+    PlaceDimension {
+        dimension: crate::NewDimension,
+    },
     /// Cuts a track in two, and moves the ends that were cut to a point.
     BreakTrack {
         object: u32,
@@ -441,6 +445,7 @@ impl Edit {
             Self::Paste { .. } | Self::PasteSpecial { .. } => "Paste",
             Self::PasteArray { .. } => "Paste Array",
             Self::BreakWire { .. } => "Break Wire",
+            Self::PlaceDimension { .. } => "Place Dimension",
             Self::BreakTrack { .. } => "Break Track",
             Self::Slice { .. } => "Slice Tracks",
             Self::PlaceComponent { .. } => "Place Component",

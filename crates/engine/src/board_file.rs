@@ -12,7 +12,9 @@ use crate::edit::{BorderChange, Clipboard, Edit, Fault, Outcome, Preview, Transa
 use crate::footprint::{Shape, kind};
 use crate::handles::in_mils;
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of};
-use crate::pcb::{ARRAY, Board, COMPONENT, Contour, Id, POLYGON, PasteOptions, ROOM, Thing, build};
+use crate::pcb::{
+    ARRAY, Board, COMPONENT, Contour, DIMENSION, Id, POLYGON, PasteOptions, ROOM, Thing, build,
+};
 use crate::symbol::{ItemKind, Motion, NewItem, raw};
 use crate::{Kind, Page, Pushed, Result, Shown, Value, board};
 
@@ -192,6 +194,10 @@ impl BoardFile {
                 board.change_room_contour(ids[0].1, |c| c.reshape(*handle, *to))?;
                 ids
             }
+            Edit::Reshape { handle, to, .. } if matches!(ids[..], [Id(DIMENSION, _)]) => {
+                board.reshape_dimension(ids[0].1, *handle, *to)?;
+                ids
+            }
             Edit::Reshape { handle, to, .. } => {
                 if let Some(polygon) = self.polygon_among(board, &ids)? {
                     let change = |c: &mut Contour| c.reshape(*handle, *to);
@@ -317,6 +323,7 @@ impl BoardFile {
                 }
                 added
             }
+            Edit::PlaceDimension { dimension } => vec![board.add_dimension(dimension)?],
             Edit::BreakTrack { to, .. } => board.break_track(ids[0], *to)?,
             Edit::Slice { from, to, layer } => board.slice(*from, *to, *layer)?,
             Edit::PlaceComponent {
@@ -813,6 +820,9 @@ impl Editable for BoardFile {
             let contour = board.room_contour(rule).ok();
             return contour.map(|c| c.handles()).unwrap_or_default();
         }
+        if let [Id(DIMENSION, at)] = own[..] {
+            return board.dimension_handles(at).unwrap_or_default();
+        }
         let id = own.into_iter().find(|i| i.0 < COMPONENT);
         let free = |thing: &Thing| thing.component().is_none() && thing.polygon().is_none();
         let thing = id.and_then(|id| board.thing(id).ok()).filter(free);
@@ -928,7 +938,7 @@ impl Editable for BoardFile {
                 let object = page.objects.get(s.object as usize);
                 let id = object.and_then(|o| o.record).map(|r| Id::of(r as usize));
                 // All polygons are there, because copper refers to them by position.
-                let is_group = |id: Id| matches!(id.0, POLYGON | ROOM | ARRAY);
+                let is_group = |id: Id| matches!(id.0, POLYGON | ROOM | ARRAY | DIMENSION);
                 object.is_some() && id.is_none_or(|id| !is_group(id) || select.contains(&id))
             });
         }

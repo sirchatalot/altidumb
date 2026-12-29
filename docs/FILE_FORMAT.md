@@ -122,6 +122,20 @@ the layer's newer id (45 in tracks, 56 in arcs, 46 in fills), and regions in `KE
 and 0 nothing: Altium pours over the one such fill, in `DD2090_4CAM_FFC.PcbDoc`. Only 4, 24 and 31 are
 in the samples, so which of the other bits is which is from the order in Altium's dialog.
 
+### Dimensions
+
+`Dimensions6` has text records behind a number of two bytes, which is `DIMENSIONKIND`: 1 linear, 6 baseline. Their lines and
+arrows are nowhere in the file, so they have to be worked out:
+
+- `REFERENCE0PRIM` is the position of what is measured, `REFERENCE0OBJECTSTRING` its kind, and `REFERENCE0POINTX` the point.
+  **These positions change when other objects go.** With -1 and `NoObject`, only the point counts.
+- `X1`, `Y1` is on the line with the arrows, and `ANGLE` its direction, where half a turn makes no difference.
+- Extension lines begin 10 mil from a track's edge, a pad's opening in the solder mask, or its hole if that is larger. They
+  begin right at a point that belongs to nothing.
+- Arrows are a third as high as they are long. They point inward from outside if the ends are closer than two arrows.
+- `TEXT1X`, `TEXT1Y` is where the text begins. `TEXTFORMAT` is an example: `10` is only the number, `10 (mil)` has the units.
+- `LX`, `LY`, `HX`, `HY` is the box around all of it, which `board/dimensions.rs` compares ours with.
+
 ### Rooms and classes
 
 A room is a rule in `Rules6` of the kind `RoomDefinition` (22 in front, 45 in the list of guids), with an

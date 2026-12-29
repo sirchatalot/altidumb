@@ -60,9 +60,9 @@ pub use edit::{BorderChange, Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use footprint::{Stance, StepModel};
 pub use net_color::{Colored, NetColor, Rgb};
 pub use pcb::{
-    BoardArray, Change, Checks, DesignRule, FootprintLibraries, LayerKind, ObjectClass, Pair,
-    PasteOptions, PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted, relative_name,
-    rule_kinds, wanted,
+    BoardArray, Change, Checks, DesignRule, FootprintLibraries, LayerKind, NewDimension,
+    ObjectClass, Pair, PasteOptions, PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted,
+    relative_name, rule_kinds, wanted,
 };
 pub use print::{PdfColors, PdfOptions, Printed, print};
 pub use privacy::{Finding, Personal, Privacy, inspect};

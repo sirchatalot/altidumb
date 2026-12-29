@@ -121,6 +121,9 @@ Each shape in a file can have units of its own, which `step/mod.rs` reads for ea
 **Between sheets.** `sheet/hierarchy.rs` makes a symbol from ports and the other way around. `sheet/values.rs` is the table of
 parts for the Parameter Manager and the Footprint Manager, and `sheet/replace.rs` Replace Text.
 
+**Dimensions on boards.** `pcb/dimension.rs` works out the lines, arrows and text from a record, and changes records.
+`board/dimensions.rs` draws them.
+
 **Pictures on sheets.** The window reads a picture and turns it into a bitmap (`bitmaps.ts`). `sheet/pictures.rs` puts that in
 `/Storage`, once for each picture, and takes it out when nothing shows it any more.
 

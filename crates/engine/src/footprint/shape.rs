@@ -781,6 +781,11 @@ impl Shape {
     }
 
     /// Both ends of a track, in mils.
+    /// The width of a track, in mils.
+    pub(crate) fn track_width(&self) -> f64 {
+        f64::from(self.int(29)) / 10_000.0
+    }
+
     pub(crate) fn ends(&self) -> [[f64; 2]; 2] {
         let point = |at: usize| [self.int(at), self.int(at + 4)].map(|v| f64::from(v) / 10_000.0);
         [point(13), point(21)]

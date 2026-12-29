@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod attached;
+mod dimensions;
 mod drc;
 mod export;
 mod fabrication;
@@ -56,6 +57,7 @@ pub(crate) use solid::Models;
 pub use solid::{Body, Flat, Hole, Solid};
 pub use teardrops::{Failed, Size, TeardropOptions, Teardrops};
 
+use dimensions::Dimension;
 use drc::Design;
 pub(crate) use drc::{CHECKED, shorten};
 
@@ -88,6 +90,7 @@ enum Item {
     Room(usize),
     /// An array of other boards.
     Array(usize),
+    Dimension(usize),
 }
 
 /// The length and width of a pad's hole, how far it is turned, and the radius of its corners.
@@ -241,6 +244,7 @@ pub(crate) fn board_page(
     // Before anything from other files joins them.
     let own_nets = document.nets.len();
     let arrays: Vec<_> = document.embedded_boards.iter().map(Array::read).collect();
+    let dimensions = Dimension::read(&document, solder_rule(&document));
     let own = [
         (kind::ARC, document.arcs.len()),
         (kind::PAD, document.pads.len()),
@@ -254,6 +258,7 @@ pub(crate) fn board_page(
         (pcb::POLYGON, document.polygons.len()),
         (pcb::ROOM, document.rules.len()),
         (pcb::ARRAY, arrays.len()),
+        (pcb::DIMENSION, dimensions.len()),
     ];
     if !document.embedded_boards.is_empty() {
         // Panels refer to other files, whose contents are drawn in place.
@@ -270,7 +275,7 @@ pub(crate) fn board_page(
     let outline = document.board_outline().ok().flatten().unwrap_or_default();
     let outline = trace(&outline.iter().map(Corner::from).collect::<Vec<_>>());
     let expansions = Expansions {
-        solder: rule(&document, "SolderMaskExpansion", "IsPad").unwrap_or(4.0),
+        solder: solder_rule(&document),
         via_solder: rule(&document, "SolderMaskExpansion", "IsVia").unwrap_or(4.0),
         paste: rule(&document, "PasteMaskExpansion", "IsPad").unwrap_or(0.0),
     };
@@ -302,6 +307,7 @@ pub(crate) fn board_page(
     builder.design = design;
     builder.rooms = rooms;
     builder.arrays = arrays;
+    builder.dimensions = dimensions;
     builder.stack = stack;
     builder.colors = colors;
     let page = builder.page(info, &nets, datum, metric);
@@ -457,6 +463,11 @@ fn mils(p: CoordPoint) -> Point {
     [p.x.to_mils() as f32, p.y.to_mils() as f32]
 }
 
+/// How far the openings in the solder mask go past pads, in mils.
+fn solder_rule(document: &Document) -> f64 {
+    rule(document, "SolderMaskExpansion", "IsPad").unwrap_or(4.0)
+}
+
 fn opaque([r, g, b]: [u8; 3]) -> Color {
     [r, g, b, 255]
 }
@@ -495,6 +506,7 @@ struct Builder {
     design: Design,
     rooms: Vec<Room>,
     placed_rooms: Vec<Room>,
+    dimensions: Vec<Dimension>,
     arrays: Vec<Array>,
     stack: length::Stack,
 }
@@ -520,6 +532,7 @@ impl Builder {
             design: Design::default(),
             rooms: Vec::new(),
             placed_rooms: Vec::new(),
+            dimensions: Vec::new(),
             arrays: Vec::new(),
             stack: length::Stack::default(),
         }
@@ -749,6 +762,7 @@ impl Builder {
         }
         self.draw_rooms();
         self.draw_arrays();
+        self.draw_dimensions();
         self.number_records();
         self.mark_keepouts(&parts);
         let has_planes = self.whole && info.planes().next().is_some();
@@ -1141,24 +1155,10 @@ impl Builder {
             self.draw_barcode(text, object, layer, color, place);
             return;
         }
-        let strokes =
-            (text.text_kind == PcbTextKind::Stroke).then(|| stroke_font::layout(content, height));
-        if let Some(strokes) = strokes.flatten() {
-            let width = text.stroke_width.to_mils() as f32;
-            let painter = self.line(layer, object);
-            let mut long = 0.0f32;
-            for line in strokes.lines {
-                long = line.iter().fold(long, |long, p| long.max(p[0]));
-                let points: Vec<_> = line.into_iter().map(place).collect();
-                painter.draw_lines(&points, width, color);
-            }
-            self.words.push(word(
-                layer,
-                content,
-                place([0.0, 0.0]),
-                place([long, 0.0]),
-                height,
-            ));
+        let width = text.stroke_width.to_mils() as f32;
+        if text.text_kind == PcbTextKind::Stroke
+            && self.draw_strokes(content, height, width, (layer, object, color), place)
+        {
             return;
         }
         // TrueType, and letters the stroke font lacks.
@@ -1216,6 +1216,31 @@ impl Builder {
             self.words
                 .push(word(layer, row, ends[0], ends[1], em as f32));
         }
+    }
+
+    /// Draws text with lines. Returns whether the font for that has all of its letters.
+    fn draw_strokes(
+        &mut self,
+        content: &str,
+        height: f32,
+        width: f32,
+        (layer, object, color): (i32, u32, Color),
+        place: impl Fn(Point) -> Point,
+    ) -> bool {
+        let Some(strokes) = stroke_font::layout(content, height) else {
+            return false;
+        };
+        let painter = self.line(layer, object);
+        let mut long = 0.0f32;
+        for line in strokes.lines {
+            long = line.iter().fold(long, |long, p| long.max(p[0]));
+            let points: Vec<_> = line.into_iter().map(&place).collect();
+            painter.draw_lines(&points, width, color);
+        }
+        let ends = [place([0.0, 0.0]), place([long, 0.0])];
+        self.words
+            .push(word(layer, content, ends[0], ends[1], height));
+        true
     }
 
     /// Draws the bars Altium stored with the text.
@@ -1284,6 +1309,7 @@ impl Builder {
                 Item::Polygon(i) => (pcb::POLYGON, i),
                 Item::Room(i) => (pcb::ROOM, i),
                 Item::Array(i) => (pcb::ARRAY, i),
+                Item::Dimension(i) => (pcb::DIMENSION, i),
             };
             object.record = match self.footprint {
                 Some(_) => records.get(&kind).and_then(|r| r.get(index)).copied(),
@@ -1377,6 +1403,7 @@ impl Builder {
             design: self.design,
             rooms: self.placed_rooms,
             arrays: self.arrays,
+            dimensions: self.dimensions,
             in_arrays,
             stack: self.stack,
             own_nets: self.own_nets,
@@ -1611,7 +1638,8 @@ fn all_copper(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> 
             | Item::Body(_)
             | Item::Polygon(_)
             | Item::Room(_)
-            | Item::Array(_) => {}
+            | Item::Array(_)
+            | Item::Dimension(_) => {}
         }
     }
     pieces
@@ -1958,6 +1986,7 @@ struct Board {
     design: Design,
     rooms: Vec<Room>,
     arrays: Vec<Array>,
+    dimensions: Vec<Dimension>,
     /// Which array each object from another file is in, by the arrays' objects.
     in_arrays: HashMap<u32, u32>,
     stack: length::Stack,
@@ -2016,7 +2045,13 @@ impl PageContent for Board {
 
     fn is_group(&self, object: u32) -> bool {
         match self.items.get(object as usize) {
-            Some(Item::Component(_) | Item::Polygon(_) | Item::Room(_) | Item::Array(_)) => true,
+            Some(
+                Item::Component(_)
+                | Item::Polygon(_)
+                | Item::Room(_)
+                | Item::Array(_)
+                | Item::Dimension(_),
+            ) => true,
             Some(item) => self.parts.polygon_of(item).is_some(),
             None => false,
         }
@@ -2049,6 +2084,7 @@ impl PageContent for Board {
             Some(&Item::Polygon(i)) => polygon(i),
             Some(&Item::Room(rule)) => self.room(rule).is_some_and(|r| r.is_on("LOCKED")),
             Some(&Item::Array(at)) => on(self.arrays[at].fields.get("LOCKED").as_ref()),
+            Some(&Item::Dimension(at)) => on(self.dimensions[at].fields.get("LOCKED").as_ref()),
             None => false,
         }
     }
@@ -2287,6 +2323,7 @@ impl PageContent for Board {
             Item::Region(i) => parts.regions[i].layer == layer,
             Item::Polygon(i) => parts.polygons[i].layer == layer,
             Item::Via(i) => [parts.vias[i].start_layer, parts.vias[i].end_layer].contains(&layer),
+            Item::Dimension(i) => self.dimensions[i].layer == layer,
             Item::Component(_) | Item::Body(_) | Item::Room(_) | Item::Array(_) => false,
         };
         self.items.iter().any(is_on)
@@ -2536,6 +2573,7 @@ impl PageContent for Board {
             Item::Polygon(i) => self.polygon_sections(&net, &parts.polygons[i]),
             Item::Room(rule) => self.room_sections(page, object, rule),
             Item::Array(at) => self.array_sections(at),
+            Item::Dimension(at) => self.dimension_sections(at),
             Item::Body(i) => {
                 let body = &parts.bodies[i];
                 let has_model = body.model_type == solid::WITH_MODEL;

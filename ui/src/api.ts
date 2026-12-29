@@ -391,6 +391,15 @@ export interface Arrangement {
 }
 
 /** A change to a page: see crates/engine/src/edit.rs. */
+/** A linear dimension: what it measures, and where its line goes. */
+export interface NewDimension {
+  from: Point;
+  to: Point;
+  line: Point;
+  layer: number;
+  metric: boolean;
+}
+
 export type Edit =
   | { type: "set"; objects: number[]; record: number | null; key: string; value: Value }
   | {
@@ -449,6 +458,7 @@ export type Edit =
   | { type: "removeRecord"; record: number }
   | { type: "pasteArray"; each: Motion[][]; how: PasteOptions; step: number }
   | { type: "breakWire"; object: number; at: Point }
+  | { type: "placeDimension"; dimension: NewDimension }
   | { type: "breakTrack"; object: number; to: Point }
   | { type: "slice"; from: Point; to: Point; layer: number | null }
   | { type: "partValues"; values: PartValue[] }

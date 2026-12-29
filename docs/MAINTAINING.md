@@ -99,7 +99,12 @@ gh workflow run release.yml -f tag=vX.Y.Z -f systems=mac -f mac=macos-26-intel
 
 The first two have Apple processors. They took a quarter of an hour, and Intel Macs an hour and a half.
 
-Never put programs there that weren't built by this workflow. If something is wrong with a version that is out, fix it and
+**CircleCI** can build the Mac part instead: `.circleci/config.yml` does the same on one of their Macs. The free plan has
+30,000 credits a month, and a minute takes 200. Start a pipeline by hand with the parameter `tag`, take the disk image from its
+artifacts, and add it with `scripts/publish.sh vX.Y.Z FILE`. Its project and logs are public, with the name of whoever
+started it. Nobody has tried this yet.
+
+Never put programs there that weren't built by one of these two. If something is wrong with a version that is out, fix it and
 make the next one. A tag may only be moved as long as its release doesn't exist.
 
 ## Looking things up

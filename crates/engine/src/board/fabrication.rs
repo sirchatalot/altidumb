@@ -259,7 +259,7 @@ impl Plotter<'_> {
         texts
     }
 
-    /// Texts as they are drawn.
+    /// Texts and dimensions as they are drawn.
     fn texts(&self, layer: i32) -> Vec<Mark> {
         let shapes = self.page.scene.layers.iter().filter(|l| l.id == layer);
         let mut marks: Vec<Mark> = Vec::new();
@@ -279,7 +279,7 @@ impl Plotter<'_> {
         };
         for shape in shapes.flat_map(|l| &l.shapes) {
             let item = self.board.items.get(shape.object as usize);
-            if !matches!(item, Some(Item::Text(_))) {
+            if !matches!(item, Some(Item::Text(_) | Item::Dimension(_))) {
                 continue;
             }
             if current != Some(shape.object) {
