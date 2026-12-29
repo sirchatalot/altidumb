@@ -17,8 +17,8 @@ use engine::{
     Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, PinEntry, PlanePart, PolygonEntry,
     Preview, Printed, Privacy, Project, ProjectSettings, Replaced, Replacement, Request, Rgb,
     Route, RuleKind, RuleSet, Section, SheetPort, SheetSymbol, Shown, Sizes, Solid, StackLayer,
-    StepModel, TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check,
-    compile, counterpart, print, relative_name, rule_kinds, wanted,
+    StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes,
+    check, compile, counterpart, print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -522,6 +522,22 @@ pub fn component_problems(
 #[tauri::command(async)]
 pub fn board_information(workspace: State<Workspace>, place: Place) -> Result<Vec<Fact>> {
     Ok(place.open(&workspace)?.pages[place.page].facts())
+}
+
+/// Writes a board as a STEP file. Returns what isn't in it as it should be.
+#[tauri::command(async)]
+pub fn export_step(
+    workspace: State<Workspace>,
+    place: Place,
+    to: PathBuf,
+    how: StepOptions,
+) -> Result<Vec<String>> {
+    let document = place.open(&workspace)?;
+    let stack = workspace.ask(&place.path, Editor::stack).map_err(text)?;
+    let stack = stack.and_then(engine::Result::ok).unwrap_or_default();
+    let (file, warnings) = engine::export_step(&document.pages[place.page], &stack, &how);
+    std::fs::write(&to, file).map_err(|e| format!("Can't write {}: {e}", to.display()))?;
+    Ok(warnings)
 }
 
 /// The nearest points of the copper of two objects.

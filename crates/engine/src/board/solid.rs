@@ -86,6 +86,18 @@ impl Models {
         Self(Arc::new(models.collect()))
     }
 
+    /// The STEP files themselves, each once.
+    pub fn texts(&self, ids: &[String]) -> Vec<(String, Vec<u8>)> {
+        let ids: std::collections::BTreeSet<&String> = ids.iter().collect();
+        let texts = ids.into_iter().filter_map(|id| {
+            let packed = self.0.get(&id.to_uppercase())?;
+            let mut text = Vec::new();
+            ZlibDecoder::new(&packed[..]).read_to_end(&mut text).ok()?;
+            Some((id.clone(), text))
+        });
+        texts.collect()
+    }
+
     pub fn read(&self, ids: &[String]) -> Vec<(String, Model)> {
         let own = ids
             .iter()

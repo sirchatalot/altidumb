@@ -196,7 +196,7 @@ export function mesh([solid, thickness]: Solid, area: Rect): Mesh {
   return { corners: new Float32Array(builder.numbers), holes, top, bottom, sides, parts, thickness };
 }
 
-/** How a board is looked at. There is no perspective, so what is parallel stays so. */
+/** How a board is looked at. Without perspective, what is parallel stays so. */
 export class Camera {
   /** What is in the middle of the screen. */
   at: Vector = [0, 0, 0];
@@ -206,6 +206,8 @@ export class Camera {
   right: Vector = [1, 0, 0];
   up: Vector = [0, 1, 0];
   toward: Vector = [0, 0, 1];
+  /** How far away the eye is, in device pixels. With infinity there is no perspective. */
+  distance = Infinity;
 
   /** Looks from above, turned counterclockwise and then tilted back by some degrees. */
   look(turn: number, tilt = 0) {
@@ -229,8 +231,21 @@ export class Camera {
     turn("toward", "right", y);
     turn("right", "up", z);
     this.straighten();
-    const after = this.toScreen(around);
-    this.pan(after[0] - before[0], after[1] - before[1]);
+    this.putBack(around, before);
+  }
+
+  /** Moves what is seen until a point is at a place on the screen. */
+  private putBack(point: Vector, [x, y]: Point) {
+    const now = this.toScreen(point);
+    const nearer = this.nearer(point);
+    this.pan((now[0] - x) / nearer, (now[1] - y) / nearer);
+  }
+
+  /** How much larger something is than in the middle of the screen, because it is nearer to the eye. */
+  private nearer(point: Vector): number {
+    if (this.distance === Infinity) return 1;
+    const depth = dot(this.toward, minus(point, this.at)) * this.scale;
+    return this.distance / Math.max(this.distance - depth, this.distance * 0.01);
   }
 
   /** Takes out what rounding does after many small turns. */
@@ -246,13 +261,16 @@ export class Camera {
 
   /** Whether the bottom side of the board is the one that is seen. */
   get isBelow(): boolean {
-    return this.toward[2] < 0;
+    if (this.distance === Infinity) return this.toward[2] < 0;
+    // The eye may be above the board, although it looks up.
+    return this.at[2] + (this.toward[2] * this.distance) / this.scale < 0;
   }
 
   /** Where a point is on the screen, in device pixels from its middle to the right and up. */
   toScreen(point: Vector): Point {
     const away = minus(point, this.at);
-    return [dot(this.right, away) * this.scale, dot(this.up, away) * this.scale];
+    const by = this.scale * this.nearer(point);
+    return [dot(this.right, away) * by, dot(this.up, away) * by];
   }
 
   /** The point in the plane through the middle of the screen that is at a place on the screen. */
@@ -261,12 +279,22 @@ export class Camera {
     return [0, 1, 2].map((i) => this.at[i] + this.right[i] * a + this.up[i] * b) as Vector;
   }
 
+  /** From a point in that plane towards the eye. */
+  private toEye(point: Vector): Vector {
+    if (this.distance === Infinity) return this.toward;
+    const away = this.distance / this.scale;
+    const way = [0, 1, 2].map((i) => this.at[i] + this.toward[i] * away - point[i]);
+    const length = Math.hypot(...way);
+    return way.map((v) => v / length) as Vector;
+  }
+
   /** The point at a height that is seen at a place on the screen. */
   toBoard(screen: Point, height: number): Vector {
     const from = this.inPlane(screen);
     // From the side, the board is a line, and any point behind another is as good.
-    const along = Math.abs(this.toward[2]) < 0.02 ? 0 : (height - from[2]) / this.toward[2];
-    return [0, 1, 2].map((i) => from[i] + this.toward[i] * along) as Vector;
+    const way = this.toEye(from);
+    const along = Math.abs(way[2]) < 0.02 ? 0 : (height - from[2]) / way[2];
+    return [0, 1, 2].map((i) => from[i] + way[i] * along) as Vector;
   }
 
   /** Moves what is seen, by device pixels on the screen, to the left and down. */
@@ -278,8 +306,7 @@ export class Camera {
   zoom(scale: number, around: Vector = this.at) {
     const before = this.toScreen(around);
     this.scale = scale;
-    const after = this.toScreen(around);
-    this.pan(after[0] - before[0], after[1] - before[1]);
+    this.putBack(around, before);
   }
 
   /** The scale at which an area of a board fits into a window, and goes to the middle of it. */
@@ -287,19 +314,39 @@ export class Camera {
     this.at = [(left + right) / 2, (bottom + top) / 2, 0];
     const size: Vector = [Math.max(right - left, 1), Math.max(top - bottom, 1), thickness];
     const extent = (axis: Vector) => axis.reduce((sum, a, i) => sum + Math.abs(a) * size[i], 0);
-    return Math.min(width / extent(this.right), height / extent(this.up));
+    const scale = Math.min(width / extent(this.right), height / extent(this.up));
+    if (this.distance === Infinity) return scale;
+    // Corners that are nearer look larger, by how much depends on the scale.
+    const before = this.scale;
+    this.scale = scale;
+    for (let i = 0; i < 6; i++) {
+      const corners = [left, right].flatMap((x) =>
+        [bottom, top].flatMap((y) => [-1, 1].map((z) => this.toScreen([x, y, (z * thickness) / 2]))),
+      );
+      const over = corners.map(([x, y]) => Math.max((2 * Math.abs(x)) / width, (2 * Math.abs(y)) / height));
+      this.scale /= Math.max(...over);
+    }
+    const found = this.scale;
+    this.scale = before;
+    return found;
   }
 
   /** From points to what WebGL draws, for a window and with everything within `reach` of its middle. */
   matrix(width: number, height: number, reach: number): Float32Array {
+    // Everything is divided by the last row, which is smaller for what is nearer to the eye.
+    const nearer = this.distance === Infinity ? 0 : this.scale / this.distance;
+    // Nothing is drawn that is as near as the eye.
+    const front = nearer === 0 ? reach : Math.min(reach, 0.95 / nearer);
+    const depth = (-2 + (front - reach) * nearer) / (front + reach);
     const rows = [
-      [this.right, (2 * this.scale) / width],
-      [this.up, (2 * this.scale) / height],
-      [this.toward, -1 / reach],
+      [this.right, (2 * this.scale) / width, 0],
+      [this.up, (2 * this.scale) / height, 0],
+      [this.toward, depth, 1 + reach * nearer + depth * reach],
+      [this.toward, -nearer, 1],
     ] as const;
-    const columns = [0, 1, 2].flatMap((i) => [...rows.map(([axis, by]) => axis[i] * by), 0]);
-    const moved = rows.map(([axis, by]) => -dot(axis, this.at) * by);
-    return new Float32Array([...columns, ...moved, 1]);
+    const columns = [0, 1, 2].flatMap((i) => rows.map(([axis, by]) => axis[i] * by));
+    const moved = rows.map(([axis, by, start]) => start - dot(axis, this.at) * by);
+    return new Float32Array([...columns, ...moved]);
   }
 
   /**
@@ -308,11 +355,12 @@ export class Camera {
    */
   partAt({ corners, parts, top, bottom }: Mesh, screen: Point, models?: Models): Part | null {
     const eye = this.inPlane(screen);
+    const way = this.toEye(eye);
     const nearest = (
       part: Pick<Part, "first" | "count">,
       corners: Float32Array,
       from = eye,
-      toward = this.toward,
+      toward = way,
     ): number => {
       let best = -Infinity;
       for (let i = part.first; i < part.first + part.count; i += 3) {
@@ -346,7 +394,7 @@ export class Camera {
         const away = minus(eye, middle);
         const own = (v: Vector): Vector => [dot(v, x), dot(v, y), dot(v, z)];
         const all = { first: 0, count: model.corners.length / CORNER };
-        at = nearest(all, model.corners, own(away), own(this.toward));
+        at = nearest(all, model.corners, own(away), own(way));
       }
       if (at > front) [found, front] = [part, at];
     }

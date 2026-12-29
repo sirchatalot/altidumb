@@ -63,6 +63,8 @@ import { FootprintWizard } from "./FootprintWizard";
 import { addExisting, addNew, newProject, removeFile, sheetFromSymbol, symbolFromSheet } from "./projectfiles";
 import { AboutDialog, BoardInformationDialog, ShortcutsDialog } from "./HelpDialogs";
 import { unrouteAll, unrouteComponent, unrouteConnection, unrouteNet } from "./unroute";
+import { StepDialog } from "./StepDialog";
+import { set as setPreferences, settings } from "./settings";
 import { BodyDialog } from "./BodyDialog";
 import { PartsManager } from "./PartsManager";
 import { ReplaceDialog } from "./ReplaceDialog";
@@ -714,6 +716,12 @@ export const commands: Record<string, Command> = {
     run: (space) => show(space, { hiddenPins: !shownOf()?.hiddenPins }),
   },
   "view.grid": { checked: (space) => space?.gridShown ?? false, run: (space) => space.toggleGrid() },
+  "file.exportStep": {
+    edits: "board",
+    run: (space) => {
+      dialog.value = <StepDialog space={space} />;
+    },
+  },
   "file.privacy": {
     run: async (space) => {
       const own = project.value;
@@ -761,6 +769,14 @@ export const commands: Record<string, Command> = {
   },
   "view.2dHere": { editor: "pcb", run: (space) => space.show2d(true) },
   "view.3dHere": { editor: "pcb", run: (space) => space.show3d(true) },
+  "view.perspective": {
+    in3d: true,
+    checked: () => settings.value.perspective,
+    run: (space) => {
+      setPreferences({ perspective: !settings.value.perspective });
+      space.redraw();
+    },
+  },
   "view.bodies": {
     in3d: true,
     checked: (space) => space?.bodiesShown ?? false,

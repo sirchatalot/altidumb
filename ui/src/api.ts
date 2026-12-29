@@ -1061,6 +1061,9 @@ export const api = {
   componentProblems: (path: string) => invoke<[number, string][]>("component_problems", { path }),
   /** Sections, names and values. */
   boardInformation: (place: Place) => invoke<[string, string, Value][]>("board_information", { place }),
+  /** Writes a board as a STEP file, and returns warnings. Lengths are in mils. */
+  exportStep: (place: Place, to: string, how: { parts: boolean; smallestHole: number }) =>
+    invoke<string[]>("export_step", { place, to, how }),
   /** The nearest points of the copper of two objects. */
   nearest: (place: Place, one: number, other: number) => invoke<[Point, Point]>("nearest", { place, one, other }),
   /** The texts of sheets that would change, with the path of each. */

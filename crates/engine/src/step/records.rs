@@ -134,6 +134,16 @@ impl<'a> Records<'a> {
         }
     }
 
+    /// The numbers of all records, in the order of the file.
+    pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.order.iter().copied()
+    }
+
+    /// A record as it is written, after its number.
+    pub fn text_of(&self, id: u32) -> &'a [u8] {
+        self.places.get(&id).map_or(&[], |&(a, b)| &self.text[a..b])
+    }
+
     pub fn get(&self, id: u32) -> Option<Record<'a>> {
         let (start, end) = *self.places.get(&id)?;
         let mut parser = Parser {

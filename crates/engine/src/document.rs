@@ -167,6 +167,11 @@ pub(crate) trait PageContent: Send + Sync {
         crate::Solid::default()
     }
 
+    /// The STEP files of some models.
+    fn model_texts(&self, _: &[String]) -> Vec<(String, Vec<u8>)> {
+        Vec::new()
+    }
+
     fn models(&self, _: &[String]) -> Vec<(String, crate::step::Model)> {
         Vec::new()
     }
@@ -597,6 +602,10 @@ impl Page {
     }
 
     /// The models that bodies of [`Page::solid`] name, as far as they can be read.
+    pub(crate) fn model_texts(&self, ids: &[String]) -> Vec<(String, Vec<u8>)> {
+        self.content.model_texts(ids)
+    }
+
     pub fn models(&self, ids: &[String]) -> Vec<(String, crate::step::Model)> {
         self.content.models(ids)
     }

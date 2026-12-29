@@ -166,11 +166,12 @@ const PAGES: PageOf[] = [
   },
   {
     name: "PCB Editor - 3D View",
-    keys: ["maskColor", "finish"],
-    show: ({ choice }) => (
+    keys: ["maskColor", "finish", "perspective"],
+    show: ({ choice, flag }) => (
       <>
         {choice("maskColor", "Solder Mask", MASK_COLORS)}
         {choice("finish", "Surface Finish", FINISHES)}
+        {flag("perspective", "Perspective Projection")}
       </>
     ),
   },
@@ -279,7 +280,7 @@ export function PreferencesDialog() {
     set(now);
     dialog.value = null;
     if (before.onlineCheck !== now.onlineCheck) attempt(startOrStopChecks(now.onlineCheck));
-    const looks = ["layerOrder", "maskColor", "finish"] as const;
+    const looks = ["layerOrder", "maskColor", "finish", "perspective"] as const;
     if (looks.some((key) => before[key] !== now[key])) {
       attempt(openSpaces().then((spaces) => spaces.forEach((space) => space.redraw())));
     }

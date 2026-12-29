@@ -44,6 +44,7 @@ const file = menu(
     item("&NC Drill Files", "output.drills"),
   ),
   menu("Assem&bly Outputs", item("&Generates pick and place files", "output.positions")),
+  menu("&Export", item("&STEP 3D...", "file.exportStep")),
   item("Smart P&DF...", "file.smartPdf"),
   // Not in Altium.
   item("Personal &Information...", "file.privacy"),
@@ -251,6 +252,7 @@ const view3d = menu(
   item("Rotate &Down", "view.rotateDown"),
   "-",
   item("&Show 3D Bodies", "view.bodies"),
+  item("&Perspective", "view.perspective"),
 );
 
 const netColors = menu(

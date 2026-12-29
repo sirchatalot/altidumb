@@ -312,6 +312,7 @@ export class Space {
     const { renderer, camera } = this;
     if (!renderer) return;
     if (camera && this.mesh) {
+      this.setDistance(camera);
       const [left, bottom, right, top] = this.info.area;
       const [x, y, z] = camera.at;
       const away = Math.hypot(x - (left + right) / 2, y - (bottom + top) / 2, z);
@@ -674,6 +675,7 @@ export class Space {
     if (this.camera) return;
     const camera = this.lastCamera ?? new Camera();
     this.camera = camera;
+    this.setDistance(camera);
     if (here) {
       const { x, y, scale, mirrored } = this.view;
       camera.look(0);
@@ -684,6 +686,12 @@ export class Space {
     this.hover.value = [];
     this.redraw();
     this.bump();
+  }
+
+  /** As far away as a photographer stands, so that nothing looks bent. */
+  private setDistance(camera: Camera) {
+    const { width, height } = this.size;
+    camera.distance = settings.value.perspective ? 2 * Math.max(width, height) : Infinity;
   }
 
   /** Shows the board as a drawing again, as it was before, or if `here`, the same place. */

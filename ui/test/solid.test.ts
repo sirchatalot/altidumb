@@ -123,17 +123,20 @@ test("a camera turns the board as asked", () => {
 });
 
 test("what a camera turns or zooms around stays where it is", () => {
-  const camera = new Camera();
-  camera.at = [500, 250, 0];
-  camera.scale = 2;
-  const point: Vector = [120, 340, 30];
-  const before = camera.toScreen(point);
-  camera.rotate(20, -35, 70, point);
-  nearPoint(camera.toScreen(point), before);
-  camera.zoom(5, point);
-  nearPoint(camera.toScreen(point), before);
-  // And it is found again from there.
-  nearPoint(camera.toBoard(before, 30), point);
+  for (const distance of [Infinity, 2000]) {
+    const camera = new Camera();
+    camera.distance = distance;
+    camera.at = [500, 250, 0];
+    camera.scale = 2;
+    const point: Vector = [120, 340, 30];
+    const before = camera.toScreen(point);
+    camera.rotate(20, -35, 70, point);
+    nearPoint(camera.toScreen(point), before);
+    camera.zoom(5, point);
+    nearPoint(camera.toScreen(point), before);
+    // And it is found again from there.
+    nearPoint(camera.toBoard(before, 30), point);
+  }
 });
 
 test("many small turns leave a right angle right", () => {
@@ -146,20 +149,23 @@ test("many small turns leave a right angle right", () => {
 });
 
 test("all of a board fits, however it is turned", () => {
-  const camera = new Camera();
-  for (const [turn, tilt] of [[0, 0], [90, 0], [45, 55], [10, 89], [0, 180]]) {
-    camera.look(turn, tilt);
-    camera.scale = camera.fit(area, 60, 800, 600);
-    let most = 0;
-    for (const x of [0, 1000]) {
-      for (const y of [0, 500]) {
-        for (const z of [-30, 30]) {
-          const [across, up] = camera.toScreen([x, y, z]);
-          most = Math.max(most, Math.abs(across) / 400, Math.abs(up) / 300);
+  for (const distance of [Infinity, 2000]) {
+    const camera = new Camera();
+    camera.distance = distance;
+    for (const [turn, tilt] of [[0, 0], [90, 0], [45, 55], [10, 89], [0, 180]]) {
+      camera.look(turn, tilt);
+      camera.scale = camera.fit(area, 60, 800, 600);
+      let most = 0;
+      for (const x of [0, 1000]) {
+        for (const y of [0, 500]) {
+          for (const z of [-30, 30]) {
+            const [across, up] = camera.toScreen([x, y, z]);
+            most = Math.max(most, Math.abs(across) / 400, Math.abs(up) / 300);
+          }
         }
       }
+      near(most, 1);
     }
-    near(most, 1);
   }
 });
 
@@ -180,6 +186,41 @@ test("the matrix agrees with where points are on the screen", () => {
   assert.ok(depth([420, -60, 60]) < depth([420, -60, 33]));
   near(depth(camera.at), 0);
   assert.ok(Math.abs(depth([4000, 200, 5])) < 1);
+});
+
+test("with perspective, what is nearer looks larger, and is found where it is seen", () => {
+  const camera = new Camera();
+  camera.look(30, 50);
+  camera.at = [100, 200, 5];
+  camera.scale = 3;
+  camera.distance = 2000;
+  const m = camera.matrix(800, 600, 5000);
+  const seen = ([x, y, z]: Vector) => {
+    const row = (i: number) => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i];
+    return [row(0) / row(3), row(1) / row(3), row(2) / row(3)];
+  };
+  for (const point of [[420, -60, 33], [100, 200, 5], [-300, 500, -31]] as Vector[]) {
+    const [across, up] = camera.toScreen(point);
+    const [x, y, depth] = seen(point);
+    near(x * 400, across, 1e-2);
+    near(y * 300, up, 1e-2);
+    assert.ok(Math.abs(depth) < 1);
+    nearPoint(camera.toBoard([across, up], point[2]), point);
+  }
+  const length = (a: Vector, b: Vector) => {
+    const [from, to] = [camera.toScreen(a), camera.toScreen(b)];
+    return Math.hypot(to[0] - from[0], to[1] - from[1]);
+  };
+  camera.look(0);
+  camera.at = [0, 0, 0];
+  assert.ok(length([0, 0, 200], [100, 0, 200]) > length([0, 0, 0], [100, 0, 0]) * 1.3);
+  assert.ok(seen([0, 0, 0]).length === 3);
+  // A part is found by the ray through where it is seen.
+  const made = mesh(solid, area);
+  camera.at = [500, 250, 0];
+  camera.scale = 1;
+  const top = camera.toScreen([150, 150, 90]);
+  assert.equal(camera.partAt(made, top)?.object, 7);
 });
 
 test("a click finds the part in front", () => {

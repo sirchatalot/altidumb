@@ -27,6 +27,7 @@ use crate::{
 
 mod attached;
 mod drc;
+mod export;
 mod fabrication;
 mod gerber;
 mod information;
@@ -42,6 +43,7 @@ mod solid;
 mod spacing;
 mod teardrops;
 
+pub use export::{StepOptions, export_step};
 pub use fabrication::{Output, OutputFile};
 pub use information::Fact;
 pub(crate) use information::nearest;
@@ -2167,6 +2169,10 @@ impl PageContent for Board {
 
     fn solid(&self) -> Solid {
         solid::solid(self)
+    }
+
+    fn model_texts(&self, ids: &[String]) -> Vec<(String, Vec<u8>)> {
+        self.parts.models.texts(ids)
     }
 
     fn models(&self, ids: &[String]) -> Vec<(String, crate::step::Model)> {

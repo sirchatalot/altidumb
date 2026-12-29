@@ -36,6 +36,8 @@ export interface Settings {
   /** What boards look like in 3D. */
   maskColor: MaskColor;
   finish: Finish;
+  /** Whether what is nearer looks larger in 3D. */
+  perspective: boolean;
   /** Whether nets are shown in their own colors, on sheets and on boards. */
   sheetNetColors: boolean;
   boardNetColors: boolean;
@@ -76,6 +78,7 @@ export const DEFAULTS: Readonly<Settings> = {
   layerOrder: DEFAULT_ORDER,
   maskColor: "green",
   finish: "gold",
+  perspective: false,
   sheetNetColors: true,
   boardNetColors: true,
   sheetSnap: 100,

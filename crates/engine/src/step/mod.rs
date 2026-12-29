@@ -9,6 +9,7 @@ mod records;
 mod space;
 mod spline;
 mod surfaces;
+pub mod write;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -55,12 +56,13 @@ pub fn read(text: &[u8]) -> Option<Model> {
         angle: units.angle,
     };
     let mut reader = Reader {
+        units_of: Units::by_shape(&geometry.records, units),
+        units,
         colors: colors(&geometry.records),
         geometry,
         edges: HashMap::new(),
         solids: HashMap::new(),
         model: Model::default(),
-        scale: units.length * MILS_IN_MM,
         parts: 0,
     };
     reader.assemble();
@@ -69,6 +71,7 @@ pub fn read(text: &[u8]) -> Option<Model> {
     (!model.patches.is_empty()).then_some(model)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Units {
     /// Millimeters in one unit.
     length: f64,
@@ -77,15 +80,39 @@ struct Units {
 }
 
 impl Units {
+    /// Those that a file has first.
     fn read(records: &Records) -> Self {
-        let mut units = Self {
-            length: 1.0,
-            angle: 1.0,
-        };
         let contexts = records.with(&["GLOBAL_UNIT_ASSIGNED_CONTEXT"]);
-        let used = contexts
-            .iter()
-            .find_map(|(_, r)| r.part("GLOBAL_UNIT_ASSIGNED_CONTEXT"));
+        let first = contexts.first().map(|(_, context)| context);
+        first.map_or(Self::PLAIN, |context| Self::of(records, context))
+    }
+
+    /// Millimeters and radians.
+    const PLAIN: Self = Self {
+        length: 1.0,
+        angle: 1.0,
+    };
+
+    /// Those of each shape. A file that was put together from others can have several, and each of its shapes
+    /// says which ones it is in.
+    fn by_shape(records: &Records, usual: Self) -> HashMap<u32, Self> {
+        let mut known: HashMap<u32, Self> = HashMap::new();
+        let shapes = records.with(&SHAPES);
+        let units = shapes.iter().filter_map(|(id, shape)| {
+            let context = shape.value(2).reference()?;
+            let units = *known.entry(context).or_insert_with(|| {
+                let context = records.get(context);
+                let context = context.filter(|c| c.part("GLOBAL_UNIT_ASSIGNED_CONTEXT").is_some());
+                context.map_or(usual, |context| Self::of(records, &context))
+            });
+            Some((*id, units))
+        });
+        units.collect()
+    }
+
+    fn of(records: &Records, context: &Record) -> Self {
+        let mut units = Self::PLAIN;
+        let used = context.part("GLOBAL_UNIT_ASSIGNED_CONTEXT");
         for id in used
             .iter()
             .flat_map(|u| u.first())
@@ -197,16 +224,26 @@ struct Reader<'a> {
     edges: HashMap<u32, Option<Rc<Vec<Point>>>>,
     solids: HashMap<u32, Rc<Drawn>>,
     model: Model,
-    scale: f64,
+    /// Of shapes that say nothing else, and those of each shape.
+    units: Units,
+    units_of: HashMap<u32, Units>,
     parts: usize,
 }
 
 /// What belongs together without being moved, and what it is put together from.
 #[derive(Default)]
 struct Group {
-    items: Vec<u32>,
+    items: Vec<(u32, Units)>,
     parts: Vec<(usize, Frame)>,
 }
+
+const SHAPES: [&str; 5] = [
+    "SHAPE_REPRESENTATION",
+    "ADVANCED_BREP_SHAPE_REPRESENTATION",
+    "FACETED_BREP_SHAPE_REPRESENTATION",
+    "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
+    "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION",
+];
 
 const SOLIDS: [&str; 5] = [
     "MANIFOLD_SOLID_BREP",
@@ -219,13 +256,7 @@ const SOLIDS: [&str; 5] = [
 impl Reader<'_> {
     fn assemble(&mut self) {
         let records = &self.geometry.records;
-        let shapes = records.with(&[
-            "SHAPE_REPRESENTATION",
-            "ADVANCED_BREP_SHAPE_REPRESENTATION",
-            "FACETED_BREP_SHAPE_REPRESENTATION",
-            "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
-            "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION",
-        ]);
+        let shapes = records.with(&SHAPES);
         let mut group_of: HashMap<u32, usize> = HashMap::new();
         for (id, _) in &shapes {
             group_of.insert(*id, group_of.len());
@@ -254,14 +285,15 @@ impl Reader<'_> {
         let mut known = HashSet::new();
         for (id, shape) in &shapes {
             let group = groups.entry(group_of[id]).or_default();
-            group
-                .items
-                .extend(shape.value(1).references().filter(|i| known.insert(*i)));
+            let units = self.units_in(*id);
+            let items = shape.value(1).references().filter(|i| known.insert(*i));
+            group.items.extend(items.map(|item| (item, units)));
         }
         let children = self.children();
         let mut inner = HashSet::new();
         for (link, one, other, transform) in placed {
-            let Some((from, to)) = self.moves(transform) else {
+            let Some((from, to)) = self.moves(transform, self.units_in(one), self.units_in(other))
+            else {
                 continue;
             };
             let (Some(&a), Some(&b)) = (group_of.get(&one), group_of.get(&other)) else {
@@ -294,7 +326,7 @@ impl Reader<'_> {
         if self.parts == 0 {
             // Solids that no shape speaks of.
             for (id, _) in self.geometry.records.with(&SOLIDS[..4]) {
-                self.add(id, Frame::HOME);
+                self.add(id, Frame::HOME, self.units);
             }
         }
     }
@@ -317,11 +349,25 @@ impl Reader<'_> {
         uses.iter().filter_map(|(_, r)| child(r)).collect()
     }
 
-    /// Two axes that a transformation puts on each other.
-    fn moves(&self, transform: u32) -> Option<(Frame, Frame)> {
+    fn units_in(&self, shape: u32) -> Units {
+        self.units_of.get(&shape).copied().unwrap_or(self.units)
+    }
+
+    /// Axes with their place in millimeters.
+    fn frame(&self, value: &Value, units: Units) -> Option<Frame> {
+        let frame = self.geometry.frame(value)?;
+        Some(Frame {
+            at: frame.at.map(|v| v * units.length),
+            ..frame
+        })
+    }
+
+    /// Two axes that a transformation puts on each other. Each is in the units of its own shape.
+    fn moves(&self, transform: u32, one: Units, other: Units) -> Option<(Frame, Frame)> {
         let record = self.geometry.records.get(transform)?;
-        let frame = |i: usize| self.geometry.frame(record.value(i));
-        (record.name() == "ITEM_DEFINED_TRANSFORMATION").then(|| Some((frame(2)?, frame(3)?)))?
+        let frame = |i: usize, units: Units| self.frame(record.value(i), units);
+        (record.name() == "ITEM_DEFINED_TRANSFORMATION")
+            .then(|| Some((frame(2, one)?, frame(3, other)?)))?
     }
 
     fn place(
@@ -338,22 +384,23 @@ impl Reader<'_> {
         if depth > DEEPEST || self.parts > MOST_PARTS {
             return;
         }
-        for item in &found.items {
+        for (item, units) in &found.items {
             let Some(record) = self.geometry.records.get(*item) else {
                 continue;
             };
             if record.name() != "MAPPED_ITEM" {
                 if SOLIDS.contains(&record.name()) {
-                    self.add(*item, at);
+                    self.add(*item, at, *units);
                 }
                 continue;
             }
             // A copy of another shape, at another place.
             let copy = || {
                 let map = self.geometry.records.get(record.value(1).reference()?)?;
-                let from = self.geometry.frame(map.value(0))?;
-                let to = self.geometry.frame(record.value(2))?;
-                Some((map.value(1).reference()?, to.holding(&from.inverse())))
+                let shape = map.value(1).reference()?;
+                let from = self.frame(map.value(0), self.units_in(shape))?;
+                let to = self.frame(record.value(2), *units)?;
+                Some((shape, to.holding(&from.inverse())))
             };
             if let Some((shape, frame)) = copy()
                 && let Some(&other) = group_of.get(&shape)
@@ -367,17 +414,18 @@ impl Reader<'_> {
     }
 
     /// Adds a solid at a place.
-    fn add(&mut self, solid: u32, frame: Frame) {
+    fn add(&mut self, solid: u32, frame: Frame, units: Units) {
         self.parts += 1;
         let drawn = match self.solids.get(&solid) {
             Some(drawn) => drawn.clone(),
             None => {
+                self.geometry.angle = units.angle;
+                self.geometry.tolerance = TOLERANCE / units.length;
                 let drawn = Rc::new(self.solid(solid));
                 self.solids.insert(solid, drawn.clone());
                 drawn
             }
         };
-        let scale = self.scale;
         for (color, triangles) in drawn.iter() {
             let found = self.model.patches.iter().position(|p| p.color == *color);
             let patch = found.unwrap_or_else(|| {
@@ -389,9 +437,11 @@ impl Reader<'_> {
             });
             let patch = &mut self.model.patches[patch];
             for (at, normal) in triangles.iter().flatten() {
-                patch
-                    .points
-                    .push(frame.out(*at).map(|v| (v * scale) as f32));
+                patch.points.push(
+                    frame
+                        .out(at.map(|v| v * units.length))
+                        .map(|v| (v * MILS_IN_MM) as f32),
+                );
                 patch.normals.push(frame.turn(*normal).map(|v| v as f32));
             }
         }
