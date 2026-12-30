@@ -24,7 +24,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 |---|---|---|---|---|
 | Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
 | Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
-| Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Where the underlying feature does not exist yet (such as Smart Component Snap, Repour All Dependent Polygons After Editing, sheet cursor types, display/editing/routing options), implement that functionality too |
+| Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Where the underlying feature does not exist yet (such as Display Cross-Overs, Repour All Dependent Polygons After Editing, or remaining display/editing/routing options), implement that functionality too |
 
 ### Other user reports
 
@@ -37,31 +37,6 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 The drag that briefly jumped back on release ([#8](https://github.com/sirchatalot/altidumb/issues/8)) was fixed in 0.6.0.
 See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
-
-## Ready for 0.7.0
-
-- Keep the Preferences dialog at a fixed size while switching between menu items.
-- Resolve special strings, custom project parameters, predefined schematic and PCB strings (such as `.Pcb_File_Name_No_Path`), concatenation, formulas, and hierarchical per-instance sheet parameters in schematics, PCB silkscreen, Gerbers, PDFs, compilation, and bills of materials, keeping original expressions intact on save ([#25](https://github.com/sirchatalot/altidumb/issues/25)).
-- Read custom project parameters in MCP `open` and add, update, or remove them with `set_project_parameters` under `--write`, keeping original expressions and resolved text visible in `list_objects` ([#25](https://github.com/sirchatalot/altidumb/issues/25)).
-- Press `Tab` while routing to adjust track width, via diameter, hole size and conflict mode, then resume from the same point ([#12](https://github.com/sirchatalot/altidumb/issues/12)).
-- Keep several measurements on screen, move the results dialog and confirm before `Shift+C` clears them ([#13](https://github.com/sirchatalot/altidumb/issues/13)).
-- Draw the far-side overlay behind copper by default, including when the board is flipped. Custom orders stay as set ([#14](https://github.com/sirchatalot/altidumb/issues/14)).
-- Type a project name without the extension. New Project adds `.PrjPcb` and opens that file ([#20](https://github.com/sirchatalot/altidumb/issues/20)).
-- Choose Australian English in Preferences for Altidum ([#22](https://github.com/sirchatalot/altidumb/issues/22)).
-- Open Bill of Materials with `R, I` and Board Information with `R, B` ([#24](https://github.com/sirchatalot/altidumb/issues/24)).
-- Switch between millimetres and mils with `Q` without moving either grid ([#10](https://github.com/sirchatalot/altidumb/issues/10)).
-- Enter lengths with a decimal comma or point, including Smallest Hole in STEP export ([#11](https://github.com/sirchatalot/altidumb/issues/11)).
-- Close a project from File or the Projects panel. Unrelated documents stay open ([#15](https://github.com/sirchatalot/altidumb/issues/15)).
-- Ctrl-double-click a sheet symbol to open the child sheet. Use Cmd on a Mac ([#16](https://github.com/sirchatalot/altidumb/issues/16)).
-- See active copper above dimmed outlines in Single Layer Mode ([#17](https://github.com/sirchatalot/altidumb/issues/17)).
-- Cycle through objects with `Shift+Tab` without selecting hidden layers ([#18](https://github.com/sirchatalot/altidumb/issues/18)).
-- Keep obsolete drill files in a separate folder after exporting NC Drill again ([#26](https://github.com/sirchatalot/altidumb/issues/26)).
-- Use Num 1, Num 9 and Num 0 for the 0°, 90° and orthogonal views in 3D ([#27](https://github.com/sirchatalot/altidumb/issues/27)).
-- Press `Ctrl+W` to start Interactive Routing on boards ([#9](https://github.com/sirchatalot/altidumb/issues/9)) or place a wire on sheets.
-- Drag across List rows, move with the keyboard, or select all rows in the current filter with `Ctrl+A`.
-- Browse the whole List panel, including objects past the first 2,000. Sort and filter across pages.
-- Choose which columns to show and in what order. Keep common properties visible by default.
-- Select a range or individual rows and change a shared property in one undo step.
 
 ## Good first tasks
 
