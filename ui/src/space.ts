@@ -202,7 +202,7 @@ export class Space {
   private renderer: Renderer | null = null;
   private drawQueued = false;
   private selected: number[] = [];
-  private under: Summary[] = [];
+  private lastClick: Point | null = null;
   private pick: Pick | null = null;
   private band: { from: Point; to: Point } | null = null;
   private overlayDrawn = false;
@@ -283,7 +283,7 @@ export class Space {
     this.renderer?.setColors(this.colored);
     // Objects have other numbers now. The next check knows them.
     this.violations.value = this.violations.value.map((v) => ({ ...v, objects: [] }));
-    this.under = [];
+    this.lastClick = null;
     this.selected = [...objects];
     this.highlight.value = null;
     this.live = null;
@@ -413,7 +413,8 @@ export class Space {
       this.info.datum[0] - this.info.origin[0],
       this.info.datum[1] - this.info.origin[1],
     ];
-    const pitch = this.units.value === "mm" ? 1 / 0.0254 : 50;
+    // The grid belongs to the board. Q only changes how distances are written.
+    const pitch = this.info.metric ? 1 / 0.0254 : 50;
     const above = this.layers.some((l) => l.id === 0 && l.used) ? 0 : null;
     return { above, area, offset, pitch, color: [0.55, 0.55, 0.6, 0.35] };
   }
@@ -434,12 +435,17 @@ export class Space {
     const labels = this.view.scale / devicePixelRatio > 0.35;
     // A layer that is highlighted would be hidden under those above it.
     const above = this.highlight.value?.layers ?? [];
-    order.sort((a, b) => Number(above.includes(a)) - Number(above.includes(b)));
+    const plain = (id: number) => front.includes(id) || ALWAYS_SHOWN.has(id);
+    // In Single Layer Mode even dimmed silkscreen can cover active copper.
+    const priority = (id: number) => {
+      if (this.singleLayer !== "off" && id !== 0 && plain(id)) return 2;
+      return Number(above.includes(id));
+    };
+    order.sort((a, b) => priority(a) - priority(b));
     return order
       .map((id) => shown.get(id)!)
       .filter((l) => l.group !== "labels" || labels)
       .flatMap((l): LayerStyle[] => {
-        const plain = l.id === 0 || front.includes(l.id) || ALWAYS_SHOWN.has(l.id);
         // Only copper has the colors of nets.
         const own = colored && (l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER);
         const unlit = this.isUnlit(l);
@@ -447,7 +453,7 @@ export class Space {
         const isOutline = OVERLAYS.has(l.id) && !!this.live?.isComponent;
         const live =
           l.group === "signal" || l.group === "plane" || l.id === MULTI_LAYER || l.id === CONNECTIONS || isOutline;
-        if (this.singleLayer === "off" || plain) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit, live, bright }];
+        if (this.singleLayer === "off" || l.id === 0 || plain(l.id)) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit, live, bright }];
         if (this.singleLayer === "hide") return [];
         const tint = this.singleLayer === "gray" ? 1 : 2;
         return [{ id: l.id, opacity: 1, tint, colored: false, unlit, bright }];
@@ -1020,10 +1026,15 @@ export class Space {
   }
 
   /** Selects the next object where the last click was. */
-  selectNext() {
-    if (this.under.length === 0) return;
-    const at = this.under.findIndex((o) => o.object === this.selected[0]);
-    void this.select([this.under[(at + 1) % this.under.length].object]);
+  async selectNext() {
+    const point = this.lastClick;
+    if (!point) return;
+    // Layers may have been hidden or brought to the front since the click.
+    const version = this.version.value;
+    const found = await this.hit(point);
+    if (point !== this.lastClick || version !== this.version.value || !found.length) return;
+    const at = found.findIndex((o) => o.object === this.selected[0]);
+    await this.select([found[(at + 1) % found.length].object]);
   }
 
   setHighlight(highlight: Highlight | null) {
@@ -1537,8 +1548,9 @@ export class Space {
 
   private async click(at: Point, event: PointerEvent) {
     this.mark = at;
+    this.lastClick = at;
     const found = await this.hit(at);
-    this.under = found;
+    if (this.lastClick !== at) return;
     const wire = found.find((o) => o.net !== null);
     const control = event.ctrlKey || event.metaKey;
     if (control || event.altKey) {
