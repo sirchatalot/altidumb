@@ -655,10 +655,7 @@ fn read(kind: Kind, path: &Path, package: &Package) -> Result<Box<dyn Editable>>
     Ok(match kind {
         Kind::SymbolLibrary => Box::new(Library::<Symbols>::read(package)?),
         Kind::FootprintLibrary => Box::new(Library::<Footprints>::read(package)?),
-        Kind::Schematic => {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            Box::new(SheetFile::read(&name, package)?)
-        }
+        Kind::Schematic => Box::new(SheetFile::read(path, package)?),
         Kind::Board => Box::new(BoardFile::read(path, package)?),
         Kind::IntegratedLibrary => return Err(Fault::ReadOnly.into()),
     })
@@ -767,6 +764,12 @@ impl Editor {
 
     pub fn show(&mut self, shown: crate::Shown) -> Result<()> {
         self.library.show(&self.package, shown)
+    }
+
+    /// Updates project and file context used to resolve special strings, without altering the file
+    /// or its undo history.
+    pub fn set_context(&mut self, context: crate::special::Context) -> Result<()> {
+        self.library.set_context(&self.package, context)
     }
 
     pub fn is_modified(&self) -> bool {
@@ -1032,6 +1035,8 @@ impl Editor {
         self.path = path;
         self.is_new = false;
         self.saved = Some(self.done.len());
+        self.library
+            .set_context(&self.package, crate::special::Context::for_path(&self.path))?;
         Ok(())
     }
 }

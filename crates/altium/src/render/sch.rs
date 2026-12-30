@@ -106,9 +106,15 @@ impl SchFont {
     }
 }
 
+/// Optional callback that resolves schematic special strings and formulas (`=Name`, `=A + B`).
+/// Receives the raw text, the owning component (if any), and the parameter name being resolved
+/// (if any, so `C_BST = =C_BST` can inherit from an outer scope).
+pub type TextResolver =
+    std::sync::Arc<dyn Fn(&str, Option<&Component>, Option<&str>) -> String + Send + Sync>;
+
 /// Document-wide context the primitive renderers need: the font table, the font for text
 /// without one of its own, document parameters for `=Name` indirection, and harness colours.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SchStyle {
     /// Font table; font id `n` is `fonts[n - 1]`.
     pub fonts: Vec<SchFont>,
@@ -116,6 +122,8 @@ pub struct SchStyle {
     pub system_font: i32,
     /// Document parameters, keyed by upper-case name.
     pub parameters: BTreeMap<String, String>,
+    /// Optional custom resolver for `=...` expressions and project parameters.
+    pub resolver: Option<TextResolver>,
     /// Harness colours (fill, border; Altium BGR) by upper-case harness type.
     pub harness_colors: BTreeMap<String, (i32, i32)>,
     /// Draw cross-over hops where wires cross without connecting (an Altium display
@@ -130,12 +138,29 @@ pub struct SchStyle {
     pub grid_color: Color,
 }
 
+impl std::fmt::Debug for SchStyle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SchStyle")
+            .field("fonts", &self.fonts)
+            .field("system_font", &self.system_font)
+            .field("parameters", &self.parameters)
+            .field("resolver", &self.resolver.is_some())
+            .field("harness_colors", &self.harness_colors)
+            .field("wire_hops", &self.wire_hops)
+            .field("pin_name_margin", &self.pin_name_margin)
+            .field("pin_number_margin", &self.pin_number_margin)
+            .field("grid_color", &self.grid_color)
+            .finish()
+    }
+}
+
 impl Default for SchStyle {
     fn default() -> Self {
         Self {
             fonts: vec![SchFont::default()],
             system_font: 1,
             parameters: BTreeMap::new(),
+            resolver: None,
             harness_colors: BTreeMap::new(),
             wire_hops: false,
             pin_name_margin: 7.0,
@@ -278,7 +303,15 @@ impl<'a> Scene<'a> {
     }
 
     /// Resolve `=Name` indirection against the component, then the document parameters.
-    fn resolve<'s>(&self, text: &'s str, component: Option<&Component>) -> Cow<'s, str> {
+    fn resolve<'s>(
+        &self,
+        text: &'s str,
+        component: Option<&Component>,
+        own_param: Option<&str>,
+    ) -> Cow<'s, str> {
+        if let Some(resolver) = &self.style.resolver {
+            return Cow::Owned(resolver(text, component, own_param));
+        }
         let Some(name) = text.strip_prefix('=') else {
             return Cow::Borrowed(text);
         };
@@ -886,7 +919,7 @@ fn render_label<C: RenderContext>(
         return;
     }
     let (h, v) = justification_anchors(l.justification);
-    let text = s.resolve(&l.text, component);
+    let text = s.resolve(&l.text, component, None);
     let spec = TextSpec::new(l.font_id, bgr(l.color), h, v)
         .rotated(l.rotation)
         .overlined();
@@ -918,7 +951,7 @@ fn render_parameter<C: RenderContext>(
         return;
     }
     let (h, v) = justification_anchors(p.justification);
-    let mut value = s.resolve(&p.value, component).into_owned();
+    let mut value = s.resolve(&p.value, component, Some(&p.name)).into_owned();
     if p.name.eq_ignore_ascii_case("Designator") {
         if let Some(sfx) = component.and_then(part_suffix) {
             value.push(sfx);
@@ -988,7 +1021,12 @@ fn render_text_frame<C: RenderContext>(ctx: &mut C, s: &Scene, tf: &TextFrame) {
     let margin = s.u((tf.text_margin.clamp(0, 1000) as f64).max(0.5));
     let avail = (w - 2.0 * margin).max(1.0);
     let mut lines = Vec::new();
-    for para in text_frame_paragraphs(&tf.text) {
+    let body = if tf.text.starts_with('=') {
+        s.resolve(&tf.text, None, None)
+    } else {
+        Cow::Borrowed(tf.text.as_str())
+    };
+    for para in text_frame_paragraphs(&body) {
         if !tf.word_wrap {
             lines.push(para.to_string());
             continue;
@@ -1947,7 +1985,7 @@ fn render_power_object<C: RenderContext>(
 
     // The net name stays upright, beyond the glyph in the direction the port points.
     if po.show_net_name && !po.text.is_empty() {
-        let net = s.resolve(&po.text, component);
+        let net = s.resolve(&po.text, component, None);
         let (dx, dy, h, v) = match quadrant {
             0 => (reach + 3.5, 0.0, TextAnchorH::Left, TextAnchorV::Middle),
             2 => (-reach - 3.5, 0.0, TextAnchorH::Right, TextAnchorV::Middle),

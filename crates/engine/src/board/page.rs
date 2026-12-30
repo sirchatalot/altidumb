@@ -79,6 +79,7 @@ const KINDS: [Kind; 10] = {
 /// The place of pads among these. Their names have those of their components, which are in texts.
 const OF_PADS: usize = 8;
 const OF_VIAS: usize = 7;
+const OF_TEXTS: usize = 9;
 
 /// Lists that decide what planes connect, and how.
 const OF_PLANES: u16 =
@@ -150,6 +151,8 @@ struct Drawn {
     names: Vec<String>,
     /// Pads whose shape is a region.
     custom: HashSet<usize>,
+    /// Project and file context used to resolve special strings.
+    context: crate::special::Context,
     sheaves: Vec<Arc<Sheaf>>,
     planes: Option<Planes>,
 }
@@ -164,7 +167,7 @@ pub(crate) struct Read {
 /// Reads a board. With `before`, only the streams that are listed there have changed since then.
 /// `whole` says that it is all of a board. Only then internal planes are worked out.
 pub(crate) fn read(
-    name: &str,
+    context: &crate::special::Context,
     folder: &Path,
     source: Source,
     before: Option<(&Kept, &BTreeSet<&str>)>,
@@ -174,7 +177,7 @@ pub(crate) fn read(
     let known = before.map(|(kept, changed)| (&kept.lists, changed));
     let (lists, stale) = Lists::read(source, known, &mut diagnostics)?;
     if !lists.rest.embedded_boards.is_empty() {
-        return panel(name, folder, source, whole);
+        return panel(context, folder, source, whole);
     }
     let before = before.map(|(kept, _)| kept);
     let frame = match before {
@@ -183,7 +186,7 @@ pub(crate) fn read(
     };
     let known = before.map(|kept| (&kept.drawn, stale));
     let work = Work {
-        name,
+        context,
         whole,
         frame: &frame,
         lists: &lists,
@@ -208,7 +211,12 @@ pub(crate) fn read(
 }
 
 /// Panels refer to other files, whose contents are drawn in place. They are always read again.
-fn panel(name: &str, folder: &Path, source: Source, whole: bool) -> Result<Read> {
+fn panel(
+    context: &crate::special::Context,
+    folder: &Path,
+    source: Source,
+    whole: bool,
+) -> Result<Read> {
     let document = source.whole()?;
     let mut diagnostics = document.diagnostics.clone();
     // Before anything from other files joins them.
@@ -239,7 +247,7 @@ fn panel(name: &str, folder: &Path, source: Source, whole: bool) -> Result<Read>
     let frame = Frame::read(&document);
     let lists = Lists::of(document);
     let work = Work {
-        name,
+        context,
         whole,
         frame: &frame,
         lists: &lists,
@@ -284,8 +292,12 @@ pub(crate) fn footprint_page(mut footprint: Component, models: Models) -> Page {
         nets: Arc::default(),
         rest: Arc::default(),
     };
+    let context = crate::special::Context {
+        document_name: footprint.name.clone(),
+        ..crate::special::Context::default()
+    };
     let work = Work {
-        name: &footprint.name.clone(),
+        context: &context,
         whole: true,
         frame: &Frame::of_footprint(),
         lists: &lists,
@@ -301,7 +313,7 @@ pub(crate) fn footprint_page(mut footprint: Component, models: Models) -> Page {
 
 /// Everything that a page is made from.
 struct Work<'a> {
-    name: &'a str,
+    context: &'a crate::special::Context,
     whole: bool,
     frame: &'a Frame,
     lists: &'a Lists,
@@ -318,12 +330,23 @@ struct Work<'a> {
 impl Work<'_> {
     /// Makes the page. Lists that aren't among those that `before` comes with are the same as they were there.
     fn page(self, before: Option<(&Drawn, u16)>) -> (Page, Drawn) {
-        let Self { frame, lists, .. } = self;
+        let Self {
+            context,
+            frame,
+            lists,
+            ..
+        } = self;
         let (parts, nets) = (&lists.parts, &lists.nets);
         let names = component_names(parts);
         let regions = parts.regions.iter();
         let custom: HashSet<usize> = regions.filter_map(|r| r.pad_ref).collect();
         let numbers = nets.iter().enumerate();
+        let layer_count = frame
+            .stack
+            .layers
+            .iter()
+            .filter(|l| l.kind.is_copper())
+            .count();
         let common = Common {
             parts,
             nets,
@@ -332,12 +355,16 @@ impl Work<'_> {
             custom: &custom,
             expansions: frame.expansions,
             info: &frame.info,
+            context,
+            layer_count,
             records: self.records,
         };
+        let count_texts = crate::special::uses_board_counts(&parts.texts);
         let old = |at: usize| {
             let (drawn, stale) = before?;
             let is_same = KINDS[at].0 & stale == 0
-                && (at != OF_PADS || drawn.names == names && drawn.custom == custom);
+                && (at != OF_PADS || drawn.names == names && drawn.custom == custom)
+                && (at != OF_TEXTS || (drawn.context == *context && (!count_texts || stale == 0)));
             is_same.then(|| Arc::clone(&drawn.sheaves[at]))
         };
         let sheaves = sheaves(&common, old);
@@ -432,7 +459,7 @@ impl Work<'_> {
         };
         let in_arrays = objects_in(&self.arrays, &items, &objects, &scene);
         let mut page = Page {
-            name: self.name.to_owned(),
+            name: context.document_name.clone(),
             component: footprint(|f| Some(f.name.clone())),
             description: footprint(|f| f.description.clone()),
             area: with_margin(area),
@@ -478,6 +505,7 @@ impl Work<'_> {
         let drawn = Drawn {
             names,
             custom,
+            context: context.clone(),
             sheaves,
             planes,
         };

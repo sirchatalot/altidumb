@@ -133,6 +133,10 @@ pub(crate) trait Editable: Send {
     fn show(&mut self, package: &Package, shown: Shown) -> Result<()>;
     /// Catches up with streams that changed.
     fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()>;
+    /// Updates project and file context used to resolve special strings.
+    fn set_context(&mut self, _: &Package, _: crate::special::Context) -> Result<()> {
+        Ok(())
+    }
     fn pages(&self) -> Vec<Arc<Page>>;
     /// What a page shows.
     fn place(&self, page: usize) -> Option<Place>;

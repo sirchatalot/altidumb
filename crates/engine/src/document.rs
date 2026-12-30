@@ -416,12 +416,12 @@ impl Document {
     }
 
     fn read(path: &Path, kind: Kind, bytes: Vec<u8>) -> Result<Self> {
-        let title = path.file_name().unwrap_or_default().to_string_lossy();
+        let context = crate::special::Context::for_path(path);
         let (pages, diagnostics) = match kind {
             Kind::Schematic => {
                 let document = altium::sch::Document::from_bytes(bytes)?;
                 let diagnostics = document.diagnostics.clone();
-                (vec![Sheet::page(&title, document)], diagnostics)
+                (vec![Sheet::page(&context, document)], diagnostics)
             }
             Kind::SymbolLibrary | Kind::FootprintLibrary => {
                 let package = Package::open(bytes)?;
@@ -435,7 +435,7 @@ impl Document {
                 let package = Package::open(bytes)?;
                 let folder = path.parent().unwrap_or(Path::new("."));
                 let source = board::Source::of(&package.contents().streams);
-                let read = board::page::read(&title, folder, source, None, true)?;
+                let read = board::page::read(&context, folder, source, None, true)?;
                 (vec![read.page], read.diagnostics)
             }
             Kind::IntegratedLibrary => {

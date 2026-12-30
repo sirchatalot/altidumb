@@ -170,6 +170,25 @@ impl Workspace {
         lock(&self.files).remove(path);
         lock(&self.sent).retain(|(own, _), _| own != path);
     }
+
+    /// Rebuilds the pages of any open documents that belong to `project`, so updated project
+    /// parameters take effect on sheets and boards without touching unsaved edits or undo history.
+    pub fn refresh_project(&self, project: &engine::Project) -> Result<()> {
+        let same = |a: &Path, b: &Path| {
+            a == b
+                || matches!(
+                    (a.canonicalize().ok(), b.canonicalize().ok()),
+                    (Some(ca), Some(cb)) if ca == cb
+                )
+        };
+        for path in self.open_paths() {
+            if project.documents.iter().any(|d| same(&d.path, &path)) {
+                let context = engine::special::Context::from_project(&path, project);
+                let _ = self.edit(&path, |editor| editor.set_context(context))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -221,6 +221,36 @@ impl Project {
         Self::parse(path, &decode(&std::fs::read(path)?))
     }
 
+    /// Finds the project file that lists `document`, searching its folder and parent folders.
+    pub fn find_for(document: &Path) -> Option<Self> {
+        let mut folder = document.parent().filter(|p| !p.as_os_str().is_empty())?;
+        for _ in 0..3 {
+            let mut candidates: Vec<PathBuf> = std::fs::read_dir(folder)
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| Some(entry.ok()?.path()))
+                .filter(|p| {
+                    p.extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("PrjPcb"))
+                })
+                .collect();
+            candidates.sort();
+            for candidate in candidates {
+                if let Ok(project) = Self::open(&candidate)
+                    && project
+                        .documents
+                        .iter()
+                        .any(|d| crate::special::same_file(&d.path, document))
+                {
+                    return Some(project);
+                }
+            }
+            folder = folder.parent().filter(|p| !p.as_os_str().is_empty())?;
+        }
+        None
+    }
+
     pub(crate) fn parse(path: &Path, text: &str) -> Result<Self> {
         let folder = path.parent().unwrap_or(Path::new(""));
         let mut documents = Vec::new();

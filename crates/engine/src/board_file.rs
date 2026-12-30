@@ -29,7 +29,8 @@ pub(crate) fn new_board() -> Vec<u8> {
 }
 
 pub(crate) struct BoardFile {
-    name: String,
+    /// File and project context for resolving special strings.
+    context: crate::special::Context,
     /// Where files that the board refers to are.
     folder: PathBuf,
     page: Arc<Page>,
@@ -69,12 +70,12 @@ fn change_border(border: &mut Contour, change: &BorderChange) -> Outcomes<()> {
 
 impl BoardFile {
     pub fn read(path: &Path, package: &Package) -> Result<Self> {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let context = crate::special::Context::for_path(path);
         let folder = path.parent().unwrap_or(Path::new(".")).to_owned();
         let source = Source::of(&package.contents().streams);
-        let read = board::page::read(&name, &folder, source, None, true)?;
+        let read = board::page::read(&context, &folder, source, None, true)?;
         Ok(Self {
-            name: name.into_owned(),
+            context,
             folder,
             page: Arc::new(read.page),
             kept: read.kept.map(Arc::new),
@@ -90,7 +91,7 @@ impl BoardFile {
         stale: &BTreeSet<&str>,
     ) -> Result<(Arc<Page>, Option<Arc<Kept>>)> {
         let before = kept.map(|kept| (kept, stale));
-        let read = board::page::read(&self.name, &self.folder, source, before, true)?;
+        let read = board::page::read(&self.context, &self.folder, source, before, true)?;
         Ok((Arc::new(read.page), read.kept.map(Arc::new)))
     }
 
@@ -583,7 +584,7 @@ impl BoardFile {
         let now = Self {
             page: Arc::clone(&last.page),
             kept: last.kept.clone(),
-            name: self.name.clone(),
+            context: self.context.clone(),
             folder: self.folder.clone(),
             drawn: Arc::clone(&self.drawn),
         };
@@ -952,6 +953,33 @@ impl Editable for BoardFile {
         Ok(())
     }
 
+    fn set_context(&mut self, package: &Package, context: crate::special::Context) -> Result<()> {
+        if self.context == context {
+            return Ok(());
+        }
+        self.context = context;
+        if let Some(folder) = self
+            .context
+            .document_path
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|p| !p.as_os_str().is_empty())
+        {
+            self.folder = folder.to_owned();
+        }
+        let drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        let dropped = { drawn }.take();
+        let streams = &package.contents().streams;
+        let stale = BTreeSet::new();
+        let (page, kept) = self.read_from(Source::of(streams), self.kept.as_deref(), &stale)?;
+        crate::let_go((
+            dropped,
+            std::mem::replace(&mut self.page, page),
+            std::mem::replace(&mut self.kept, kept),
+        ));
+        Ok(())
+    }
+
     fn pages(&self) -> Vec<Arc<Page>> {
         vec![Arc::clone(&self.page)]
     }
@@ -1121,7 +1149,7 @@ impl Editable for BoardFile {
         // Only what changed is read again, which is quick on any board.
         let excerpt = board.excerpt(&select)?;
         let source = Source::of(&excerpt);
-        let page = board::page::read(&self.name, &self.folder, source, None, false)?.page;
+        let page = board::page::read(&self.context, &self.folder, source, None, false)?.page;
         let is_drawn = |o: &crate::Object| {
             let id = o.record.map(|r| Id::of(r as usize));
             id.is_some_and(|id| id.0 < COMPONENT || select.contains(&id))

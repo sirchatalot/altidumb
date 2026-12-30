@@ -6,7 +6,7 @@ use altium::sch::Component;
 use serde::Serialize;
 
 use crate::compile::{Netlist, natural};
-use crate::schematic::{designator, parameter, resolve};
+use crate::schematic::{designator, parameter};
 use crate::{Fitting, Variant};
 
 /// Parts that are the same, with the columns a new report has in Altium. It also has their values,
@@ -64,19 +64,33 @@ pub fn bill_of_materials(netlist: &Netlist, variant: Option<&Variant>) -> Vec<Bo
         }
         let varied = |name: &str| variant?.parameter(&part.designator, name);
         let other = |name: &str| variant?.alternate(&part.designator, &part.id, name);
+        let resolve_val =
+            |name: &str, raw: &str| netlist.resolve_component(part, component, variant, name, raw);
         let text = |name: &str| {
-            let own = || parameter(component, name).map(|v| resolve(component, v));
-            let varied = varied(name).map(|v| resolve(component, v));
-            varied.or_else(own).unwrap_or_default().to_owned()
+            let raw = varied(name).or_else(|| parameter(component, name));
+            raw.map(|v| resolve_val(name, v)).unwrap_or_default()
         };
-        let or =
-            |other: Option<&str>, own: Option<&str>| other.or(own).unwrap_or_default().to_owned();
+        let or_resolved = |name: &str, other: Option<&str>, own: Option<&str>| {
+            other
+                .or(own)
+                .map(|v| resolve_val(name, v))
+                .unwrap_or_default()
+        };
         let key = [
             text("Comment"),
             text("Value"),
-            or(varied("Description"), component.description.as_deref()),
-            or(other("AltLibLink_Footprint"), Some(footprint(component))),
-            or(
+            or_resolved(
+                "Description",
+                varied("Description"),
+                component.description.as_deref(),
+            ),
+            or_resolved(
+                "Footprint",
+                other("AltLibLink_Footprint"),
+                Some(footprint(component)),
+            ),
+            or_resolved(
+                "Library Reference",
                 varied("Library Reference"),
                 component.lib_reference.as_deref(),
             ),
@@ -134,23 +148,36 @@ pub fn parts_of(netlist: &Netlist) -> Vec<ListedPart> {
         let Some((_, component)) = component else {
             continue;
         };
-        // The parts of one component share a designator.
-        if NOT_IN_BOM.contains(&component.component_kind) || !seen.insert(&part.designator) {
+        // The parts of one component on a sheet instance share a designator.
+        if NOT_IN_BOM.contains(&component.component_kind)
+            || !seen.insert((part.sheet, &part.designator))
+        {
             continue;
         }
         let parameters = component.parameters.iter();
         let mut parameters: Vec<_> = parameters
             .filter(|p| !p.name.eq_ignore_ascii_case("Designator"))
-            .map(|p| (p.name.clone(), resolve(component, &p.value).to_owned()))
+            .map(|p| {
+                (
+                    p.name.clone(),
+                    netlist.resolve_component(part, component, None, &p.name, &p.value),
+                )
+            })
             .collect();
-        let description = component.description.clone().unwrap_or_default();
+        let description = component
+            .description
+            .as_deref()
+            .map(|d| netlist.resolve_component(part, component, None, "Description", d))
+            .unwrap_or_default();
         parameters.push(("Description".to_owned(), description));
-        let comment = parameter(component, "Comment").map(|c| resolve(component, c));
+        let comment = parameter(component, "Comment")
+            .map(|c| netlist.resolve_component(part, component, None, "Comment", c))
+            .unwrap_or_default();
         let file = path.file_name().unwrap_or_default();
         found.push(ListedPart {
             designator: part.designator.clone(),
             id: part.id.clone(),
-            comment: comment.unwrap_or_default().to_owned(),
+            comment,
             document: file.to_string_lossy().into_owned(),
             parameters,
         });

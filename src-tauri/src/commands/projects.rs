@@ -42,8 +42,19 @@ pub fn project_settings(path: PathBuf) -> Result<(ProjectSettings, ProjectSettin
 }
 
 #[tauri::command(async)]
-pub fn set_project_settings(path: PathBuf, settings: ProjectSettings) -> Result<()> {
-    Project::save_settings(&path, &settings).map_err(|e| format!("Can't change the project: {e}"))
+pub fn set_project_settings(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    settings: ProjectSettings,
+) -> Result<()> {
+    Project::save_settings(&path, &settings)
+        .map_err(|e| format!("Can't change the project: {e}"))?;
+    if let Ok(project) = Project::open(&path) {
+        workspace
+            .refresh_project(&project)
+            .map_err(|e| format!("Can't update open documents: {e}"))?;
+    }
+    Ok(())
 }
 
 /// The variant of a project by its name. No name stands for the design without variations.

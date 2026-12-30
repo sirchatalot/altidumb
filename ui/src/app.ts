@@ -149,11 +149,16 @@ export async function openPath(path: string): Promise<void> {
   else await openDocument(path);
 }
 
-/** Reads the project again after its options were changed. */
+/** Reads the project again after its options were changed, and updates open documents in it. */
 export const reopenProject = async () => {
   if (!project.value) return;
-  project.value = await api.openProject(project.value.path);
-  await loadVariants(project.value.path);
+  const opened = await api.openProject(project.value.path);
+  project.value = opened;
+  await loadVariants(opened.path);
+  const own = new Set(opened.documents.map((d) => d.path));
+  for (const space of await openSpaces()) {
+    if (own.has(space.place.path)) await space.reload(space.selectedObjects);
+  }
 };
 
 async function openProject(path: string) {

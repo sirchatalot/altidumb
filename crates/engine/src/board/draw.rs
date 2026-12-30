@@ -39,6 +39,8 @@ pub(super) struct Common<'a> {
     pub custom: &'a HashSet<usize>,
     pub expansions: Expansions,
     pub info: &'a BoardLayers,
+    pub context: &'a crate::special::Context,
+    pub layer_count: usize,
     pub records: Numbering,
 }
 
@@ -376,7 +378,7 @@ impl<'a> Pen<'a> {
         for (i, text) in common.parts.texts.iter().enumerate() {
             let component = usize::try_from(text.component_index).ok();
             let component = component.and_then(|c| common.parts.components.get(c));
-            let content = content(text, component, common.info);
+            let content = content(text, component, common);
             let kind = if text.is_designator {
                 "Designator"
             } else if text.is_comment {
@@ -928,19 +930,30 @@ pub(super) fn region_kind(region: &Region) -> &'static str {
     }
 }
 
-/// What a text says, with the common special strings filled in.
-fn content(text: &Text, component: Option<&Component>, info: &BoardLayers) -> String {
-    let raw = text
-        .converted_string
-        .as_deref()
-        .filter(|t| !t.is_empty())
-        .unwrap_or(&text.text);
-    let special = raw.to_ascii_uppercase();
-    let filled = match (special.as_str(), component) {
-        (".DESIGNATOR", Some(c)) => c.source_designator.clone(),
-        (".COMMENT", Some(c)) => c.comment.clone(),
-        (".LAYER_NAME", _) => Some(info.name(layers::of_object(text.layer, text.layer_v7))),
-        _ => None,
+/// What a text says, with PCB special strings and custom project parameters filled in.
+fn content(text: &Text, component: Option<&Component>, common: &Common<'_>) -> String {
+    let raw = if !text.text.is_empty() {
+        text.text.as_str()
+    } else {
+        text.converted_string.as_deref().unwrap_or_default()
     };
-    filled.unwrap_or_else(|| raw.to_owned())
+    let layer_name = common
+        .info
+        .name(layers::of_object(text.layer, text.layer_v7));
+    let info = crate::special::BoardInfo {
+        layer_name: &layer_name,
+        designator: component.and_then(|c| c.source_designator.as_deref()),
+        comment: component.and_then(|c| c.comment.as_deref()),
+        pattern: component.and_then(|c| c.pattern.as_deref()),
+        layer_count: common.layer_count,
+        component_count: common.parts.components.len(),
+        net_count: common.nets.len(),
+        track_count: common.parts.tracks.len(),
+        arc_count: common.parts.arcs.len(),
+        pad_count: common.parts.pads.len(),
+        via_count: common.parts.vias.len(),
+        fill_count: common.parts.fills.len(),
+        region_count: common.parts.regions.len(),
+    };
+    crate::special::resolve_pcb(common.context, &info, raw)
 }

@@ -1,6 +1,7 @@
 //! `.SchDoc` files.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 
 use altium_io::Package;
@@ -9,20 +10,22 @@ use crate::align::{self, Arrangement, Unit};
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of, only};
 use crate::sheet::{self, Sheet};
+use crate::special::Context;
 use crate::symbol::{Item, ItemKind, Motion, raw};
 use crate::{Kind, Page, Result, Shown, schematic};
 
 pub(crate) struct SheetFile {
-    /// The file's name, which sheets can show.
-    name: String,
+    /// File and project context for resolving special strings.
+    context: Context,
     page: Arc<Page>,
 }
 
 impl SheetFile {
-    pub fn read(name: &str, package: &Package) -> Result<Self> {
+    pub fn read(path: &Path, package: &Package) -> Result<Self> {
+        let context = Context::for_path(path);
         Ok(Self {
-            name: name.to_owned(),
-            page: Arc::new(page(name, package)?),
+            page: Arc::new(page(&context, package)?),
+            context,
         })
     }
 
@@ -119,11 +122,11 @@ impl SheetFile {
     }
 }
 
-fn page(name: &str, package: &Package) -> Result<Page> {
+fn page(context: &Context, package: &Package) -> Result<Page> {
     let streams = package.contents().streams.iter();
     let streams = streams.map(|(k, v)| (k.trim_start_matches('/').to_owned(), v.clone()));
     let document = altium::sch::Document::from_streams(streams.collect())?;
-    Ok(schematic::Sheet::page(name, document))
+    Ok(schematic::Sheet::page(context, document))
 }
 
 /// Makes a change and returns the records to select.
@@ -229,6 +232,10 @@ fn change(
                     sheet.add_child(record, sheet::set_parameter(&set, name, value));
                     continue;
                 }
+                if item.kind() == sheet::kind::SHEET_SYMBOL {
+                    sheet.add_child(record, crate::symbol::parameter(name, value));
+                    continue;
+                }
                 let owner = sheet.component(record).ok_or(Fault::Missing)?;
                 sheet.add_child(owner, crate::symbol::parameter(name, value));
             }
@@ -260,7 +267,15 @@ impl Editable for SheetFile {
 
     fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
         if !touched.is_empty() {
-            self.page = Arc::new(page(&self.name, package)?);
+            self.page = Arc::new(page(&self.context, package)?);
+        }
+        Ok(())
+    }
+
+    fn set_context(&mut self, package: &Package, context: Context) -> Result<()> {
+        if self.context != context {
+            self.context = context;
+            self.page = Arc::new(page(&self.context, package)?);
         }
         Ok(())
     }
@@ -392,7 +407,7 @@ impl Editable for SheetFile {
         if let Some(harnesses) = sheet.harnesses_to_bytes() {
             package.put(sheet::HARNESSES, Some(harnesses));
         }
-        let page = page(&self.name, &package)?;
+        let page = page(&self.context, &package)?;
         Ok(only(page, &select))
     }
 }

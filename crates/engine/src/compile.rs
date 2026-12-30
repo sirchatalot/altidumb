@@ -26,6 +26,10 @@ type At = (i32, i32);
 pub struct Netlist {
     /// The sheets as files, each once.
     pub documents: Vec<(PathBuf, Arc<Document>)>,
+    /// Path of the owning `.PrjPcb` file, if the project came from one.
+    pub project_path: Option<PathBuf>,
+    /// Project parameters from the `.PrjPcb` file.
+    pub project_parameters: Vec<(String, String)>,
     /// How names connect, with what the project leaves to its sheets worked out.
     pub scope: Scope,
     pub sheets: Vec<SheetInstance>,
@@ -49,6 +53,8 @@ pub struct SheetInstance {
     pub parent: Option<usize>,
     /// What the names of its parts have before and after them, if it is in a channel.
     pub around: (String, String),
+    /// Parameters attached to this instance's sheet symbol (`RECORD=41`).
+    pub symbol_parameters: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -421,12 +427,148 @@ pub fn compile(project: &Project, open: impl Fn(&Path) -> Option<Arc<Document>>)
         bundles: Groups::default(),
     };
     let (sheets, parts, nets) = compiler.run();
+    let project_path = project
+        .path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("PrjPcb"))
+        .then(|| project.path.clone());
     Netlist {
         documents,
+        project_path,
+        project_parameters: project.parameters.clone(),
         scope,
         sheets,
         parts,
         nets,
+    }
+}
+
+impl Netlist {
+    /// Builds the hierarchical special-string parameter scope for one compiled sheet instance.
+    /// Precedence (highest to lowest): sheet symbol parameters (nearest first), sheet parameters
+    /// (child before parent), project parameters, and predefined strings.
+    pub fn scope_for(
+        &self,
+        sheet_instance: usize,
+        variant: Option<&crate::Variant>,
+    ) -> crate::special::Scope {
+        let mut chain = Vec::new();
+        let mut cur = Some(sheet_instance);
+        while let Some(idx) = cur {
+            chain.push(idx);
+            cur = self.sheets.get(idx).and_then(|s| s.parent);
+        }
+        chain.reverse();
+
+        let doc_path = self
+            .sheets
+            .get(sheet_instance)
+            .and_then(|s| self.documents.get(s.document))
+            .map(|(p, _)| p.clone());
+        let doc_name = doc_path
+            .as_deref()
+            .and_then(|p| p.file_name())
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let context = crate::special::Context {
+            document_path: doc_path,
+            document_name: doc_name,
+            project_path: self.project_path.clone(),
+            parameters: self.project_parameters.clone(),
+            sheet_number: Some(sheet_instance + 1),
+            sheet_total: Some(self.sheets.len()),
+            variant: variant.map(|v| v.name.clone()),
+            modified: None,
+        };
+        let mut scope = crate::special::Scope::new(&context);
+
+        // Sheet-level parameters from top ancestor down to this sheet.
+        for &idx in &chain {
+            let doc_idx = self.sheets[idx].document;
+            if let Some(sheet) = self
+                .documents
+                .get(doc_idx)
+                .and_then(|(_, d)| d.pages.first())
+                .and_then(|p| p.content.sheet())
+            {
+                scope.push_sheet(&sheet.document);
+            }
+        }
+
+        // Sheet symbol parameters and multi-channel metadata override child sheet defaults.
+        for &idx in &chain {
+            let sheet = &self.sheets[idx];
+            let mut layer = BTreeMap::new();
+            for (name, value) in &sheet.symbol_parameters {
+                layer
+                    .entry(name.trim().to_ascii_uppercase())
+                    .or_insert_with(|| value.clone());
+            }
+            if !sheet.room.is_empty() {
+                layer
+                    .entry("ROOMNAME".to_owned())
+                    .or_insert_with(|| sheet.room.clone());
+            }
+            if let Some(ch) = sheet.channel {
+                layer
+                    .entry("CHANNELINDEX".to_owned())
+                    .or_insert_with(|| ch.to_string());
+                if let Some(letter) = u32::try_from(ch - 1)
+                    .ok()
+                    .and_then(|n| char::from_u32(n + 65))
+                {
+                    layer
+                        .entry("CHANNELALPHA".to_owned())
+                        .or_insert_with(|| letter.to_string());
+                }
+            }
+            scope.push_map(layer);
+        }
+
+        scope
+    }
+
+    /// Resolves a component parameter value for a compiled part instance, taking into account
+    /// variant overrides, component parameters, sheet symbol parameters, sheet parameters,
+    /// project parameters, formulas, and predefined special strings.
+    pub fn resolve_component(
+        &self,
+        part: &PartInstance,
+        component: &altium::sch::Component,
+        variant: Option<&crate::Variant>,
+        param_name: &str,
+        raw: &str,
+    ) -> String {
+        if !raw.starts_with('=') {
+            return raw.to_owned();
+        }
+        let mut scope = self.scope_for(part.sheet, variant);
+        scope.push_component(component);
+        let mut own_layer = 0;
+        if let Some(variant) = variant {
+            let mut varied = BTreeMap::new();
+            for vp in variant
+                .parameters
+                .iter()
+                .filter(|vp| vp.designator.eq_ignore_ascii_case(&part.designator))
+            {
+                varied.insert(vp.name.trim().to_ascii_uppercase(), vp.value.clone());
+            }
+            if !varied.is_empty() {
+                scope.push_map(varied);
+                own_layer = 1;
+            }
+        }
+        // When resolving a variant's own override for `param_name`, skip layer 0 if the override
+        // came from the variant, or layer `own_layer` if it came from the component.
+        let skip_layer =
+            if variant.is_some_and(|v| v.parameter(&part.designator, param_name).is_some()) {
+                0
+            } else {
+                own_layer
+            };
+        scope.resolve_schematic(raw, Some((skip_layer, param_name)))
     }
 }
 
@@ -520,6 +662,14 @@ impl Compiler<'_> {
             return;
         }
         let instance = self.sheets.len();
+        let symbol_parameters = parent
+            .map(|p| {
+                crate::special::sheet_symbol_parameters(
+                    self.facts[self.sheets[p].document].1.data,
+                    symbol,
+                )
+            })
+            .unwrap_or_default();
         self.sheets.push(SheetInstance {
             document: sheet,
             symbol,
@@ -528,6 +678,7 @@ impl Compiler<'_> {
             room,
             parent,
             around: Default::default(),
+            symbol_parameters,
         });
         let around = self.in_channel(instance, "\0");
         let around = around.split_once('\0').unwrap_or_default();

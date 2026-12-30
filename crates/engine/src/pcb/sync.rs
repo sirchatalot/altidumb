@@ -19,7 +19,7 @@ use crate::footprint::{Shape, Stance, StepModel, kind, model};
 use crate::layers;
 use crate::library::Outcomes;
 use crate::project::Options;
-use crate::schematic::{parameter, resolve};
+use crate::schematic::parameter;
 use crate::symbol::{ItemKind, Motion, NewItem, unique_id};
 
 /// A component as the schematic wants it.
@@ -147,12 +147,19 @@ pub fn wanted(options: &Options, netlist: &Netlist) -> Vec<Wanted> {
         }
         let text = |value: Option<&str>| value.unwrap_or_default().to_owned();
         found.entry(key).or_insert_with(|| {
-            let comment = parameter(component, "Comment").map(|c| resolve(component, c));
+            let comment = parameter(component, "Comment")
+                .map(|c| netlist.resolve_component(part, component, None, "Comment", c))
+                .unwrap_or_default();
+            let description = component
+                .description
+                .as_deref()
+                .map(|d| netlist.resolve_component(part, component, None, "Description", d))
+                .unwrap_or_default();
             Wanted {
                 designator: part.designator.clone(),
                 id: part.id.clone(),
-                comment: text(comment),
-                description: text(component.description.as_deref()),
+                comment,
+                description,
                 footprint: text(model.and_then(|m| m.model_name.as_deref())),
                 footprint_library: text(
                     model

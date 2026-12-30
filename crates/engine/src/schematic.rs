@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
+use std::sync::Arc;
 
 use altium::render::sch::{SchStyle, render_component_with_style, render_document_with_style};
 use altium::render::{CoordTransform, SchItem};
@@ -12,6 +13,7 @@ use scene::{Painter, Scene};
 use serde::{Deserialize, Serialize};
 
 use crate::document::{PageContent, Zone};
+use crate::special::{Context, Scope};
 use crate::{Net, Object, Page, Section, nets};
 
 /// The schematic renderer works in pixels with Y down. One pixel per mil makes its output fit the
@@ -118,6 +120,7 @@ impl Numbers {
 pub struct Sheet {
     pub(crate) document: Document,
     pub(crate) items: Vec<SchItem>,
+    pub(crate) context: Context,
     connections: Vec<(Vec<[f64; 2]>, bool)>,
 }
 
@@ -145,15 +148,31 @@ impl Sheet {
         })
     }
 
-    pub(crate) fn page(name: &str, mut document: Document) -> Page {
+    pub(crate) fn page(context: &Context, mut document: Document) -> Page {
         attach_pictures(&mut document);
         let mut numbers = Numbers::default();
         let mut painter = Painter::numbered(|item| numbers.number(item));
         let mut style = SchStyle::for_document(&document);
-        // Special strings that Altium fills in itself.
+        let mut base = Scope::new(context);
+        base.push_sheet(&document);
+        let resolver_scope = base.clone();
+        style.resolver = Some(Arc::new(move |raw, component, own_param| {
+            if !raw.starts_with('=') {
+                return raw.to_owned();
+            }
+            if let Some(component) = component {
+                let mut scoped = resolver_scope.clone();
+                scoped.push_component(component);
+                let skip = own_param.map(|name| (0, name));
+                scoped.resolve_schematic(raw, skip)
+            } else {
+                resolver_scope.resolve_schematic(raw, None)
+            }
+        }));
+        // Special strings that Altium's built-in title block fills in itself.
         style
             .parameters
-            .insert("DOCUMENTNAME".to_owned(), name.to_owned());
+            .insert("DOCUMENTNAME".to_owned(), context.document_name.clone());
         render_document_with_style(&mut painter, &document, &MILS, &style, false);
         let scene = painter.finish();
 
@@ -167,7 +186,7 @@ impl Sheet {
             .iter()
             .map(|&item| Object {
                 record: record_of(&document, item),
-                ..describe(&document, item, &numbers.of)
+                ..describe(&document, item, &numbers.of, &base)
             })
             .collect();
         let mils = |v: i32| f64::from(v) / 10_000.0;
@@ -184,7 +203,7 @@ impl Sheet {
             .sheet()
             .map_or_else(|| fallback_area(&scene), |s| rect(s.rect()));
         Page {
-            name: name.to_owned(),
+            name: context.document_name.clone(),
             component: String::new(),
             description: String::new(),
             scene,
@@ -198,6 +217,7 @@ impl Sheet {
             content: Box::new(Self {
                 document,
                 items: numbers.items,
+                context: context.clone(),
                 connections,
             }),
         }
@@ -306,7 +326,12 @@ pub(crate) fn resolve<'a>(component: &'a Component, value: &'a str) -> &'a str {
     value
 }
 
-fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>) -> Object {
+fn describe(
+    document: &Document,
+    item: SchItem,
+    numbers: &HashMap<SchItem, u32>,
+    scope: &Scope,
+) -> Object {
     let object = |kind, name: &str| Object {
         kind,
         name: name.to_owned(),
@@ -330,13 +355,21 @@ fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>)
             part_of(i, object("Pin", &format!("{}-{number}", designator(c))))
         }
         SchItem::ComponentParameter(i, j) => {
-            let p = &document.components[i].parameters[j];
+            let c = &document.components[i];
+            let p = &c.parameters[j];
             let kind = if p.name.eq_ignore_ascii_case("Designator") {
                 "Designator"
             } else {
                 "Parameter"
             };
-            part_of(i, object(kind, resolve(&document.components[i], &p.value)))
+            let shown = if p.value.starts_with('=') {
+                let mut scoped = scope.clone();
+                scoped.push_component(c);
+                scoped.resolve_schematic(&p.value, Some((0, &p.name)))
+            } else {
+                p.value.clone()
+            };
+            part_of(i, object(kind, &shown))
         }
         SchItem::Wire(_) => object("Wire", ""),
         SchItem::Bus(_) => object("Bus", ""),
@@ -387,8 +420,24 @@ fn describe(document: &Document, item: SchItem, numbers: &HashMap<SchItem, u32>)
             }
         }
         SchItem::SignalHarness(_) => object("Signal Harness", ""),
-        SchItem::Label(i) => object("Text String", &document.labels[i].text),
-        SchItem::Parameter(i) => object("Parameter", &document.parameters[i].value),
+        SchItem::Label(i) => {
+            let raw = &document.labels[i].text;
+            let shown = if raw.starts_with('=') {
+                scope.resolve_schematic(raw, None)
+            } else {
+                raw.clone()
+            };
+            object("Text String", &shown)
+        }
+        SchItem::Parameter(i) => {
+            let raw = &document.parameters[i].value;
+            let shown = if raw.starts_with('=') {
+                scope.resolve_schematic(raw, None)
+            } else {
+                raw.clone()
+            };
+            object("Parameter", &shown)
+        }
         SchItem::ParameterSet(i) => object(
             "Parameter Set",
             document.parameter_sets[i]
@@ -543,7 +592,7 @@ impl PageContent for Sheet {
         let net = page.net_name(object);
         let general = Section::new("Properties");
         match self.items[object as usize] {
-            SchItem::Component(i) => component_sections(&d.components[i]),
+            SchItem::Component(i) => component_sections(&d.components[i], Some((&self.context, d))),
             SchItem::Pin(i, j) => vec![pin_section(&d.components[i].pins[j]).net(net)],
             SchItem::ComponentParameter(i, j) => {
                 vec![parameter_section(&d.components[i].parameters[j])]
@@ -634,7 +683,12 @@ impl PageContent for Sheet {
             SchItem::SheetSymbol(i) => {
                 let symbol = &d.sheet_symbols[i];
                 let file = owned_text(&d.sheet_filename_annotations, symbol.common.source_index);
-                vec![
+                let own = symbol.common.source_index;
+                let parameters = d
+                    .parameters
+                    .iter()
+                    .filter(|p| own.is_some() && Some(p.common.owner_index) == own);
+                let mut sections = vec![
                     general
                         .text("Designator", sheet_symbol_name(d, i))
                         .key_of(
@@ -660,7 +714,16 @@ impl PageContent for Sheet {
                         .fold(Section::new("Sheet Entries"), |section, entry| {
                             section.text(&entry.name, io_type(entry.io_type))
                         }),
-                ]
+                    parameters.fold(Section::new("Parameters"), |section, p| {
+                        let record = position(&p.common);
+                        section
+                            .text(&p.name, &p.value)
+                            .key_of(record, "Text")
+                            .removable(record)
+                    }),
+                ];
+                sections.retain(|s| !s.rows.is_empty());
+                sections
             }
             SchItem::SheetEntry(i, j) => {
                 let entry = &d.sheet_symbols[i].entries[j];
@@ -804,8 +867,14 @@ impl PageContent for Sheet {
     }
 }
 
-fn component_sections(component: &Component) -> Vec<Section> {
-    let comment = parameter(component, "Comment").map(|c| resolve(component, c));
+fn component_sections(component: &Component, sheet: Option<(&Context, &Document)>) -> Vec<Section> {
+    let resolved = |name: &str, value: &str| match sheet {
+        Some((ctx, doc)) if value.starts_with('=') => {
+            crate::special::resolve_on_sheet(ctx, doc, Some(component), value, Some(name))
+        }
+        _ => resolve(component, value).to_owned(),
+    };
+    let comment = parameter(component, "Comment").map(|c| resolved("Comment", c));
     let own = |name: &str| {
         let named = |p: &&Parameter| p.name.eq_ignore_ascii_case(name);
         position(&component.parameters.iter().find(named)?.common)
@@ -856,7 +925,7 @@ fn component_sections(component: &Component) -> Vec<Section> {
     let parameters = parameters.fold(Section::new("Parameters"), |section, p| {
         let record = position(&p.common);
         section
-            .text(&p.name, resolve(component, &p.value))
+            .text(&p.name, resolved(&p.name, &p.value))
             .key_of(record, "Text")
             .removable(record)
     });
@@ -1399,7 +1468,7 @@ impl SymbolContent {
                     .flag("Keep Aspect Ratio", image.keep_aspect)
                     .key("KeepAspect")
             }
-            _ => return component_sections(c),
+            _ => return component_sections(c, None),
         };
         vec![section]
     }

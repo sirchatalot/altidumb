@@ -506,15 +506,13 @@ impl Board {
         section.choice("Layer", "Layer", layer, &choices)
     }
 
-    /// In a library, special strings are shown as they are, so that they can be changed.
+    /// Special strings stay as their original expressions in Properties so they can be edited
+    /// and preserved on save.
     fn shown_text(&self, text: &Text) -> String {
-        match self.footprint {
-            Some(_) => text.text.clone(),
-            // What it shows is what the user would change.
-            None => text
-                .converted_string
-                .clone()
-                .unwrap_or_else(|| text.text.clone()),
+        if !text.text.is_empty() {
+            text.text.clone()
+        } else {
+            text.converted_string.clone().unwrap_or_default()
         }
     }
 }

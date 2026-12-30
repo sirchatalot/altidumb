@@ -1,0 +1,529 @@
+//! Special strings, custom project parameters, formulas, PCB silkscreen, and hierarchical BOM (#25).
+
+mod common;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use engine::{
+    Clipboard, Document, Edit, Editor, ItemKind, NewItem, OutputKind, Page, Project, Value,
+    bill_of_materials, compile, parts_of, special, wanted,
+};
+
+fn temp_folder(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("altidumb-special-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn text_row(page: &Page, object: u32) -> String {
+    for section in page.properties(object) {
+        for row in section.rows {
+            if row.name == "Text"
+                && let Value::Text(text) = row.value
+            {
+                return text;
+            }
+        }
+    }
+    panic!("object {object} has no Text property");
+}
+
+fn words(page: &Page) -> Vec<String> {
+    page.scene.words.iter().map(|w| w.text.clone()).collect()
+}
+
+/// Changing a custom project parameter updates both schematic template text and PCB silkscreen
+/// (including 2D scene words and Gerber output) without editing either document, and preserves
+/// every original expression on save and reopen.
+#[test]
+fn custom_project_parameters_update_sheet_and_pcb_silkscreen() {
+    let dir = temp_folder("prj-sync");
+    let project_path = dir.join("PowerMux.PrjPcb");
+    let sheet_path = dir.join("Template.SchDoc");
+    let board_path = dir.join("PowerMux.PcbDoc");
+    let none = Clipboard::default();
+
+    // Create schematic with custom project parameters, concatenation, formulas, and predefined strings.
+    let mut sch = Editor::create(&sheet_path).unwrap();
+    let sch_exprs = [
+        "=BoardName",
+        "=ProjectRev",
+        "=HardwareId",
+        "=BoardName + ' - ' + ProjectRev",
+        "='v' + (RevMajor + 1) + '.' + RevMinor",
+        "=UPPER(BoardName) + '_' + HardwareId",
+        "=DocumentName",
+        "=ProjectName",
+        "=SheetNumber + ' of ' + SheetTotal",
+    ];
+    for (i, expr) in sch_exprs.iter().enumerate() {
+        let item = NewItem {
+            kind: ItemKind::Text,
+            points: vec![[500.0, 2000.0 - i as f64 * 120.0]],
+            motions: Vec::new(),
+            fields: vec![("Text".into(), Value::Text((*expr).into()))],
+        };
+        sch.apply(0, &Edit::Place { item }, &none).unwrap();
+    }
+    sch.save(Some(&sheet_path)).unwrap();
+    let sch_bytes_initial = std::fs::read(&sheet_path).unwrap();
+
+    // Create board with Top Overlay (layer 33) silkscreen special strings: user-defined names
+    // alongside built-in PCB strings.
+    let mut pcb = Editor::create(&board_path).unwrap();
+    let pcb_exprs = [
+        ".BoardName",
+        ".ProjectRev",
+        ".HardwareId",
+        "=ProjectRev",
+        "'.BoardName' '.ProjectRev' ('.HardwareId')",
+        ".Pcb_File_Name_No_Path",
+        ".Pcb_File_Name_No_Ext",
+        ".Layer_Name",
+        ".Component_Count",
+    ];
+    for (i, expr) in pcb_exprs.iter().enumerate() {
+        let item = NewItem {
+            kind: ItemKind::PcbText,
+            points: vec![[500.0, 2500.0 - i as f64 * 150.0]],
+            motions: Vec::new(),
+            fields: vec![
+                ("Text".into(), Value::Text((*expr).into())),
+                ("Layer".into(), Value::Choice(33)), // Top Overlay
+            ],
+        };
+        pcb.apply(0, &Edit::Place { item }, &none).unwrap();
+    }
+    pcb.save(Some(&board_path)).unwrap();
+    let pcb_bytes_initial = std::fs::read(&board_path).unwrap();
+
+    // Write project file with central parameters.
+    let prj_text = "[Design]\r\nVersion=1.0\r\nHierarchyMode=0\r\n\r\n\
+                    [Document1]\r\nDocumentPath=Template.SchDoc\r\n\r\n\
+                    [Document2]\r\nDocumentPath=PowerMux.PcbDoc\r\n\r\n\
+                    [Parameter1]\r\nName=BoardName\r\nValue=PowerMux\r\n\r\n\
+                    [Parameter2]\r\nName=ProjectRev\r\nValue=Rev1\r\n\r\n\
+                    [Parameter3]\r\nName=HardwareId\r\nValue=HW-42\r\n\r\n\
+                    [Parameter4]\r\nName=RevMajor\r\nValue=1\r\n\r\n\
+                    [Parameter5]\r\nName=RevMinor\r\nValue=3\r\n";
+    std::fs::write(&project_path, prj_text).unwrap();
+
+    // Open both documents via Document::open and Editor::open: both discover the owning .PrjPcb.
+    let sch_doc = Document::open(&sheet_path).unwrap();
+    let pcb_doc = Document::open(&board_path).unwrap();
+    let sch_page = &sch_doc.pages[0];
+    let pcb_page = &pcb_doc.pages[0];
+
+    let sch_texts: Vec<(String, String)> = sch_page
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.kind == "Text String")
+        .map(|(i, o)| (text_row(sch_page, i as u32), o.name.clone()))
+        .collect();
+    assert_eq!(sch_texts.len(), sch_exprs.len());
+    assert_eq!(
+        sch_texts,
+        vec![
+            ("=BoardName".into(), "PowerMux".into()),
+            ("=ProjectRev".into(), "Rev1".into()),
+            ("=HardwareId".into(), "HW-42".into()),
+            (
+                "=BoardName + ' - ' + ProjectRev".into(),
+                "PowerMux - Rev1".into()
+            ),
+            (
+                "='v' + (RevMajor + 1) + '.' + RevMinor".into(),
+                "v2.3".into()
+            ),
+            (
+                "=UPPER(BoardName) + '_' + HardwareId".into(),
+                "POWERMUX_HW-42".into()
+            ),
+            ("=DocumentName".into(), "Template.SchDoc".into()),
+            ("=ProjectName".into(), "PowerMux.PrjPcb".into()),
+            ("=SheetNumber + ' of ' + SheetTotal".into(), "1 of 1".into()),
+        ]
+    );
+    let sch_words = words(sch_page);
+    for expected in [
+        "PowerMux",
+        "Rev1",
+        "HW-42",
+        "PowerMux - Rev1",
+        "v2.3",
+        "POWERMUX_HW-42",
+        "Template.SchDoc",
+        "PowerMux.PrjPcb",
+        "1 of 1",
+    ] {
+        assert!(
+            sch_words.iter().any(|w| w == expected),
+            "schematic scene missing drawn word {expected:?}: {sch_words:?}"
+        );
+    }
+
+    let pcb_texts: Vec<(String, String)> = pcb_page
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.kind == "Text")
+        .map(|(i, o)| (text_row(pcb_page, i as u32), o.name.clone()))
+        .collect();
+    assert_eq!(pcb_texts.len(), pcb_exprs.len());
+    assert_eq!(
+        pcb_texts,
+        vec![
+            (".BoardName".into(), "PowerMux".into()),
+            (".ProjectRev".into(), "Rev1".into()),
+            (".HardwareId".into(), "HW-42".into()),
+            ("=ProjectRev".into(), "Rev1".into()),
+            (
+                "'.BoardName' '.ProjectRev' ('.HardwareId')".into(),
+                "PowerMux Rev1 (HW-42)".into()
+            ),
+            (".Pcb_File_Name_No_Path".into(), "PowerMux.PcbDoc".into()),
+            (".Pcb_File_Name_No_Ext".into(), "PowerMux".into()),
+            (".Layer_Name".into(), "Top Overlay".into()),
+            (".Component_Count".into(), "0".into()),
+        ]
+    );
+    let pcb_words = words(pcb_page);
+    for expected in [
+        "PowerMux",
+        "Rev1",
+        "HW-42",
+        "PowerMux Rev1 (HW-42)",
+        "PowerMux.PcbDoc",
+        "Top Overlay",
+    ] {
+        assert!(
+            pcb_words.iter().any(|w| w == expected),
+            "PCB scene missing drawn word {expected:?}: {pcb_words:?}"
+        );
+    }
+
+    let gerber_before = pcb_page
+        .output(OutputKind::Gerbers)
+        .files
+        .into_iter()
+        .find(|f| f.ending == "_Legend_Top.gbr")
+        .unwrap()
+        .contents;
+
+    // Keep open Editor instances for both documents, update project parameters centrally,
+    // and verify live set_context updates both without editing or modifying either document!
+    let mut sch_editor = Editor::open(&sheet_path, std::fs::read(&sheet_path).unwrap())
+        .unwrap()
+        .unwrap();
+    let mut pcb_editor = Editor::open(&board_path, std::fs::read(&board_path).unwrap())
+        .unwrap()
+        .unwrap();
+
+    let project = Project::open(&project_path).unwrap();
+    let mut settings = project.settings();
+    for (name, value) in &mut settings.parameters {
+        if name == "ProjectRev" {
+            *value = "Rev2027".into();
+        } else if name == "HardwareId" {
+            *value = "HW-99".into();
+        }
+    }
+    Project::save_settings(&project_path, &settings).unwrap();
+    let updated_project = Project::open(&project_path).unwrap();
+
+    sch_editor
+        .set_context(special::Context::from_project(
+            &sheet_path,
+            &updated_project,
+        ))
+        .unwrap();
+    pcb_editor
+        .set_context(special::Context::from_project(
+            &board_path,
+            &updated_project,
+        ))
+        .unwrap();
+    assert!(!sch_editor.is_modified());
+    assert!(!pcb_editor.is_modified());
+
+    assert!(words(&sch_editor.pages()[0]).contains(&"Rev2027".to_owned()));
+    assert!(words(&sch_editor.pages()[0]).contains(&"PowerMux - Rev2027".to_owned()));
+    assert!(words(&sch_editor.pages()[0]).contains(&"POWERMUX_HW-99".to_owned()));
+    assert!(words(&pcb_editor.pages()[0]).contains(&"Rev2027".to_owned()));
+    assert!(words(&pcb_editor.pages()[0]).contains(&"PowerMux Rev2027 (HW-99)".to_owned()));
+
+    // Neither document file was touched on disk by the project parameter update.
+    assert_eq!(std::fs::read(&sheet_path).unwrap(), sch_bytes_initial);
+    assert_eq!(std::fs::read(&board_path).unwrap(), pcb_bytes_initial);
+
+    // Gerber silkscreen output reflects the updated revision string!
+    let gerber_after = pcb_editor.pages()[0]
+        .output(OutputKind::Gerbers)
+        .files
+        .into_iter()
+        .find(|f| f.ending == "_Legend_Top.gbr")
+        .unwrap()
+        .contents;
+    assert_ne!(gerber_before, gerber_after);
+
+    // Save and reopen both documents: original expressions stay intact, new values still resolve.
+    sch_editor.save(None).unwrap();
+    pcb_editor.save(None).unwrap();
+    let sch_reopened = Document::open(&sheet_path).unwrap();
+    let pcb_reopened = Document::open(&board_path).unwrap();
+    let sch_reopened_texts: Vec<(String, String)> = sch_reopened.pages[0]
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.kind == "Text String")
+        .map(|(i, o)| (text_row(&sch_reopened.pages[0], i as u32), o.name.clone()))
+        .collect();
+    assert!(sch_reopened_texts.contains(&("=ProjectRev".into(), "Rev2027".into())));
+    assert!(sch_reopened_texts.contains(&("=HardwareId".into(), "HW-99".into())));
+    let pcb_reopened_texts: Vec<(String, String)> = pcb_reopened.pages[0]
+        .objects
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.kind == "Text")
+        .map(|(i, o)| (text_row(&pcb_reopened.pages[0], i as u32), o.name.clone()))
+        .collect();
+    assert!(pcb_reopened_texts.contains(&(".ProjectRev".into(), "Rev2027".into())));
+    assert!(
+        pcb_reopened_texts.contains(&(".Pcb_File_Name_No_Path".into(), "PowerMux.PcbDoc".into()))
+    );
+    assert!(pcb_reopened_texts.contains(&(
+        "'.BoardName' '.ProjectRev' ('.HardwareId')".into(),
+        "PowerMux Rev2027 (HW-99)".into()
+    )));
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Four sheet symbol instances of one child sheet each pass their own `C_BST` parameter, giving
+/// four different `C_BST` values in the compiled BOM, parts list, and board synchronization.
+#[test]
+fn four_sheet_instances_give_four_c_bst_values_in_bom() {
+    let dir = temp_folder("c-bst");
+    let project_path = dir.join("QuadBuck.PrjPcb");
+    let top_path = dir.join("Top.SchDoc");
+    let child_path = dir.join("Buck.SchDoc");
+    let none = Clipboard::default();
+
+    // Build a minimal symbol library containing one capacitor part, place it on Buck.SchDoc,
+    // and wire its Value/Comment/Description/C_BST parameters to `=C_BST`.
+    let lib_path = dir.join("Parts.SchLib");
+    let mut lib = Editor::create(&lib_path).unwrap();
+    lib.apply(0, &Edit::Rename { name: "CAP".into() }, &none)
+        .unwrap();
+    let cap_part = lib.library_part(0).unwrap();
+
+    let mut child = Editor::create(&child_path).unwrap();
+    let placed = child
+        .apply(
+            0,
+            &Edit::PlacePart {
+                part: 1,
+                motions: vec![engine::Motion::Move {
+                    by: [1000.0, 1000.0],
+                }],
+            },
+            &cap_part,
+        )
+        .unwrap();
+    let comp = placed.objects[0];
+    // Find Designator, Comment, and Component Description on the placed part.
+    let set_text =
+        |editor: &mut Editor, object: u32, record: Option<u32>, key: &str, text: &str| {
+            editor
+                .apply(
+                    0,
+                    &Edit::Set {
+                        objects: vec![object],
+                        record,
+                        key: key.into(),
+                        value: Value::Text(text.into()),
+                    },
+                    &none,
+                )
+                .unwrap();
+        };
+    let (des_rec, comment_rec) = {
+        let page = &child.pages()[0];
+        let sections = page.properties(comp);
+        let find_rec = |name: &str| {
+            sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .find(|r| r.name == name)
+                .and_then(|r| r.field.as_ref()?.record)
+        };
+        (find_rec("Designator"), find_rec("Comment"))
+    };
+    set_text(&mut child, comp, des_rec, "Text", "C1");
+    set_text(&mut child, comp, comment_rec, "Text", "=Value");
+    set_text(
+        &mut child,
+        comp,
+        None,
+        "ComponentDescription",
+        "='Bootstrap ' + C_BST",
+    );
+    // Add `Value = =C_BST` and self-inheriting `C_BST = =C_BST`.
+    for (name, value) in [("Value", "=C_BST"), ("C_BST", "=C_BST")] {
+        let part_obj = child.pages()[0].find("Part", "C1").unwrap();
+        child
+            .apply(
+                0,
+                &Edit::AddParameter {
+                    object: Some(part_obj),
+                    name: name.into(),
+                    value: value.into(),
+                },
+                &none,
+            )
+            .unwrap();
+    }
+    child.save(Some(&child_path)).unwrap();
+
+    // Create Top.SchDoc with four separate sheet symbols referencing Buck.SchDoc,
+    // each defining its own `C_BST` value.
+    let mut top = Editor::create(&top_path).unwrap();
+    let expected = [
+        ("CH1", "100nF"),
+        ("CH2", "220nF"),
+        ("CH3", "470nF"),
+        ("CH4", "1uF"),
+    ];
+    for (idx, (room, cap_val)) in expected.iter().enumerate() {
+        let placed = top
+            .apply(
+                0,
+                &Edit::PlaceSheetSymbol {
+                    file: "Buck.SchDoc".into(),
+                    name: (*room).into(),
+                    ports: Vec::new(),
+                    motions: vec![engine::Motion::Move {
+                        by: [500.0 + idx as f64 * 1500.0, 2000.0],
+                    }],
+                },
+                &none,
+            )
+            .unwrap();
+        let sym = placed.objects[0];
+        top.apply(
+            0,
+            &Edit::AddParameter {
+                object: Some(sym),
+                name: "C_BST".into(),
+                value: (*cap_val).into(),
+            },
+            &none,
+        )
+        .unwrap();
+    }
+    top.save(Some(&top_path)).unwrap();
+
+    let prj_text = "[Design]\r\nVersion=1.0\r\nHierarchyMode=2\r\n\r\n\
+                    [Document1]\r\nDocumentPath=Top.SchDoc\r\n\r\n\
+                    [Document2]\r\nDocumentPath=Buck.SchDoc\r\n";
+    std::fs::write(&project_path, prj_text).unwrap();
+
+    let project = Project::open(&project_path).unwrap();
+    let netlist = compile(&project, |p| Document::open(p).ok().map(Arc::new));
+    assert_eq!(netlist.parts.len(), 4);
+
+    let bom = bill_of_materials(&netlist, None);
+    assert_eq!(bom.len(), 4, "expected 4 distinct BOM rows: {bom:#?}");
+    let mut values: Vec<_> = bom
+        .iter()
+        .map(|l| {
+            (
+                l.comment.as_str(),
+                l.value.as_str(),
+                l.description.as_str(),
+                l.quantity,
+            )
+        })
+        .collect();
+    values.sort();
+    assert_eq!(
+        values,
+        vec![
+            ("100nF", "100nF", "Bootstrap 100nF", 1),
+            ("1uF", "1uF", "Bootstrap 1uF", 1),
+            ("220nF", "220nF", "Bootstrap 220nF", 1),
+            ("470nF", "470nF", "Bootstrap 470nF", 1),
+        ]
+    );
+
+    // Every listed part carries its own resolved C_BST value.
+    let listed = parts_of(&netlist);
+    assert_eq!(listed.len(), 4);
+    let mut c_bst_values: Vec<_> = listed
+        .iter()
+        .map(|p| {
+            p.parameters
+                .iter()
+                .find(|(k, _)| k == "C_BST")
+                .unwrap()
+                .1
+                .as_str()
+        })
+        .collect();
+    c_bst_values.sort();
+    assert_eq!(c_bst_values, vec!["100nF", "1uF", "220nF", "470nF"]);
+
+    // Also test a single `Repeat(CH,1,4)` sheet symbol using a formula with `ChannelIndex`.
+    let repeat_top_path = dir.join("TopRepeat.SchDoc");
+    let mut repeat_top = Editor::create(&repeat_top_path).unwrap();
+    let placed = repeat_top
+        .apply(
+            0,
+            &Edit::PlaceSheetSymbol {
+                file: "Buck.SchDoc".into(),
+                name: "Repeat(CH,1,4)".into(),
+                ports: Vec::new(),
+                motions: vec![engine::Motion::Move {
+                    by: [1000.0, 2000.0],
+                }],
+            },
+            &none,
+        )
+        .unwrap();
+    repeat_top
+        .apply(
+            0,
+            &Edit::AddParameter {
+                object: Some(placed.objects[0]),
+                name: "C_BST".into(),
+                value: "=IF(ChannelIndex = 1, '100nF', IF(ChannelIndex = 2, '220nF', IF(ChannelIndex = 3, '470nF', '1uF')))".into(),
+            },
+            &none,
+        )
+        .unwrap();
+    repeat_top.save(Some(&repeat_top_path)).unwrap();
+
+    let repeat_prj_path = dir.join("RepeatBuck.PrjPcb");
+    let repeat_prj = "[Design]\r\nVersion=1.0\r\nHierarchyMode=2\r\n\r\n\
+                      [Document1]\r\nDocumentPath=TopRepeat.SchDoc\r\n\r\n\
+                      [Document2]\r\nDocumentPath=Buck.SchDoc\r\n";
+    std::fs::write(&repeat_prj_path, repeat_prj).unwrap();
+    let repeat_project = Project::open(&repeat_prj_path).unwrap();
+    let repeat_netlist = compile(&repeat_project, |p| Document::open(p).ok().map(Arc::new));
+    let repeat_bom = bill_of_materials(&repeat_netlist, None);
+    assert_eq!(repeat_bom.len(), 4, "Repeat() BOM: {repeat_bom:#?}");
+    let mut repeat_vals: Vec<_> = repeat_bom.iter().map(|l| l.value.as_str()).collect();
+    repeat_vals.sort();
+    assert_eq!(repeat_vals, vec!["100nF", "1uF", "220nF", "470nF"]);
+
+    // Board synchronization (`wanted`) gets all four resolved comments for the 4 channels too.
+    let synced = wanted(&repeat_project.options, &repeat_netlist);
+    let mut synced_comments: Vec<_> = synced.iter().map(|w| w.comment.as_str()).collect();
+    synced_comments.sort();
+    assert_eq!(synced_comments, vec!["100nF", "1uF", "220nF", "470nF"]);
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
