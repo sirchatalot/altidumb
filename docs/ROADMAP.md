@@ -12,7 +12,6 @@ Add yourself when you start, and take yourself out when it is merged.
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
 | 0.6.0 | Claude | `next` | 2026-12-30 | Faster edits, languages and texts in old files are done. Board shape is on the branch `outline` |
-| 0.6.0, step 3: board shape, the rest | Claude | `outline` | 2026-12-30 | |
 
 ## First: what users ask for
 
@@ -30,7 +29,6 @@ pictures as files.
 
 | Step | Size | Where | Done when |
 |---|---|---|---|
-| **3. Board shape, the rest:** see [Boards](#boards) | M | see there | |
 | **6. Bugs** that users report, and those under [Known problems](#known-problems) | | | |
 
 ## Good first tasks
@@ -44,7 +42,7 @@ pictures as files.
 
 | Task | Size | Where | Hints |
 |---|---|---|---|
-| **Board shape, the rest:** Modify Board Shape, Move Board with all that is on it, primitives from the shape, a shape from a 3D body, rounding a corner while it is dragged, boards with flexible parts | M | `pcb/shape.rs`, `pcb/contour.rs`, `reshapeBorder` in `tools/border.ts` | The border has the same handles as a polygon. Cutouts work, and are regions |
+| **Board shape, the rest:** boards with several regions, each with a layer stack: splitting a board, changing its shape, adding and changing bending lines, showing it folded in 3D. For a shape from a 3D body, choosing the face, and moving the body to the board's height | L | `pcb/regions.rs`, `pcb/shape.rs`, `pcb/body.rs`, `reshapeBorder` in `tools/border.ts` | No sample has more than one region, so their shape can't be changed yet, and Create Primitives doesn't offer Altium's *Include layer stack regions*. One flexible sample is in `corpus/more/pi-mx8`. A model gives its largest level face |
 | **Layer stack, the rest:** kinds of vias, impedance, the library of materials, reading and writing `.stackup` files, flexible parts | M | `pcb/stack.rs`, `pcb/stack_xml.rs`, `StackDialog.tsx` | Our presets aren't taken from Altium, which doesn't document its own. Impedance profiles aren't worked out again after a change |
 | **More rules in the check:** routing layers and via styles, hole clearances of pads, acute angles (no sample has that rule), Silk to Board Region (Altium doesn't describe it), polygons that changed since they were poured, courtyards and real 3D shapes for component clearance | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
 | **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |

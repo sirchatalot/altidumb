@@ -987,7 +987,7 @@ fn tracks_go_along_the_shape_of_boards() {
             };
             let page = editor.pages()[0].clone();
             assert_eq!(page.objects.len(), before + done.objects.len(), "{name}");
-            let new = page.copper().into_iter();
+            let new = page.copper().iter();
             let new: Vec<_> = new.filter(|c| done.objects.contains(&c.object)).collect();
             assert_eq!(new.len(), done.objects.len(), "{name}");
             let mut reached = 0.0;

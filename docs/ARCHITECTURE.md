@@ -156,6 +156,8 @@ changed. Some files have corners twice, 0.0001 mil apart, so never take a direct
 
 **The shape of a board.** `pcb/shape.rs` writes the border into every place that has it. `pcb/regions.rs` reads the regions
 with their layer stacks, and keeps bending lines on the board when its shape changes.
+`pcb/trace.rs` puts tracks and arcs along the shape, also beside it, as a milling tool goes. `pcb/body.rs` and
+`board/face.rs` take the shape from a 3D body, and `board/whole.rs` says what is on a board and moves with it.
 
 **The layer stack.** `pcb/stack.rs` and `pcb/stack_xml.rs` read and write it in all of the ways that files
 have it at the same time. [FILE_FORMAT.md](FILE_FORMAT.md) describes them.
