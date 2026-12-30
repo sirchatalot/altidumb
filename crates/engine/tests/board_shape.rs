@@ -709,3 +709,182 @@ fn a_flexible_board_keeps_what_bends() {
     editor.undo().unwrap();
     assert!(streams(editor.to_bytes().unwrap()) == original);
 }
+
+/// The ends of the tracks along the edges of planes, which nobody sees.
+fn edges(streams: &common::Streams) -> Vec<Vec<i32>> {
+    let layout = altium_io::Layout::of("/Tracks6/Data", false).unwrap();
+    let records = altium_io::Records::parse(layout, &streams["/Tracks6/Data"]).unwrap();
+    let all = records.items.iter().map(|r| &r.blocks[0].data);
+    let own = all.filter(|d| d[5..7] == [0xFE, 0xFF]);
+    let ends = own.map(|d| d[13..29].as_chunks::<4>().0.iter());
+    ends.map(|e| e.map(|v| i32::from_le_bytes(*v)).collect())
+        .collect()
+}
+
+/// How far two rings of points are apart at most, if they have as many.
+fn apart(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
+    assert_eq!(a.len(), b.len());
+    let far = a
+        .iter()
+        .zip(b)
+        .map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]));
+    far.fold(0.0, f64::max)
+}
+
+#[test]
+fn boards_move_with_everything_on_them() {
+    let none = Clipboard::default().repouring(true);
+    let (count, pieces) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let along_planes = AtomicUsize::new(0);
+    let mut paths = boards();
+    paths.push(flexible_board());
+    common::check_all(&paths, |path| {
+        // As it is, with teardrops.
+        let (bytes, mut editor) = common::open_as_it_is(path);
+        let original = streams(bytes);
+        let name = path.display();
+        let before = editor.pages()[0].clone();
+        let border = editor.border().unwrap();
+        let shift = Motion::Move {
+            by: [1234.5, -678.9],
+        };
+        let quarter = Motion::Turn {
+            quarters: 1,
+            around: [1000.0, 2000.0],
+        };
+        for motions in [vec![shift], vec![shift, quarter]] {
+            let is_turned = motions.len() == 2;
+            let to = |at: [f64; 2]| {
+                let [x, y] = [at[0] + 1234.5, at[1] - 678.9];
+                match is_turned {
+                    true => [1000.0 - (y - 2000.0), 2000.0 + (x - 1000.0)],
+                    false => [x, y],
+                }
+            };
+            let all = |points: &[[f64; 2]]| points.iter().map(|p| to(*p)).collect::<Vec<_>>();
+            let edit = Edit::MoveBoard { motions };
+            let shown = editor.preview(0, &edit, &none).unwrap();
+            assert!(
+                before.objects.is_empty() || !shown.hidden.is_empty(),
+                "{name}"
+            );
+            editor.apply(0, &edit, &none).unwrap();
+            assert!(
+                apart(&all(&border), &editor.border().unwrap()) < 0.01,
+                "{name}"
+            );
+            let after = editor.pages()[0].clone();
+            // Each piece of copper is at its new place. All of it is on these boards, so nothing stays.
+            let (old, new) = (before.copper(), after.copper());
+            assert_eq!(old.len(), new.len(), "{name}");
+            for (a, b) in old.iter().zip(&new) {
+                let kind = before.objects[a.object as usize].kind;
+                assert_eq!((a.object, a.net), (b.object, b.net), "{name}: {kind}");
+                let [left, bottom, right, top] = a.bounds;
+                let (one, other) = (to([left, bottom]), to([right, top]));
+                let wanted = [
+                    one[0].min(other[0]),
+                    one[1].min(other[1]),
+                    one[0].max(other[0]),
+                    one[1].max(other[1]),
+                ];
+                let off = (0..4).map(|i| (wanted[i] - b.bounds[i]).abs());
+                let off = off.fold(0.0, f64::max);
+                assert!(off < 0.05, "{name}: {kind} {:?} is {off} off", a.bounds);
+            }
+            pieces.fetch_add(old.len(), Relaxed);
+            // So are parts of planes, and what the rule check says.
+            let (old, new) = (before.planes(), after.planes());
+            assert_eq!(old.len(), new.len(), "{name}");
+            for (a, b) in old.iter().zip(&new) {
+                assert_eq!((&a.net, a.polygon), (&b.net, b.polygon), "{name}");
+                let size = inside(&a.outline);
+                assert!((size - inside(&b.outline)).abs() < 1e-3 * size, "{name}");
+            }
+            let saved = editor.to_bytes().unwrap();
+            if !is_turned {
+                let (old, new) = (edges(&original), edges(&streams(saved.clone())));
+                let by = |v: i32, i: usize| v + if i % 2 == 0 { 12_345_000 } else { -6_789_000 };
+                let moved = |t: &Vec<i32>| t.iter().enumerate().map(|(i, v)| by(*v, i)).collect();
+                assert_eq!(
+                    old.iter().map(moved).collect::<Vec<Vec<i32>>>(),
+                    new,
+                    "{name}"
+                );
+                along_planes.fetch_add(old.len(), Relaxed);
+            }
+            if check_lists(&original).is_ok() {
+                check_lists(&streams(saved.clone())).unwrap();
+            }
+            assert!(Editor::open(path, saved).unwrap().is_some());
+            editor.undo().unwrap();
+            assert!(streams(editor.to_bytes().unwrap()) == original, "{name}");
+        }
+        // There and back again, the board says the same in every digit.
+        for by in [[1234.5, -678.9], [-1234.5, 678.9]] {
+            let motions = vec![Motion::Move { by }];
+            editor
+                .apply(0, &Edit::MoveBoard { motions }, &none)
+                .unwrap();
+        }
+        let now = streams(editor.to_bytes().unwrap());
+        assert!(now["/Board6/Data"] == original["/Board6/Data"], "{name}");
+        count.fetch_add(1, Relaxed);
+        Ok(())
+    });
+    println!("{pieces:?} pieces on {count:?} boards, {along_planes:?} tracks along planes");
+    assert!(along_planes.into_inner() > 10);
+    assert!(count.into_inner() > 13 && pieces.into_inner() > 20_000);
+}
+
+#[test]
+fn what_is_beside_a_board_stays_when_it_moves() {
+    let none = Clipboard::default();
+    let mut editor = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let shape = Edit::BoardShape {
+        objects: Vec::new(),
+        points: vec![[0.0, 0.0], [4000.0, 0.0], [4000.0, 3000.0], [0.0, 3000.0]],
+    };
+    editor.apply(0, &shape, &none).unwrap();
+    let inside = [[100.0, 100.0], [500.0, 100.0]];
+    let over_the_edge = [[3900.0, 100.0], [4300.0, 100.0]];
+    let beside = [[4100.0, 500.0], [4500.0, 500.0]];
+    for line in [inside, over_the_edge, beside] {
+        editor
+            .apply(0, &place(ItemKind::Track, &line), &none)
+            .unwrap();
+    }
+    // A frame around the board, all of one piece.
+    let frame = place(ItemKind::FullCircle, &[[2000.0, 1500.0], [6000.0, 1500.0]]);
+    let frame = editor.apply(0, &frame, &none).unwrap().objects[0];
+    let place_of = |editor: &Editor| {
+        let page = editor.pages()[0].clone();
+        let bounds = common::bounds(&page);
+        let tracks = common::objects(&page, "Track");
+        let left: Vec<_> = tracks
+            .iter()
+            .map(|&t| bounds[t as usize].unwrap()[0].round())
+            .collect();
+        (left, bounds[frame as usize].unwrap()[0].round())
+    };
+    assert_eq!(place_of(&editor), (vec![95.0, 3895.0, 4095.0], -2005.0));
+    // Mirrored around the middle of nothing in particular, which is possible without components.
+    let motions = vec![
+        Motion::Move { by: [50.0, 0.0] },
+        Motion::FlipX { around: [0.0, 0.0] },
+    ];
+    editor
+        .apply(0, &Edit::MoveBoard { motions }, &none)
+        .unwrap();
+    assert_eq!(place_of(&editor), (vec![-555.0, -4355.0, 4095.0], -2005.0));
+    let border = editor.border().unwrap();
+    assert!(border[..4].contains(&[-4050.0, 3000.0]));
+    assert_eq!(editor.undo().unwrap().is_some(), true);
+    assert_eq!(place_of(&editor), (vec![95.0, 3895.0, 4095.0], -2005.0));
+    // With components it isn't.
+    let (_, mut editor) = common::open(&boards()[0]);
+    assert!(!common::objects(&editor.pages()[0], "Component").is_empty());
+    let motions = vec![Motion::FlipX { around: [0.0, 0.0] }];
+    let done = editor.apply(0, &Edit::MoveBoard { motions }, &none);
+    assert!(done.unwrap_err().to_string().contains("mirrored"));
+}

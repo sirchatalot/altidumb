@@ -51,6 +51,7 @@ mod soldering;
 mod solid;
 mod spacing;
 mod teardrops;
+mod whole;
 
 pub use export::{StepOptions, export_step};
 pub use fabrication::{Output, OutputFile};

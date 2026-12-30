@@ -4,8 +4,9 @@
 use altium_io::Params;
 
 use super::contour::{self, Contour};
+use super::place::move_polygon;
 use super::regions::BendsOfRegion;
-use super::{Board, Id, data};
+use super::{Board, Id, data, outline};
 use crate::edit::Fault;
 use crate::footprint::{Shape, kind, mil, scientific};
 use crate::library::Outcomes;
@@ -188,11 +189,27 @@ impl Board<'_> {
 
     /// Moves, turns or mirrors the border, and with it the lines along which the board is bent.
     pub fn move_border(&mut self, motions: &[Motion]) -> Outcomes<()> {
-        let mut border = self.border()?;
-        border.transform(motions);
+        if self.has_regions()? {
+            return Err(Fault::Regions);
+        }
+        let mut records = self.region_records()?;
         self.move_bends(motions)?;
-        // Both moved, so nothing has to fit again.
-        self.put_border(&border, &border.points())
+        self.change_fields(BOARD, 0, |fields| {
+            motions.iter().for_each(|m| move_polygon(fields, *m));
+        })?;
+        let outline = self.border()?.points();
+        // They moved with it, so they only have to be measured from another corner.
+        let bends = self.fit_bends(&outline, &outline)?;
+        let Some(region) = records.items.first_mut() else {
+            return self.sync_packed_region();
+        };
+        let mut shape = Shape(region.clone());
+        move_region(&mut shape, motions)?;
+        if let Some(bends) = bends {
+            shape.change_params(|fields| bends.write(fields));
+        }
+        *region = shape.0;
+        self.put_region(Some(records.to_bytes()))
     }
 
     fn put_region(&mut self, region: Option<Vec<u8>>) -> Outcomes<()> {
@@ -281,6 +298,41 @@ impl Board<'_> {
     }
 }
 
+/// Where the points around the region of a board begin and end. Holes would follow, but nobody has seen any here.
+fn points_in(shape: &Shape) -> Outcomes<(usize, usize)> {
+    let start = shape.after_fields().ok_or(Fault::Unreadable)?;
+    let main = shape.main();
+    let count = main.get(start..start + 4).and_then(|b| b.try_into().ok());
+    let count = count.map(u32::from_le_bytes).ok_or(Fault::Unreadable)? as usize;
+    let end = count
+        .checked_mul(16)
+        .and_then(|size| size.checked_add(start + 4));
+    let end = end
+        .filter(|end| *end <= main.len())
+        .ok_or(Fault::Unreadable)?;
+    if main[14..16] != [0, 0] {
+        return Err(Fault::ReadOnly);
+    }
+    Ok((start, end))
+}
+
+/// Moves the region of a board, whose second outline comes after the points, and not instead of them.
+fn move_region(shape: &mut Shape, motions: &[Motion]) -> Outcomes<()> {
+    let (start, end) = points_in(shape)?;
+    let main = shape.main_mut();
+    let rest = main.split_off(end);
+    let mut second = Shape(shape.0.clone());
+    motions.iter().for_each(|m| shape.apply(*m));
+    if !rest.is_empty() {
+        let main = second.main_mut();
+        main.truncate(start);
+        main.extend(rest);
+        motions.iter().for_each(|m| outline::apply(&mut second, *m));
+        shape.main_mut().extend(&second.main()[start..]);
+    }
+    Ok(())
+}
+
 /// Gives the region of a board another outline. Some have a second one behind it, with arcs as arcs.
 fn reshape_region(
     shape: &mut Shape,
@@ -291,15 +343,9 @@ fn reshape_region(
     if let Some(bends) = bends {
         shape.change_params(|fields| bends.write(fields));
     }
-    let start = shape.after_fields().ok_or(Fault::Unreadable)?;
+    let (start, end) = points_in(shape)?;
     let main = shape.main_mut();
-    let count = main.get(start..start + 4).and_then(|b| b.try_into().ok());
-    let count = count.map(u32::from_le_bytes).ok_or(Fault::Unreadable)? as usize;
-    // Holes would come after the outline. Nobody has seen any here.
-    if main[14..16] != [0, 0] {
-        return Err(Fault::ReadOnly);
-    }
-    let has_second = main.len() > start + 4 + 16 * count;
+    let has_second = main.len() > end;
     main.truncate(start);
     main.extend((points.len() as u32).to_le_bytes());
     for value in points.iter().flatten() {

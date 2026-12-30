@@ -345,6 +345,7 @@ impl Format for Symbols {
             | Edit::BoardShape { .. }
             | Edit::BoardCutout { .. }
             | Edit::Border { .. }
+            | Edit::MoveBoard { .. }
             | Edit::Teardrops { .. }
             | Edit::Classes { .. }
             | Edit::Room { .. }

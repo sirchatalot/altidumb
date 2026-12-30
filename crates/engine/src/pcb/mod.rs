@@ -418,14 +418,30 @@ impl<'a> Board<'a> {
     /// Every record that a change to these objects touches.
     pub fn spread(&mut self, ids: &[Id]) -> Outcomes<Vec<Id>> {
         let mut all = Vec::new();
-        for &id in ids {
-            match id {
-                Id(COMPONENT, at) => all.extend(self.members(IN_COMPONENT, at)?),
-                Id(POLYGON, at) => all.extend(self.members(IN_POLYGON, at)?),
-                Id(ROOM | ARRAY | DIMENSION, _) => {}
-                _ => all.push(id),
+        // All groups at once, because a whole board has many.
+        let groups = |kind| {
+            ids.iter()
+                .filter(move |id| id.0 == kind)
+                .map(|id| id.1 as u16)
+        };
+        for (kind, link_at) in [(COMPONENT, IN_COMPONENT), (POLYGON, IN_POLYGON)] {
+            let groups: BTreeSet<u16> = groups(kind).filter(|g| *g != NONE).collect();
+            if groups.is_empty() {
+                continue;
+            }
+            for (kind, storage) in KINDS {
+                let records = self.list(storage)?.items.iter().enumerate();
+                let is_own =
+                    |r: &Record| Shape::link_of(r, link_at).is_some_and(|g| groups.contains(&g));
+                all.extend(
+                    records
+                        .filter(|(_, r)| is_own(r))
+                        .map(|(at, _)| Id(kind, at)),
+                );
             }
         }
+        let is_drawn = |id: &&Id| !matches!(id.0, COMPONENT | POLYGON | ROOM | ARRAY | DIMENSION);
+        all.extend(ids.iter().filter(is_drawn));
         all.sort_unstable();
         all.dedup();
         Ok(all)

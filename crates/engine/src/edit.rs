@@ -92,6 +92,8 @@ pub enum Fault {
     Regions,
     #[error("the path has to begin and end on the border")]
     OffBorder,
+    #[error("a board with components, or an array of boards, can't be mirrored")]
+    Mirrored,
     #[error("the path crosses itself or the border. Only its ends can be on the border")]
     Crossing,
     #[error("there is nothing like that here")]
@@ -277,6 +279,10 @@ pub enum Edit {
     /// Changes corners and sides of the board's border. Handles are as in [`Editor::border`].
     Border {
         change: BorderChange,
+    },
+    /// Moves or turns a board with everything on it. What is beside the board stays.
+    MoveBoard {
+        motions: Vec<Motion>,
     },
     /// Replaces something in the texts of a sheet that were chosen, by their records.
     ReplaceText {
@@ -467,6 +473,7 @@ impl Edit {
             Self::Rules { .. } => "Change Rules",
             Self::BoardShape { .. } | Self::Border { .. } => "Board Shape",
             Self::BoardCutout { .. } => "Board Cutout",
+            Self::MoveBoard { .. } => "Move Board",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Arrange { .. } => "Align",

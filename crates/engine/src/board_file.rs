@@ -439,6 +439,20 @@ impl BoardFile {
                 }
                 Vec::new()
             }
+            Edit::MoveBoard { motions } => {
+                let ids = self.all_on_board(board)?;
+                let is_flip = |m: &Motion| matches!(m, Motion::FlipX { .. } | Motion::FlipY { .. });
+                let is_solid = ids.iter().any(|id| matches!(id.0, COMPONENT | ARRAY));
+                if is_solid && motions.iter().any(is_flip) {
+                    return Err(Fault::Mirrored);
+                }
+                if let Some(hidden) = trial {
+                    *hidden = self.objects(&board.spread(&ids)?);
+                }
+                board.move_border(motions)?;
+                board.transform(&ids, motions, false)?;
+                if is_trial { ids } else { Vec::new() }
+            }
             Edit::NetColors {
                 nets,
                 color,
@@ -711,6 +725,19 @@ impl BoardFile {
             }
         }
         ids
+    }
+
+    /// Everything that is on the board, also what isn't drawn: polygons without copper, and what belongs to planes.
+    fn all_on_board(&self, board: &mut Board) -> Outcomes<Vec<Id>> {
+        let ids = self.ids(&self.page.on_board());
+        let mut ids: BTreeSet<Id> = board.grouped(&ids)?.into_iter().collect();
+        for (at, fields) in board.polygons()?.iter().enumerate() {
+            if self.page.has_on_board(&Contour::read(fields).points()) {
+                ids.insert(Id(POLYGON, at));
+            }
+        }
+        ids.extend(board.plane_edges()?);
+        Ok(ids.into_iter().collect())
     }
 
     /// The polygon that some objects are, or are the copper of.
@@ -1031,13 +1058,15 @@ impl Editable for BoardFile {
         let before = board.plane_state()?;
         let edges = board.edge_state()?;
         let mut select = self.change(&mut board, edit, clipboard, None)?;
-        let has_planes_to_change = before != board.plane_state()?;
+        // What belongs to something on the board moved with it, and is as right as before.
+        let is_whole = matches!(edit, Edit::MoveBoard { .. });
+        let has_planes_to_change = !is_whole && before != board.plane_state()?;
         let had_drops = !self.page.teardrops_on(None).is_empty();
         let crowded = match edit {
             Edit::Teardrops { options } if !options.remove => self.page.teardrops(options).polygons,
             _ => BTreeSet::new(),
         };
-        let is_drops = matches!(edit, Edit::Teardrops { .. });
+        let is_drops = is_whole || matches!(edit, Edit::Teardrops { .. });
         if has_planes_to_change || had_drops && !is_drops || !crowded.is_empty() {
             // What belongs to planes and teardrops is worked out from the board after the change.
             let now = self.after(&board)?;
@@ -1065,7 +1094,7 @@ impl Editable for BoardFile {
         }
         // These pour what they are about themselves.
         let is_pouring = matches!(edit, Edit::Repour { .. } | Edit::Polygons { .. });
-        if clipboard.repours && !is_pouring {
+        if clipboard.repours && !is_pouring && !is_whole {
             self.repour_near(&mut board, &mut select)?;
         }
         for (path, bytes) in board.changed() {
