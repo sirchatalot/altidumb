@@ -118,11 +118,49 @@ function Canvas({ space }: { space: Space }) {
         className={choosing ? "choosing" : ""}
         onPointerDown={() => (active.value = space)}
       />
+      <Measurements space={space} />
       {space.editor === "pcb" && <HeadsUp space={space} />}
       {space.editor === "pcb" && <Sphere space={space} />}
       <Filter space={space} />
       <ActiveBar space={space} />
     </div>
+  );
+}
+
+/** Distance and witness marks stay readable at any magnification. */
+function Measurements({ space }: { space: Space }) {
+  const dimensions = space.dimensions.use();
+  const units = space.units.use();
+  if (!dimensions.length) return null;
+  return (
+    <svg className="measurements" aria-label={t("Measure Distance")}>
+      {dimensions.map(({ from: [x, y], to: [a, b], distance }, i) => {
+        const label = length(distance, units);
+        const width = 14 + 7.5 * label.length;
+        const dx = a - x, dy = b - y;
+        const span = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+        const turn = angle > 90 || angle < -90 ? angle + 180 : angle;
+        return (
+          <g key={i}>
+            {Math.min(Math.abs(dx), Math.abs(dy)) > 16 && (
+              <path className="legs" d={`M${x} ${y} H${a} V${b}`} />
+            )}
+            <g transform={`translate(${(x + a) / 2} ${(y + b) / 2}) rotate(${turn})`}>
+              <line x1={-span / 2} x2={span / 2} />
+              {[-span / 2, span / 2].map((end, j) => (
+                <g key={j}>
+                  <line x1={end} x2={end} y1="-7" y2="7" />
+                  <circle cx={end} r="2.5" />
+                </g>
+              ))}
+              <rect x={-width / 2} y="-24" width={width} height="19" rx="3" />
+              <text textAnchor="middle" y="-10">{label}</text>
+            </g>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 

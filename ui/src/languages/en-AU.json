@@ -2027,5 +2027,6 @@
  "Moved obsolete drill file to {path}": "Moved obsolete drill file to {path}",
  "Close Project": "Close Project",
  "Resume Routing": "Resume Routing",
- "The hole must be smaller than the via.": "The hole must be smaller than the via."
+ "The hole must be smaller than the via.": "The hole must be smaller than the via.",
+ "Clear all measurements?": "Clear all measurements?"
 }

@@ -2027,5 +2027,6 @@
  "Moved obsolete drill file to {path}": "Fichier de perçage obsolète déplacé vers {path}",
  "Close Project": "Fermer le projet",
  "Resume Routing": "Reprendre le routage",
- "The hole must be smaller than the via.": "Le trou doit être plus petit que le via."
+ "The hole must be smaller than the via.": "Le trou doit être plus petit que le via.",
+ "Clear all measurements?": "Effacer toutes les mesures ?"
 }

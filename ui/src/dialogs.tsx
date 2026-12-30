@@ -13,6 +13,7 @@ interface DialogProps {
   title: string;
   /** For dialogs with a table. */
   wide?: boolean;
+  movable?: boolean;
   /** What Enter and OK do. Without it there is only a button to close. */
   accept?: () => void;
   onClose?: () => void;
@@ -23,11 +24,26 @@ interface DialogProps {
   children: ReactNode;
 }
 
+// Remember where the user moved the results, so the next one stays out of the way.
+let measurePosition: Point | null = null;
+
+function moveResult(dialog: HTMLDialogElement, x: number, y: number) {
+  const left = Math.max(0, Math.min(x, window.innerWidth - dialog.offsetWidth));
+  const top = Math.max(0, Math.min(y, window.innerHeight - dialog.offsetHeight));
+  measurePosition = [left, top];
+  Object.assign(dialog.style, { margin: "0", inset: `${top}px auto auto ${left}px` });
+}
+
 export function Dialog(props: DialogProps) {
   const { title, wide, accept, onClose = close, buttons = [t("OK")], cancel = t("Cancel"), children } = props;
   const element = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => element.current!.showModal(), []);
+  const drag = useRef<Point | null>(null);
+  useEffect(() => {
+    const box = element.current!;
+    box.showModal();
+    if (props.movable && measurePosition) moveResult(box, ...measurePosition);
+  }, [props.movable]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (accept) accept();
@@ -45,7 +61,20 @@ export function Dialog(props: DialogProps) {
       }}
     >
       <form ref={form} onSubmit={submit}>
-        <h2>{title}</h2>
+        <h2
+          className={props.movable ? "movable" : undefined}
+          onPointerDown={(e) => {
+            if (!props.movable || e.button !== 0) return;
+            const box = element.current!.getBoundingClientRect();
+            drag.current = [e.clientX - box.left, e.clientY - box.top];
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (!drag.current) return;
+            moveResult(element.current!, e.clientX - drag.current[0], e.clientY - drag.current[1]);
+          }}
+          onLostPointerCapture={() => (drag.current = null)}
+        >{title}</h2>
         {children}
         <footer>
           <button type="submit" className="main">
@@ -235,7 +264,7 @@ export function MeasureDialog(props: { from: Point; to: Point; close: () => void
   const [dx, dy] = [props.to[0] - props.from[0], props.to[1] - props.from[1]];
   const both = (mils: number) => `${length(mils, "mil")} (${length(mils, "mm")})`;
   return (
-    <Dialog title={t("Measure Distance")} onClose={props.close}>
+    <Dialog movable title={t("Measure Distance")} onClose={props.close}>
       <table>
         <tbody>
           <tr>

@@ -2027,5 +2027,6 @@
  "Moved obsolete drill file to {path}": "古いドリルファイルを {path} に移動しました",
  "Close Project": "プロジェクトを閉じる",
  "Resume Routing": "配線を再開",
- "The hole must be smaller than the via.": "穴径はビア径より小さくしてください。"
+ "The hole must be smaller than the via.": "穴径はビア径より小さくしてください。",
+ "Clear all measurements?": "すべての測定結果を消去しますか？"
 }

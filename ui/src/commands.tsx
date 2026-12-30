@@ -207,6 +207,17 @@ async function zoomAroundPoint(space: Space) {
   ]);
 }
 
+function showMeasurement(space: Space, from: Point, to: Point) {
+  space.measure(from, to);
+  return new Promise<void>((done) => {
+    const close = () => {
+      dialog.value = null;
+      done();
+    };
+    dialog.value = <MeasureDialog from={from} to={to} close={close} />;
+  });
+}
+
 /** Keeps measuring until the user cancels, as Altium does. */
 async function measure(space: Space) {
   for (;;) {
@@ -214,13 +225,7 @@ async function measure(space: Space) {
     if (!from) return;
     const to = await space.choose(t("Select Measure End Point"), { preview: (at) => [[from, at]] });
     if (!to) return;
-    await new Promise<void>((done) => {
-      const close = () => {
-        dialog.value = null;
-        done();
-      };
-      dialog.value = <MeasureDialog from={from} to={to} close={close} />;
-    });
+    await showMeasurement(space, from, to);
   }
 }
 
@@ -556,13 +561,7 @@ async function measureObjects(space: Space) {
     const other = await ask(t("Select Second Primitive to Measure"));
     if (other === null) return;
     const [from, to] = await api.nearest(space.place, one, other);
-    await new Promise<void>((done) => {
-      const close = () => {
-        dialog.value = null;
-        done();
-      };
-      dialog.value = <MeasureDialog from={from} to={to} close={close} />;
-    });
+    await showMeasurement(space, from, to);
   }
 }
 
@@ -1140,7 +1139,11 @@ export const commands: Record<string, Command> = {
   "deselect.layer": { editor: "pcb", run: deselectLayer },
   "deselect.free": { editor: "pcb", run: deselectFree },
   "filter.clear": {
-    run: (space) => {
+    run: async (space) => {
+      if (space.dimensions.value.length) {
+        if (!(await askYesNo(t("Measure Distance"), t("Clear all measurements?")))) return;
+        space.clearMeasurements();
+      }
       space.setHighlight(null);
       return space.select([]);
     },

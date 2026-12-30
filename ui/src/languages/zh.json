@@ -2027,5 +2027,6 @@
  "Moved obsolete drill file to {path}": "已将过期的钻孔文件移至 {path}",
  "Close Project": "关闭项目",
  "Resume Routing": "继续布线",
- "The hole must be smaller than the via.": "孔径必须小于过孔直径。"
+ "The hole must be smaller than the via.": "孔径必须小于过孔直径。",
+ "Clear all measurements?": "清除所有测量结果？"
 }

@@ -2027,5 +2027,6 @@
  "Moved obsolete drill file to {path}": "Застарілий файл свердління переміщено в {path}",
  "Close Project": "Закрити проєкт",
  "Resume Routing": "Продовжити трасування",
- "The hole must be smaller than the via.": "Отвір має бути меншим за перехідний отвір з контактним майданчиком."
+ "The hole must be smaller than the via.": "Отвір має бути меншим за перехідний отвір з контактним майданчиком.",
+ "Clear all measurements?": "Очистити всі вимірювання?"
 }

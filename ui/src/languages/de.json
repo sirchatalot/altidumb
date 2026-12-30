@@ -2027,5 +2027,6 @@
  "Moved obsolete drill file to {path}": "Veraltete Bohrdatei nach {path} verschoben",
  "Close Project": "Projekt schließen",
  "Resume Routing": "Routing fortsetzen",
- "The hole must be smaller than the via.": "Die Bohrung muss kleiner als die Durchkontaktierung sein."
+ "The hole must be smaller than the via.": "Die Bohrung muss kleiner als die Durchkontaktierung sein.",
+ "Clear all measurements?": "Alle Messungen löschen?"
 }

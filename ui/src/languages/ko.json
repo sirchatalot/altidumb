@@ -2027,5 +2027,6 @@
  "Moved obsolete drill file to {path}": "이전 드릴 파일을 {path}(으)로 옮겼습니다",
  "Close Project": "프로젝트 닫기",
  "Resume Routing": "배선 재개",
- "The hole must be smaller than the via.": "홀은 비아보다 작아야 합니다."
+ "The hole must be smaller than the via.": "홀은 비아보다 작아야 합니다.",
+ "Clear all measurements?": "모든 측정값을 지울까요?"
 }

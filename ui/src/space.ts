@@ -210,6 +210,9 @@ export class Space {
   private overlayDrawn = false;
   /** Places on a sheet with a cross over them. */
   private crossed: Rect[] = [];
+  /** Temporary dimensions belong to this page. Only their screen positions change with the view. */
+  private measurements: [Point, Point][] = [];
+  readonly dimensions = new Signal<{ from: Point; to: Point; distance: number }[]>([]);
   /** The handles of the board's border while it is edited: its corners, and the middles of its sides. */
   border: Point[] | null = null;
   /** Points all the way around it, also along arcs. */
@@ -379,6 +382,7 @@ export class Space {
   drawNow() {
     const { renderer, camera } = this;
     if (!renderer) return;
+    this.projectMeasurements();
     if (camera && this.mesh) {
       this.setDistance(camera);
       const [left, bottom, right, top] = this.info.area;
@@ -598,6 +602,32 @@ export class Space {
     any ||= !!ghost;
     if (any || this.overlayDrawn) renderer.setOverlay(lines.pack(under));
     this.overlayDrawn = any;
+  }
+
+  measure(from: Point, to: Point) {
+    this.measurements.push([from, to]);
+    this.projectMeasurements();
+  }
+
+  clearMeasurements() {
+    this.measurements = [];
+    this.dimensions.value = [];
+  }
+
+  private projectMeasurements() {
+    if (this.camera || !this.measurements.length) {
+      if (this.dimensions.value.length) this.dimensions.value = [];
+      return;
+    }
+    const { width, height } = this.size;
+    const { x, y, scale, mirrored } = this.view;
+    const screen = ([a, b]: Point): Point => [
+      (width / 2 + (a - x) * scale * (mirrored ? -1 : 1)) / devicePixelRatio,
+      (height / 2 - (b - y) * scale) / devicePixelRatio,
+    ];
+    this.dimensions.value = this.measurements.map(([a, b]) => ({
+      from: screen(a), to: screen(b), distance: distance(a, b),
+    }));
   }
 
   // Looking around.

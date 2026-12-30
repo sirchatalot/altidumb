@@ -187,3 +187,53 @@ test("Tab pauses a live route and resumes at the same point with the edited size
     Object.assign(api, original);
   }
 });
+
+test("measurements stay on their page and follow zoom, pan and board flips until cleared", () => {
+  const space = board();
+  space.measure([0, 0], [3, 4]);
+  space.measure([10, 0], [10, -5]);
+  space.stopTool();
+  space.projectMeasurements();
+  assert.equal(space.dimensions.value.length, 2);
+  assert.equal(board().dimensions.value.length, 0);
+  const [first, second] = space.dimensions.value;
+  assert.deepEqual(first.from, [700, 450]);
+  assert.deepEqual(first.to, [703, 446]);
+  assert.equal(first.distance, 5);
+  assert.deepEqual(second.to, [710, 455]);
+  space.view = { x: 2, y: 1, scale: 10, mirrored: true };
+  space.projectMeasurements();
+  assert.deepEqual(space.dimensions.value[0].from, [720, 460]);
+  assert.deepEqual(space.dimensions.value[0].to, [690, 420]);
+  assert.equal(space.dimensions.value[0].distance, 5);
+  space.camera = {};
+  space.projectMeasurements();
+  assert.equal(space.dimensions.value.length, 0);
+  space.camera = null;
+  space.projectMeasurements();
+  assert.equal(space.dimensions.value.length, 2);
+  space.clearMeasurements();
+  space.projectMeasurements();
+  assert.deepEqual(space.dimensions.value, []);
+});
+
+test("Shift+C keeps dimensions on Cancel and clears them only on confirmation", async () => {
+  Object.defineProperty(globalThis, "window", { value: new EventTarget() });
+  const { commands } = await vite.ssrLoadModule("/ui/src/commands.tsx");
+  const { dialog } = await vite.ssrLoadModule("/ui/src/app.ts");
+  const space = board();
+  space.measure([10, 10], [60, 30]);
+  space.measure([20, 50], [50, 90]);
+  const clear = () => commands["filter.clear"].run(space);
+  const cancelled = clear();
+  assert.ok(dialog.value);
+  dialog.value.props.onClose();
+  await cancelled;
+  assert.equal(space.dimensions.value.length, 2);
+  const confirmed = clear();
+  dialog.value.props.accept();
+  await confirmed;
+  assert.equal(space.dimensions.value.length, 0);
+  await clear();
+  assert.equal(dialog.value, null);
+});
