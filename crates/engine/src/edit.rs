@@ -90,6 +90,10 @@ pub enum Fault {
         "this board has several regions with their own layer stacks. Its shape can't be changed yet"
     )]
     Regions,
+    #[error("the path has to begin and end on the border")]
+    OffBorder,
+    #[error("the path crosses itself or the border. Only its ends can be on the border")]
+    Crossing,
     #[error("there is nothing like that here")]
     Missing,
 }
@@ -110,6 +114,22 @@ pub enum BorderChange {
     },
     Remove {
         handle: usize,
+    },
+    /// Moves a corner and cuts it off, by an arc with a radius of `size`, or by a side that begins so far from it.
+    Cut {
+        handle: usize,
+        to: [f64; 2],
+        size: f64,
+        round: bool,
+    },
+    /// Makes a side an arc that goes as far as a point.
+    Bow {
+        handle: usize,
+        to: [f64; 2],
+    },
+    /// Puts a path that begins and ends on the border in place of a part of it.
+    Replace {
+        points: Vec<[f64; 2]>,
     },
     /// Moves, turns or mirrors all of it. What is on the board stays.
     Transform {
@@ -196,6 +216,11 @@ pub enum Edit {
     RemoveCorner {
         object: u32,
         handle: usize,
+    },
+    /// Changes the outline of a polygon in any way that a board's border can change.
+    Outline {
+        object: u32,
+        change: BorderChange,
     },
     /// Sets which kinds of rule are checked.
     Checks {
@@ -432,7 +457,7 @@ impl Edit {
             Self::PlaceModel { .. } => "Place 3D Body",
             Self::Pins { .. } => "Change Pins",
             Self::NetColors { .. } => "Change Net Color",
-            Self::SplitSide { .. } | Self::RemoveCorner { .. } => "Reshape",
+            Self::SplitSide { .. } | Self::RemoveCorner { .. } | Self::Outline { .. } => "Reshape",
             Self::Drag { .. } => "Drag Track",
             Self::Pairs { .. } => "Differential Pairs",
             Self::Tune { .. } => "Interactive Length Tuning",

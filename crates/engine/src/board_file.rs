@@ -52,6 +52,14 @@ fn change_border(border: &mut Contour, change: &BorderChange) -> Outcomes<()> {
         BorderChange::Reshape { handle, to } => border.reshape(*handle, *to),
         BorderChange::Split { handle, to } => border.split(*handle, *to),
         BorderChange::Remove { handle } => border.remove(*handle),
+        BorderChange::Cut {
+            handle,
+            to,
+            size,
+            round,
+        } => border.cut(*handle, *to, *size, *round),
+        BorderChange::Bow { handle, to } => border.bow(*handle, *to),
+        BorderChange::Replace { points } => border.replace(points),
         BorderChange::Transform { motions } => {
             border.transform(motions);
             Ok(())
@@ -240,6 +248,10 @@ impl BoardFile {
             Edit::RemoveCorner { handle, .. } => {
                 let polygon = self.polygon_among(board, &ids)?.ok_or(Fault::NoPolygon)?;
                 self.reshape_polygon(board, polygon, trial, |c| c.remove(*handle))?
+            }
+            Edit::Outline { change, .. } => {
+                let polygon = self.polygon_among(board, &ids)?.ok_or(Fault::NoPolygon)?;
+                self.reshape_polygon(board, polygon, trial, |c| change_border(c, change))?
             }
             Edit::PlaneNet { layer, at, net } => {
                 let part = self.page.plane_at(*layer, *at).ok_or(Fault::NoPlane)?;

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use common::{check_lists, streams};
 use engine::copper::{Copper, Outline, gap, inside};
-use engine::{Clipboard, Edit, Editor, Page, PolygonEntry, Value};
+use engine::{BorderChange, Clipboard, Edit, Editor, Page, PolygonEntry, Value};
 
 type At = [f64; 2];
 
@@ -72,7 +72,7 @@ fn largest(page: &Page) -> Option<(PolygonEntry, u32)> {
 fn outlines_are_reshaped_and_poured_again() {
     let counts = Mutex::new((0, 0));
     // Where a side is off the board, a corner more on it can change nothing about the copper.
-    let unchanged = Mutex::new(0);
+    let (unchanged, cut_off) = (Mutex::new(0), Mutex::new(0));
     common::check_all(&boards(), |path: &Path| {
         let (bytes, mut editor) = common::open(path);
         let original = streams(bytes);
@@ -113,6 +113,15 @@ fn outlines_are_reshaped_and_poured_again() {
                 handle: count,
                 to: toward(handles[count]),
             },
+            Edit::Outline {
+                object,
+                change: BorderChange::Cut {
+                    handle: 0,
+                    to: toward(handles[0]),
+                    size: 20.0,
+                    round: false,
+                },
+            },
         ];
         for edit in &edits {
             let selected = apply(&mut editor, edit);
@@ -122,8 +131,27 @@ fn outlines_are_reshaped_and_poured_again() {
                 all.into_iter().find(|p| p.index == polygon.index).unwrap()
             };
             let new = editor.handles(0, selected[0]);
-            let is_split = matches!(edit, Edit::SplitSide { .. });
-            assert_eq!(new.len() / 2, count + usize::from(is_split));
+            // Both have a corner more.
+            let is_split = matches!(edit, Edit::SplitSide { .. } | Edit::Outline { .. });
+            // Some files have the first corner twice. Cut off, it is there once.
+            let is_twin = |n: usize| gap(handles[0], handles[n]) < 0.01;
+            let twins = [1, count - 1].into_iter().filter(|n| is_twin(*n)).count();
+            // Beside an arc it can't be cut off, and only moves.
+            let is_straight = |n: usize| {
+                let (a, b) = (handles[n], handles[(n + 1) % count]);
+                gap(
+                    [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
+                    handles[count + n],
+                ) < 0.01
+            };
+            let is_cut = is_straight(0) && is_straight(count - 1);
+            let wanted = match edit {
+                Edit::Outline { .. } => count - twins + usize::from(is_cut),
+                Edit::SplitSide { .. } => count + 1,
+                _ => count,
+            };
+            *cut_off.lock().unwrap() += usize::from(is_cut);
+            assert_eq!(new.len() / 2, wanted);
             if (of(&after).area - polygon.area).abs() < 1.0 {
                 if !is_split {
                     return Err(format!("{edit:?} changed nothing"));
@@ -161,8 +189,10 @@ fn outlines_are_reshaped_and_poured_again() {
     });
     let (polygons, edits) = *counts.lock().unwrap();
     assert!(*unchanged.lock().unwrap() <= 1);
+    // Each edit counts it.
+    assert!(*cut_off.lock().unwrap() >= 4 * 12);
     assert!(
-        polygons >= 14 && edits == 3 * polygons,
+        polygons >= 14 && edits == 4 * polygons,
         "{polygons} {edits}"
     );
 }

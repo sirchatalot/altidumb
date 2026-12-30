@@ -371,6 +371,105 @@ fn borders_can_be_changed_by_their_handles() {
     assert!(count.into_inner() > 12);
 }
 
+#[test]
+fn borders_can_be_cut_and_extended() {
+    let none = Clipboard::default();
+    let count = AtomicUsize::new(0);
+    common::check_all(&boards(), |path| {
+        let (bytes, mut editor) = common::open(path);
+        let original = streams(bytes);
+        let name = path.display();
+        let handles = editor.border().unwrap();
+        let sides = handles.len() / 2;
+        let size = inside(
+            &editor
+                .border_after(&BorderChange::Transform {
+                    motions: Vec::new(),
+                })
+                .unwrap(),
+        );
+        // The longest straight side gets a tongue, 20 mil to each side of its middle and 30 mil out.
+        let end = |n: usize| handles[n % sides];
+        let long = |n: &usize| {
+            let (a, b) = (end(*n), end(n + 1));
+            let half = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+            let off = (half[0] - handles[sides + n][0]).hypot(half[1] - handles[sides + n][1]);
+            (off < 1e-6).then_some((b[0] - a[0]).hypot(b[1] - a[1]))
+        };
+        let side = (0..sides)
+            .max_by(|a, b| long(a).partial_cmp(&long(b)).unwrap())
+            .unwrap();
+        let length = long(&side).unwrap();
+        let (a, b) = (end(side), end(side + 1));
+        let along = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+        let middle = handles[sides + side];
+        let at = |far: f64, out: f64| {
+            [
+                middle[0] + along[0] * far + along[1] * out,
+                middle[1] + along[1] * far - along[0] * out,
+            ]
+        };
+        for out in [30.0, -30.0] {
+            let points = vec![at(20.0, 0.0), at(20.0, out), at(-20.0, out), at(-20.0, 0.0)];
+            let change = BorderChange::Replace { points };
+            let new = inside(&editor.border_after(&change).unwrap());
+            // Which way is out depends on which way the border goes.
+            assert!(
+                ((new - size).abs() - 1200.0).abs() < 0.1,
+                "{name}: {}",
+                new - size
+            );
+            editor.apply(0, &Edit::Border { change }, &none).unwrap();
+            let border = editor.border().unwrap();
+            assert_eq!(border.len() / 2, sides + 4, "{name}");
+            let saved = editor.to_bytes().unwrap();
+            check_lists(&streams(saved.clone())).unwrap();
+            let again = Editor::open(path, saved).unwrap().unwrap();
+            assert_eq!(again.border().unwrap(), border, "{name}");
+            editor.undo().unwrap();
+        }
+        assert!(streams(editor.to_bytes().unwrap()) == original, "{name}");
+        count.fetch_add(1, Relaxed);
+        Ok(())
+    });
+    assert!(count.into_inner() > 12);
+}
+
+#[test]
+fn a_rounded_corner_is_an_arc_in_the_file() {
+    let none = Clipboard::default();
+    let mut editor = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let shape = Edit::BoardShape {
+        objects: Vec::new(),
+        points: vec![[0.0, 0.0], [4000.0, 0.0], [4000.0, 3000.0], [0.0, 3000.0]],
+    };
+    editor.apply(0, &shape, &none).unwrap();
+    let change = BorderChange::Cut {
+        handle: 2,
+        to: [4200.0, 3000.0],
+        size: 250.0,
+        round: true,
+    };
+    // The corner was moved first, so its angle isn't a right one any more.
+    editor.apply(0, &Edit::Border { change }, &none).unwrap();
+    let fields = fields_of(&streams(editor.to_bytes().unwrap()));
+    let arcs: Vec<_> = (0..6)
+        .filter(|i| fields.get(&format!("KIND{i}")).as_deref() == Some("1"))
+        .collect();
+    assert_eq!(arcs, [2]);
+    let radius = fields.get("R2").unwrap();
+    let radius: f64 = radius.trim_end_matches("mil").parse().unwrap();
+    assert!((radius - 250.0).abs() < 0.001);
+    // The arc touches the top side, and its center is a radius below.
+    let center: f64 = fields
+        .get("CY2")
+        .unwrap()
+        .trim_end_matches("mil")
+        .parse()
+        .unwrap();
+    assert!((center - 2750.0).abs() < 0.001);
+}
+
 fn editor_has_holes(streams: &common::Streams) -> bool {
     let all = streams
         .get("/Regions6/Data")

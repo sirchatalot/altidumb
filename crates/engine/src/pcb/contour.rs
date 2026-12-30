@@ -32,6 +32,17 @@ pub struct Contour {
     pub corners: Vec<Corner>,
 }
 
+/// A place on the outline: which side it is on, and how much of that is before it, from 0 to 1.
+#[derive(Debug, Clone, Copy)]
+struct Spot {
+    side: usize,
+    part: f64,
+    at: At,
+}
+
+/// How far the ends of a path may be from the outline that it changes, in mils.
+const REACH: f64 = 10.0;
+
 /// Sides shorter than this are corners that are there twice, in mils.
 const SHORT: f64 = 0.01;
 
@@ -60,6 +71,29 @@ fn arc(from: At, to: At, sweep: f64) -> (At, f64, f64, f64) {
         false => (angle(to), angle(from)),
     };
     (center, away(from, center), start, end)
+}
+
+/// The point after a part of a side.
+fn point_on(corner: Corner, next: At, part: f64) -> At {
+    let from = corner.at;
+    if corner.sweep == 0.0 {
+        return [0, 1].map(|i| from[i] + (next[i] - from[i]) * part);
+    }
+    let (center, radius, ..) = arc(from, next, corner.sweep);
+    let start = (from[1] - center[1]).atan2(from[0] - center[0]);
+    let (sin, cos) = (start + (corner.sweep * part).to_radians()).sin_cos();
+    [center[0] + radius * cos, center[1] + radius * sin]
+}
+
+/// More than 0 if the third point is to the left of the way from the first to the second.
+fn left_of(a: At, b: At, p: At) -> f64 {
+    (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+}
+
+/// Whether two sides cross, and don't only touch.
+fn cross([a, b]: [At; 2], [c, d]: [At; 2]) -> bool {
+    let differ = |one: f64, other: f64| one * other < 0.0;
+    differ(left_of(a, b, c), left_of(a, b, d)) && differ(left_of(c, d, a), left_of(c, d, b))
 }
 
 /// Where two lines cross, each given by a point and a direction. `None` if they hardly do.
@@ -275,6 +309,211 @@ impl Contour {
         Ok(())
     }
 
+    /// Moves a corner, and cuts it off: by an arc with a radius, or by a straight side that begins at a distance from
+    /// it. Neither gets larger than the sides beside it. A corner beside an arc is only moved.
+    pub fn cut(&mut self, corner: usize, to: At, size: f64, is_round: bool) -> Outcomes<()> {
+        if corner >= self.corners.len() {
+            return Err(Fault::Missing);
+        }
+        let corner = self.without_twins(corner);
+        let count = self.corners.len();
+        self.corners[corner].at = to;
+        let (before, after) = ((corner + count - 1) % count, (corner + 1) % count);
+        let (from, next) = (self.corners[before].at, self.corners[after].at);
+        let (one, other) = (away(from, to), away(to, next));
+        let is_curved = self.corners[before].sweep != 0.0 || self.corners[corner].sweep != 0.0;
+        if is_curved || one.min(other) < SHORT || size.is_nan() || size < SHORT {
+            return Ok(());
+        }
+        // How far the outline turns here, to the left.
+        let into = [(to[0] - from[0]) / one, (to[1] - from[1]) / one];
+        let out = [(next[0] - to[0]) / other, (next[1] - to[1]) / other];
+        let turn = left_of([0.0; 2], into, out).atan2(into[0] * out[0] + into[1] * out[1]);
+        if turn.abs() < 0.01 {
+            return Ok(());
+        }
+        let wanted = match is_round {
+            true => size * (turn.abs() / 2.0).tan(),
+            false => size,
+        };
+        let by = wanted.min(one).min(other);
+        let first = Corner {
+            at: [to[0] - into[0] * by, to[1] - into[1] * by],
+            sweep: if is_round { turn.to_degrees() } else { 0.0 },
+        };
+        let second = Corner {
+            at: [to[0] + out[0] * by, to[1] + out[1] * by],
+            sweep: 0.0,
+        };
+        self.corners.splice(corner..=corner, [first, second]);
+        // A side that was used up is gone.
+        self.drop_if_short(corner + 1);
+        self.drop_if_short(corner.checked_sub(1).unwrap_or(self.corners.len() - 1));
+        Ok(())
+    }
+
+    /// Makes a side an arc that goes as far out as a point is, or a straight one again.
+    pub fn bow(&mut self, handle: usize, to: At) -> Outcomes<()> {
+        // More would nearly be a whole circle.
+        const MOST: f64 = 330.0;
+        let count = self.corners.len();
+        let side = handle.checked_sub(count).filter(|n| *n < count);
+        let side = side.ok_or(Fault::Missing)?;
+        let (from, next) = (self.corners[side].at, self.corners[(side + 1) % count].at);
+        let length = away(from, next);
+        if length < SHORT {
+            return Err(Fault::Points);
+        }
+        // What turns left goes along the right of the straight way.
+        let out = -left_of(from, next, to) / length;
+        let sweep = (4.0 * (2.0 * out / length).atan()).to_degrees();
+        self.corners[side].sweep = match sweep.abs() < 0.5 {
+            true => 0.0,
+            false => sweep.clamp(-MOST, MOST),
+        };
+        Ok(())
+    }
+
+    /// Replaces a part of the outline by a path that begins and ends on it. Of the two parts, the one goes that leaves
+    /// more area: outside, a path adds to it, and inside, it cuts the smaller piece off.
+    pub fn replace(&mut self, path: &[At]) -> Outcomes<()> {
+        let [first, inner @ .., last] = path else {
+            return Err(Fault::Points);
+        };
+        let (start, end) = (self.nearest(*first), self.nearest(*last));
+        let (start, end) = start.zip(end).ok_or(Fault::Points)?;
+        if away(start.at, *first) > REACH || away(end.at, *last) > REACH {
+            return Err(Fault::OffBorder);
+        }
+        if away(start.at, end.at) < SHORT {
+            return Err(Fault::Points);
+        }
+        let straight = |at: At| Corner { at, sweep: 0.0 };
+        let there = std::iter::once(start.at).chain(inner.iter().copied());
+        let back = std::iter::once(end.at).chain(inner.iter().rev().copied());
+        // Both go the way that the outline does.
+        let one = there.map(straight).chain(self.between(end, start));
+        let other = back.map(straight).chain(self.between(start, end));
+        let [one, other] = [one.collect(), other.collect()].map(|corners| Self { corners });
+        let way = self.area().signum();
+        let mut new = match one.area() * way >= other.area() * way {
+            true => one,
+            false => other,
+        };
+        if new.crosses_itself(inner.len() + 1) {
+            return Err(Fault::Crossing);
+        }
+        // What is left of the sides where the path ends, if that is hardly anything.
+        new.drop_if_short(new.corners.len() - 1);
+        new.drop_if_short(inner.len() + 1);
+        *self = new;
+        Ok(())
+    }
+
+    /// The area inside. Less than 0 if the outline goes clockwise.
+    fn area(&self) -> f64 {
+        let points = self.points();
+        let next = points.iter().cycle().skip(1);
+        let twice = points.iter().zip(next);
+        twice.map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>() / 2.0
+    }
+
+    /// Whether one of the first sides, which are straight, crosses any other.
+    fn crosses_itself(&self, first: usize) -> bool {
+        let points = self.points();
+        let count = points.len();
+        let side = |n: usize| [points[n], points[(n + 1) % count]];
+        (0..first.min(count)).any(|a| (a + 1..count).any(|b| cross(side(a), side(b))))
+    }
+
+    /// Takes away what is at the same place as a corner, for files that have some twice. Returns where the corner is then.
+    fn without_twins(&mut self, mut corner: usize) -> usize {
+        let count = self.corners.len();
+        let is_short = |c: &Self, side: usize| {
+            away(
+                c.corners[side].at,
+                c.corners[(side + 1) % c.corners.len()].at,
+            ) < SHORT
+        };
+        if count > 3 && is_short(self, corner) {
+            // The other one has the side that follows both.
+            let next = (corner + 1) % count;
+            self.corners[corner].sweep = self.corners[next].sweep;
+            self.corners.remove(next);
+            corner -= usize::from(next < corner);
+        }
+        let count = self.corners.len();
+        let before = (corner + count - 1) % count;
+        if count > 3 && is_short(self, before) {
+            self.corners.remove(before);
+            corner -= usize::from(before < corner);
+        }
+        corner
+    }
+
+    /// Leaves out a side that has no length, with the corner before it.
+    fn drop_if_short(&mut self, side: usize) {
+        let next = (side + 1) % self.corners.len();
+        if away(self.corners[side].at, self.corners[next].at) < SHORT {
+            self.corners.remove(side);
+        }
+    }
+
+    /// The nearest place on the outline.
+    fn nearest(&self, to: At) -> Option<Spot> {
+        let count = self.corners.len();
+        let spot = |side: usize| {
+            let (corner, next) = (self.corners[side], self.corners[(side + 1) % count].at);
+            let from = corner.at;
+            let part = if corner.sweep == 0.0 {
+                let along = [next[0] - from[0], next[1] - from[1]];
+                let far = (to[0] - from[0]) * along[0] + (to[1] - from[1]) * along[1];
+                (far / along[0].hypot(along[1]).powi(2).max(1e-12)).clamp(0.0, 1.0)
+            } else {
+                let (center, ..) = arc(from, next, corner.sweep);
+                let angle = |p: At| (p[1] - center[1]).atan2(p[0] - center[0]).to_degrees();
+                let turn = (angle(to) - angle(from)) * corner.sweep.signum();
+                let turn = turn.rem_euclid(360.0);
+                let is_first = away(to, from) < away(to, next);
+                match turn <= corner.sweep.abs() {
+                    true => turn / corner.sweep.abs(),
+                    false => f64::from(u8::from(!is_first)),
+                }
+            };
+            let at = point_on(corner, next, part);
+            Spot { side, part, at }
+        };
+        let far = |s: &Spot| away(s.at, to);
+        let spots = (0..count).map(spot);
+        spots.min_by(|a, b| far(a).total_cmp(&far(b)))
+    }
+
+    /// The outline from one place on it to another, without the end.
+    fn between(&self, from: Spot, to: Spot) -> Vec<Corner> {
+        let count = self.corners.len();
+        let sweep = |side: usize, part: f64| self.corners[side].sweep * part;
+        let start = |part: f64| Corner {
+            at: from.at,
+            sweep: sweep(from.side, part),
+        };
+        if from.side == to.side && from.part <= to.part {
+            return vec![start(to.part - from.part)];
+        }
+        let mut found = vec![start(1.0 - from.part)];
+        let mut side = from.side;
+        loop {
+            side = (side + 1) % count;
+            let is_last = side == to.side;
+            found.push(Corner {
+                at: self.corners[side].at,
+                sweep: sweep(side, if is_last { to.part } else { 1.0 }),
+            });
+            if is_last {
+                return found;
+            }
+        }
+    }
+
     /// Moves, turns or mirrors all of it.
     pub fn transform(&mut self, motions: &[Motion]) {
         const UNITS: f64 = 10_000.0;
@@ -413,6 +652,163 @@ mod tests {
         shape.remove(2).unwrap();
         assert_eq!(shape.corners.len(), 3);
         assert!(matches!(shape.remove(0), Err(Fault::Points)));
+    }
+
+    /// Counterclockwise, 100 by 60.
+    fn plate() -> Contour {
+        contour(&[
+            (0.0, 0.0, 0.0),
+            (100.0, 0.0, 0.0),
+            (100.0, 60.0, 0.0),
+            (0.0, 60.0, 0.0),
+        ])
+    }
+
+    /// The exact area, where `area` takes curves for short lines.
+    fn exact(shape: &Contour) -> f64 {
+        let count = shape.corners.len();
+        let side = |n: usize| {
+            let (a, b) = (shape.corners[n], shape.corners[(n + 1) % count].at);
+            let straight = (a.at[0] * b[1] - b[0] * a.at[1]) / 2.0;
+            if a.sweep == 0.0 {
+                return straight;
+            }
+            let turn = a.sweep.to_radians();
+            let radius = away(a.at, b) / 2.0 / (turn.abs() / 2.0).sin();
+            straight + radius * radius * (turn - turn.sin()) / 2.0
+        };
+        (0..count).map(side).sum()
+    }
+
+    /// What a square has more than a quarter of a circle in it.
+    const REST: f64 = 1.0 - std::f64::consts::FRAC_PI_4;
+
+    #[test]
+    fn corners_are_cut_off() {
+        let mut shape = plate();
+        shape.cut(2, [100.0, 60.0], 20.0, true).unwrap();
+        assert_eq!(shape.corners.len(), 5);
+        assert!((exact(&shape) - (6000.0 - 400.0 * REST)).abs() < 1e-9);
+        // It touches both sides.
+        let Side::Arc { center, .. } = shape.sides()[2] else {
+            panic!("no arc");
+        };
+        assert!(away(center, [80.0, 40.0]) < 1e-9);
+        let mut shape = plate();
+        shape.cut(2, [100.0, 60.0], 20.0, false).unwrap();
+        assert_eq!(exact(&shape), 6000.0 - 200.0);
+        // An outline that goes the other way, and turns the other way at a corner that goes inwards.
+        let mut turned = plate();
+        turned.corners.reverse();
+        turned.cut(1, [50.0, 10.0], 5.0, true).unwrap();
+        assert!(turned.corners[1].sweep > 0.0);
+        // As large as fits: one side is used up, so there is one corner less.
+        let mut shape = plate();
+        shape.cut(2, [100.0, 60.0], 500.0, true).unwrap();
+        assert_eq!(shape.corners.len(), 4);
+        assert!((exact(&shape) - (6000.0 - 3600.0 * REST)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_corner_that_is_there_twice_is_cut_off_as_one() {
+        for (twice, corner) in [(0, 0), (0, 1), (2, 2), (2, 3), (3, 3), (3, 4)] {
+            let mut shape = plate();
+            shape.corners.insert(twice, shape.corners[twice]);
+            let at = shape.corners[corner].at;
+            shape.cut(corner, at, 20.0, true).unwrap();
+            assert_eq!(shape.corners.len(), 5, "{twice} {corner}");
+            assert!((exact(&shape) - (6000.0 - 400.0 * REST)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_corner_beside_an_arc_only_moves() {
+        let mut shape = contour(&[(0.0, 0.0, 0.0), (100.0, 0.0, 90.0), (0.0, 100.0, 0.0)]);
+        shape.cut(1, [110.0, 0.0], 10.0, true).unwrap();
+        assert_eq!(shape.corners.len(), 3);
+        assert_eq!(shape.corners[1].at, [110.0, 0.0]);
+    }
+
+    #[test]
+    fn sides_become_arcs_through_a_point() {
+        let mut shape = plate();
+        // Half a circle to the right of the right side.
+        shape.bow(4 + 1, [130.0, 20.0]).unwrap();
+        assert!((shape.corners[1].sweep - 180.0).abs() < 1e-9);
+        assert!(away(shape.handles()[4 + 1], [130.0, 30.0]) < 1e-9);
+        // Inwards, and straight again.
+        shape.bow(4 + 1, [90.0, 30.0]).unwrap();
+        assert!(shape.corners[1].sweep < 0.0);
+        assert!(away(shape.handles()[4 + 1], [90.0, 30.0]) < 1e-9);
+        shape.bow(4 + 1, [100.0, 7.0]).unwrap();
+        assert_eq!(shape, plate());
+    }
+
+    #[test]
+    fn a_path_replaces_a_part() {
+        // Outside, on one side: it adds a tongue of 20 by 10.
+        let out = [[100.0, 20.0], [110.0, 20.0], [110.0, 40.0], [100.0, 40.0]];
+        let back: Vec<At> = out.iter().rev().copied().collect();
+        for path in [out.to_vec(), back] {
+            let mut shape = plate();
+            shape.replace(&path).unwrap();
+            assert_eq!(exact(&shape), 6200.0);
+            assert_eq!(shape.corners.len(), 8);
+        }
+        // Inside, across a corner and from one side to the opposite one, where the larger part stays.
+        let mut shape = plate();
+        let corner = [[70.0, 0.0], [70.0, 50.0], [100.0, 50.0]];
+        shape.replace(&corner).unwrap();
+        assert_eq!(exact(&shape), 6000.0 - 1500.0);
+        let mut shape = plate();
+        shape.replace(&[[30.0, 60.0], [30.0, 0.0]]).unwrap();
+        assert_eq!(exact(&shape), 4200.0);
+        assert_eq!(shape.corners.len(), 4);
+        // Whichever way the outline goes.
+        let mut turned = plate();
+        turned.corners.reverse();
+        turned.replace(&out).unwrap();
+        assert_eq!(exact(&turned), -6200.0);
+    }
+
+    #[test]
+    fn arcs_are_cut_where_a_path_meets_them() {
+        // The right side is half a circle.
+        let mut shape = plate();
+        shape.bow(4 + 1, [130.0, 30.0]).unwrap();
+        let whole = exact(&shape);
+        // A square of 30 instead of a quarter of the circle.
+        let square = [[100.0, 0.0], [130.0, 0.0], [130.0, 30.0]];
+        shape.replace(&square).unwrap();
+        assert!((exact(&shape) - whole - 900.0 * REST).abs() < 1e-9);
+        let round = shape.corners.iter().filter(|c| c.sweep != 0.0);
+        let round: Vec<f64> = round.map(|c| c.sweep).collect();
+        assert!(
+            round.len() == 1 && (round[0] - 90.0).abs() < 1e-9,
+            "{round:?}"
+        );
+    }
+
+    #[test]
+    fn a_path_has_to_begin_and_end_on_the_outline() {
+        let mut shape = plate();
+        let off = shape.replace(&[[100.0, 20.0], [150.0, 20.0], [150.0, 40.0]]);
+        assert!(matches!(off, Err(Fault::OffBorder)));
+        // It crosses both the left and the right side, so it doesn't matter which part stays.
+        let through = [
+            [100.0, 20.0],
+            [150.0, 20.0],
+            [150.0, 30.0],
+            [-20.0, 30.0],
+            [-20.0, 50.0],
+            [0.0, 50.0],
+        ];
+        assert!(matches!(shape.replace(&through), Err(Fault::Crossing)));
+        let single = shape.replace(&[[100.0, 20.0]]);
+        assert!(matches!(single, Err(Fault::Points)));
+        let nothing = shape.replace(&[[100.0, 20.0], [100.0, 20.0]]);
+        assert!(matches!(nothing, Err(Fault::Points)));
+        assert_eq!(shape, plate());
     }
 
     #[test]

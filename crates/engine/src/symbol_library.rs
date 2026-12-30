@@ -339,6 +339,7 @@ impl Format for Symbols {
             | Edit::PlaneNet { .. }
             | Edit::SplitSide { .. }
             | Edit::RemoveCorner { .. }
+            | Edit::Outline { .. }
             | Edit::Tune { .. }
             | Edit::Rules { .. }
             | Edit::BoardShape { .. }
