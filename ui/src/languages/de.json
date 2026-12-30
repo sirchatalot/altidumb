@@ -2022,5 +2022,7 @@
  "this 3D body has no flat face that is level with the board": "dieser 3D-Körper hat keine ebene Fläche, die parallel zur Leiterplatte liegt",
  "a board with components, or an array of boards, can't be mirrored": "eine Leiterplatte mit Bauteilen oder ein Nutzen kann nicht gespiegelt werden",
  "{name} is there already. Choose another name": "{name} ist bereits vorhanden. Wählen Sie einen anderen Namen",
- "Altidumb": "Altidumb"
+ "Altidumb": "Altidumb",
+ "Check {name} before ordering. It is not part of this export": "Prüfen Sie {name} vor der Bestellung. Die Datei gehört nicht zu diesem Export",
+ "Moved obsolete drill file to {path}": "Veraltete Bohrdatei nach {path} verschoben"
 }

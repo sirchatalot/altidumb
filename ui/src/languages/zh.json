@@ -2022,5 +2022,7 @@
  "this 3D body has no flat face that is level with the board": "此 3D 体没有与电路板平行的平面",
  "a board with components, or an array of boards, can't be mirrored": "带有元件的电路板或拼板阵列不能镜像",
  "{name} is there already. Choose another name": "{name} 已存在。请选择其他名称",
- "Altidumb": "Altidumb"
+ "Altidumb": "Altidumb",
+ "Check {name} before ordering. It is not part of this export": "下单前请检查 {name}。它不属于本次导出",
+ "Moved obsolete drill file to {path}": "已将过期的钻孔文件移至 {path}"
 }

@@ -2022,5 +2022,7 @@
  "this 3D body has no flat face that is level with the board": "this 3D body has no flat face that is level with the board",
  "a board with components, or an array of boards, can't be mirrored": "a board with components, or an array of boards, can't be mirrored",
  "{name} is there already. Choose another name": "{name} is there already. Choose another name",
- "Altidumb": "Altidum"
+ "Altidumb": "Altidum",
+ "Check {name} before ordering. It is not part of this export": "Check {name} before ordering. It is not part of this export",
+ "Moved obsolete drill file to {path}": "Moved obsolete drill file to {path}"
 }

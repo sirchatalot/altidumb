@@ -2022,5 +2022,7 @@
  "this 3D body has no flat face that is level with the board": "この 3D ボディには基板と平行な平面がありません",
  "a board with components, or an array of boards, can't be mirrored": "コンポーネントのある基板や基板アレイは反転できません",
  "{name} is there already. Choose another name": "{name} は既に存在します。別の名前を選んでください",
- "Altidumb": "Altidumb"
+ "Altidumb": "Altidumb",
+ "Check {name} before ordering. It is not part of this export": "発注前に {name} を確認してください。今回の出力には含まれません",
+ "Moved obsolete drill file to {path}": "古いドリルファイルを {path} に移動しました"
 }

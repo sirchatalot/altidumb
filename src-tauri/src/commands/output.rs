@@ -57,32 +57,124 @@ pub fn make_output(
         None => None,
     };
     let output = page.output_of(kind, chosen);
-    if output.files.is_empty() {
-        return Err(output.warnings.join(". ") + "There is nothing to make files of");
-    }
-    let named = |path: &PathBuf| {
-        let stem = path.file_stem().unwrap_or_default();
-        stem.to_string_lossy().into_owned()
-    };
     let beside = project.as_ref().unwrap_or(&path);
-    let folder = beside.with_file_name(format!("Project Outputs for {}", named(beside)));
+    let folder = beside.with_file_name(format!("Project Outputs for {}", stem(beside)));
+    let of = chosen.filter(|_| matches!(kind, OutputKind::Positions | OutputKind::Soldering));
+    let of = of.map(|v| format!("({})", v.name.replace(['/', '\\', ':'], "_")));
+    write_output(
+        folder,
+        &(stem(&path) + &of.unwrap_or_default()),
+        kind,
+        output,
+    )
+}
+
+fn write_output(
+    folder: PathBuf,
+    board: &str,
+    kind: OutputKind,
+    mut output: engine::Output,
+) -> Result<Made> {
+    let drills = matches!(kind, OutputKind::Drills);
+    if output.files.is_empty() && !(drills && folder.is_dir()) {
+        output
+            .warnings
+            .push("There is nothing to make files of".into());
+        return Err(output.warnings.join(". "));
+    }
     let failed = |e: std::io::Error| format!("Can't write to {}: {e}", folder.display());
     std::fs::create_dir_all(&folder).map_err(failed)?;
     let mut files = Vec::new();
     for file in output.files {
-        // Only lists of parts depend on the variant, and are called after it as in Altium.
-        let has_parts = matches!(kind, OutputKind::Positions | OutputKind::Soldering);
-        let of = chosen.filter(|_| has_parts);
-        let of = of.map(|v| format!("({})", v.name.replace(['/', '\\', ':'], "_")));
-        let name = named(&path) + &of.unwrap_or_default() + &file.ending;
+        let name = board.to_owned() + &file.ending;
         std::fs::write(folder.join(&name), file.contents).map_err(failed)?;
         files.push(name);
+    }
+    // Only retire previous drills after all the new ones have been written.
+    if drills {
+        let old = retire_drills(&folder, board, &files).map_err(failed)?;
+        if files.is_empty() && old.is_empty() {
+            return Err("There is nothing to make files of".into());
+        }
+        output.warnings.extend(old);
     }
     Ok(Made {
         folder,
         files,
         warnings: output.warnings,
     })
+}
+
+/// Only the names that the NC Drill writer produces, including blind and buried holes.
+fn drill_name(name: &str, board: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix(board)
+        .and_then(|s| s.strip_suffix(".drl"))
+    else {
+        return false;
+    };
+    let Some(span) = rest
+        .strip_prefix("_PTH_Drill")
+        .or_else(|| rest.strip_prefix("_NPTH_Drill"))
+    else {
+        return false;
+    };
+    if span.is_empty() {
+        return true;
+    }
+    let Some((from, to)) = span.strip_prefix('_').and_then(|s| s.split_once('_')) else {
+        return false;
+    };
+    [from, to]
+        .iter()
+        .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Make a fresh sibling so an old tool path can't be sent out with the board or overwrite a backup.
+fn previous_drills(folder: &Path) -> std::io::Result<PathBuf> {
+    for number in 1.. {
+        let path = folder.with_file_name(format!("Previous drills {number}"));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!()
+}
+
+fn retire_drills(folder: &Path, board: &str, current: &[String]) -> std::io::Result<Vec<String>> {
+    use std::io::Read;
+    let mut saved = None;
+    let mut warnings = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if current.contains(&name) || !drill_name(&name, board) {
+            continue;
+        }
+        let mut header = [0; 64];
+        let ours = entry.file_type()?.is_file() && {
+            let n = std::fs::File::open(entry.path())?.read(&mut header)?;
+            header[..n].starts_with(b"M48\n; GenerationSoftware,Altidumb,")
+        };
+        if !ours {
+            warnings.push(format!(
+                "Check {name} before ordering. It is not part of this export"
+            ));
+            continue;
+        }
+        let dir = match &saved {
+            Some(path) => path,
+            None => saved.insert(previous_drills(folder)?),
+        };
+        let to = dir.join(name);
+        std::fs::rename(entry.path(), &to)?;
+        warnings.push(format!("Moved obsolete drill file to {}", to.display()));
+    }
+    Ok(warnings)
 }
 
 /// The name of a file without what is behind the last dot.
@@ -285,6 +377,60 @@ pub fn export_step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_drill_exports_leave_only_current_files_for_this_board() {
+        let dir = std::env::temp_dir().join(format!("altidumb-drills-{}", std::process::id()));
+        let folder = dir.join("Project Outputs for Test");
+        let export = |endings: &[&str]| {
+            let files = endings
+                .iter()
+                .map(|ending| engine::OutputFile {
+                    ending: ending.to_string(),
+                    contents: "M48\n; GenerationSoftware,Altidumb,0.6.0\n".into(),
+                })
+                .collect();
+            write_output(
+                folder.clone(),
+                "A",
+                OutputKind::Drills,
+                engine::Output {
+                    files,
+                    warnings: vec![],
+                },
+            )
+            .unwrap()
+        };
+        let plated = "_PTH_Drill.drl";
+        let bare = "_NPTH_Drill.drl";
+        let blind = "_PTH_Drill_1_2.drl";
+        export(&[plated, bare, blind]);
+        for other in [
+            "AB_NPTH_Drill.drl",
+            "A_PTH_Drill_notes.drl",
+            "A_NPTH_Drill_1_3.drl",
+        ] {
+            std::fs::write(folder.join(other), "keep").unwrap();
+        }
+        let made = export(&[plated]);
+        assert!(!folder.join("A_NPTH_Drill.drl").exists());
+        assert!(!folder.join("A_PTH_Drill_1_2.drl").exists());
+        assert_eq!(made.files, ["A_PTH_Drill.drl"]);
+        assert!(
+            made.warnings
+                .iter()
+                .any(|w| w.contains("A_NPTH_Drill_1_3.drl"))
+        );
+        assert!(folder.join("A_PTH_Drill.drl").is_file());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 4);
+        let saved = dir.join("Previous drills 1").join("A_NPTH_Drill.drl");
+        let before = std::fs::read(&saved).unwrap();
+        export(&[bare]);
+        export(&[]);
+        assert_eq!(std::fs::read(saved).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// Only the last printout stays.
     #[test]

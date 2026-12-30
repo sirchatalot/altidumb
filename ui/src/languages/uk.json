@@ -2022,5 +2022,7 @@
  "this 3D body has no flat face that is level with the board": "це 3D-тіло не має плоскої грані, паралельної платі",
  "a board with components, or an array of boards, can't be mirrored": "плату з компонентами або масив плат не можна віддзеркалити",
  "{name} is there already. Choose another name": "{name} уже існує. Виберіть іншу назву",
- "Altidumb": "Altidumb"
+ "Altidumb": "Altidumb",
+ "Check {name} before ordering. It is not part of this export": "Перевірте {name} перед замовленням. Цей файл не належить до поточного експорту",
+ "Moved obsolete drill file to {path}": "Застарілий файл свердління переміщено в {path}"
 }

@@ -2022,5 +2022,7 @@
  "this 3D body has no flat face that is level with the board": "ce corps 3D n'a pas de face plane parallèle à la carte",
  "a board with components, or an array of boards, can't be mirrored": "une carte avec des composants, ou un panneau de cartes, ne peut pas être retournée en miroir",
  "{name} is there already. Choose another name": "{name} existe déjà. Choisissez un autre nom",
- "Altidumb": "Altidumb"
+ "Altidumb": "Altidumb",
+ "Check {name} before ordering. It is not part of this export": "Vérifiez {name} avant de commander. Ce fichier ne fait pas partie de cet export",
+ "Moved obsolete drill file to {path}": "Fichier de perçage obsolète déplacé vers {path}"
 }

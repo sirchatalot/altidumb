@@ -783,3 +783,5 @@ Red
 Fuchsia
 Yellow
 {name} is there already. Choose another name
+Check {name} before ordering. It is not part of this export
+Moved obsolete drill file to {path}

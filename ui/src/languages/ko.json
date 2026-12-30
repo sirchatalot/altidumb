@@ -2022,5 +2022,7 @@
  "this 3D body has no flat face that is level with the board": "이 3D 바디에는 보드와 평행한 평면이 없습니다",
  "a board with components, or an array of boards, can't be mirrored": "컴포넌트가 있는 보드나 보드 배열은 뒤집을 수 없습니다",
  "{name} is there already. Choose another name": "{name}이(가) 이미 있습니다. 다른 이름을 선택하세요",
- "Altidumb": "Altidumb"
+ "Altidumb": "Altidumb",
+ "Check {name} before ordering. It is not part of this export": "주문 전에 {name}을(를) 확인하세요. 이번 내보내기에 포함되지 않습니다",
+ "Moved obsolete drill file to {path}": "이전 드릴 파일을 {path}(으)로 옮겼습니다"
 }
