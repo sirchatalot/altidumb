@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| 0.6.0 | Claude | `next` | 2026-12-30 | Faster edits, languages and texts in old files are done. Board shape is on the branch `outline` |
+| 0.6.0 | Claude | `next` | 2026-12-30 | All steps are done. What is left is trying it out |
 
 ## First: what users ask for
 
