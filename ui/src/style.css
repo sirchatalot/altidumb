@@ -891,10 +891,22 @@ dialog th {
 
 /* Preferences */
 
+/* Fixed size so switching pages never resizes or shifts the dialog. */
 .preferences {
   display: grid;
-  grid-template-columns: 230px 1fr;
+  grid-template-columns: 230px minmax(0, 1fr);
   gap: 16px;
+  height: min(460px, 65vh);
+}
+.preferences > .choices {
+  height: 100%;
+  min-height: 0;
+}
+.preferences > section {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 .wheel {
   border-collapse: collapse;
