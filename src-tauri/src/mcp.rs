@@ -3,7 +3,7 @@
 //!
 //! See `docs/MCP.md` for how to use it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -54,6 +54,9 @@ struct Server {
     workspace: Workspace,
     /// When files were changed that are in the workspace, because other programs can change them, too.
     times: HashMap<PathBuf, SystemTime>,
+    /// Owning `.PrjPcb` files seen so far and their bytes, so external parameter changes refresh
+    /// cached documents even on coarse-mtime filesystems.
+    project_bytes: HashMap<PathBuf, Vec<u8>>,
     may_write: bool,
 }
 
@@ -126,6 +129,12 @@ struct Change {
     #[serde(flatten)]
     of: OfPage,
     edits: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+struct SetProjectParameters {
+    path: PathBuf,
+    parameters: BTreeMap<String, Option<String>>,
 }
 
 /// Where a new component goes. The library is made if there is none.
@@ -270,6 +279,9 @@ impl Server {
                 json!(inspect(&bytes))
             }
             "edit" if self.may_write => self.edit(&read(arguments)?)?,
+            "set_project_parameters" if self.may_write => {
+                self.set_project_parameters(&read(arguments)?)?
+            }
             "add_footprint" if self.may_write => {
                 let asked: NewFootprint = read(arguments)?;
                 let design = asked.footprint.design()?;
@@ -286,7 +298,7 @@ impl Server {
                 let design = plan_of(symbol).design()?;
                 return self.add(&path, "SchLib", design, replace, json!({"pins": count}));
             }
-            "edit" | "add_footprint" | "add_symbol" => {
+            "edit" | "add_footprint" | "add_symbol" | "set_project_parameters" => {
                 return Err("This server may only read. It has to be started with --write".into());
             }
             _ => return Err(format!("There is no tool called {name}")),
@@ -294,8 +306,26 @@ impl Server {
         Ok(Reply::Data(data))
     }
 
-    /// Forgets files that have changed since they were read.
+    /// Forgets files that have changed since they were read, including documents whose owning
+    /// project file changed.
     fn refresh(&mut self) {
+        let mut stale_projects = Vec::new();
+        for (project, then) in &self.project_bytes {
+            let now = std::fs::read(project).ok();
+            if now.as_ref() != Some(then) {
+                stale_projects.push(project.clone());
+            }
+        }
+        if !stale_projects.is_empty() {
+            for project in stale_projects {
+                self.project_bytes.remove(&project);
+            }
+            for path in self.workspace.open_paths() {
+                self.workspace.close(&path);
+            }
+            self.times.clear();
+            return;
+        }
         for path in self.workspace.open_paths() {
             let now = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
             if now.is_none() || now.as_ref() != self.times.get(&path) {
@@ -309,8 +339,17 @@ impl Server {
         for path in self.workspace.open_paths() {
             let now = std::fs::metadata(&path).and_then(|m| m.modified());
             if let Ok(now) = now {
-                self.times.entry(path).or_insert(now);
+                self.times.entry(path.clone()).or_insert(now);
             }
+            if let Some(project) = Project::find_for(&path) {
+                self.remember_project(&project.path);
+            }
+        }
+    }
+
+    fn remember_project(&mut self, path: &Path) {
+        if let Ok(bytes) = std::fs::read(path) {
+            self.project_bytes.insert(path.to_owned(), bytes);
         }
     }
 
@@ -335,6 +374,7 @@ impl Server {
     fn overview(&mut self, path: &Path) -> Result<Value> {
         if is_project(path) {
             let (project, netlist) = self.netlist(path)?;
+            self.remember_project(&project.path);
             let documents = project
                 .documents
                 .iter()
@@ -342,7 +382,7 @@ impl Server {
             return Ok(json!({
                 "kind": "project",
                 "documents": documents.collect::<Vec<_>>(),
-                "parameters": project.parameters.iter().cloned().collect::<HashMap<_, _>>(),
+                "parameters": project.parameters.iter().cloned().collect::<BTreeMap<_, _>>(),
                 "variants": project.variants.iter().map(|v| &v.name).collect::<Vec<_>>(),
                 "parts": netlist.parts.len(),
                 "nets": netlist.nets.len(),
@@ -623,6 +663,45 @@ impl Server {
         let listing = document.pages[page].listed(Some(&objects), USUAL);
         Ok(json!({"saved": path, "page": page, "objects": listing.objects}))
     }
+
+    /// Adds, updates, or removes custom project parameters in a `.PrjPcb` file without touching
+    /// unrelated settings. The previous version goes to `History`.
+    fn set_project_parameters(&mut self, asked: &SetProjectParameters) -> Result<Value> {
+        if !is_project(&asked.path) {
+            return Err("The path has to end in .PrjPcb".into());
+        }
+        let project =
+            Project::open(&asked.path).map_err(|e| format!("Can't open the project: {e}"))?;
+        let mut settings = project.settings();
+        for (name, value) in &asked.parameters {
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return Err("Each parameter needs a name".into());
+            }
+            let existing = settings
+                .parameters
+                .iter()
+                .position(|(k, _)| k.eq_ignore_ascii_case(trimmed));
+            match (existing, value) {
+                (Some(at), Some(val)) => settings.parameters[at].1 = val.clone(),
+                (None, Some(val)) => settings.parameters.push((trimmed.to_owned(), val.clone())),
+                (Some(at), None) => {
+                    settings.parameters.remove(at);
+                }
+                (None, None) => {}
+            }
+        }
+        Project::save_settings(&asked.path, &settings)
+            .map_err(|e| format!("Can't change the project: {e}"))?;
+        let updated =
+            Project::open(&asked.path).map_err(|e| format!("Can't open the project: {e}"))?;
+        self.workspace
+            .refresh_project(&updated)
+            .map_err(|e| format!("Can't update open documents: {e}"))?;
+        self.remember_project(&asked.path);
+        let saved: BTreeMap<_, _> = updated.parameters.into_iter().collect();
+        Ok(json!({"saved": asked.path, "parameters": saved}))
+    }
 }
 
 fn plan_of(symbol: AskedSymbol) -> SymbolPlan {
@@ -850,6 +929,22 @@ fn tools(may_write: bool) -> Vec<Value> {
                 },
             }),
             &["path", "symbol"],
+            true,
+        ));
+        all.push(tool(
+            "set_project_parameters",
+            "Adds, updates, or removes custom project parameters in a .PrjPcb file, preserving all other \
+             project settings. The version before goes to the folder `History`. Pass each parameter name \
+             without a leading `=` or `.`, mapped to its new string value, or `null` to remove it.",
+            json!({
+                "path": {"type": "string", "description": "Absolute path of the .PrjPcb file"},
+                "parameters": {
+                    "type": "object",
+                    "additionalProperties": {"type": ["string", "null"]},
+                    "description": "Parameter names mapped to string values to set, or null to remove",
+                },
+            }),
+            &["path", "parameters"],
             true,
         ));
         all.push(tool(
@@ -1086,6 +1181,234 @@ mod tests {
         assert_eq!(wires(&answers[4]), wires(&answers[0]) + 1);
         assert!(std::fs::read(&path).unwrap() != before);
         assert!(folder.join("History").exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn it_reads_and_updates_custom_project_parameters() {
+        let folder =
+            std::env::temp_dir().join(format!("altidumb-mcp-params-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+
+        let project = folder.join("Controller.PrjPcb");
+        let sheet = folder.join("Main.SchDoc");
+        let board = folder.join("Controller.PcbDoc");
+
+        // Synthetic schematic with template special strings and a concatenation expression.
+        let mut sch = Editor::create(&sheet).unwrap();
+        let none = Clipboard::default();
+        for (y, expr) in [
+            (2000.0, "=BoardName"),
+            (1800.0, "=ProjectRev"),
+            (1600.0, "=BoardName + ' - ' + ProjectRev"),
+        ] {
+            let item = engine::NewItem {
+                kind: engine::ItemKind::Text,
+                points: vec![[1000.0, y]],
+                motions: Vec::new(),
+                fields: vec![("Text".into(), engine::Value::Text(expr.into()))],
+            };
+            sch.apply(0, &Edit::Place { item }, &none).unwrap();
+        }
+        sch.save(Some(&sheet)).unwrap();
+
+        // Synthetic board with silkscreen texts referencing custom parameters and a built-in PCB string.
+        let mut pcb = Editor::create(&board).unwrap();
+        for (y, expr) in [
+            (2000.0, ".BoardName"),
+            (1800.0, ".ProjectRev"),
+            (1600.0, "'.BoardName' '.ProjectRev'"),
+            (1400.0, ".Pcb_File_Name_No_Path"),
+        ] {
+            let item = engine::NewItem {
+                kind: engine::ItemKind::PcbText,
+                points: vec![[1000.0, y]],
+                motions: Vec::new(),
+                fields: vec![
+                    ("Text".into(), engine::Value::Text(expr.into())),
+                    ("Layer".into(), engine::Value::Choice(33)), // Top Overlay (silkscreen)
+                ],
+            };
+            pcb.apply(0, &Edit::Place { item }, &none).unwrap();
+        }
+        pcb.save(Some(&board)).unwrap();
+
+        // Synthetic project with unrelated settings and initial custom parameters.
+        let prj_text = "[Design]\r\nVersion=1.0\r\nHierarchyMode=2\r\nOutputPath=Out\r\n\r\n\
+                        [Document1]\r\nDocumentPath=Main.SchDoc\r\n\r\n\
+                        [Document2]\r\nDocumentPath=Controller.PcbDoc\r\n\r\n\
+                        [Parameter1]\r\nName=BoardName\r\nValue=Controller\r\n\r\n\
+                        [Parameter2]\r\nName=ProjectRev\r\nValue=RevA\r\n\r\n\
+                        [Electrical Rules Check]\r\nType1=3\r\n";
+        std::fs::write(&project, prj_text).unwrap();
+        let before_prj = std::fs::read(&project).unwrap();
+
+        // Read-only mode: open reads parameters, list_objects shows both resolved name and raw Text,
+        // and set_project_parameters is refused without touching the file.
+        let ro = talk(
+            false,
+            &[
+                call("open", json!({"path": project})),
+                call(
+                    "list_objects",
+                    json!({"path": sheet, "kind": "Text String"}),
+                ),
+                call("list_objects", json!({"path": board, "kind": "Text"})),
+                call(
+                    "set_project_parameters",
+                    json!({"path": project, "parameters": {"ProjectRev": "RevZ"}}),
+                ),
+            ],
+        );
+        assert_eq!(data(&ro[0])["parameters"]["BoardName"], "Controller");
+        assert_eq!(data(&ro[0])["parameters"]["ProjectRev"], "RevA");
+        assert_eq!(
+            ro[3]["result"]["isError"], true,
+            "read-only must refuse writes"
+        );
+        assert_eq!(std::fs::read(&project).unwrap(), before_prj);
+
+        let pairs = |answer: &Value| -> Vec<(String, String)> {
+            let objects = data(answer)["objects"].as_array().unwrap().clone();
+            let mut out: Vec<_> = objects
+                .into_iter()
+                .map(|o| {
+                    let resolved = o["name"].as_str().unwrap().to_owned();
+                    let raw = o["properties"]["Text"]["value"]["value"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned();
+                    (raw, resolved)
+                })
+                .collect();
+            out.sort();
+            out
+        };
+        assert_eq!(
+            pairs(&ro[1]),
+            vec![
+                ("=BoardName".into(), "Controller".into()),
+                (
+                    "=BoardName + ' - ' + ProjectRev".into(),
+                    "Controller - RevA".into()
+                ),
+                ("=ProjectRev".into(), "RevA".into()),
+            ]
+        );
+        assert_eq!(
+            pairs(&ro[2]),
+            vec![
+                (
+                    "'.BoardName' '.ProjectRev'".into(),
+                    "Controller RevA".into()
+                ),
+                (".BoardName".into(), "Controller".into()),
+                (".Pcb_File_Name_No_Path".into(), "Controller.PcbDoc".into()),
+                (".ProjectRev".into(), "RevA".into()),
+            ]
+        );
+
+        // Write mode: update ProjectRev, add CustomTag, verify History backup & preserved settings,
+        // then reopen project and check sheet + silkscreen reflect the new value while keeping raw expressions.
+        let rw = talk(
+            true,
+            &[
+                call("open", json!({"path": project})),
+                call(
+                    "list_objects",
+                    json!({"path": sheet, "kind": "Text String"}),
+                ),
+                call("list_objects", json!({"path": board, "kind": "Text"})),
+                call(
+                    "set_project_parameters",
+                    json!({
+                        "path": project,
+                        "parameters": {"ProjectRev": "RevB", "CustomTag": "Proto-1"}
+                    }),
+                ),
+                call("open", json!({"path": project})),
+                call(
+                    "list_objects",
+                    json!({"path": sheet, "kind": "Text String"}),
+                ),
+                call("list_objects", json!({"path": board, "kind": "Text"})),
+                call(
+                    "set_project_parameters",
+                    json!({"path": project, "parameters": {"CustomTag": null}}),
+                ),
+                call("open", json!({"path": project})),
+            ],
+        );
+        assert_eq!(data(&rw[3])["parameters"]["ProjectRev"], "RevB");
+        assert_eq!(data(&rw[3])["parameters"]["CustomTag"], "Proto-1");
+        assert_eq!(data(&rw[4])["parameters"]["BoardName"], "Controller");
+        assert_eq!(data(&rw[4])["parameters"]["ProjectRev"], "RevB");
+        assert_eq!(data(&rw[4])["parameters"]["CustomTag"], "Proto-1");
+        assert_eq!(
+            pairs(&rw[5]),
+            vec![
+                ("=BoardName".into(), "Controller".into()),
+                (
+                    "=BoardName + ' - ' + ProjectRev".into(),
+                    "Controller - RevB".into()
+                ),
+                ("=ProjectRev".into(), "RevB".into()),
+            ]
+        );
+        assert_eq!(
+            pairs(&rw[6]),
+            vec![
+                (
+                    "'.BoardName' '.ProjectRev'".into(),
+                    "Controller RevB".into()
+                ),
+                (".BoardName".into(), "Controller".into()),
+                (".Pcb_File_Name_No_Path".into(), "Controller.PcbDoc".into()),
+                (".ProjectRev".into(), "RevB".into()),
+            ]
+        );
+        // Removing CustomTag leaves BoardName and ProjectRev intact.
+        assert!(data(&rw[8])["parameters"].get("CustomTag").is_none());
+        assert_eq!(data(&rw[8])["parameters"]["ProjectRev"], "RevB");
+
+        // Unrelated settings stay untouched, and History keeps the version before.
+        let after_prj = std::fs::read_to_string(&project).unwrap();
+        assert!(after_prj.contains("HierarchyMode=2"), "{after_prj}");
+        assert!(after_prj.contains("OutputPath=Out"), "{after_prj}");
+        assert!(after_prj.contains("Type1=3"), "{after_prj}");
+        assert!(folder.join("History").exists());
+
+        // A second `open` in read-only mode picks up an external change to `.PrjPcb` on disk.
+        let mut server = Server {
+            may_write: false,
+            ..Server::default()
+        };
+        let first = server
+            .answer(&call("open", json!({"path": project})).to_string())
+            .unwrap();
+        assert_eq!(data(&first)["parameters"]["ProjectRev"], "RevB");
+        let _ = server
+            .answer(&call("list_objects", json!({"path": board, "kind": "Text"})).to_string())
+            .unwrap();
+        // Simulate external save of `.PrjPcb` with a new revision value.
+        let external = std::fs::read_to_string(&project)
+            .unwrap()
+            .replace("Value=RevB", "Value=RevC");
+        std::fs::write(&project, external).unwrap();
+        let second = server
+            .answer(&call("open", json!({"path": project})).to_string())
+            .unwrap();
+        assert_eq!(data(&second)["parameters"]["ProjectRev"], "RevC");
+        let board_after = server
+            .answer(&call("list_objects", json!({"path": board, "kind": "Text"})).to_string())
+            .unwrap();
+        assert!(
+            pairs(&board_after).contains(&(".ProjectRev".into(), "RevC".into())),
+            "{:?}",
+            pairs(&board_after)
+        );
+
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

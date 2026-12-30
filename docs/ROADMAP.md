@@ -23,8 +23,6 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | Task | For | Size | Where | First checks |
 |---|---|---|---|---|
 | Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
-| Resolve special strings on sheets, boards and in bills of materials | [#25](https://github.com/sirchatalot/altidumb/issues/25) | M | `schematic.rs`, board text, compilation and BOM | Define custom project parameters for board name and revision. Change one value in the project and check that both the schematic template (e.g. `=ProjectRev`) and PCB silkscreen update. Test user-defined names alongside built-in PCB strings such as `.Pcb_File_Name_No_Path`. Check that four instances of one sheet can give four different `C_BST` values in the BOM. Cover predefined strings, concatenation and formulas. Keep expressions intact when saving |
-| Access custom project parameters through [MCP](MCP.md#read-custom-project-parameters) | [#25](https://github.com/sirchatalot/altidumb/issues/25) | S | `src-tauri/src/mcp.rs`, `project_options.rs` | Test that `open` returns custom names and values in read-only mode. Allow adding and updating parameters only with `--write`. Reopen the project and verify the changed value in schematic and PCB text, with the original expressions still available. Check that read-only requests cannot modify the file |
 | Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
 
 ### Other user reports
@@ -41,6 +39,8 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
 ## Ready for 0.7.0
 
+- Resolve special strings, custom project parameters, predefined schematic and PCB strings (such as `.Pcb_File_Name_No_Path`), concatenation, formulas, and hierarchical per-instance sheet parameters in schematics, PCB silkscreen, Gerbers, PDFs, compilation, and bills of materials, keeping original expressions intact on save ([#25](https://github.com/sirchatalot/altidumb/issues/25)).
+- Read custom project parameters in MCP `open` and add, update, or remove them with `set_project_parameters` under `--write`, keeping original expressions and resolved text visible in `list_objects` ([#25](https://github.com/sirchatalot/altidumb/issues/25)).
 - Press `Tab` while routing to adjust track width, via diameter, hole size and conflict mode, then resume from the same point ([#12](https://github.com/sirchatalot/altidumb/issues/12)).
 - Keep several measurements on screen, move the results dialog and confirm before `Shift+C` clears them ([#13](https://github.com/sirchatalot/altidumb/issues/13)).
 - Draw the far-side overlay behind copper by default, including when the board is flipped. Custom orders stay as set ([#14](https://github.com/sirchatalot/altidumb/issues/14)).

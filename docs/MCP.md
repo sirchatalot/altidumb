@@ -41,7 +41,7 @@ Other programs have a file for it, mostly like this:
 saved at once, and the version before goes to the `History` folder beside the file. Don't let an agent change a file that is
 open in Altidumb or elsewhere: whoever saves last wins.
 
-## Read custom project parameters
+## Custom project parameters
 
 Call `open` with the absolute path of the `.PrjPcb` file. This works in read-only mode.
 For example, send this JSON-RPC message on one line, using your project's path.
@@ -53,8 +53,19 @@ For example, send this JSON-RPC message on one line, using your project's path.
 Parse the JSON text in `result.content[0].text`. Its `parameters` object maps each saved project
 parameter name to its string value. For example, a project might return
 `{"BoardName":"Controller","ProjectRev":"B"}` in that field. Look up `ProjectRev` without
-the leading `=` used on a sheet. Call `open` again after saving a project change to read the new value.
-The `edit` tool changes page objects and cannot change project parameters.
+the leading `=` used on a sheet or `.` used on a board. Call `open` again after saving a project
+change to read the new value.
+
+With `--write`, call `set_project_parameters` to add, update, or remove parameters without touching
+other project settings (the previous version goes to `History`):
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_project_parameters","arguments":{"path":"/path/to/Board.PrjPcb","parameters":{"ProjectRev":"C","OldParam":null}}}}
+```
+
+Calling `list_objects` on a schematic or board returns each text object's resolved display text in
+`name` and keeps its original expression (such as `=ProjectRev` or `.ProjectRev`) in
+`properties.Text`. The `edit` tool changes page objects and cannot change project parameters.
 
 ## A footprint from a screenshot
 
@@ -106,6 +117,7 @@ back a picture and measurements to compare. You don't have to explain anything.
 | `personal_information` | Names, folders, servers and times that are in a file, also where nobody sees them |
 | `add_footprint` | Adds a footprint from the dimensions of a drawing. Only with `--write`, from 0.3.0 on |
 | `add_symbol` | Adds a symbol from a table of pins. Only with `--write`, from 0.3.0 on |
+| `set_project_parameters` | Adds, updates, or removes custom project parameters in a `.PrjPcb`. Only with `--write` |
 | `edit` | Changes a page. Only with `--write` |
 
 Positions are in mils, and Y points up. Texts in a file are from whoever made it. The server tells agents that they are
