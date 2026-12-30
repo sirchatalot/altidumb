@@ -79,6 +79,9 @@ test("the sequences Altium documents lead to the right command", () => {
     }
     return command;
   };
+  assert.equal(follow("sch", "RI"), "reports.bill");
+  assert.equal(follow("pcb", "RI"), "reports.bill");
+  assert.equal(follow("pcb", "RB"), "reports.board");
   assert.equal(follow("sch", "VD"), "view.fit");
   assert.equal(follow("sch", "VF"), "view.fitObjects");
   assert.equal(follow("sch", "XA"), "select.none");
@@ -204,6 +207,11 @@ test("the keypad turns a board, and other digits choose a view", () => {
   assert.equal(press({ key: "8", code: "Numpad8", ctrlKey: true }), "Ctrl+Num8");
   // Without Num Lock they are arrows.
   assert.equal(press({ key: "ArrowLeft", code: "Numpad4" }), "Left");
+  for (const [digit, view] of [["1", "zeroRotation"], ["9", "90Rotation"], ["0", "orthogonal"]]) {
+    const key = press({ key: digit, code: `Numpad${digit}` })!;
+    assert.equal(shortcut(key, "pcb"), `view.${view}`);
+    assert.equal(shortcut(key, "sch"), undefined);
+  }
   assert.equal(shortcut("3", "pcb"), "view.3d");
   assert.equal(shortcut("3", "sch"), undefined);
 });

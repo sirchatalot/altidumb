@@ -611,8 +611,8 @@ const route = menu(
 const reports = (editor: "sch" | "pcb"): Item =>
   menu(
     "&Reports",
-    item("&Bill of Materials", "reports.bill"),
-    ...(editor === "pcb" ? [item("Board &Information...", "reports.board"), item("Before You &Order...", "reports.order")] : []),
+    item("B&ill of Materials", "reports.bill"),
+    ...(editor === "pcb" ? [item("&Board Information...", "reports.board"), item("Before You &Order...", "reports.order")] : []),
     "-",
     item("&Measure Distance", "reports.measure"),
     ...(editor === "pcb" ? [item("Measure &Primitives", "reports.measureObjects"), item("Measure &Selected Objects", "reports.measureSelected")] : []),

@@ -24,9 +24,9 @@ export const inUnits = (text: string, units: Units) =>
 
 /** Reads a length such as `10mm`, `5 mil` or `12`, which is in `units`. */
 export function parseLength(text: string, units: Units): number | null {
-  const match = /^\s*(-?\d*\.?\d+)\s*(mm|mils?|in|")?\s*$/i.exec(text);
+  const match = /^\s*(-?\d*[.,]?\d+)\s*(mm|mils?|in|")?\s*$/i.exec(text);
   if (!match) return null;
-  const value = Number(match[1]);
+  const value = Number(match[1].replace(",", "."));
   const unit = match[2]?.toLowerCase() ?? units;
   if (unit === "mm") return value / 0.0254;
   return unit === "in" || unit === '"' ? value * 1000 : value;
