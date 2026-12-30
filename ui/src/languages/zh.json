@@ -2024,5 +2024,6 @@
  "{name} is there already. Choose another name": "{name} 已存在。请选择其他名称",
  "Altidumb": "Altidumb",
  "Check {name} before ordering. It is not part of this export": "下单前请检查 {name}。它不属于本次导出",
- "Moved obsolete drill file to {path}": "已将过期的钻孔文件移至 {path}"
+ "Moved obsolete drill file to {path}": "已将过期的钻孔文件移至 {path}",
+ "Close Project": "关闭项目"
 }

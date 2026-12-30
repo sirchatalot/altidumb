@@ -1,10 +1,11 @@
 import type { DockviewPanelApi } from "dockview-react";
 import { useEffect, useRef, useState } from "react";
-import type { LayerInfo } from "./api";
+import { api, type LayerInfo } from "./api";
 import { ActiveBar } from "./ActiveBar";
-import { active, attempt, documents, showPanel, spaceFor } from "./app";
+import { active, attempt, documents, openPath, project, showPanel, spaceFor } from "./app";
 import { openAt } from "./menu";
 import { contextMenu, type Entry } from "./menus";
+import { childSheet } from "./paths";
 import { choosePlaneNet, isPlane } from "./planes";
 import { SPHERE, type Space, type Turning } from "./space";
 import { moveObjects, reshape, reshapeBorder } from "./tools";
@@ -59,8 +60,18 @@ export function DocumentView({ path, panel }: { path: string; panel: DockviewPan
   );
 }
 
-/** What a double click opens: the properties of something, or the net of an internal plane. */
-async function openHere(space: Space) {
+/** A double-click opens properties, a child sheet or the net of an internal plane. */
+async function openHere(space: Space, child: boolean) {
+  if (child) {
+    if (space.kind !== "schematic") return;
+    const found = await space.hit(space.pointer.value);
+    const hit = found.find((o) => o.kind.startsWith("Sheet Symbol") || o.kind === "Sheet Entry");
+    if (!hit) return;
+    const symbol = await api.sheetSymbol(space.place, hit.object);
+    const path = childSheet(space.place.path, symbol.file, project.value);
+    if (!path) throw new Error(t("{name} is missing", { name: symbol.file }));
+    return openPath(path);
+  }
   const { currentLayer } = space;
   if (isPlane(space, currentLayer)) {
     const at = space.pointer.value;
@@ -86,7 +97,7 @@ async function insight(space: Space, at: { x: number; y: number }) {
 function Canvas({ space }: { space: Space }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    space.onOpen = () => attempt(openHere(space));
+    space.onOpen = (child) => attempt(openHere(space, child));
     space.onGrab = (objects, at, keep) => attempt(moveObjects(space, objects, at, keep, true));
     space.onHandle = (object, handle, control) =>
       attempt(space.border ? reshapeBorder(space, handle, control) : reshape(space, object, handle, control));

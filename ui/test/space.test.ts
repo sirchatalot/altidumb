@@ -67,3 +67,65 @@ test("Shift+Tab uses the layers still visible at the last click", async () => {
   await space.selectNext();
   assert.deepEqual(space.selectedObjects, [1]);
 });
+
+test("Close Project respects Cancel and leaves unrelated tabs open", async () => {
+  const app = await vite.ssrLoadModule("/ui/src/app.ts");
+  const { variant, variants } = await vite.ssrLoadModule("/ui/src/variants.ts");
+  const tab = (path: string, modified: boolean) => ({
+    path, name: path, info: { state: { modified } }, id: path, view: { contentComponent: "document" },
+  });
+  const child = tab("Child.SchDoc", true);
+  const board = tab("Board.PcbDoc", false);
+  const loose = tab("Other.PcbDoc", true);
+  const opened = { path: "Test.PrjPcb", documents: [child, board] };
+  app.project.value = opened;
+  app.documents.value = [child, board, loose];
+  app.hierarchy.value = new Map([["Parent.SchDoc", [child.path]]]);
+  variants.value = [{ name: "A" }];
+  variant.value = "A";
+  app.setLayout({
+    panels: app.documents.value,
+    getPanel: (id: string) => ({ id, api: { setActive() {} } }),
+    removePanel: ({ id }: { id: string }) => {
+      app.documents.value = app.documents.value.filter((tab: { id: string }) => tab.id !== id);
+    },
+  });
+  const asked: string[] = [];
+  app.setAskToSave(async (name: string) => { asked.push(name); return null; });
+  await app.closeProject();
+  assert.equal(app.project.value, opened);
+  assert.equal(app.documents.value.length, 3);
+  app.setAskToSave(async (name: string) => { asked.push(name); return false; });
+  await app.closeProject();
+  assert.deepEqual(asked, [child.path, child.path]);
+  assert.deepEqual(app.documents.value, [loose]);
+  assert.equal(app.project.value, null);
+  assert.equal(app.hierarchy.value.size, 0);
+  assert.equal(variant.value, null);
+  assert.deepEqual(variants.value, []);
+
+  // The project can still be closed after all its own tabs have gone.
+  app.project.value = opened;
+  await app.closeProject();
+  assert.equal(app.project.value, null);
+  assert.deepEqual(app.documents.value, [loose]);
+  assert.equal(asked.length, 2);
+});
+
+test("child sheets use project paths or the parent folder and ignore non-sheet links", async () => {
+  const { childSheet } = await vite.ssrLoadModule("/ui/src/paths.ts");
+  const parent = "/test/Root.SchDoc";
+  const child = "/test/parts/Power.SchDoc";
+  const project = { documents: [parent, child].map((path) => ({ path, kind: "schematic" })) };
+  assert.equal(childSheet(parent, "POWER.schdoc", project), child);
+  assert.equal(childSheet(parent, "parts\\Power.SchDoc", project), child);
+  assert.equal(childSheet(parent, "Power.SchDoc", null), "/test/Power.SchDoc");
+  const unrelated = { documents: [project.documents[1]] };
+  assert.equal(childSheet(parent, "Power.SchDoc", unrelated), "/test/Power.SchDoc");
+  project.documents.push({ path: "/test/other/Power.SchDoc", kind: "schematic" });
+  assert.equal(childSheet(parent, "Power.SchDoc", project), null);
+  assert.equal(childSheet(parent, "parts/Power.SchDoc", project), child);
+  assert.equal(childSheet(parent, "Test.PrjPcb", project), null);
+  assert.equal(childSheet(parent, "File Name", null), null);
+  assert.equal(childSheet(parent, "..\\Other.SchDoc", null), null);
+});

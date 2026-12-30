@@ -236,7 +236,7 @@ export class Space {
   private lookedAt: Point | null = null;
 
   /** What to do about a double click, a click with the right button, and a click on a net. */
-  onOpen: () => void = () => {};
+  onOpen: (child: boolean) => void = () => {};
   onMenu: (at: { x: number; y: number }) => void = () => {};
   /** Lists what is under the pointer, at a place in the window. */
   onInsight: (at: { x: number; y: number }) => void = () => {};
@@ -1416,7 +1416,7 @@ export class Space {
     // Keys that are let go in another program aren't heard of.
     window.addEventListener("blur", () => shift(false), { signal: stop.signal });
     on("dblclick", (event) => {
-      if (!this.pick && !event.ctrlKey && !event.metaKey) this.onOpen();
+      if (!this.pick) this.onOpen(event.ctrlKey || event.metaKey);
     });
     // macOS sends this for Ctrl and click as well, which Altium uses for nets.
     on("contextmenu", (event) => event.preventDefault());

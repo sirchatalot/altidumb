@@ -2024,5 +2024,6 @@
  "{name} is there already. Choose another name": "{name} уже існує. Виберіть іншу назву",
  "Altidumb": "Altidumb",
  "Check {name} before ordering. It is not part of this export": "Перевірте {name} перед замовленням. Цей файл не належить до поточного експорту",
- "Moved obsolete drill file to {path}": "Застарілий файл свердління переміщено в {path}"
+ "Moved obsolete drill file to {path}": "Застарілий файл свердління переміщено в {path}",
+ "Close Project": "Закрити проєкт"
 }

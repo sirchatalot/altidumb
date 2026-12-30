@@ -25,7 +25,7 @@ import { Signal } from "./signal";
 import { Space } from "./space";
 import { inUnits } from "./units";
 import { setColorProject } from "./netcolors";
-import { loadVariants, markLeftOut, variant, variantFor } from "./variants";
+import { clearVariants, loadVariants, markLeftOut, variant, variantFor } from "./variants";
 import { areaOf, forgetViolations, showFound, watch } from "./violations";
 import { fileName } from "./paths";
 import { t, told } from "./language.ts";
@@ -443,6 +443,23 @@ export async function close(path: string): Promise<boolean> {
   }
   closeTab(path);
   return true;
+}
+
+/** Close only this project's tabs, using the same save questions as File, Close. */
+export async function closeProject() {
+  const opened = project.value;
+  if (!opened) return;
+  const own = new Set(opened.documents.map((d) => d.path));
+  for (const { path } of documents.value) {
+    if (opened !== project.value) return;
+    if (own.has(path) && !(await close(path))) return;
+  }
+  if (opened !== project.value) return;
+  project.value = null;
+  hierarchy.value = new Map();
+  clearVariants();
+  setColorProject(null);
+  await active.value?.readColors();
 }
 
 /** Asks about every changed document, before the window closes. */

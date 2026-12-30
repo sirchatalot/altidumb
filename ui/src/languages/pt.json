@@ -2024,5 +2024,6 @@
  "{name} is there already. Choose another name": "{name} já existe. Escolha outro nome",
  "Altidumb": "Altidumb",
  "Check {name} before ordering. It is not part of this export": "Verifique {name} antes de encomendar. Não faz parte desta exportação",
- "Moved obsolete drill file to {path}": "Ficheiro de furação obsoleto movido para {path}"
+ "Moved obsolete drill file to {path}": "Ficheiro de furação obsoleto movido para {path}",
+ "Close Project": "Fechar projeto"
 }

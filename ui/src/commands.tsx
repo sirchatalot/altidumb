@@ -9,6 +9,7 @@ import {
   attempt,
   change,
   closeActive,
+  closeProject,
   compiledPath,
   crossProbe,
   dialog,
@@ -717,6 +718,7 @@ export const commands: Record<string, Command> = {
     },
   },
   "file.close": { run: closeActive },
+  "file.closeProject": { always: true, run: closeProject },
   "file.save": { edits: true, run: (space) => save(space.place.path) },
   "file.saveAs": { edits: true, run: (space) => save(space.place.path, true) },
   "file.saveAll": { always: true, run: saveAll },
@@ -1321,6 +1323,7 @@ export function isEnabled(name: string | undefined): boolean {
   const command = name ? commands[name] : undefined;
   if (!command) return false;
   const space = active.value;
+  if (name === "file.closeProject") return project.value !== null;
   if (command.always) return true;
   if (!space || (command.editor && command.editor !== space.editor)) return false;
   if (command.in3d && !space.camera) return false;

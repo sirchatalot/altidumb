@@ -56,6 +56,7 @@ const file = menu(
   item("&Open...", "file.open"),
   item("Open Pro&ject...", "file.openProject"),
   item("&Close", "file.close"),
+  item("Close Project", "file.closeProject"),
   "-",
   item("&Save", "file.save"),
   item("Save &As...", "file.saveAs"),
@@ -756,6 +757,8 @@ export const projectMenu: Entry[] = [
   item("&Variants...", "project.variants"),
   item("&Bill of Materials", "reports.bill"),
   item("Project &Options...", "project.options"),
+  "-",
+  item("&Close Project", "file.closeProject"),
 ];
 
 export function splitLabel(label: string): [before: string, letter: string, after: string] {

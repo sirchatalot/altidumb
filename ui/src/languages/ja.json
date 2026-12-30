@@ -2024,5 +2024,6 @@
  "{name} is there already. Choose another name": "{name} は既に存在します。別の名前を選んでください",
  "Altidumb": "Altidumb",
  "Check {name} before ordering. It is not part of this export": "発注前に {name} を確認してください。今回の出力には含まれません",
- "Moved obsolete drill file to {path}": "古いドリルファイルを {path} に移動しました"
+ "Moved obsolete drill file to {path}": "古いドリルファイルを {path} に移動しました",
+ "Close Project": "プロジェクトを閉じる"
 }

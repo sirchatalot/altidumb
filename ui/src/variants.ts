@@ -14,9 +14,21 @@ export const NO_VARIATIONS = t("[No Variations]");
 let path: string | null = null;
 const remembered = (project: string) => `variant ${project}`;
 
+// Closing or switching projects can happen while a previous read is still in flight.
+let request = 0;
+
+export function clearVariants() {
+  request++;
+  path = null;
+  variants.value = [];
+  variant.value = null;
+}
+
 /** Reads the variants of a project that was opened or changed. The last one used is current again. */
 export async function loadVariants(project: string) {
+  const reading = ++request;
   const found = await api.projectVariants(project);
+  if (reading !== request) return;
   path = project;
   const last = localStorage.getItem(remembered(project));
   variants.value = found;

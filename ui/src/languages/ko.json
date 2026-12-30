@@ -2024,5 +2024,6 @@
  "{name} is there already. Choose another name": "{name}이(가) 이미 있습니다. 다른 이름을 선택하세요",
  "Altidumb": "Altidumb",
  "Check {name} before ordering. It is not part of this export": "주문 전에 {name}을(를) 확인하세요. 이번 내보내기에 포함되지 않습니다",
- "Moved obsolete drill file to {path}": "이전 드릴 파일을 {path}(으)로 옮겼습니다"
+ "Moved obsolete drill file to {path}": "이전 드릴 파일을 {path}(으)로 옮겼습니다",
+ "Close Project": "프로젝트 닫기"
 }
