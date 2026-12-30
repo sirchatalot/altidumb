@@ -696,6 +696,11 @@ button.sort {
 }
 .status-bar .prompt {
   flex: 1;
+  /* A second line would move the drawing while something is dragged. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--faint);
 }
 .status-bar button {

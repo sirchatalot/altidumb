@@ -124,7 +124,24 @@ fn outlines_are_reshaped_and_poured_again() {
             },
         ];
         for edit in &edits {
+            // While it is dragged one sees the new outline, and not the copper of the old one.
+            let shown = editor.preview(0, edit, &Clipboard::default()).unwrap();
+            let layers = shown.scene.layers.iter();
+            let drawn: Vec<[f32; 4]> = layers
+                .flat_map(|l| l.shapes.iter().map(scene::Shape::bounds))
+                .collect();
+            let ends = drawn
+                .iter()
+                .flat_map(|b| [[b[0], b[1]], [b[2], b[3]], [b[0], b[3]], [b[2], b[1]]]);
+            let ends: Vec<At> = ends.map(|p| p.map(f64::from)).collect();
             let selected = apply(&mut editor, edit);
+            let new = editor.handles(0, selected[0]);
+            for corner in &new[..new.len() / 2] {
+                let far = ends.iter().map(|p| gap(*p, *corner));
+                let far = far.fold(f64::INFINITY, f64::min);
+                assert!(far < 30.0, "{}: {far} from {corner:?}", path.display());
+            }
+            assert!(!drawn.is_empty());
             let after = editor.pages()[0].clone();
             let of = |page: &Page| {
                 let all = page.polygons();

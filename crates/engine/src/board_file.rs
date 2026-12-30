@@ -764,6 +764,9 @@ impl BoardFile {
         let before = self.dependents(board, &only)?;
         board.change_contour(polygon, change)?;
         if trial.is_some() {
+            // Its copper is still that of the old outline. Without any, the new outline is drawn.
+            let copper = board.poured(&only)?;
+            board.remove(&copper)?;
             return Ok(vec![Id(POLYGON, polygon)]);
         }
         let mut stale = self.dependents(board, &only)?;
