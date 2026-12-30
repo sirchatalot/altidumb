@@ -2028,5 +2028,17 @@
  "Close Project": "Закрити проєкт",
  "Resume Routing": "Продовжити трасування",
  "The hole must be smaller than the via.": "Отвір має бути меншим за перехідний отвір з контактним майданчиком.",
- "Clear all measurements?": "Очистити всі вимірювання?"
+ "Clear all measurements?": "Очистити всі вимірювання?",
+ "Always Drag": "Завжди перетягувати",
+ "Cursor": "Курсор",
+ "Editing Options": "Параметри редагування",
+ "Object Snap Options": "Параметри прив’язки об’єктів",
+ "Smart Component Snap": "Розумна прив’язка компонентів",
+ "Comp Drag": "Перетягування компонента",
+ "Polygon Rebuild": "Перебудова полігонів",
+ "Small Cursor 90": "Малий курсор 90",
+ "Large Cursor 90": "Великий курсор 90",
+ "Small Cursor 45": "Малий курсор 45",
+ "Tiny Cursor 45": "Крихітний курсор 45",
+ "Connected Tracks": "Під’єднані доріжки"
 }

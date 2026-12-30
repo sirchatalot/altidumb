@@ -2028,5 +2028,17 @@
  "Close Project": "Fechar projeto",
  "Resume Routing": "Retomar roteamento",
  "The hole must be smaller than the via.": "O furo deve ser menor que a via.",
- "Clear all measurements?": "Limpar todas as medições?"
+ "Clear all measurements?": "Limpar todas as medições?",
+ "Always Drag": "Arrastar sempre",
+ "Cursor": "Cursor",
+ "Editing Options": "Opções de edição",
+ "Object Snap Options": "Opções de encaixe de objetos",
+ "Smart Component Snap": "Encaixe inteligente de componentes",
+ "Comp Drag": "Arraste de componente",
+ "Polygon Rebuild": "Reconstrução de polígonos",
+ "Small Cursor 90": "Cursor pequeno, 90",
+ "Large Cursor 90": "Cursor grande, 90",
+ "Small Cursor 45": "Cursor pequeno, 45",
+ "Tiny Cursor 45": "Cursor minúsculo, 45",
+ "Connected Tracks": "Trilhas conectadas"
 }

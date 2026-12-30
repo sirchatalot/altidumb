@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { active, attempt, dialog, openSpaces } from "./app";
 import { Dialog } from "./dialogs";
 import { LAYER_KINDS, moved, type LayerKind } from "./layerorder";
-import { CURSORS, DEFAULTS, set, settings, type Settings } from "./settings";
+import { COMP_DRAGS, CURSORS, DEFAULTS, set, settings, SHEET_CURSORS, type Settings } from "./settings";
 import { CONFLICTS } from "./tools";
 import { length, parseLength, type Units } from "./units";
 import { watch } from "./violations";
@@ -19,7 +19,17 @@ type Size = "sheetSnap" | "boardSnap" | "rotationStep";
 
 interface Form {
   flag: (key: Flag, label: string) => ReactNode;
-  choice: <K extends "language" | "conflicts" | "units" | "cursor" | "maskColor" | "finish">(
+  choice: <
+    K extends
+      | "language"
+      | "conflicts"
+      | "units"
+      | "cursor"
+      | "sheetCursor"
+      | "compDrag"
+      | "maskColor"
+      | "finish",
+  >(
     key: K,
     label: string,
     choices: [Settings[K], string][],
@@ -156,8 +166,16 @@ const PAGES: PageOf[] = [
   },
   {
     name: t("Schematic - Graphical Editing"),
-    keys: ["sheetNetColors"],
-    show: ({ flag }) => flag("sheetNetColors", t("Net Color Override")),
+    keys: ["alwaysDrag", "sheetNetColors", "sheetCursor"],
+    show: ({ flag, choice }) => (
+      <>
+        <h4>{t("Options")}</h4>
+        {flag("alwaysDrag", t("Always Drag"))}
+        {flag("sheetNetColors", t("Net Color Override"))}
+        <h4>{t("Cursor")}</h4>
+        {choice("sheetCursor", t("Cursor Type"), SHEET_CURSORS)}
+      </>
+    ),
   },
   {
     name: t("Schematic - Grids"),
@@ -166,16 +184,34 @@ const PAGES: PageOf[] = [
   },
   {
     name: t("PCB Editor - General"),
-    keys: ["onlineCheck", "snapToCenter", "repour", "protectLocked", "rotationStep", "cursor", "boardSnap"],
+    keys: [
+      "onlineCheck",
+      "snapToCenter",
+      "smartComponentSnap",
+      "protectLocked",
+      "rotationStep",
+      "cursor",
+      "compDrag",
+      "repour",
+      "boardSnap",
+    ],
     show: ({ flag, choice, size }) => (
       <>
+        <h4>{t("Editing Options")}</h4>
         {flag("onlineCheck", t("Online DRC"))}
-        {flag("snapToCenter", t("Snap To Center"))}
-        {flag("repour", t("Repour Polygons After Modification"))}
+        <p className="subgroup">{t("Object Snap Options")}</p>
+        <div className="nested">
+          {flag("snapToCenter", t("Snap To Center"))}
+          {flag("smartComponentSnap", t("Smart Component Snap"))}
+        </div>
         {flag("protectLocked", t("Protect Locked Objects"))}
+        <h4>{t("Other")}</h4>
         {size("rotationStep", t("Rotation Step"))}
         {choice("cursor", t("Cursor Type"), CURSORS)}
+        {choice("compDrag", t("Comp Drag"), COMP_DRAGS)}
         {size("boardSnap", t("Snap Grid"))}
+        <h4>{t("Polygon Rebuild")}</h4>
+        {flag("repour", t("Repour Polygons After Modification"))}
       </>
     ),
   },

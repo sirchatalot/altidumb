@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { Listing } from "../src/api.ts";
+import { cursorLines } from "../src/cursor.ts";
 import { DEFAULTS, read, write } from "../src/settings.ts";
+import { nearestPad, sheetKeepWires, shouldDragComponent } from "../src/tools/snap.ts";
 
 test("settings that were kept come back", () => {
   const own = { ...DEFAULTS, removeLoops: false, boardSnap: 2.5, units: "mm" as const };
@@ -16,6 +19,12 @@ test("what makes no sense is left out", () => {
   assert.deepEqual(read('{"boardSnap":0,"sheetSnap":"x","clickClears":1,"other":true}'), DEFAULTS);
   assert.deepEqual(read('{"cursor":"huge"}'), DEFAULTS);
   assert.equal(read('{"cursor":"large90"}').cursor, "large90");
+  assert.deepEqual(read('{"sheetCursor":"giant","compDrag":"maybe"}'), DEFAULTS);
+  const kept = read('{"sheetCursor":"tiny45","compDrag":"connectedTracks","smartComponentSnap":false,"alwaysDrag":false}');
+  assert.deepEqual(
+    [kept.sheetCursor, kept.compDrag, kept.smartComponentSnap, kept.alwaysDrag],
+    ["tiny45", "connectedTracks", false, false],
+  );
 });
 
 test("a board can only have colors that there are", () => {
@@ -47,4 +56,65 @@ test("the Preferences dialog keeps a fixed size across pages", () => {
   const body = block(".preferences > section");
   assert.match(body, /overflow-y:\s*auto/);
   assert.match(body, /min-height:\s*0/);
+});
+
+test("cursorLines draws 90-degree, 45-degree, full-window, and tiny cursors", () => {
+  const small90 = cursorLines("small90", [10, 20], 2);
+  assert.deepEqual(small90, [
+    [[-14, 20], [34, 20]],
+    [[10, -4], [10, 44]],
+  ]);
+  const large90 = cursorLines("large90", [10, 20], 2);
+  assert.equal(large90[0][1][0] - large90[0][0][0], 2e6);
+  assert.equal(large90[1][1][1] - large90[1][0][1], 2e6);
+  const small45 = cursorLines("small45", [10, 20], 2);
+  assert.deepEqual(small45, [
+    [[-14, -4], [34, 44]],
+    [[-14, 44], [34, -4]],
+  ]);
+  const tiny45 = cursorLines("tiny45", [10, 20], 2);
+  assert.deepEqual(tiny45, [
+    [[-2, 8], [22, 32]],
+    [[-2, 32], [22, 8]],
+  ]);
+});
+
+test("Smart Component Snap picks the nearest pad in scene coordinates", () => {
+  const table: Listing = {
+    columns: [
+      ["Designator", null],
+      ["Location", null],
+    ],
+    objects: [
+      { object: 1, kind: "Component", cells: [[1, { type: "point", value: [100, 100] }]] },
+      { object: 2, kind: "Pad", cells: [[1, { type: "point", value: [110, 100] }]] },
+      { object: 3, kind: "Pad", cells: [[1, { type: "point", value: [150, 100] }]] },
+      { object: 4, kind: "Track", cells: [[1, { type: "point", value: [148, 100] }]] },
+    ],
+  };
+  // Origin is [10, 20], so pads are at [100, 80] and [140, 80] in scene space.
+  assert.deepEqual(nearestPad(table, [10, 20], [138, 82]), [140, 80]);
+  assert.deepEqual(nearestPad(table, [10, 20], [105, 81]), [100, 80]);
+  // Without pads, Smart Component Snap falls back to the component's own reference point.
+  const noPads: Listing = { ...table, objects: [table.objects[0], table.objects[3]] };
+  assert.equal(nearestPad(noPads, [10, 20], [138, 82]), null);
+});
+
+test("Comp Drag and Always Drag decide whether connected wiring stays attached", () => {
+  const comp = [{ kind: "Component", owner: null }];
+  const pad = [{ kind: "Pad", owner: "R1" }];
+  const designator = [{ kind: "Designator", owner: "R1" }];
+  const track = [{ kind: "Track", owner: null }];
+  assert.equal(shouldDragComponent("none", true, false, comp), false);
+  assert.equal(shouldDragComponent("none", false, true, comp), true);
+  assert.equal(shouldDragComponent("connectedTracks", true, false, comp), true);
+  assert.equal(shouldDragComponent("connectedTracks", true, false, pad), true);
+  assert.equal(shouldDragComponent("connectedTracks", true, false, designator), false);
+  assert.equal(shouldDragComponent("connectedTracks", true, false, track), false);
+  assert.equal(shouldDragComponent("connectedTracks", false, false, comp), false);
+
+  assert.equal(sheetKeepWires(true, false), true);
+  assert.equal(sheetKeepWires(true, true), false);
+  assert.equal(sheetKeepWires(false, false), false);
+  assert.equal(sheetKeepWires(false, true), true);
 });

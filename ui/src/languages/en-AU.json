@@ -2028,5 +2028,17 @@
  "Close Project": "Close Project",
  "Resume Routing": "Resume Routing",
  "The hole must be smaller than the via.": "The hole must be smaller than the via.",
- "Clear all measurements?": "Clear all measurements?"
+ "Clear all measurements?": "Clear all measurements?",
+ "Always Drag": "Always Drag",
+ "Cursor": "Cursor",
+ "Editing Options": "Editing Options",
+ "Object Snap Options": "Object Snap Options",
+ "Smart Component Snap": "Smart Component Snap",
+ "Comp Drag": "Comp Drag",
+ "Polygon Rebuild": "Polygon Rebuild",
+ "Small Cursor 90": "Small Cursor 90",
+ "Large Cursor 90": "Large Cursor 90",
+ "Small Cursor 45": "Small Cursor 45",
+ "Tiny Cursor 45": "Tiny Cursor 45",
+ "Connected Tracks": "Connected Tracks"
 }

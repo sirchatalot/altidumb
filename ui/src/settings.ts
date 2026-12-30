@@ -8,8 +8,14 @@ import type { Units } from "./units";
 import { isHeld, isPinchSpeed, type Held } from "./wheel.ts";
 import { isLanguage, PREFERENCES, t, type Language } from "./language.ts";
 
-/** The cross at the pointer while a tool is in use: small, across the window, or small and slanted. */
+/** The cross at the pointer while a tool is in use on boards: small, across the window, or small and slanted. */
 export type Cursor = "small90" | "large90" | "small45";
+
+/** The cross at the pointer while a tool is in use on schematics. */
+export type SheetCursor = "small90" | "large90" | "small45" | "tiny45";
+
+/** How dragging a component on a board treats connected tracks. */
+export type CompDrag = "none" | "connectedTracks";
 
 export interface Settings {
   /** The language of the program, or an empty text for that of the system. Counts from the next start. */
@@ -30,12 +36,20 @@ export interface Settings {
   pickUpWidth: boolean;
   /** Whether what is moved is held where it is known to be, so that it lands on the grid. */
   snapToCenter: boolean;
+  /** Whether a moved component snaps to its nearest pad rather than its reference point. */
+  smartComponentSnap: boolean;
   /** Whether polygons are poured again after a change near them. */
   repour: boolean;
   /** Whether what is locked stays where it is when it is moved with others, instead of asking. */
   protectLocked: boolean;
   /** On boards and in footprints. */
   cursor: Cursor;
+  /** On schematics and in symbol libraries. */
+  sheetCursor: SheetCursor;
+  /** Whether dragging objects on a schematic keeps attached wires connected. */
+  alwaysDrag: boolean;
+  /** Whether dragging a component on a board keeps connected tracks attached. */
+  compDrag: CompDrag;
   /** How far Space turns things on boards and in footprints, in degrees. */
   rotationStep: number;
   /** Which layers of a board are drawn over which. */
@@ -87,6 +101,20 @@ export const CURSORS: [Cursor, string][] = [
   ["small45", t("Small 45")],
 ];
 
+/** Schematic cursor styles, with Altium's names. */
+export const SHEET_CURSORS: [SheetCursor, string][] = [
+  ["small90", t("Small Cursor 90")],
+  ["large90", t("Large Cursor 90")],
+  ["small45", t("Small Cursor 45")],
+  ["tiny45", t("Tiny Cursor 45")],
+];
+
+/** Component drag modes on boards, with Altium's names. */
+export const COMP_DRAGS: [CompDrag, string][] = [
+  ["none", t("None")],
+  ["connectedTracks", t("Connected Tracks")],
+];
+
 export const DEFAULTS: Readonly<Settings> = {
   language: "",
   onlineCheck: true,
@@ -97,9 +125,13 @@ export const DEFAULTS: Readonly<Settings> = {
   removeLoops: true,
   pickUpWidth: true,
   snapToCenter: true,
+  smartComponentSnap: true,
   repour: false,
   protectLocked: false,
   cursor: "small90",
+  sheetCursor: "small90",
+  alwaysDrag: true,
+  compDrag: "none",
   rotationStep: 90,
   layerOrder: DEFAULT_ORDER,
   maskColor: "green",
@@ -143,6 +175,8 @@ export function read(text: string | null): Settings {
     const isKnown =
       (key !== "language" || value === "" || isLanguage(value)) &&
       (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
+      (key !== "sheetCursor" || SHEET_CURSORS.some(([cursor]) => cursor === value)) &&
+      (key !== "compDrag" || COMP_DRAGS.some(([drag]) => drag === value)) &&
       (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
       (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
       (key !== "liveOutline" || [1, 2, 3, 4, 5].includes(value as number)) &&

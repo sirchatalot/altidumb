@@ -2028,5 +2028,17 @@
  "Close Project": "Cerrar proyecto",
  "Resume Routing": "Reanudar enrutado",
  "The hole must be smaller than the via.": "El orificio debe ser más pequeño que la vía.",
- "Clear all measurements?": "¿Borrar todas las mediciones?"
+ "Clear all measurements?": "¿Borrar todas las mediciones?",
+ "Always Drag": "Arrastrar siempre",
+ "Cursor": "Cursor",
+ "Editing Options": "Opciones de edición",
+ "Object Snap Options": "Opciones de ajuste de objetos",
+ "Smart Component Snap": "Ajuste inteligente de componentes",
+ "Comp Drag": "Arrastre de componentes",
+ "Polygon Rebuild": "Reconstrucción de polígonos",
+ "Small Cursor 90": "Cursor pequeño, 90",
+ "Large Cursor 90": "Cursor grande, 90",
+ "Small Cursor 45": "Cursor pequeño, 45",
+ "Tiny Cursor 45": "Cursor diminuto, 45",
+ "Connected Tracks": "Pistas conectadas"
 }

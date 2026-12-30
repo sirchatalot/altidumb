@@ -18,6 +18,7 @@ import { waysToDrag } from "./border";
 import { float, spaceTurn, type Turn, turning } from "./items";
 import { live } from "./live";
 import { CONFLICTS, MODES } from "./route";
+import { nearestPad, shouldDragComponent } from "./snap";
 import { plural, t } from "../language";
 
 /** Edit, Move, Rotate Selection: around a point that the user chooses. */
@@ -48,11 +49,12 @@ export async function moveObjects(
   if (keepWires && space.kind === "schematic") return dragObjects(space, wanted, found, at);
   const board = space.kind === "board";
   if (board && (keepWires || grabbed)) {
-    // As in Altium, tracks and vias stay connected when they are dragged, and components only when
-    // the user asks for it.
+    // As in Altium, tracks and vias stay connected when they are dragged, and components follow Comp Drag.
     if (wanted.length === 1 && (await dragTrack(space, wanted[0], found, at))) return;
     const isVia = wanted.length === 1 && found.objects[0]?.kind === "Via";
-    if (keepWires || isVia) return dragObjects(space, wanted, found, at);
+    if (isVia || shouldDragComponent(settings.value.compDrag, grabbed, keepWires, found.objects)) {
+      return dragObjects(space, wanted, found, at);
+    }
   }
   const from = await heldAt(space, found, at);
   const { objects: chosen, members } = found;
@@ -77,12 +79,16 @@ export async function moveObjects(
 const heldFrom = (at: Point, from: Point): Point => [from[0] - at[0], from[1] - at[1]];
 
 /**
- * Where the pointer holds what is moved. With Snap To Center, a component is held where it is known
- * to be, and a pad or via in its middle, so that these land on the grid.
+ * Where the pointer holds what is moved. With Smart Component Snap, a component is held at its
+ * nearest pad; with Snap To Center, an object is held at its own reference point so it lands on
+ * the grid.
  */
 async function heldAt(space: Space, described: Description, at: Point): Promise<Point> {
   const usual = space.snapped(at);
-  if (space.kind !== "board" || !settings.value.snapToCenter || described.objects.length !== 1) return usual;
+  const { snapToCenter, smartComponentSnap } = settings.value;
+  if (space.kind !== "board" || (!snapToCenter && !smartComponentSnap) || described.objects.length !== 1) {
+    return usual;
+  }
   let found = described;
   const { owner = null, kind = "" } = found.objects[0] ?? {};
   const isText = ["Designator", "Comment", "Text"].includes(kind);
@@ -93,7 +99,14 @@ async function heldAt(space: Space, described: Description, at: Point): Promise<
     const all = components.find(([, name]) => name === owner);
     if (all) found = await api.describe(space.place, [all[0]]);
   }
-  if (!isText && !["Component", "Pad", "Via"].includes(found.objects[0]?.kind)) return usual;
+  const resolvedKind = found.objects[0]?.kind;
+  if (resolvedKind === "Component" && smartComponentSnap && found.members.length > 0) {
+    const table = await api.listObjects(space.place, found.members);
+    const pad = nearestPad(table, space.info.origin, at);
+    if (pad) return pad;
+  }
+  if (!snapToCenter) return usual;
+  if (!isText && !["Component", "Pad", "Via"].includes(resolvedKind)) return usual;
   return ownPlace(space, found.sections) ?? usual;
 }
 

@@ -2028,5 +2028,17 @@
  "Close Project": "关闭项目",
  "Resume Routing": "继续布线",
  "The hole must be smaller than the via.": "孔径必须小于过孔直径。",
- "Clear all measurements?": "清除所有测量结果？"
+ "Clear all measurements?": "清除所有测量结果？",
+ "Always Drag": "始终拖动",
+ "Cursor": "光标",
+ "Editing Options": "编辑选项",
+ "Object Snap Options": "对象捕捉选项",
+ "Smart Component Snap": "智能元件捕捉",
+ "Comp Drag": "元件拖动",
+ "Polygon Rebuild": "覆铜重建",
+ "Small Cursor 90": "小光标 90",
+ "Large Cursor 90": "大光标 90",
+ "Small Cursor 45": "小光标 45",
+ "Tiny Cursor 45": "极小光标 45",
+ "Connected Tracks": "已连接的走线"
 }

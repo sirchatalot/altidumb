@@ -2028,5 +2028,17 @@
  "Close Project": "프로젝트 닫기",
  "Resume Routing": "배선 재개",
  "The hole must be smaller than the via.": "홀은 비아보다 작아야 합니다.",
- "Clear all measurements?": "모든 측정값을 지울까요?"
+ "Clear all measurements?": "모든 측정값을 지울까요?",
+ "Always Drag": "항상 드래그",
+ "Cursor": "커서",
+ "Editing Options": "편집 옵션",
+ "Object Snap Options": "객체 스냅 옵션",
+ "Smart Component Snap": "스마트 부품 스냅",
+ "Comp Drag": "부품 드래그",
+ "Polygon Rebuild": "폴리곤 다시 만들기",
+ "Small Cursor 90": "작은 커서 90",
+ "Large Cursor 90": "큰 커서 90",
+ "Small Cursor 45": "작은 커서 45",
+ "Tiny Cursor 45": "아주 작은 커서 45",
+ "Connected Tracks": "연결된 트랙"
 }

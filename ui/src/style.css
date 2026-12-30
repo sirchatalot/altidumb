@@ -926,6 +926,24 @@ dialog th {
 .preferences h3 {
   margin-top: 0;
 }
+.preferences h4 {
+  margin: 12px 0 6px;
+  padding-bottom: 3px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+.preferences h3 + h4 {
+  margin-top: 4px;
+}
+.preferences .subgroup {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.preferences .nested {
+  padding-left: 16px;
+}
 
 /* Layer Stack Manager */
 

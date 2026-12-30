@@ -23,6 +23,7 @@ import {
 } from "./api";
 import type { Scene } from "./scene";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
+import { cursorLines } from "./cursor";
 import { distance } from "./geometry";
 import { grow, type Growth } from "./grow";
 import { Held } from "./held";
@@ -38,6 +39,7 @@ import { SIDES, THROUGH } from "./stage";
 import type { Units } from "./units";
 import { actionFor, heldIn, pinchedBy, Trackpad, zoomBy } from "./wheel";
 import { covered, drawMarks } from "./violations";
+import { sheetKeepWires } from "./tools/snap";
 import { t } from "./language.ts";
 
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
@@ -582,14 +584,8 @@ export class Space {
       for (const [a, b] of this.pick.preview?.(at) ?? []) lines.line(a, b, 1.5 * pixel, color);
       const isSheet = this.editor === "sch";
       const cross = isSheet ? [90, 90, 90, 255] : WHITE;
-      const cursor = isSheet ? "large90" : settings.value.cursor;
-      const far = cursor === "large90" ? 1e6 : 12 * pixel;
-      const [x, y] = at;
-      const ends: [Point, Point][] =
-        cursor === "small45"
-          ? [[[x - far, y - far], [x + far, y + far]], [[x - far, y + far], [x + far, y - far]]]
-          : [[[x - far, y], [x + far, y]], [[x, y - far], [x, y + far]]];
-      for (const [from, to] of ends) lines.line(from, to, pixel, cross);
+      const cursor = isSheet ? settings.value.sheetCursor : settings.value.cursor;
+      for (const [from, to] of cursorLines(cursor, at, pixel)) lines.line(from, to, pixel, cross);
       if (this.hot) {
         const size = 6 * pixel;
         lines.line([at[0] - size, at[1] - size], [at[0] + size, at[1] + size], 2 * pixel, RED);
@@ -1380,8 +1376,9 @@ export class Space {
       } else if (!this.pick) {
         const from = this.toScene(down.x, down.y);
         const start = down;
-        // As in Altium, Ctrl drags wires along.
-        const keepWires = event.ctrlKey || event.metaKey;
+        // On schematics, Always Drag keeps wires attached unless Ctrl toggles it; otherwise Ctrl drags wires along.
+        const ctrl = event.ctrlKey || event.metaKey;
+        const keepWires = this.kind === "schematic" ? sheetKeepWires(settings.value.alwaysDrag, ctrl) : ctrl;
         if (first && down.found) {
           void down.found.then((found) => {
             if (down !== start || this.pick) return;

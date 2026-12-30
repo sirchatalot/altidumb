@@ -2028,5 +2028,17 @@
  "Close Project": "Projekt schließen",
  "Resume Routing": "Routing fortsetzen",
  "The hole must be smaller than the via.": "Die Bohrung muss kleiner als die Durchkontaktierung sein.",
- "Clear all measurements?": "Alle Messungen löschen?"
+ "Clear all measurements?": "Alle Messungen löschen?",
+ "Always Drag": "Immer ziehen",
+ "Cursor": "Cursor",
+ "Editing Options": "Bearbeitungsoptionen",
+ "Object Snap Options": "Objektfang-Optionen",
+ "Smart Component Snap": "Intelligenter Bauteilfang",
+ "Comp Drag": "Bauteil ziehen",
+ "Polygon Rebuild": "Polygon-Neuaufbau",
+ "Small Cursor 90": "Kleiner Cursor 90",
+ "Large Cursor 90": "Großer Cursor 90",
+ "Small Cursor 45": "Kleiner Cursor 45",
+ "Tiny Cursor 45": "Winziger Cursor 45",
+ "Connected Tracks": "Verbundene Leiterbahnen"
 }

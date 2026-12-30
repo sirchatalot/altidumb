@@ -2028,5 +2028,17 @@
  "Close Project": "プロジェクトを閉じる",
  "Resume Routing": "配線を再開",
  "The hole must be smaller than the via.": "穴径はビア径より小さくしてください。",
- "Clear all measurements?": "すべての測定結果を消去しますか？"
+ "Clear all measurements?": "すべての測定結果を消去しますか？",
+ "Always Drag": "常にドラッグ",
+ "Cursor": "カーソル",
+ "Editing Options": "編集オプション",
+ "Object Snap Options": "オブジェクトスナップオプション",
+ "Smart Component Snap": "スマートコンポーネントスナップ",
+ "Comp Drag": "部品ドラッグ",
+ "Polygon Rebuild": "ポリゴン再構築",
+ "Small Cursor 90": "小カーソル 90",
+ "Large Cursor 90": "大カーソル 90",
+ "Small Cursor 45": "小カーソル 45",
+ "Tiny Cursor 45": "極小カーソル 45",
+ "Connected Tracks": "接続されたトラック"
 }
