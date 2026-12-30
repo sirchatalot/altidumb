@@ -1239,6 +1239,6 @@ classes: (path: string) => invoke<ObjectClass[]>("classes", { path }),
     invoke<number[]>("counterparts", { place, objects, to }),
   crossProbe: (place: Place, object: number, paths: string[]) =>
     invoke<{ place: Place; objects: number[] } | null>("cross_probe", { place, object, paths }),
-  startup: () => invoke<{ paths: string[]; benchmark: boolean }>("startup"),
+  startup: (language?: string) => invoke<{ paths: string[]; benchmark: boolean }>("startup", { language }),
   finishBenchmark: (report: unknown) => invoke<void>("finish_benchmark", { report }),
 };

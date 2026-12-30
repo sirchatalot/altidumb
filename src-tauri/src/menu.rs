@@ -10,23 +10,26 @@ const QUIT: &str = "quit";
 /// window, as in Altium, where their letters can be typed.
 ///
 /// There is no Close item because its shortcut would close the window, not the document.
-fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+fn menu<R: Runtime>(app: &AppHandle<R>, name: &str) -> tauri::Result<Menu<R>> {
+    // Keep the system's own translations unless the app uses its Australian name.
+    let changed = name == "Altidum";
     let about = AboutMetadata {
+        name: changed.then(|| name.into()),
         comments: Some("Not affiliated with or endorsed by Altium.".into()),
         license: Some("MIT or Apache-2.0".into()),
         ..AboutMetadata::default()
     };
     let application = Submenu::with_items(
         app,
-        "Altidumb",
+        name,
         true,
         &[
-            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &PredefinedMenuItem::about(app, changed.then_some("About Altidum"), Some(about))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide(app, changed.then_some("Hide Altidum"))?,
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, QUIT, "Quit Altidumb", true, Some("Cmd+Q"))?,
+            &MenuItem::with_id(app, QUIT, format!("Quit {name}"), true, Some("Cmd+Q"))?,
         ],
     )?;
     // Without these, copying and pasting in text boxes doesn't work on macOS.
@@ -43,12 +46,20 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Menu::with_items(app, &[&application, &edit])
 }
 
+/// The webview has read the language preference, which is unavailable at launch.
+pub fn australian<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    app.set_menu(menu(app, "Altidum")?)?;
+    Ok(())
+}
+
 /// Gives the app its menu bar.
 pub fn add<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    builder.menu(menu).on_menu_event(|app, event| {
-        if let (true, Some(window)) = (event.id() == QUIT, app.get_webview_window("main")) {
-            // Fails only if the window is already closing.
-            let _ = window.close();
-        }
-    })
+    builder
+        .menu(|app| menu(app, "Altidumb"))
+        .on_menu_event(|app, event| {
+            if let (true, Some(window)) = (event.id() == QUIT, app.get_webview_window("main")) {
+                // Fails only if the window is already closing.
+                let _ = window.close();
+            }
+        })
 }

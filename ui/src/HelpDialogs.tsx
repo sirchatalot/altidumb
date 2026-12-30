@@ -66,7 +66,7 @@ export function AboutDialog() {
   return (
     <Dialog title={t("About Altidumb")} buttons={[t("Close")]}>
       <p>
-        <b>Altidumb {version}</b>
+        <b>{t("Altidumb")} {version}</b>
       </p>
       {isOpen ? (
         <DuelView />

@@ -2021,5 +2021,6 @@
  "a tool of this width doesn't fit everywhere along the shape. Choose a smaller width": "uma ferramenta desta largura não cabe ao longo de toda a forma. Escolha uma largura menor",
  "this 3D body has no flat face that is level with the board": "este corpo 3D não tem nenhuma face plana paralela à placa",
  "a board with components, or an array of boards, can't be mirrored": "uma placa com componentes, ou um painel de placas, não pode ser espelhada",
- "{name} is there already. Choose another name": "{name} já existe. Escolha outro nome"
+ "{name} is there already. Choose another name": "{name} já existe. Escolha outro nome",
+ "Altidumb": "Altidumb"
 }

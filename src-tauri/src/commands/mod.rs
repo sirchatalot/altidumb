@@ -90,20 +90,31 @@ pub struct Startup {
 }
 
 #[tauri::command]
-pub fn startup() -> Startup {
+pub fn startup<R: Runtime>(app: AppHandle<R>, language: Option<String>) -> Startup {
+    if language.as_deref() == Some("en-AU") {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_title("Altidum");
+        }
+        #[cfg(target_os = "macos")]
+        let _ = crate::menu::australian(&app);
+    }
     let paths = std::env::args_os().skip(1).map(PathBuf::from);
     Startup {
         paths: paths
             .filter(|p| p.is_file())
             .filter_map(|p| p.canonicalize().ok())
             .collect(),
-        benchmark: std::env::var_os("ALTIDUMB_BENCH").is_some(),
+        benchmark: benchmarking(),
     }
+}
+
+fn benchmarking() -> bool {
+    std::env::var_os("ALTIDUMB_BENCH").is_some()
 }
 
 #[tauri::command]
 pub fn finish_benchmark<R: Runtime>(app: AppHandle<R>, report: serde_json::Value) {
-    if startup().benchmark {
+    if benchmarking() {
         println!("{report:#}");
         app.exit(0);
     }

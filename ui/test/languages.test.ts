@@ -93,3 +93,19 @@ test("the language is the one that was chosen, or that of the system", () => {
   assert.equal(wantedLanguage(kept("damaged"), ["fr"]), "fr");
   assert.equal(wantedLanguage(kept(null), ["fr"]), "fr");
 });
+
+test("Australian English changes the app name but leaves designs and Altium alone", () => {
+  assert.equal(systemLanguage(["en-au"]), "en-AU");
+  assert.equal(systemLanguage(["en-GB", "en-AU"]), "en");
+  assert.equal(wantedLanguage({ getItem: () => '{"language":"en-AU"}' }, ["fr"]), "en-AU");
+  speak("en-AU", all.get("en-AU")!);
+  assert.equal(t("Altidumb"), "Altidum");
+  assert.equal(menuLabel("&About Altidumb"), "&About Altidum");
+  assert.equal(t("Save changes to {name}?", { name: "Altidumb" }), "Save changes to Altidumb?");
+  assert.match(told("Altidumb can't open this kind of file"), /Altidum /);
+  assert.match(t("Idle state - ready for command"), /mate/);
+  assert.match(t("An open source schematic and PCB editor for Altium Designer files."), /Altium Designer/);
+  for (const key of wanted.keys()) {
+    if (key.includes("Altidumb")) assert.doesNotMatch(t(key), /Altidumb/);
+  }
+});

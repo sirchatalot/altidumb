@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createRoot } from "react-dom/client";
+import { language } from "./language";
 import { api } from "./api";
 import { attempt, closeAll, openPath } from "./app";
 import { benchmark } from "./bench";
@@ -68,7 +69,7 @@ if (isTauri()) {
 }
 
 async function start() {
-  const { paths, benchmark: measure } = await api.startup();
+  const { paths, benchmark: measure } = await api.startup(isTauri() ? language() : undefined);
   // In a browser during development, files can be given in the address instead.
   const given = import.meta.env.DEV
     ? new URLSearchParams(location.search).getAll("open")

@@ -11,7 +11,7 @@ export class Guard extends Component<{ children: ReactNode }, { failed: boolean 
   }
 
   componentDidCatch(error: Error) {
-    report({ kind: "Error", text: error.message, source: "Altidumb" });
+    report({ kind: "Error", text: error.message, source: t("Altidumb") });
   }
 
   render() {

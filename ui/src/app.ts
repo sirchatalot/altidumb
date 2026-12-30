@@ -121,7 +121,7 @@ export function reason(error: unknown): string {
 }
 
 /** Runs something the user asked for, and shows a message if it fails. */
-export async function attempt(work: Promise<unknown>, source = "Altidumb"): Promise<void> {
+export async function attempt(work: Promise<unknown>, source = t("Altidumb")): Promise<void> {
   await work.catch((error) => {
     report({ kind: "Error", text: reason(error), source });
     showPanel("messages");

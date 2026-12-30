@@ -2021,5 +2021,6 @@
  "a tool of this width doesn't fit everywhere along the shape. Choose a smaller width": "이 너비의 공구는 형상을 따라 지나갈 수 없는 곳이 있습니다. 더 작은 너비를 선택하세요",
  "this 3D body has no flat face that is level with the board": "이 3D 바디에는 보드와 평행한 평면이 없습니다",
  "a board with components, or an array of boards, can't be mirrored": "컴포넌트가 있는 보드나 보드 배열은 뒤집을 수 없습니다",
- "{name} is there already. Choose another name": "{name}이(가) 이미 있습니다. 다른 이름을 선택하세요"
+ "{name} is there already. Choose another name": "{name}이(가) 이미 있습니다. 다른 이름을 선택하세요",
+ "Altidumb": "Altidumb"
 }

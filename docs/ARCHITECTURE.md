@@ -254,7 +254,7 @@ export async function placeThings(space: Space) {
 
 ### Texts and languages
 
-The interface is in English, German, Spanish, French, Portuguese, Ukrainian, Chinese, Japanese and Korean. The English
+The interface is in English, Australian English, German, Spanish, French, Portuguese, Ukrainian, Chinese, Japanese and Korean. The English
 text itself is the key, so code stays readable, and a text without a translation appears in English.
 
 | For | Use, from `ui/src/language.ts` |

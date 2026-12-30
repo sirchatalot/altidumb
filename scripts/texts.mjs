@@ -56,7 +56,7 @@ export function texts() {
 const SHOWN = new Set(["title", "aria-label", "placeholder", "alt", "label", "text", "prompt", "heading"]);
 const SHOWING = new Set(["space.choose", "tell", "askYesNo", "askForText", "Error"]);
 /** What is the same in every language, or data. The duel is a surprise that has little to read. */
-const SAME = /^(Altidumb|https:\/\/\S+|Shift\+\w)$/;
+const SAME = /^(https:\/\/\S+|Shift\+\w)$/;
 /** Names that new components start with. */
 const NAMES = new Set(["commands.tsx: Component", "commands.tsx: PCBCOMPONENT"]);
 const WITHOUT_TEXTS = new Set(["DuelView.tsx", "duel.ts", "bench.ts", "renderer.ts", "language.ts"]);

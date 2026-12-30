@@ -6,6 +6,7 @@
 /** Codes, and what the languages call themselves. */
 export const LANGUAGES = [
   ["en", "English"],
+  ["en-AU", "Australian English"],
   ["de", "Deutsch"],
   ["es", "Español"],
   ["fr", "Français"],
@@ -33,7 +34,9 @@ export const isLanguage = (value: unknown): value is Language => LANGUAGES.some(
 
 /** The first of the system's languages that there are texts for. */
 export function systemLanguage(wanted: readonly string[]): Language {
-  const codes = wanted.map((name) => name.toLowerCase().split("-")[0]);
+  const codes = wanted.map((name) =>
+    /^en-au(?:-|$)/i.test(name) ? "en-AU" : name.toLowerCase().split("-")[0],
+  );
   return codes.find(isLanguage) ?? "en";
 }
 
@@ -85,6 +88,7 @@ export function plural(n: number, one: string, others: string, values?: Values):
 /** Which forms of a word go with numbers, in the order that translations have them. Those left out are like the last. */
 export const FORMS: Record<Language, Intl.LDMLPluralRule[]> = {
   en: ["one", "other"],
+  "en-AU": ["one", "other"],
   de: ["one", "other"],
   es: ["one", "other"],
   fr: ["one", "other"],
@@ -165,6 +169,7 @@ export function menuLabel(label: string): string {
 }
 
 const files: Record<Exclude<Language, "en">, () => Promise<{ default: Texts }>> = {
+  "en-AU": () => import("./languages/en-AU.json"),
   de: () => import("./languages/de.json"),
   es: () => import("./languages/es.json"),
   fr: () => import("./languages/fr.json"),
@@ -177,5 +182,6 @@ const files: Record<Exclude<Language, "en">, () => Promise<{ default: Texts }>> 
 
 export async function loadLanguage(code: Language) {
   document.documentElement.lang = code;
-  if (code !== "en") speak(code, (await files[code]()).default);
+  speak(code, code === "en" ? {} : (await files[code]()).default);
+  document.title = t("Altidumb");
 }
