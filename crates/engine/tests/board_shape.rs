@@ -379,3 +379,234 @@ fn editor_has_holes(streams: &common::Streams) -> bool {
     all.iter()
         .any(|(_, text)| text.contains("|ISBOARDCUTOUT=TRUE|"))
 }
+
+/// A flexible board with four bending lines, the only one among the samples.
+fn flexible_board() -> std::path::PathBuf {
+    let all = common::files_in("more/pi-mx8", "PcbDoc").into_iter();
+    let mut own = all.filter(|p| p.to_string_lossy().contains("BRIDGE_FPC"));
+    own.next().unwrap()
+}
+
+/// The record of the board's only region, and what it says.
+fn region_of(streams: &common::Streams) -> (Vec<u8>, String) {
+    regions(&streams["/BoardRegions/Data"]).pop().unwrap()
+}
+
+/// The corners behind the points of a region: a mark for arcs, positions with the radius, and angles.
+fn round_corners(record: &[u8], text: &str) -> Vec<(u8, Vec<i32>, [f64; 2])> {
+    let start = 22 + text.len() + 1;
+    let count = u32::from_le_bytes(record[start..start + 4].try_into().unwrap()) as usize;
+    let rest = &record[start + 4 + 16 * count..];
+    let corners = rest[4..].as_chunks::<37>().0;
+    assert_eq!(
+        u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize + 1,
+        corners.len()
+    );
+    let read = |c: &[u8; 37]| {
+        let whole = c[1..21].as_chunks::<4>().0.iter();
+        let angle = |at: usize| f64::from_le_bytes(c[at..at + 8].try_into().unwrap());
+        let whole = whole.map(|v| i32::from_le_bytes(*v)).collect();
+        (c[0], whole, [angle(21), angle(29)])
+    };
+    corners.iter().map(read).collect()
+}
+
+fn fields_of(streams: &common::Streams) -> altium_io::Params {
+    let bytes = &streams["/Board6/Data"];
+    let layout = altium_io::Layout::of("/Board6/Data", false).unwrap();
+    let records = altium_io::Records::parse(layout, bytes).unwrap();
+    records.items[0].params().unwrap()
+}
+
+/// All values of a field that a record can have more than once.
+fn every(streams: &common::Streams, key: &str) -> Vec<String> {
+    let bytes = &streams["/Board6/Data"][4..];
+    let own = bytes.split(|b| *b == b'|' || *b == 0);
+    let own = own.filter_map(|p| p.strip_prefix(key.as_bytes())?.strip_prefix(b"="));
+    own.map(|v| String::from_utf8_lossy(v).into_owned())
+        .collect()
+}
+
+/// The board says everything about its region twice, and once more in compressed text. All of it has to agree.
+fn check_copies(streams: &common::Streams) {
+    use base64::Engine;
+    use std::io::Read;
+    for key in ["BENDINGLINECOUNT", "BENDINGLINE0", "BENDINGLINE1"] {
+        let all = every(streams, key);
+        assert!(all.len() == 2 && all[0] == all[1], "{key}: {all:?}");
+    }
+    assert_eq!(every(streams, "BENDINGLINE4").len(), 0);
+    let packed = every(streams, "USERDEFINEDBOARDREGION0");
+    assert!(packed.len() == 2 && packed[0] == packed[1]);
+    let packed = base64::engine::general_purpose::STANDARD.decode(&packed[0]);
+    let mut text = Vec::new();
+    let mut unpacked = flate2::read::ZlibDecoder::new(&packed.as_ref().unwrap()[..]);
+    unpacked.read_to_end(&mut text).unwrap();
+    let region = altium_io::Params::parse(&text);
+    let board = fields_of(streams);
+    let mut count = 0;
+    while region.has(&format!("VX{count}")) {
+        for name in ["KIND", "VX", "VY", "CX", "CY", "SA", "EA", "R"] {
+            let key = format!("{name}{count}");
+            let wanted = board.get(&key).map(|v| v.trim().to_owned());
+            assert_eq!(region.get(&key), wanted, "{key}");
+        }
+        count += 1;
+    }
+    let wanted = count.to_string();
+    assert_eq!(region.get("MAINCONTOURVERTEXCOUNT"), Some(wanted));
+    assert!(board.has(&format!("VX{count}")) && !board.has(&format!("VX{}", count + 1)));
+    let next = region
+        .keys()
+        .skip_while(|k| *k != format!("R{}", count - 1));
+    assert_eq!(next.take(2).last().as_deref(), Some("V7_LAYER"));
+}
+
+#[test]
+fn regions_say_what_bends() {
+    let (bytes, editor) = common::open(&flexible_board());
+    let all = editor.regions().unwrap();
+    assert_eq!(all.len(), 1);
+    let region = &all[0];
+    assert_eq!(region.name, "Default Layer Stack Region");
+    assert_eq!(region.stack.as_deref(), Some("Flex"));
+    assert!(region.is_flexible);
+    let names: Vec<_> = region.bends.iter().map(|b| b.name.as_str()).collect();
+    let wanted = [
+        "Bending Line 1",
+        "Bending Line 2",
+        "Bending Line 3",
+        "Bending Line 4",
+    ];
+    assert_eq!(names, wanted);
+    let first = &region.bends[0];
+    assert_eq!((first.angle, first.radius), (-90.0, 51.1811));
+    assert_eq!(first.from, [3499.8437, 6105.1179]);
+    // A quarter of a circle.
+    assert!((first.width - 51.1811 * std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+    // The region has them from its corner, which has to be the same places.
+    let (_, text) = region_of(&streams(bytes));
+    let least = |axis: usize| {
+        let values = region.outline.iter().map(|p| p[axis]);
+        values.fold(f64::MAX, f64::min)
+    };
+    for (i, bend) in region.bends.iter().enumerate() {
+        let start = format!("|BENDINGLINE{i}=");
+        let own = text.split_once(&start).unwrap().1;
+        let own = own.split('|').next().unwrap();
+        let own: Vec<f64> = own.split(';').map(|v| v.parse().unwrap()).collect();
+        let ends = [bend.from[0], bend.from[1], bend.to[0], bend.to[1]];
+        for (axis, (own, end)) in own[3..].iter().zip(ends).enumerate() {
+            assert!((own / 1e4 + least(axis % 2) - end).abs() < 0.001);
+        }
+    }
+    // Other boards have one region that doesn't bend.
+    let mut others = 0;
+    for path in boards() {
+        let all = common::open(&path).1.regions().unwrap();
+        assert_eq!(all.len(), 1, "{}", path.display());
+        assert!(!all[0].is_flexible && all[0].stack.is_some() && all[0].bends.is_empty());
+        others += 1;
+    }
+    assert!(others > 12);
+}
+
+#[test]
+fn a_flexible_board_keeps_what_bends() {
+    let none = Clipboard::default();
+    let path = flexible_board();
+    let (bytes, mut editor) = common::open(&path);
+    let original = streams(bytes);
+    let before = editor.regions().unwrap().remove(0);
+    let (record, text) = region_of(&original);
+    let corners = round_corners(&record, &text);
+    check_copies(&original);
+    // A corner on a straight side, a little further out. Nothing else moves.
+    let handles = editor.border().unwrap();
+    let side = handles.len() / 2;
+    let lowest = (side..2 * side).min_by(|a, b| handles[*a][1].total_cmp(&handles[*b][1]));
+    let handle = lowest.unwrap();
+    let to = [handles[handle][0], handles[handle][1] - 40.0];
+    let change = BorderChange::Split { handle, to };
+    editor.apply(0, &Edit::Border { change }, &none).unwrap();
+    let now = streams(editor.to_bytes().unwrap());
+    check_copies(&now);
+    let (record, text) = region_of(&now);
+    let more = round_corners(&record, &text);
+    assert_eq!(more.len(), corners.len() + 1);
+    let same = more.iter().filter(|c| {
+        corners.iter().any(|old| {
+            let near = |(a, b): (&i32, &i32)| (a - b).abs() <= 2;
+            let angles = c.2.iter().zip(&old.2);
+            c.0 == old.0
+                && c.1.iter().zip(&old.1).all(near)
+                && angles.into_iter().all(|(a, b)| (a - b).abs() < 1e-3)
+        })
+    });
+    // The side that was split belonged to a corner, and there is a new one.
+    assert_eq!(same.count(), more.len() - 1);
+    assert_eq!(editor.regions().unwrap()[0].bends, before.bends);
+    // The corner of the region is lower now, so its own list has other numbers.
+    let first = text.split_once("|BENDINGLINE0=").unwrap().1;
+    let first: Vec<_> = first.split(';').collect();
+    let lower = first[4].parse::<i32>().unwrap() - 1_110_240;
+    assert!((lower - 400_000).abs() < 10, "{lower}");
+    let names = |fields: &altium_io::Params| fields.keys().collect::<Vec<_>>();
+    let bends = |fields: &altium_io::Params| fields.get("BENDINGLINE3");
+    let (old, new) = (fields_of(&original), fields_of(&now));
+    assert_eq!(bends(&old), bends(&new));
+    assert_eq!(names(&new).len(), names(&old).len() + 8);
+    editor.undo().unwrap();
+
+    // Moved and turned, the lines are at the same places of the board.
+    let motions = vec![
+        Motion::Move {
+            by: [-1000.0, 250.0],
+        },
+        Motion::Turn {
+            quarters: 1,
+            around: [0.0, 0.0],
+        },
+    ];
+    let change = BorderChange::Transform { motions };
+    editor.apply(0, &Edit::Border { change }, &none).unwrap();
+    let after = editor.regions().unwrap().remove(0);
+    for (old, new) in before.bends.iter().zip(&after.bends) {
+        for (a, b) in [(old.from, new.from), (old.to, new.to)] {
+            let wanted = [-(a[1] + 250.0), a[0] - 1000.0];
+            assert!((wanted[0] - b[0]).hypot(wanted[1] - b[1]) < 0.001);
+        }
+        assert_eq!((old.angle, old.radius), (new.angle, new.radius));
+    }
+    let saved = editor.to_bytes().unwrap();
+    check_copies(&streams(saved.clone()));
+    let again = Editor::open(&path, saved).unwrap().unwrap();
+    assert_eq!(again.regions().unwrap()[0], after);
+    editor.undo().unwrap();
+
+    // Without the part of the board that they are on, they are gone from both lists.
+    let points = vec![
+        [3257.0, 6000.0],
+        [4200.0, 6000.0],
+        [4200.0, 6700.0],
+        [3257.0, 6700.0],
+    ];
+    let shape = Edit::BoardShape {
+        objects: Vec::new(),
+        points,
+    };
+    editor.apply(0, &shape, &none).unwrap();
+    let left = editor.regions().unwrap().remove(0).bends;
+    assert_eq!(left.len(), 2);
+    assert!(
+        left.iter()
+            .all(|b| b.from[1] == 6000.0 && b.to[1] == 6700.0)
+    );
+    let now = streams(editor.to_bytes().unwrap());
+    check_copies(&now);
+    let (record, text) = region_of(&now);
+    assert!(text.contains("|BENDINGLINECOUNT=2|") && !text.contains("BENDINGLINE2="));
+    assert_eq!(round_corners(&record, &text).len(), 5);
+    editor.undo().unwrap();
+    assert!(streams(editor.to_bytes().unwrap()) == original);
+}

@@ -63,9 +63,9 @@ pub use find::{ListedComponent, libraries_in, list_components};
 pub use footprint::{Stance, StepModel};
 pub use net_color::{Colored, NetColor, Rgb};
 pub use pcb::{
-    BoardArray, Change, Checks, DesignRule, FootprintLibraries, LayerKind, NewDimension,
-    ObjectClass, Pair, PasteOptions, PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted,
-    relative_name, rule_kinds, wanted,
+    BendingLine, BoardArray, BoardRegion, Change, Checks, DesignRule, FootprintLibraries,
+    LayerKind, NewDimension, ObjectClass, Pair, PasteOptions, PolygonEntry, RuleField, RuleKind,
+    StackLayer, Target, Wanted, relative_name, rule_kinds, wanted,
 };
 pub use print::{PaperChoice, PdfColors, PdfOptions, Printed, print};
 pub use privacy::{Finding, Personal, Privacy, clean, inspect};

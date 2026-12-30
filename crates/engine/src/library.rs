@@ -189,6 +189,10 @@ pub(crate) trait Editable: Send {
     ) -> Outcomes<crate::pcb::Contour> {
         Err(Fault::ReadOnly)
     }
+    /// The regions of a board, with what bends.
+    fn regions(&self, _: &Package) -> Outcomes<Vec<crate::BoardRegion>> {
+        Err(Fault::ReadOnly)
+    }
     /// The classes of objects, which only boards have.
     fn classes(&self, _: &Package) -> Outcomes<Vec<crate::ObjectClass>> {
         Err(Fault::ReadOnly)

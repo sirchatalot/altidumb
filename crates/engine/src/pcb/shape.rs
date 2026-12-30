@@ -1,25 +1,24 @@
 //! The shape of a board. It is in the file twice: with real arcs among the fields of `Board6`, and
 //! as a region with short lines in `BoardRegions`.
 
-use altium_io::{Layout, Params, Records};
+use altium_io::Params;
 
 use super::contour::{self, Contour};
+use super::regions::BendsOfRegion;
 use super::{Board, Id, data};
 use crate::edit::Fault;
-use crate::footprint::{kind, mil, scientific};
+use crate::footprint::{Shape, kind, mil, scientific};
 use crate::library::Outcomes;
-use crate::symbol::raw;
+use crate::symbol::{Motion, raw};
 
 type At = [f64; 2];
 
-const BOARD: &str = "Board6";
-const REGIONS: &str = "BoardRegions";
+pub(super) const BOARD: &str = "Board6";
+pub(super) const REGIONS: &str = "BoardRegions";
 /// The fields of each corner.
-const CORNER: [&str; 8] = ["KIND", "VX", "VY", "CX", "CY", "SA", "EA", "R"];
+pub(super) const CORNER: [&str; 8] = ["KIND", "VX", "VY", "CX", "CY", "SA", "EA", "R"];
 /// Ends closer than this belong together, in mils.
 const TOGETHER: f64 = 1.0;
-/// Where the text of a region starts, after its length.
-const TEXT: usize = 22;
 
 /// A side of the shape, from its corner to the next one.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,11 +37,19 @@ struct Arc {
     end: f64,
 }
 
-fn gap(a: At, b: At) -> f64 {
+pub(super) fn gap(a: At, b: At) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 impl Arc {
+    /// What straight sides have instead of an arc.
+    const NONE: Self = Self {
+        center: [0.0; 2],
+        radius: 0.0,
+        start: 0.0,
+        end: 0.0,
+    };
+
     /// Counterclockwise from one point to another.
     fn between(center: At, from: At, to: At) -> Self {
         let angle = |p: At| {
@@ -99,6 +106,15 @@ impl Side {
             ..self
         }
     }
+
+    /// Writes it as records of regions have it: a mark for arcs, the corner, and the arc.
+    fn put(&self, into: &mut Vec<u8>) {
+        let arc = self.arc.unwrap_or(Arc::NONE);
+        into.push(self.arc.is_some().into());
+        let lengths = self.from.iter().chain(&arc.center).chain([&arc.radius]);
+        into.extend(lengths.flat_map(|v| raw(*v).to_le_bytes()));
+        into.extend([arc.start, arc.end].iter().flat_map(|v| v.to_le_bytes()));
+    }
 }
 
 /// Puts sides in order, end to end. `None` if they don't go around once.
@@ -154,26 +170,36 @@ impl Board<'_> {
         change: impl FnOnce(&mut Contour) -> Outcomes<()>,
     ) -> Outcomes<()> {
         let mut border = self.border()?;
+        let old = border.points();
         change(&mut border)?;
+        self.put_border(&border, &old)
+    }
+
+    /// `old` is how the outline was for what bends.
+    fn put_border(&mut self, border: &Contour, old: &[At]) -> Outcomes<()> {
         if border.corners.len() < 2 {
             return Err(Fault::Points);
         }
-        let sides = border.corners.iter().zip(border.sides());
-        let next = border.corners.iter().cycle().skip(1);
-        let sides = sides.zip(next).map(|((corner, side), next)| Side {
-            from: corner.at,
-            to: next.at,
-            arc: match side {
-                contour::Side::Line(..) => None,
-                contour::Side::Arc { center, from, to } => Some(Arc::between(center, from, to)),
-            },
-        });
-        let region = self.shaped_region(&sides.collect::<Vec<_>>())?;
+        let sides = sides_of_contour(border);
+        let region = self.shaped_region(&sides, old)?;
         self.change_fields(BOARD, 0, |fields| border.write(fields))?;
+        self.put_region(region)
+    }
+
+    /// Moves, turns or mirrors the border, and with it the lines along which the board is bent.
+    pub fn move_border(&mut self, motions: &[Motion]) -> Outcomes<()> {
+        let mut border = self.border()?;
+        border.transform(motions);
+        self.move_bends(motions)?;
+        // Both moved, so nothing has to fit again.
+        self.put_border(&border, &border.points())
+    }
+
+    fn put_region(&mut self, region: Option<Vec<u8>>) -> Outcomes<()> {
         if let Some(bytes) = region {
             self.streams.insert(data(REGIONS), bytes);
         }
-        Ok(())
+        self.sync_packed_region()
     }
 
     fn sides_of(&mut self, ids: &[Id]) -> Outcomes<Vec<Side>> {
@@ -231,47 +257,101 @@ impl Board<'_> {
         if sides.len() < 2 || sides.len() < 3 && !is_curved {
             return Err(Fault::Shape);
         }
-        let region = self.shaped_region(sides)?;
+        let old = self.border()?.points();
+        let region = self.shaped_region(sides, &old)?;
         self.change_fields(BOARD, 0, |fields| write(fields, sides))?;
-        if let Some(bytes) = region {
-            self.streams.insert(data(REGIONS), bytes);
-        }
-        Ok(())
+        self.put_region(region)
     }
 
-    /// The stream with the region in its new shape. `None` if the board has no such stream.
-    fn shaped_region(&self, sides: &[Side]) -> Outcomes<Option<Vec<u8>>> {
-        let path = data(REGIONS);
-        let streams = &self.package.contents().streams;
-        let bytes = self.streams.get(&path).or_else(|| streams.get(&path));
-        let Some(bytes) = bytes.filter(|b| !b.is_empty()) else {
+    /// The stream with the region in its new shape. `None` if the board has no such stream. What bends is fitted into it.
+    fn shaped_region(&mut self, sides: &[Side], old: &[At]) -> Outcomes<Option<Vec<u8>>> {
+        if self.has_regions()? {
+            return Err(Fault::Regions);
+        }
+        let mut records = self.region_records()?;
+        let [region] = &mut records.items[..] else {
             return Ok(None);
         };
-        let records = Records::parse(Layout::Primitives, bytes);
-        let mut records = records.ok_or(Fault::Unreadable)?;
-        // Boards with flexible parts have a region for each.
-        let [region] = &mut records.items[..] else {
-            return Err(Fault::ReadOnly);
-        };
-        let main = &mut region.blocks[0].data;
-        let length = main.get(TEXT - 4..TEXT).and_then(|b| b.try_into().ok());
-        let length = length.map(u32::from_le_bytes).ok_or(Fault::Unreadable)?;
-        let outline = TEXT + length as usize;
-        if main.len() < outline || main[14..16] != [0, 0] {
-            return Err(Fault::ReadOnly);
-        }
         let points = points(sides);
-        main.truncate(outline);
-        main.extend((points.len() as u32).to_le_bytes());
-        for value in points.iter().flatten() {
-            main.extend(f64::from(raw(*value)).to_le_bytes());
-        }
+        let bends = self.fit_bends(old, &points)?;
+        let mut shape = Shape(region.clone());
+        reshape_region(&mut shape, sides, &points, bends.as_ref())?;
+        *region = shape.0;
         Ok(Some(records.to_bytes()))
     }
 }
 
+/// Gives the region of a board another outline. Some have a second one behind it, with arcs as arcs.
+fn reshape_region(
+    shape: &mut Shape,
+    sides: &[Side],
+    points: &[At],
+    bends: Option<&BendsOfRegion>,
+) -> Outcomes<()> {
+    if let Some(bends) = bends {
+        shape.change_params(|fields| bends.write(fields));
+    }
+    let start = shape.after_fields().ok_or(Fault::Unreadable)?;
+    let main = shape.main_mut();
+    let count = main.get(start..start + 4).and_then(|b| b.try_into().ok());
+    let count = count.map(u32::from_le_bytes).ok_or(Fault::Unreadable)? as usize;
+    // Holes would come after the outline. Nobody has seen any here.
+    if main[14..16] != [0, 0] {
+        return Err(Fault::ReadOnly);
+    }
+    let has_second = main.len() > start + 4 + 16 * count;
+    main.truncate(start);
+    main.extend((points.len() as u32).to_le_bytes());
+    for value in points.iter().flatten() {
+        main.extend(f64::from(raw(*value)).to_le_bytes());
+    }
+    if has_second {
+        main.extend((sides.len() as u32).to_le_bytes());
+        // The first corner is there again at the end, and isn't counted.
+        sides
+            .iter()
+            .chain(sides.first())
+            .for_each(|side| side.put(main));
+    }
+    Ok(())
+}
+
+/// The sides of an outline, from each corner to the next.
+fn sides_of_contour(outline: &Contour) -> Vec<Side> {
+    let next = outline.corners.iter().cycle().skip(1);
+    let ends = outline.corners.iter().zip(next);
+    let sides = ends.zip(outline.sides()).map(|((from, to), side)| Side {
+        from: from.at,
+        to: to.at,
+        arc: match side {
+            contour::Side::Line(..) => None,
+            contour::Side::Arc { center, from, to } => Some(Arc::between(center, from, to)),
+        },
+    });
+    sides.collect()
+}
+
 /// Replaces the corners among the fields of the board. The first one is repeated at the end.
 fn write(fields: &mut Params, sides: &[Side]) {
+    let last = sides.first().map(|s| Side { arc: None, ..*s });
+    let corners = sides.iter().chain(&last).map(|side| {
+        let arc = side.arc.unwrap_or(Arc::NONE);
+        [
+            i32::from(side.arc.is_some()).to_string(),
+            mil(side.from[0]),
+            mil(side.from[1]),
+            mil(arc.center[0]),
+            mil(arc.center[1]),
+            scientific(arc.start),
+            scientific(arc.end),
+            mil(arc.radius),
+        ]
+    });
+    put_corners(fields, &corners.collect::<Vec<_>>());
+}
+
+/// Replaces the corners among some fields, at the same place.
+pub(super) fn put_corners(fields: &mut Params, corners: &[[String; 8]]) {
     let is_corner = |key: &String| {
         let digits = key.trim_start_matches(|c: char| !c.is_ascii_digit());
         let name = &key[..key.len() - digits.len()];
@@ -286,27 +366,9 @@ fn write(fields: &mut Params, sides: &[Side]) {
     for key in keys.iter().filter(|k| is_corner(k)) {
         fields.remove(key);
     }
-    let last = sides.first().map(|s| Side { arc: None, ..*s });
-    for (i, side) in sides.iter().chain(&last).enumerate() {
-        let none = Arc {
-            center: [0.0; 2],
-            radius: 0.0,
-            start: 0.0,
-            end: 0.0,
-        };
-        let arc = side.arc.unwrap_or(none);
-        let values = [
-            i32::from(side.arc.is_some()).to_string(),
-            mil(side.from[0]),
-            mil(side.from[1]),
-            mil(arc.center[0]),
-            mil(arc.center[1]),
-            scientific(arc.start),
-            scientific(arc.end),
-            mil(arc.radius),
-        ];
+    for (i, values) in corners.iter().enumerate() {
         for (key, value) in CORNER.iter().zip(values) {
-            fields.insert_before(&next, &format!("{key}{i}"), &value);
+            fields.insert_before(&next, &format!("{key}{i}"), value);
         }
     }
 }
@@ -314,7 +376,10 @@ fn write(fields: &mut Params, sides: &[Side]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use altium_io::Package;
+    use altium_io::{Layout, Package, Records};
+
+    /// Where the text of a region starts, after its length.
+    const TEXT: usize = 22;
 
     /// Writing the shape that a board has gives the fields that Altium wrote, and nearly the same
     /// region.

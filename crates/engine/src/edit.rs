@@ -86,6 +86,10 @@ pub enum Fault {
     Held,
     #[error("a board's shape needs tracks and arcs that meet end to end, all the way around")]
     Shape,
+    #[error(
+        "this board has several regions with their own layer stacks. Its shape can't be changed yet"
+    )]
+    Regions,
     #[error("there is nothing like that here")]
     Missing,
 }
@@ -870,6 +874,11 @@ impl Editor {
     /// The border of a board as handles: its corners, and then the middle of each side.
     pub fn border(&self) -> Result<Vec<[f64; 2]>> {
         Ok(self.library.border(&self.package, None)?.handles())
+    }
+
+    /// The regions of a board with their layer stacks, and the lines along which flexible ones are bent.
+    pub fn regions(&self) -> Result<Vec<crate::BoardRegion>> {
+        Ok(self.library.regions(&self.package)?)
     }
 
     /// Points around the border of a board, as it would be after a change.

@@ -14,7 +14,8 @@ cargo test -p engine --test route -- --nocapture   # one file, with its measurem
 The Rust tests need sample files in `corpus/`: run `scripts/fetch-corpus.sh` once. They come from
 AltiumSharp and five real projects, all MIT licensed and pinned to a commit.
 
-Large boards are in `corpus/more`. Only `tests/more_samples.rs` uses them, unless `ALL_SAMPLES=1` is set.
+Large boards are in `corpus/more`. Only `tests/more_samples.rs` uses them, and `tests/board_shape.rs` the flexible one,
+unless `ALL_SAMPLES=1` is set.
 
 The slow test files are `board`, `sheet` and `route`, at 30 to 60 seconds each. Run them at the same
 time rather than one after another, but at most three at once on a machine with 8 GB.

@@ -421,7 +421,10 @@ impl BoardFile {
                 Vec::new()
             }
             Edit::Border { change } => {
-                board.change_border(|border| change_border(border, change))?;
+                match change {
+                    BorderChange::Transform { motions } => board.move_border(motions)?,
+                    _ => board.change_border(|border| change_border(border, change))?,
+                }
                 Vec::new()
             }
             Edit::NetColors {
@@ -999,6 +1002,10 @@ impl Editable for BoardFile {
             change_border(&mut border, change)?;
         }
         Ok(border)
+    }
+
+    fn regions(&self, package: &Package) -> Outcomes<Vec<crate::BoardRegion>> {
+        Board::new(package).regions()
     }
 
     fn apply(

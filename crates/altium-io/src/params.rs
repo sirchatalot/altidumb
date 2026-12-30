@@ -107,6 +107,26 @@ impl Params {
         }
     }
 
+    /// Like [`Params::set`], for a field that a record has more than once. All of them get the value.
+    pub fn set_every(&mut self, key: &str, value: &str) {
+        self.set(key, value);
+        for key in [marked(key), key.as_bytes().to_vec()] {
+            let Some(first) = self.position(&key) else {
+                continue;
+            };
+            let new = self.pieces[first][key.len()..].to_vec();
+            for piece in &mut self.pieces[first + 1..] {
+                let is_same = piece
+                    .get(..key.len())
+                    .is_some_and(|k| k.eq_ignore_ascii_case(&key));
+                if is_same && piece.get(key.len()) == Some(&b'=') {
+                    piece.truncate(key.len());
+                    piece.extend_from_slice(&new);
+                }
+            }
+        }
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.position(key.as_bytes()).is_some()
     }
@@ -257,6 +277,15 @@ mod tests {
         p.set("New", "n");
         assert_eq!(p.to_bytes(), b"|RECORD=1|Location.X=20|Color=3|New=n\0");
         assert_eq!(p.get("location.x").as_deref(), Some("20"));
+    }
+
+    #[test]
+    fn a_field_that_is_there_twice_can_be_set_as_one() {
+        let mut p = Params::parse(b"|A=1|AB=1|B=2|a=3|A\0");
+        p.set_every("A", "10");
+        assert_eq!(p.to_bytes(), b"|A=10|AB=1|B=2|a=10|A\0");
+        p.set_every("C", "4");
+        assert_eq!(p.to_bytes(), b"|A=10|AB=1|B=2|a=10|A|C=4\0");
     }
 
     #[test]

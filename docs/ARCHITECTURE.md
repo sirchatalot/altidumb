@@ -154,6 +154,9 @@ with their 3D models. It also places components by hand.
 **Outlines of polygons.** `pcb/contour.rs` reads corners and arcs, moves them, and writes only what
 changed. Some files have corners twice, 0.0001 mil apart, so never take a direction from a short side.
 
+**The shape of a board.** `pcb/shape.rs` writes the border into every place that has it. `pcb/regions.rs` reads the regions
+with their layer stacks, and keeps bending lines on the board when its shape changes.
+
 **The layer stack.** `pcb/stack.rs` and `pcb/stack_xml.rs` read and write it in all of the ways that files
 have it at the same time. [FILE_FORMAT.md](FILE_FORMAT.md) describes them.
 

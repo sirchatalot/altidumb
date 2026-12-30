@@ -96,7 +96,22 @@ Lengths are integers of 1/10000 mil. Rules and polygons write them as text, such
 It is in the file twice. The only record of `Board6` has corners like those of a polygon (`KIND0`, `VX0`
 and so on), with the first one repeated at the end. `SA` and `EA` always go counterclockwise, whichever
 way the outline goes. `BoardRegions` has a region with short lines for arcs, and without a repeated
-corner. Boards with flexible parts have several, which we don't change.
+corner. If something follows the points, it is the same outline with real arcs, 37 bytes a corner as in regions, and
+`ISSHAPEBASED` is `TRUE`.
+
+### Regions with their own layer stacks
+
+One sample is a flexible board: `PiMX8MP_BRIDGE_FPC_r0.1.PcbDoc` in `corpus/more/pi-mx8`. No sample has several
+regions or split lines (`SPLITLINECOUNT` is 0 in all 41), so we don't change the shape of such boards.
+
+- `LAYERSTACKID` in the record of a region is the `V9_SUBSTACK0_ID` of its layer stack, with a name and `ISFLEX`.
+- `BENDINGLINE0` in `Board6` is `angle;radius;fold index;x1;y1;x2;y2;name;?;name of the region`. Lengths are in 1/10000 mil,
+  and the eighth value is 0 in the sample. The angle can be negative. The record of the region has the first seven
+  values, with positions **from the lower left corner of its outline**, so they change when that corner does.
+- `Board6` has the count and the lines **twice**, and all of them have to agree. `Params::set_every` sets such fields.
+- With `RIGIDFLEXADVANCED=TRUE`, `USERDEFINEDBOARDREGION0` is the region once more, also twice: text of fields, compressed
+  by zlib and in base64. Its corners are those of `Board6` without the repeated one, counted by `MAINCONTOURVERTEXCOUNT`,
+  and it says `BENDINGLINECOUNT=0`.
 
 ### Drawn objects
 
