@@ -1,5 +1,4 @@
-// In which order the layers of a board are drawn, as in Altium's Layer Drawing Order. The default is the
-// list that Altium 21 has.
+// In which order the layers of a board are drawn, as in Altium's Layer Drawing Order.
 
 import { t } from "./language.ts";
 
@@ -7,7 +6,6 @@ import { t } from "./language.ts";
 export const LAYER_KINDS = {
   multi: t("Multi Layer"),
   topOverlay: t("Top Overlay"),
-  bottomOverlay: t("Bottom Overlay"),
   connect: t("Connect Layer"),
   current: t("Current Layer"),
   signal: t("Signal Layers"),
@@ -16,6 +14,7 @@ export const LAYER_KINDS = {
   topSolder: t("Top Solder Mask"),
   bottomSolder: t("Bottom Solder Mask"),
   planes: t("Internal Plane Layers"),
+  bottomOverlay: t("Bottom Overlay"),
   drillGuide: t("Drill Guide"),
   keepOut: t("Keep Out Layer"),
   mechanical: t("Mechanical Layers"),
