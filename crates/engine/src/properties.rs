@@ -36,7 +36,7 @@ pub struct Row {
 }
 
 /// A value the user can change.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct Field {
     /// The record to change, if it isn't that of the selected object.
     pub record: Option<u32>,

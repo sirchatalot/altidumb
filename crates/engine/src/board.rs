@@ -812,6 +812,16 @@ impl PageContent for Board {
         ]
     }
 
+    fn fill_choices(&self, page: &Page, field: &mut crate::Field) {
+        if field.key == "Net" {
+            let names = page.nets.iter().take(self.own_nets).enumerate();
+            let mut choices: Vec<_> = names.map(|(i, n)| (i as i32, n.name.clone())).collect();
+            choices.sort_by_cached_key(|(_, name)| natural(name));
+            choices.insert(0, (-1, "No Net".to_owned()));
+            field.choices = choices;
+        }
+    }
+
     fn properties(&self, page: &Page, object: u32) -> Vec<Section> {
         let mut sections = self.sections_of(page, object);
         let item = self.items.get(object as usize);

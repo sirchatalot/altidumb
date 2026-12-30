@@ -56,7 +56,7 @@ pub use connected::Reach;
 pub use cross_probe::counterpart;
 pub use document::{
     Condition, Document, Group, Kind, LayerGroup, LayerInfo, Listed, Listing, Net, Object,
-    OutputKind, Page, RuleSet, Zone,
+    ObjectTable, OutputKind, Page, RuleSet, TableObject, Zone,
 };
 pub use edit::{BorderChange, Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use find::{ListedComponent, libraries_in, list_components};

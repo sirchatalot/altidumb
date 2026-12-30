@@ -55,12 +55,9 @@ impl Nets<'_> {
         if self.own == 0 || object.is_none_or(|o| o.record.is_none()) {
             return section.net(self.page.net_name(self.object));
         }
-        let names = self.page.nets.iter().take(self.own).enumerate();
-        let mut names: Vec<_> = names.map(|(i, n)| (i as i32, n.name.as_str())).collect();
-        names.sort_by_cached_key(|(_, name)| natural(name));
-        names.insert(0, (-1, "No Net"));
         let net = object.and_then(|o| o.net).map_or(-1, |n| n as i32);
-        section.choice("Net", "Net", net, &names)
+        // Page supplies the menu once for the whole column.
+        section.choice("Net", "Net", net, &[])
     }
 }
 

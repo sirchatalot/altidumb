@@ -130,6 +130,9 @@ pub enum OutputKind {
 pub(crate) trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
 
+    /// Large menus shared by a column are filled in after collecting its values.
+    fn fill_choices(&self, _: &Page, _: &mut properties::Field) {}
+
     /// Whether an object is a component or polygon, or copper that was poured for one.
     fn is_group(&self, _: u32) -> bool {
         false
@@ -354,6 +357,21 @@ pub struct Listing {
     pub objects: Vec<Listed>,
 }
 
+/// The List panel shares field descriptions and their menus across the whole page.
+/// Two columns can have the same name and different ways to edit them.
+#[derive(Debug, Serialize)]
+pub struct ObjectTable {
+    pub columns: Vec<(String, Option<properties::Field>)>,
+    pub objects: Vec<TableObject>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TableObject {
+    pub object: u32,
+    pub kind: &'static str,
+    pub cells: Vec<(usize, Value)>,
+}
+
 /// Which kinds of design rule to check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -476,7 +494,8 @@ impl Page {
         if first.is_none() || kinds.any(|k| Some(k) != first) {
             return Vec::new();
         }
-        properties::combine(objects.iter().map(|&o| self.properties(o)).collect())
+        let all = objects.iter().map(|&o| self.sections(o)).collect();
+        self.with_choices(properties::combine(all))
     }
 
     /// The place nearest to a point, within `reach`, that a wire can connect to. Ends of things
@@ -515,15 +534,27 @@ impl Page {
     }
 
     pub fn properties(&self, object: u32) -> Vec<Section> {
+        self.with_choices(self.sections(object))
+    }
+
+    fn with_choices(&self, mut sections: Vec<Section>) -> Vec<Section> {
+        for row in sections.iter_mut().flat_map(|s| &mut s.rows) {
+            if let Some(field) = &mut row.field {
+                self.content.fill_choices(self, field);
+            }
+        }
+        sections
+    }
+
+    fn sections(&self, object: u32) -> Vec<Section> {
         if self.objects.get(object as usize).is_none() {
             return Vec::new();
         }
         self.content.properties(self, object)
     }
 
-    /// Objects with their properties for a table: all of the page, or only some. A property that an
-    /// object has twice goes by its section too. What stands for all of a library's component is left out.
-    pub fn listed(&self, objects: Option<&[u32]>, most: usize) -> Listing {
+    /// Leave out what stands for all of a library's component.
+    fn listable(&self, objects: Option<&[u32]>) -> Vec<u32> {
         let is_wanted = |o: &u32| {
             let object = self.object(*o);
             object.is_some_and(|o| !matches!(o.kind, "Symbol" | "Footprint"))
@@ -532,37 +563,79 @@ impl Page {
             Some(objects) => objects.to_vec(),
             None => (0..self.objects.len() as u32).collect(),
         };
-        let all: Vec<_> = all.into_iter().filter(is_wanted).collect();
-        let list = |&object: &u32| {
-            let mut rows: Vec<properties::Row> = Vec::new();
-            for section in self.properties(object) {
-                for mut row in section.rows {
-                    if rows.iter().any(|r| r.name == row.name) {
-                        row.name = format!("{} {}", section.title, row.name);
-                    }
-                    rows.push(row);
+        all.into_iter().filter(is_wanted).collect()
+    }
+
+    /// A property that an object has twice goes by its section too.
+    fn list_rows(sections: Vec<Section>) -> Vec<properties::Row> {
+        let mut rows: Vec<properties::Row> = Vec::new();
+        for section in sections {
+            for mut row in section.rows {
+                if rows.iter().any(|r| r.name == row.name) {
+                    row.name = format!("{} {}", section.title, row.name);
                 }
+                rows.push(row);
             }
-            // Shapes have the color of their border as their color, so that all of them can be compared.
-            if !rows.iter().any(|r| r.name == "Color") {
-                let is_color = |r: &&mut properties::Row| {
-                    matches!(r.value, properties::Value::Color(_))
-                        && ["Border", "Text Color"].contains(&&*r.name)
-                };
-                if let Some(row) = rows.iter_mut().find(is_color) {
-                    row.name = "Color".to_owned();
-                }
+        }
+        // Shapes have the color of their border as their color, so that all of them can be compared.
+        if !rows.iter().any(|r| r.name == "Color") {
+            let is_color = |r: &&mut properties::Row| {
+                matches!(r.value, properties::Value::Color(_))
+                    && ["Border", "Text Color"].contains(&&*r.name)
+            };
+            if let Some(row) = rows.iter_mut().find(is_color) {
+                row.name = "Color".to_owned();
             }
-            Listed {
-                object,
-                kind: self.objects[object as usize].kind,
-                rows,
-            }
+        }
+        rows
+    }
+
+    /// A bounded list with self-contained rows, for callers such as the MCP server.
+    pub fn listed(&self, objects: Option<&[u32]>, most: usize) -> Listing {
+        let all = self.listable(objects);
+        let list = |&object: &u32| Listed {
+            object,
+            kind: self.objects[object as usize].kind,
+            rows: Self::list_rows(self.properties(object)),
         };
         Listing {
             total: all.len(),
             objects: all.iter().take(most).map(list).collect(),
         }
+    }
+
+    /// All objects for sorting and filtering in the List panel.
+    pub fn table(&self, objects: Option<&[u32]>) -> ObjectTable {
+        let mut indices = HashMap::new();
+        let mut columns = Vec::new();
+        let objects = self
+            .listable(objects)
+            .into_iter()
+            .map(|object| {
+                let rows = Self::list_rows(self.sections(object));
+                let cells = rows
+                    .into_iter()
+                    .map(|row| {
+                        let column = (row.name, row.field);
+                        let index = *indices.entry(column).or_insert_with_key(|column| {
+                            let (name, mut field) = column.clone();
+                            if let Some(f) = &mut field {
+                                self.content.fill_choices(self, f);
+                            }
+                            columns.push((name, field));
+                            columns.len() - 1
+                        });
+                        (index, row.value)
+                    })
+                    .collect();
+                TableObject {
+                    object,
+                    kind: self.objects[object as usize].kind,
+                    cells,
+                }
+            })
+            .collect();
+        ObjectTable { columns, objects }
     }
 
     /// Every object of the same kind as one that is like it, or unlike it, in some of its
