@@ -51,6 +51,18 @@ File → New → Project adds `.PrjPcb` if you leave it off. Ctrl-double-click a
 (Cmd-double-click on Mac) to open its child sheet. Use File → Close Project or right-click
 the project in the Projects panel to close its documents. Other tabs stay open.
 
+### Route and measure
+
+On a board, press `Ctrl+W` and click a starting point. Press `Tab` to pause Interactive Routing.
+In Properties, set the track width, via diameter, hole size and conflict resolution mode. The
+board’s rules supply the size limits. Choose **Resume Routing** to continue from the same point
+or **Cancel** to continue with the previous settings.
+
+Press `Ctrl+M` and click two points to measure the distance. Drag the results by the title
+to uncover the board. Click **OK** to measure again or press `Esc` after **OK** to finish.
+The lines stay on screen until you confirm **Clear all measurements** with `Shift+C` or close
+the document. These temporary measurements are never saved to the file.
+
 ### Export drill files again
 
 After NC Drill writes the new files, it moves obsolete drill files it recognises for the

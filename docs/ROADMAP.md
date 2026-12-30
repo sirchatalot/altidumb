@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Routing properties, measurements and overlay order | Codex | `list-panel` | 2026-12-30 | #12, #13, #14. `route.ts`, `space.ts`, `drc.rs`, `layerorder.ts` and the panels |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -23,16 +23,13 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | Task | For | Size | Where | First checks |
 |---|---|---|---|---|
 | Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
-| Resolve special strings on sheets, boards and in bills of materials | [#25](https://github.com/sirchatalot/altidumb/issues/25) | M | `schematic.rs`, board text, compilation and BOM | Start with `=ProjectRev` and project parameters on silkscreen. Cover predefined strings, values per channel, concatenation and formulas. Keep expressions intact when saving |
+| Resolve special strings on sheets, boards and in bills of materials | [#25](https://github.com/sirchatalot/altidumb/issues/25) | M | `schematic.rs`, board text, compilation and BOM | Start with `=ProjectRev` on sheet templates and silkscreen. Check that four instances of one sheet can give four different `C_BST` values in the BOM. Cover predefined strings, concatenation and formulas. Keep expressions intact when saving |
 | Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
 
 ### Other user reports
 
 | Task | For | Size | Where | Hints |
 |---|---|---|---|---|
-| Check the default position of Bottom Overlay | [#14](https://github.com/sirchatalot/altidumb/issues/14) | S | `layerorder.ts` | Both overlays currently sit above copper by design. Try Preferences, PCB Editor - Display, Layer Drawing Order with the board flipped too. Keep custom orders |
-| Keep measurements after OK until Shift+C | [#13](https://github.com/sirchatalot/altidumb/issues/13) | M | `measure` in `commands.tsx`, `space.ts` | Only the line preview lasts until the second click. Keep several dimensions on screen and let the dialog move |
-| Open routing properties with Tab | [#12](https://github.com/sirchatalot/altidumb/issues/12) | M | `tools/route.ts` | Place Track has Tab. Interactive Routing needs width, via and conflict controls that respect the rules and resume the same segment |
 | Check Ctrl-double-click on Windows | [#16](https://github.com/sirchatalot/altidumb/issues/16) | S | `DocumentView.tsx` | Cmd-double-click opened the child sheet on the Titan project in the Mac preview |
 | Check pinch zoom on a Windows touchpad | [#7](https://github.com/sirchatalot/altidumb/issues/7) | S | [PORTING.md](PORTING.md#windows) | Synthetic gestures worked. Check real hardware in 2D and 3D |
 | Compare zoom and pan on the Titan board | [#23](https://github.com/sirchatalot/altidumb/issues/23) | S | `bench.ts` | Keep the board, zoom and viewport fixed. The report is a benchmark |
@@ -43,6 +40,9 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
 ## Ready for 0.7.0
 
+- Press `Tab` while routing to adjust track width, via diameter, hole size and conflict mode, then resume from the same point ([#12](https://github.com/sirchatalot/altidumb/issues/12)).
+- Keep several measurements on screen, move the results dialog and confirm before `Shift+C` clears them ([#13](https://github.com/sirchatalot/altidumb/issues/13)).
+- Draw the far-side overlay behind copper by default, including when the board is flipped. Custom orders stay as set ([#14](https://github.com/sirchatalot/altidumb/issues/14)).
 - Type a project name without the extension. New Project adds `.PrjPcb` and opens that file ([#20](https://github.com/sirchatalot/altidumb/issues/20)).
 - Choose Australian English in Preferences for Altidum ([#22](https://github.com/sirchatalot/altidumb/issues/22)).
 - Open Bill of Materials with `R, I` and Board Information with `R, B` ([#24](https://github.com/sirchatalot/altidumb/issues/24)).
