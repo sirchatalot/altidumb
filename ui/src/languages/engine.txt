@@ -650,6 +650,12 @@ Something else is too close
 ## Why something can't be done
 Altidumb can't open this kind of file
 a board's shape needs tracks and arcs that meet end to end, all the way around
+this board has several regions with their own layer stacks. Its shape can't be changed yet
+the path has to begin and end on the border
+the path crosses itself or the border. Only its ends can be on the border
+a tool of this width doesn't fit everywhere along the shape. Choose a smaller width
+this 3D body has no flat face that is level with the board
+a board with components, or an array of boards, can't be mirrored
 a component needs its designator and comment, but they can be hidden
 a library needs at least one component
 a panel can have 1 to {count} boards in each direction

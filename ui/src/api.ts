@@ -107,6 +107,41 @@ export interface LayerInfo {
   used: boolean;
 }
 
+/** What tracks and arcs along the shape of a board are like. */
+export interface OutlineTracks {
+  layer: number;
+  width: number;
+  /** Whether to go around the cutouts as well. */
+  cutouts: boolean;
+  /** Whether they are beside the edge and touch it. */
+  outside: boolean;
+  /** Whether tracks and arcs go that are on the layer, and belong to nothing. */
+  replace: boolean;
+}
+
+/** A line along which a flexible board is bent. */
+export interface BendingLine {
+  name: string;
+  /** In degrees. The sign says to which side. */
+  angle: number;
+  radius: number;
+  /** Altium calls it the fold index. */
+  order: number;
+  from: Point;
+  to: Point;
+  /** How wide the strip is that bends. */
+  width: number;
+}
+
+/** A part of a board with a layer stack of its own. Most boards have only one. */
+export interface BoardRegion {
+  name: string;
+  stack: string | null;
+  is_flexible: boolean;
+  outline: Point[];
+  bends: BendingLine[];
+}
+
 export interface PageInfo {
   origin: Point;
   datum: Point;
@@ -131,6 +166,12 @@ export interface PageInfo {
 export type BorderChange =
   | { type: "reshape" | "split"; handle: number; to: Point }
   | { type: "remove"; handle: number }
+  /** Moves a corner and cuts it off, by an arc with a radius of `size` or by a side that begins so far from it. */
+  | { type: "cut"; handle: number; to: Point; size: number; round: boolean }
+  /** Makes a side an arc that goes as far as a point. */
+  | { type: "bow"; handle: number; to: Point }
+  /** Puts a path that begins and ends on the border in place of a part of it. */
+  | { type: "replace"; points: Point[] }
   | { type: "transform"; motions: Motion[] };
 
 /** A flat shape: x and y of the points of its outline and of its holes, and of triangles that fill it. */
@@ -443,10 +484,16 @@ export type Edit =
   /** Puts a corner into the side of a polygon that a handle is on. */
   | { type: "splitSide"; object: number; handle: number; to: Point }
   | { type: "removeCorner"; object: number; handle: number }
+  /** Changes the outline of a polygon in any way that a board's border can change. */
+  | { type: "outline"; object: number; change: BorderChange }
   /** Gives a board the shape of tracks and arcs, or one with corners at some points. */
   | { type: "boardShape"; objects: number[]; points: Point[] }
   | { type: "boardCutout"; objects: number[] }
   | { type: "border"; change: BorderChange }
+  /** Adds tracks and arcs along the shape of a board. */
+  | { type: "traceShape"; how: OutlineTracks }
+  /** Moves or turns a board with everything on it. */
+  | { type: "moveBoard"; motions: Motion[] }
   | { type: "annotate"; designators: [number, string][] }
   | { type: "placePart"; part: number; motions: Motion[] }
   | { type: "reshape"; object: number; handle: number; to: Point }
@@ -1118,6 +1165,8 @@ export const api = {
   pageScene: async (place: Place, older: Scene | null) =>
     updateScene(older, await invoke<ArrayBuffer>("page_scene", { place, known: older?.number ?? 0 })),
   border: (place: Place) => invoke<Point[]>("border", { place }),
+  /** The parts of a board that have layer stacks of their own, with the lines along which they are bent. */
+  boardRegions: (place: Place) => invoke<BoardRegion[]>("board_regions", { place }),
   /** Points around the border of a board after a change. */
   borderAfter: (place: Place, change: BorderChange) =>
     invoke<Point[]>("border_after", { place, change }),

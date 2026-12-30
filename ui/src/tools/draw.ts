@@ -30,6 +30,10 @@ export interface Path {
   closed: boolean;
   /** Whether it ends where it reaches something to connect to. */
   electrical?: boolean;
+  /** A line that the path begins and ends on. It attracts the pointer. */
+  border?: { pull: (at: Point) => Point | null; has: (at: Point) => boolean };
+  /** What else to show, given all points with the pointer's. */
+  outcome?: (points: Point[]) => Line[];
   tab?: () => void;
 }
 
@@ -44,9 +48,11 @@ export async function askForPath(space: Space, prompt: string, path: Path): Prom
     const at = await space.choose(prompt, {
       snap: true,
       electrical: path.electrical,
+      pull: path.border?.pull,
       preview: (at) => {
         const all = [...points, ...between(at), at];
-        return joined(path.closed && all.length > 2 ? [...all, all[0]] : all);
+        const lines = joined(path.closed && all.length > 2 ? [...all, all[0]] : all);
+        return [...lines, ...(path.outcome?.(all) ?? [])];
       },
       keys: {
         Space: () => (path.late = !path.late),
@@ -66,7 +72,9 @@ export async function askForPath(space: Space, prompt: string, path: Path): Prom
     const last = points.at(-1);
     // Clicking the last point again adds nothing.
     if (last && last[0] === at[0] && last[1] === at[1]) continue;
+    if (!last && path.border && !path.border.has(at)) continue;
     points = [...points, ...between(at), at];
+    if (last && path.border?.has(at)) break;
     if (path.electrical && last && (await api.connection(space.place, at, 1))) break;
   }
   return points;

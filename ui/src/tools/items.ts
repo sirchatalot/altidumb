@@ -185,6 +185,10 @@ interface Floating {
   /** Whether the objects can't be mirrored, as components on a board. */
   solid?: boolean;
   hide?: readonly number[];
+  /** Whether the engine says what to hide. */
+  hidesOwn?: boolean;
+  /** Lines to draw as well, given the pointer's position. */
+  preview?: (at: Point) => [Point, Point][];
   /** For new objects, their kind. */
   kind?: ItemKind;
   /** Whether pins and wires attract the pointer. */
@@ -217,9 +221,10 @@ export async function float(space: Space, options: Floating): Promise<Edit | nul
   let side = false;
   const load = async () => {
     const mine = ++latest;
-    const { scene } = await api.preview(space.place, edit(motions(), side));
+    const { scene, hidden } = await api.preview(space.place, edit(motions(), side));
     if (mine !== latest) return;
     shapes = new Ghost(scene);
+    if (options.hidesOwn) space.hide(hidden);
     space.redraw();
   };
   const turn = (turn: Turn) => {
@@ -250,6 +255,7 @@ export async function float(space: Space, options: Floating): Promise<Edit | nul
   const at = await space.choose(prompt, {
     snap: true,
     electrical: options.electrical,
+    preview: options.preview,
     keys,
     hide,
     hold: options.hold,

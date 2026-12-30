@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Edit, Field, Point, Row, Section, Value } from "../api";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import type { BoardRegion, Edit, Field, Point, Row, Section, Value } from "../api";
 import { active, attempt, change, documents, show } from "../app";
 import { run } from "../commands";
 import type { Space } from "../space";
@@ -80,6 +80,7 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
   const { area, components, nets, sections } = space.info;
   const size: Point = [area[2] - area[0], area[3] - area[1]];
   const snap = space.snapPitch.use();
+  const regions = space.regions.use();
   const document = documents.use().find((d) => d.path === space.place.path);
   if (space.kind === "symbolLibrary" || space.kind === "footprintLibrary") {
     const symbol = space.editor === "sch";
@@ -117,8 +118,29 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
         {components.length > 0 && <RowView name={t("Components")}>{components.length}</RowView>}
         {nets.length > 0 && <RowView name={t("Nets")}>{nets.length}</RowView>}
       </Fold>
+      {space.border && regions.map((region, i) => <RegionView key={i} region={region} units={units} />)}
       <p className="hint">{t("Nothing selected")}</p>
     </div>
+  );
+}
+
+/** A part of a board with a layer stack of its own, and how it is bent. */
+function RegionView({ region, units }: { region: BoardRegion; units: Units }) {
+  return (
+    <Fold title={t("Board Region")}>
+      <RowView name={t("Name")}>{region.name}</RowView>
+      {region.stack !== null && <RowView name={t("Layer Stack")}>{region.stack}</RowView>}
+      <RowView name={t("Type")}>{region.is_flexible ? t("Flex") : t("Rigid")}</RowView>
+      {region.bends.map((bend, i) => (
+        <Fragment key={i}>
+          <RowView name={t("Bending Line")}>{bend.name}</RowView>
+          <RowView name={t("Bending Angle")}>{`${bend.angle}\u00b0`}</RowView>
+          <RowView name={t("Radius")}>{length(bend.radius, units)}</RowView>
+          <RowView name={t("Affected Area Width")}>{length(bend.width, units)}</RowView>
+          <RowView name={t("Fold Index")}>{bend.order}</RowView>
+        </Fragment>
+      ))}
+    </Fold>
   );
 }
 

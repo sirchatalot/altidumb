@@ -17,11 +17,11 @@ use engine::wizard::ipc::Goals;
 use engine::wizard::package::Package;
 use engine::wizard::symbol::SymbolPlan;
 use engine::{
-    Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
-    Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
-    LayerInfo, ListedComponent, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass,
-    Outcome, OutputKind, Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, Personal,
-    Picture, PinEntry, PlanePart, PolygonEntry, Preview, Printed, Privacy, Project,
+    Annotation, BackChange, BoardRegion, BomLine, BorderChange, Change, Checks, Clipboard, Colored,
+    Condition, Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group,
+    Kind, LayerInfo, ListedComponent, ListedPart, Listing, NetColor, NetLength, Netlist,
+    ObjectClass, Outcome, OutputKind, Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions,
+    Personal, Picture, PinEntry, PlanePart, PolygonEntry, Preview, Printed, Privacy, Project,
     ProjectSettings, Readiness, Replaced, Replacement, Request, Rgb, Route, RuleKind, RuleSet,
     Section, SheetPort, SheetSymbol, Shown, Sizes, Solid, StackLayer, StepModel, StepOptions,
     TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check, compile,

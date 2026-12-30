@@ -37,6 +37,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::output::export_step,
             commands::boards::border,
             commands::boards::border_after,
+            commands::boards::board_regions,
             commands::boards::classes,
             commands::boards::teardrop_options,
             commands::boards::plan_teardrops,

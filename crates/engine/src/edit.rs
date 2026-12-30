@@ -482,7 +482,7 @@ impl Edit {
             Self::BoardShape { .. } | Self::Border { .. } => "Board Shape",
             Self::BoardCutout { .. } => "Board Cutout",
             Self::MoveBoard { .. } => "Move Board",
-            Self::TraceShape { .. } => "Create Primitives From Board Shape",
+            Self::TraceShape { .. } => "Create Primitives from Board Shape",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Arrange { .. } => "Align",

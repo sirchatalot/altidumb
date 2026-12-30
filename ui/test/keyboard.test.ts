@@ -135,6 +135,10 @@ test("the sequences Altium documents lead to the right command", () => {
   assert.equal(follow("pcb", "DR"), "design.rules");
   assert.equal(follow("pcb", "FTX"), "output.gerbers");
   assert.equal(follow("pcb", "DSD"), "board.shapeFromSelection");
+  assert.equal(follow("pcb", "DSO"), "board.modifyShape");
+  assert.equal(follow("pcb", "DSB"), "board.move");
+  assert.equal(follow("pcb", "DS3"), "board.shapeFromBody");
+  assert.equal(follow("pcb", "DSP"), "board.trace");
   assert.equal(follow("pcb", "TD"), "tools.ruleCheck");
   assert.equal(follow("pcb", "TM"), "tools.resetMarkers");
   assert.equal(follow("pcb", "TB"), "tools.browseViolations");
@@ -162,6 +166,10 @@ test("key presses get Altium's names", () => {
   assert.equal(press({ key: "=", code: "Equal" }), "+");
   assert.equal(press({ key: "*", code: "Digit8", shiftKey: true }), "*");
   assert.equal(press({ key: "*", code: "NumpadMultiply", shiftKey: true }), "Shift+*");
+  // What Shift makes of a comma depends on the keyboard.
+  assert.equal(press({ key: "<", code: "Comma", shiftKey: true }), "Shift+,");
+  assert.equal(press({ key: ":", code: "Period", shiftKey: true }), "Shift+.");
+  assert.equal(press({ key: ",", code: "Comma" }), ",");
   assert.equal(press({ key: "Shift" }), null);
 });
 

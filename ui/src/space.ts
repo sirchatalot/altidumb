@@ -4,6 +4,7 @@
 // allow only a few WebGL canvases at a time.
 
 import {
+  type BoardRegion,
   type Colored,
   api,
   type Description,
@@ -68,6 +69,9 @@ const RED = [220, 0, 0, 255];
 const PLANNING = 0.75;
 /** The border of a board while it is edited. */
 const BORDER = [80, 255, 120, 255];
+/** Where a flexible board is bent: the line, and the strip around it. */
+const BEND = [255, 150, 40, 255];
+const BENT = [255, 150, 40, 70];
 
 interface Pick {
   resolve: (at: Point | null) => void;
@@ -79,6 +83,8 @@ interface Pick {
   snap?: boolean;
   /** Whether pins and wires nearby attract the pointer, as Altium's electrical grid does. */
   electrical?: boolean;
+  /** A point near the pointer that attracts it, if there is one. */
+  pull?: (at: Point) => Point | null;
   /** What to do when the user goes to another layer meanwhile. */
   layerChanged?: () => void;
   /** What pressing a key does meanwhile, by the key's name. */
@@ -206,6 +212,8 @@ export class Space {
   border: Point[] | null = null;
   /** Board Planning Mode: the shape of the board can be changed, and the rest is dark. */
   planning = false;
+  /** The parts of the board with layer stacks of their own, while its border is shown. */
+  readonly regions = new Signal<BoardRegion[]>([]);
   /** Live highlighting: the net or component under the pointer, which lights up. */
   private live: { key: string; objects: number[]; isComponent: boolean } | null = null;
   private liveLater = 0;
@@ -479,6 +487,21 @@ export class Space {
     return this.currentLayer === BOTTOM ? [BOTTOM, BOTTOM_LABELS] : [this.currentLayer];
   }
 
+  /** The parts of a board that have layer stacks of their own, and where they are bent. As in Altium, that is orange. */
+  private drawRegions(lines: Lines, pixel: number): boolean {
+    const regions = this.regions.value;
+    for (const { outline, bends } of regions) {
+      // The only one is as large as the board, whose border is there already.
+      const sides = regions.length > 1 ? outline : [];
+      sides.forEach((from, i) => lines.line(from, sides[(i + 1) % sides.length], pixel, BORDER));
+      for (const { from, to, width } of bends) {
+        lines.line(from, to, Math.max(width, pixel), BENT);
+        lines.line(from, to, 1.5 * pixel, BEND);
+      }
+    }
+    return regions.length > 0;
+  }
+
   private drawOverlay(renderer: Renderer) {
     const lines = new Lines();
     const pixel = devicePixelRatio / this.view.scale;
@@ -509,6 +532,7 @@ export class Space {
         any = true;
       }
     }
+    if (this.border) any = this.drawRegions(lines, pixel) || any;
     if (this.editable && !pick && !waiting) {
       const { handles, sides } = this.handles();
       // Its copper may be somewhere else, or there may be none, so the border of a polygon is shown.
@@ -843,7 +867,7 @@ export class Space {
     if (this.pick?.electrical && hot && distance(hot, at) <= ELECTRICAL_GRID) return hot;
     const [x, y] = this.pick?.hold ?? [0, 0];
     const held: Point = [at[0] + x, at[1] + y];
-    return this.pick?.snap ? this.snapped(held) : held;
+    return this.pick?.pull?.(held) ?? (this.pick?.snap ? this.snapped(held) : held);
   }
 
   /** Looks for something to connect to near the pointer. */
@@ -1448,6 +1472,8 @@ export class Space {
 
   private async readBorder() {
     this.border = await api.border(this.place);
+    // Files that can't be changed have none to show.
+    this.regions.value = await api.boardRegions(this.place).catch(() => []);
     this.mode.value = t("Board shape: drag corners or sides, Ctrl adds a corner, Delete removes one");
   }
 

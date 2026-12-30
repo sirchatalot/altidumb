@@ -93,6 +93,13 @@ pub fn nearest(
     found.ok_or_else(|| "Only distances between copper can be measured".to_owned())
 }
 
+/// The parts of a board that have layer stacks of their own, with the lines along which they are bent.
+#[tauri::command]
+pub fn board_regions(workspace: State<Workspace>, place: Place) -> Result<Vec<BoardRegion>> {
+    let regions = workspace.ask(&place.path, Editor::regions).map_err(text)?;
+    regions.ok_or(READ_ONLY)?.map_err(text)
+}
+
 /// The corners of a board's border, and then the middle of each side.
 #[tauri::command(async)]
 pub fn border(workspace: State<Workspace>, place: Place) -> Result<Vec<[f64; 2]>> {

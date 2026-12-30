@@ -14,6 +14,7 @@ import { attempt, change } from "../app";
 import { askYesNo } from "../dialogs";
 import { settings } from "../settings";
 import { type Space } from "../space";
+import { waysToDrag } from "./border";
 import { float, spaceTurn, type Turn, turning } from "./items";
 import { live } from "./live";
 import { CONFLICTS, MODES } from "./route";
@@ -209,17 +210,27 @@ async function dragTrack(space: Space, object: number, found: Description, at: P
 export async function reshape(space: Space, object: number, handle: number, control = false) {
   const { handles = [], sides = 0 } = space.selection.value ?? {};
   const isSide = handle >= handles.length - sides;
+  let changed = false;
+  // Only outlines have corners that can be cut off. The other handles are moved.
+  const ways = waysToDrag(space, handle, isSide, control, () => {
+    changed = true;
+  });
+  const isOutline = sides > 0;
   const edit = (to: Point): Edit =>
-    isSide && control
-      ? { type: "splitSide", object, handle, to }
-      : { type: "reshape", object, handle, to };
+    isOutline ? { type: "outline", object, change: ways.change(to) } : { type: "reshape", object, handle, to };
   const start = space.snapped(space.pointer.value);
   if (!(await mayChange(space, [object]))) return;
   let isGone = false;
-  const at = await live(space, t("Reshape"), start, edit, {
+  const at = await live(space, isOutline ? ways.prompt : t("Reshape"), start, edit, {
     // The copper of a polygon stays until it is poured again.
     hide: sides > 0 ? [] : [object],
+    changed: () => {
+      const now = changed;
+      changed = false;
+      return now;
+    },
     keys: {
+      ...(isOutline && ways.keys),
       Delete: () => {
         if (sides === 0 || isSide) return;
         isGone = true;
@@ -228,7 +239,9 @@ export async function reshape(space: Space, object: number, handle: number, cont
     },
   });
   if (isGone) await change(space, () => ({ type: "removeCorner", object, handle }));
-  else if (at && (at[0] !== start[0] || at[1] !== start[1])) await change(space, () => edit(at));
+  else if (at && ((isOutline && ways.counts()) || at[0] !== start[0] || at[1] !== start[1])) {
+    await change(space, () => edit(at));
+  }
 }
 
 /**

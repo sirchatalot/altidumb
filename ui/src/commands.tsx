@@ -39,6 +39,7 @@ import { askForText, askYesNo, FindDialog, findNext, JumpDialog, LocationDialog,
 import { AlignDialog } from "./AlignDialog";
 import { BillDialog } from "./BillDialog";
 import { ArrayDialog } from "./ArrayDialog";
+import { OutlineDialog } from "./OutlineDialog";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { boardOrder, sheetOrder } from "./differences";
 import { DifferencesDialog } from "./DifferencesDialog";
@@ -1187,6 +1188,8 @@ export const commands: Record<string, Command> = {
     checked: (space) => !!space?.border,
     run: (space) => space.editBorder(),
   },
+  "board.modifyShape": { edits: "board", run: tools.modifyBoard },
+  "board.move": { edits: "board", run: tools.moveBoard },
   "board.moveShape": { edits: "board", run: tools.moveBorder },
   "board.cutout": { edits: "board", run: (space) => tools.placePath(space, "boardCutout") },
   "board.cutoutFromSelection": {
@@ -1194,6 +1197,8 @@ export const commands: Record<string, Command> = {
     run: (space) =>
       change(space, () => ({ type: "boardCutout", objects: [...space.selectedObjects] })),
   },
+  "board.shapeFromBody": { edits: "board", run: tools.shapeFromBody },
+  "board.trace": { edits: "board", run: (space) => void (dialog.value = <OutlineDialog space={space} />) },
   "board.shapeFromSelection": {
     edits: "board",
     run: (space) =>
