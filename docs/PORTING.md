@@ -30,6 +30,10 @@ See [MAINTAINING.md](MAINTAINING.md#releases).
 
 ## Linux
 
+**Fonts on Linux.** Liberation Sans, Serif and Mono stand in for Arial, Times New Roman and Courier New. Words are as wide, but
+single letters reach further by up to 0.13 of their size. So the rule check can find a text a few mil closer to something than on
+Windows and Mac.
+
 GitHub runs all tests on it, and makes a `.deb` and an `.rpm` for releases. It builds on Ubuntu 22.04, because
 programs also run on newer systems than they were built on, but not on older ones. Before a release, both are
 installed and started in containers (`scripts/try-package.sh`): on Debian 12, Ubuntu 22.04 and the latest

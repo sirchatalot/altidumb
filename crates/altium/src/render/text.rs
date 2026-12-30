@@ -151,22 +151,31 @@ fn style(italic: bool) -> Style {
     if italic { Style::Italic } else { Style::Normal }
 }
 
+/// Ascent and descent, from the two places that a font has them in.
+///
+/// Those of `hhea`, usually. For the classic Windows faces they equal the OS/2 Windows metrics that GDI
+/// uses, and some newer builds of other faces pad their Windows metrics, which would shrink the text.
+/// But fonts for formulas, such as Cambria Math, have Windows metrics several times as large, and texts
+/// in them are set accordingly.
+fn choose_metrics(hhea: (f64, f64), windows: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    const FORMULAS: f64 = 3.0;
+    let high = |(asc, desc): (f64, f64)| asc + desc;
+    match windows {
+        Some(windows) if hhea.0 <= 0.0 || high(windows) > FORMULAS * high(hhea) => Some(windows),
+        _ => (hhea.0 > 0.0).then_some(hhea),
+    }
+}
+
 fn metrics_of(db: &fontdb::Database, id: fontdb::ID) -> Option<FaceMetrics> {
     db.with_face_data(id, |data, index| {
         let face = cosmic_text::ttf_parser::Face::parse(data, index).ok()?;
         let upm = f64::from(face.units_per_em().max(1));
-        // The `hhea` ascent/descent. For the classic Windows faces these equal the OS/2
-        // Windows metrics GDI uses; some newer builds of other faces pad their Windows
-        // metrics, which would shrink the text.
         let hhea = face.tables().hhea;
-        let (asc, desc) = match face.tables().os2 {
-            _ if hhea.ascender > 0 => (f64::from(hhea.ascender), -f64::from(hhea.descender)),
-            Some(os2) => (
-                f64::from(os2.windows_ascender()),
-                -f64::from(os2.windows_descender()),
-            ),
-            None => (upm * 0.9, upm * 0.22),
-        };
+        let hhea = (f64::from(hhea.ascender), -f64::from(hhea.descender));
+        let windows = face.tables().os2.map(|os2| {
+            (f64::from(os2.windows_ascender()), -f64::from(os2.windows_descender()))
+        });
+        let (asc, desc) = choose_metrics(hhea, windows).unwrap_or((upm * 0.9, upm * 0.22));
         Some(FaceMetrics {
             ascent: asc / upm,
             descent: desc.max(0.0) / upm,
@@ -225,10 +234,16 @@ pub fn face_metrics(face: FontFace) -> FaceMetrics {
 
 /// Whether texts in a font are as large as they are elsewhere: if it is installed, or is one of those that others
 /// with the same widths stand in for.
+///
+/// The letters of those others are a little different, though: the `1` of Liberation Sans Bold reaches further to the
+/// right than that of Arial, by 0.13 of the size.
 pub fn is_reliable(family: &str) -> bool {
     let stood_in_for = [SANS[0], SERIF[0], MONO[0]];
-    stood_in_for.iter().any(|name| name.eq_ignore_ascii_case(family))
-        || resolve(FontFace { family, bold: false, italic: false }).family.is_some()
+    stood_in_for.iter().any(|name| name.eq_ignore_ascii_case(family)) || is_installed(family)
+}
+
+pub fn is_installed(family: &str) -> bool {
+    resolve(FontFace { family, bold: false, italic: false }).family.is_some()
 }
 
 /// Run `f` with cosmic-text attributes for `face` and the locked font system.
@@ -281,6 +296,19 @@ pub fn measure(face: FontFace, em: f64, text: &str) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_heights_come_from_the_right_place() {
+        let arial = (1854.0, 434.0);
+        assert_eq!(choose_metrics(arial, Some(arial)), Some(arial));
+        // Padded a little, as in some newer builds.
+        assert_eq!(choose_metrics(arial, Some((2200.0, 600.0))), Some(arial));
+        // A font for formulas.
+        let formulas = (11000.0, 11000.0);
+        assert_eq!(choose_metrics(arial, Some(formulas)), Some(formulas));
+        assert_eq!(choose_metrics((0.0, 0.0), Some(arial)), Some(arial));
+        assert_eq!(choose_metrics((0.0, 0.0), None), None);
+    }
 
     #[test]
     fn generic_family_guesses() {
