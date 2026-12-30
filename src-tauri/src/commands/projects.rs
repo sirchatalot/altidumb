@@ -292,8 +292,23 @@ pub fn hierarchy(workspace: State<Workspace>, paths: Vec<PathBuf>) -> Vec<Sheet>
 
 /// Writes a project that has no files yet.
 #[tauri::command(async)]
-pub fn create_project(path: PathBuf) -> Result<()> {
-    Project::create(&path).map_err(text)
+pub fn create_project(mut path: PathBuf) -> Result<PathBuf> {
+    // Some save dialogs return exactly what was typed, even with an extension filter.
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("PrjPcb"))
+    {
+        path.as_mut_os_string().push(".PrjPcb");
+        // The dialog cannot have asked about replacing this different path.
+        if path.try_exists().map_err(text)? {
+            return Err(format!(
+                "{} is there already. Choose another name",
+                path.display()
+            ));
+        }
+    }
+    Project::create(&path).map_err(text)?;
+    Ok(path)
 }
 
 /// The parts of sheets with their parameters and footprints.
@@ -318,4 +333,29 @@ pub fn add_to_project(project: PathBuf, files: Vec<PathBuf>) -> Result<()> {
 #[tauri::command(async)]
 pub fn remove_from_project(project: PathBuf, file: PathBuf) -> Result<()> {
     Project::remove_file(&project, &file).map_err(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_project_opens_with_or_without_the_extension() {
+        let dir = std::env::temp_dir().join(format!("altidumb-project-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("lol1.PrjPcb");
+        assert_eq!(create_project(dir.join("lol1")).unwrap(), project);
+        assert!(project.is_file());
+        assert!(!dir.join("lol1").exists());
+        open_project(project.clone()).unwrap();
+
+        // The dialog didn't ask about overwriting the file with the extension.
+        std::fs::write(&project, "keep this").unwrap();
+        assert!(create_project(dir.join("lol1")).is_err());
+        assert_eq!(std::fs::read_to_string(project).unwrap(), "keep this");
+        let dotted = dir.join("rev.2.prjpcb");
+        assert_eq!(create_project(dotted.clone()).unwrap(), dotted);
+        open_project(dotted).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

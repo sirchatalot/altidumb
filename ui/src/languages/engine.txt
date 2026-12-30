@@ -782,3 +782,4 @@ Dark Green
 Red
 Fuchsia
 Yellow
+{name} is there already. Choose another name

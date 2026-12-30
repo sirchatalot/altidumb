@@ -1125,7 +1125,7 @@ export const api = {
   copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
   /** Makes a library from the parts of sheets or of a board, and returns its name. */
   makeLibrary: (documents: string[], name: string) => invoke<string>("make_library", { documents, name }),
-  createProject: (path: string) => invoke<void>("create_project", { path }),
+  createProject: (path: string) => invoke<string>("create_project", { path }),
   /** Writes an empty document, unless there is a file. */
   createFile: (path: string) => invoke<void>("create_file", { path }),
   partRows: (paths: string[]) => invoke<[string, PartRow[]][]>("part_rows", { paths }),

@@ -18,8 +18,7 @@ export async function newProject() {
     filters: [{ name: t("PCB projects"), extensions: ["PrjPcb"] }],
   });
   if (!path) return;
-  await api.createProject(path);
-  await openPath(path);
+  await openPath(await api.createProject(path));
 }
 
 function current() {

@@ -2020,5 +2020,6 @@
  "the path crosses itself or the border. Only its ends can be on the border": "der Pfad kreuzt sich selbst oder den Rand. Nur seine Enden dürfen auf dem Rand liegen",
  "a tool of this width doesn't fit everywhere along the shape. Choose a smaller width": "ein Werkzeug dieser Breite passt nicht überall an der Form entlang. Wählen Sie eine kleinere Breite",
  "this 3D body has no flat face that is level with the board": "dieser 3D-Körper hat keine ebene Fläche, die parallel zur Leiterplatte liegt",
- "a board with components, or an array of boards, can't be mirrored": "eine Leiterplatte mit Bauteilen oder ein Nutzen kann nicht gespiegelt werden"
+ "a board with components, or an array of boards, can't be mirrored": "eine Leiterplatte mit Bauteilen oder ein Nutzen kann nicht gespiegelt werden",
+ "{name} is there already. Choose another name": "{name} ist bereits vorhanden. Wählen Sie einen anderen Namen"
 }
