@@ -33,6 +33,15 @@ order of the others. `Params` does all of this.
 **A missing field is not always its default.** Altium leaves out zeros in schematics. In boards, a
 missing field usually means that the file is older than the field.
 
+**Texts have one of several encodings, and files don't say which.** Read them with `encoding::decode_utf8_or_1252`, and
+write them with `encode_local`:
+
+- A field that Windows-1252 can't hold is there twice, the second time as `%UTF8%KEY` in UTF-8. `Params` keeps both.
+- Without that mark, newer versions often write UTF-8 anyway, also where a text has its length before it, as names of pins do.
+- Old versions wrote what the machine used. `crates/altium/src/local.rs` tells Chinese (GBK), Cyrillic (Windows-1251) and
+  Japanese (Shift JIS) apart by what the letters would be. What could be anything is read as Windows-1252.
+- Korean in old files is read as Chinese, because the same bytes mean something in both.
+
 ## Schematics
 
 - `/FileHeader` has all records of a sheet. `/Additional` has harnesses and blankets. Harnesses refer only to each

@@ -90,7 +90,7 @@ impl<R: Read + Seek> BinaryReader<R> {
         self.inner.read_f64::<LE>()
     }
 
-    /// Read a one-byte-length-prefixed Windows-1252 string.
+    /// Read a one-byte-length-prefixed string, such as the name of a pin, in the encoding that it seems to have.
     pub fn read_pascal_string(&mut self) -> Result<String> {
         let len = self.read_u8()? as usize;
         if len == 0 {
@@ -98,7 +98,7 @@ impl<R: Read + Seek> BinaryReader<R> {
         }
         let mut buf = vec![0u8; len];
         self.read_exact(&mut buf)?;
-        Ok(encoding::decode(&buf))
+        Ok(encoding::decode_utf8_or_1252(&buf))
     }
 
     /// Read the size-prefix header and return `(flags, sanitised_size)`.

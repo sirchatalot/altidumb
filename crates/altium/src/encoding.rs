@@ -7,7 +7,9 @@
 //! [`crate::parameter::ParameterMap::insert`] auto-promotes such values to
 //! the `%UTF8%`-prefixed UTF-8 path.
 
-use encoding_rs::{GBK, WINDOWS_1252};
+use encoding_rs::WINDOWS_1252;
+
+pub use crate::local::Old;
 
 /// Decode a Windows-1252 byte slice into an owned `String`. Always succeeds —
 /// the WHATWG mapping is total over all 256 byte values.
@@ -16,45 +18,19 @@ pub fn decode(bytes: &[u8]) -> String {
     cow.into_owned()
 }
 
-/// Decode text in the 8-bit encoding of the machine that wrote it, which files don't name: Chinese
-/// if it can hardly be anything else, and otherwise Windows-1252.
-///
-/// All bytes above ASCII have to form pairs, and at least two of the pairs have to be common
-/// characters (the first level of GB 2312, which is in the order of pronunciation). In Windows-1252
-/// that would be four accented letters or signs in pairs, all from a small range.
+/// Decode text in the 8-bit encoding of the machine that wrote it, which files don't name: Chinese, Cyrillic or Japanese
+/// if it can hardly be anything else, and otherwise Windows-1252. See `local.rs`.
 pub fn decode_local(bytes: &[u8]) -> String {
-    if is_chinese(bytes) {
-        return GBK.decode_without_bom_handling(bytes).0.into_owned();
+    if bytes.is_ascii() {
+        return String::from_utf8_lossy(bytes).into_owned();
     }
-    decode(bytes)
+    let encoding = crate::local::guess(bytes);
+    encoding.decode_without_bom_handling(bytes).0.into_owned()
 }
 
-/// The same text as [`decode_local`] would read, in the bytes of old Chinese files. `None` if it can't be read that way.
-pub fn encode_chinese(text: &str) -> Option<Vec<u8>> {
-    let (bytes, _, has_others) = GBK.encode(text);
-    (!has_others && is_chinese(&bytes)).then(|| bytes.into_owned())
-}
-
-fn is_chinese(bytes: &[u8]) -> bool {
-    let mut common = 0;
-    let mut rest = bytes;
-    while let Some((&first, after)) = rest.split_first() {
-        rest = after;
-        if first.is_ascii() {
-            continue;
-        }
-        let Some((&second, after)) = rest.split_first() else {
-            return false;
-        };
-        rest = after;
-        match (first, second) {
-            (0xB0..=0xD7, 0xA1..=0xFE) => common += 1,
-            // Punctuation, full-width letters, and less common characters.
-            (0xA1..=0xA3 | 0xD8..=0xF7, 0xA1..=0xFE) => {}
-            _ => return false,
-        }
-    }
-    common >= 2
+/// How a text can stand in old files whose encoding isn't Windows-1252. [`decode_local`] reads that as the same text.
+pub fn encode_as_old(text: &str) -> Vec<Old> {
+    crate::local::encode(text)
 }
 
 /// Decode a legacy 8-bit field that Altium may have written as UTF-8.
@@ -153,6 +129,7 @@ pub struct EncodeError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use encoding_rs::GBK;
 
     #[test]
     fn round_trip_ascii() {

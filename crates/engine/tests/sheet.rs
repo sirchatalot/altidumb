@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use altium_io::{Layout, Params, Records};
-use common::{Streams, changed, objects, open, place, streams};
-use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Page};
+use common::{Streams, bounds, changed, objects, open, place, streams};
+use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Page, Value};
 
 fn sheets() -> Vec<PathBuf> {
     common::libraries("SchDoc")
@@ -870,4 +870,51 @@ fn text_is_not_behind_what_can_be_seen_through() {
     });
     println!("{count:?} parts");
     assert!(count.into_inner() > 15);
+}
+
+/// Texts in any language are saved, read again, and drawn with letters that the system has or doesn't have.
+#[test]
+fn texts_in_all_languages_are_kept() {
+    let texts = [
+        "电阻 10k 贴片电容",
+        "抵抗コンデンサ電源",
+        "저항 콘덴서",
+        "Резистор Живлення",
+        "Größe Ω µ ±5%",
+    ];
+    for (name, kinds) in [
+        (
+            "Texts.SchDoc",
+            &[ItemKind::Text, ItemKind::NetLabel, ItemKind::Port][..],
+        ),
+        ("Texts.PcbDoc", &[ItemKind::PcbText]),
+        ("Texts.SchLib", &[ItemKind::Text, ItemKind::Pin]),
+        ("Texts.PcbLib", &[ItemKind::PcbText, ItemKind::Pad]),
+    ] {
+        let mut editor = Editor::create(Path::new(name)).unwrap();
+        for (kind, text) in kinds.iter().flat_map(|k| texts.map(|t| (*k, t))) {
+            let (key, points) = match kind {
+                ItemKind::Port => ("Name", vec![[1000.0, 1000.0], [3000.0, 1000.0]]),
+                ItemKind::Pin | ItemKind::Pad => ("Designator", vec![[1000.0, 1000.0]]),
+                _ => ("Text", vec![[1000.0, 1000.0]]),
+            };
+            let Edit::Place { mut item } = place(kind, &points) else {
+                unreachable!()
+            };
+            item.fields.push((key.into(), Value::Text(text.into())));
+            let edit = Edit::Place { item };
+            editor.apply(0, &edit, &Clipboard::default()).unwrap();
+        }
+        let bytes = editor.to_bytes().unwrap();
+        let again = Editor::open(Path::new(name), bytes).unwrap().unwrap();
+        let page = &again.pages()[0];
+        let drawn = bounds(page);
+        for text in texts {
+            let found: Vec<_> = (0..page.objects.len())
+                .filter(|&i| page.objects[i].name.contains(text))
+                .collect();
+            assert!(found.len() >= kinds.len(), "{name}: {text}");
+            assert!(found.iter().all(|&i| drawn[i].is_some()), "{name}: {text}");
+        }
+    }
 }

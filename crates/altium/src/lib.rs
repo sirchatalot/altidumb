@@ -16,6 +16,7 @@ pub mod error;
 pub mod file;
 pub mod intlib;
 pub mod libpkg;
+mod local;
 pub mod netlist;
 pub mod parameter;
 pub mod pnp;

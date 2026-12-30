@@ -29,10 +29,7 @@ pictures as files.
 
 | Step | Size | Where | Done when |
 |---|---|---|---|
-| **2. Other languages:** French, German, Spanish, Portuguese, Ukrainian, Japanese, Korean and Chinese. The letters of menus stay those of Altium's documentation, so `P`, `T` starts a track in every language, and on every keyboard | L | `ui/src/languages/`, all dialogs, messages of `crates/engine` | A language can be chosen in Preferences, and a test finds texts that a language doesn't have |
 | **3. Board shape, the rest:** see [Boards](#boards) | M | see there | |
-| **4. Old files:** texts in Cyrillic and Japanese | S | `encoding::decode_local` | Samples or made-up files show the right letters |
-| **5. Chinese in designs:** look at texts on sheets, boards, in PDFs and Gerber files, in new and old files | S to M | `render/text.rs`, `encoding.rs`, `board/gerber.rs` | Samples or made-up files show the right characters everywhere |
 | **6. Bugs** that users report, and those under [Known problems](#known-problems) | | | |
 
 ## Good first tasks
@@ -117,8 +114,8 @@ Found by a tester, and all **S**:
   need arcs.
 - With `Shift+Space`, the corners of a route are square or go anywhere only where nothing is in the way.
   Ways around something always have slanted corners.
-- Old files don't say which encoding their texts have. Chinese is recognised, others such as Japanese
-  and Cyrillic aren't (`encoding::decode_local`).
+- Korean in old files is shown as Chinese, because the same bytes mean something in both (`crates/altium/src/local.rs`).
+  A hint would be the language of the system, or a choice in Preferences.
 
 ## Found with the new samples
 

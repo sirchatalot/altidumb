@@ -94,11 +94,12 @@ fn swaps(values: &BTreeSet<(Personal, String)>) -> Swaps {
                 swaps.push((old, one.clone().into_bytes()));
             }
         }
-        // Chinese letters have two bytes in older files, and an x has one.
-        if let Some(old) = altium::encoding::encode_chinese(value) {
-            let new = masked(*kind, value, |c| if c.is_ascii() { 1 } else { 2 });
-            let new = altium::encoding::encode_chinese(&new).unwrap_or_else(|| new.into_bytes());
-            swaps.push((old, new));
+        // Chinese and Japanese letters have two bytes in older files, and Russian ones and an x have one.
+        for old in altium::encoding::encode_as_old(value) {
+            let is_single = old.bytes.len() == value.chars().count();
+            let size = |c: char| if is_single || c.is_ascii() { 1 } else { 2 };
+            let new = old.encode(&masked(*kind, value, size));
+            swaps.push((old.bytes, new));
         }
         let wide = |text: &str| {
             text.encode_utf16()
@@ -518,4 +519,27 @@ fn packed(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut packed = ZlibEncoder::new(Vec::new(), Compression::best());
     packed.write_all(bytes).ok()?;
     packed.finish().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use altium::encoding::{decode_local, encode_as_old};
+
+    /// Old files have them in the encoding of the machine that wrote them. Nothing may change its length.
+    #[test]
+    fn folders_in_other_letters_are_hidden_in_old_bytes_too() {
+        for (value, clean) in [
+            ("D:\\Проекты\\Плата.PcbDoc", "D:\\xxxxxxx\\Плата.PcbDoc"),
+            ("D:\\电路设计\\电源.PcbDoc", "D:\\xxxxxxxx\\电源.PcbDoc"),
+        ] {
+            let swaps = swaps(&[(Personal::Folder, value.to_owned())].into());
+            for old in encode_as_old(value) {
+                let (_, new) = swaps.iter().find(|(from, _)| *from == old.bytes).unwrap();
+                assert_eq!(decode_local(new), clean);
+                assert_eq!(new.len(), old.bytes.len());
+            }
+            assert!(!encode_as_old(value).is_empty(), "{value}");
+        }
+    }
 }
