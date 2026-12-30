@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| Routing and wiring shortcuts, List selection | Codex | `list-panel` | 2026-12-30 | `keymap.ts`, `menu.ts`, `ListPanel.tsx`, `objectList.ts` |
 
 ## First: what users ask for
 
@@ -20,7 +20,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 | Task | For | Size | Where | Hints |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| Start Interactive Routing with Ctrl+W | [#9](https://github.com/sirchatalot/altidumb/issues/9) | S | `keymap.ts` | Check Windows WebView2 too |
 
 ## Ready for 0.7.0
 
