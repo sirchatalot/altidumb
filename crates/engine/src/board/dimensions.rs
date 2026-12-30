@@ -5,7 +5,8 @@ use altium::pcb::Document;
 use altium_io::{Layout, Params, Records};
 use scene::{Font, Point, Shape};
 
-use super::{Board, Builder, Item, ink, opaque, turn};
+use super::draw::ink;
+use super::{Board, Builder, Item, opaque, turn};
 use crate::pcb::dimension::{self, Anchor, Drawing, Label};
 use crate::properties::Value;
 use crate::{Object, Section, layers, pcb};

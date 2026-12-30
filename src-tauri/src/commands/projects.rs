@@ -1,0 +1,321 @@
+//! Projects: their files, settings and variants, their nets, and what differs between sheets and board.
+
+use super::*;
+
+#[derive(Serialize)]
+pub struct ProjectReply {
+    path: PathBuf,
+    documents: Vec<ProjectFile>,
+    parameters: Vec<(String, String)>,
+}
+
+#[derive(Serialize)]
+pub struct ProjectFile {
+    name: String,
+    path: PathBuf,
+    exists: bool,
+    kind: Option<Kind>,
+}
+
+#[tauri::command(async)]
+pub fn open_project(path: PathBuf) -> Result<ProjectReply> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    let documents = project.documents.into_iter().map(|d| ProjectFile {
+        // Windows paths, so the last part is not what `Path` would say it is here.
+        name: d.name.rsplit('\\').next().unwrap_or(&d.name).to_owned(),
+        path: d.path,
+        exists: d.exists,
+        kind: d.kind,
+    });
+    Ok(ProjectReply {
+        path,
+        documents: documents.collect(),
+        parameters: project.parameters,
+    })
+}
+
+/// The options of a project, and those of a new one.
+#[tauri::command(async)]
+pub fn project_settings(path: PathBuf) -> Result<(ProjectSettings, ProjectSettings)> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    Ok((project.settings(), Project::of_sheet(&path).settings()))
+}
+
+#[tauri::command(async)]
+pub fn set_project_settings(path: PathBuf, settings: ProjectSettings) -> Result<()> {
+    Project::save_settings(&path, &settings).map_err(|e| format!("Can't change the project: {e}"))
+}
+
+/// The variant of a project by its name. No name stands for the design without variations.
+pub(super) fn variant_of<'a>(
+    project: &'a Project,
+    name: Option<&str>,
+) -> Result<Option<&'a Variant>> {
+    let Some(name) = name else { return Ok(None) };
+    let found = project.variants.iter().find(|v| v.name == name);
+    found
+        .map(Some)
+        .ok_or_else(|| format!("The project has no variant called {name}"))
+}
+
+#[tauri::command(async)]
+pub fn project_variants(path: PathBuf) -> Result<Vec<Variant>> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    Ok(project.variants)
+}
+
+#[tauri::command(async)]
+pub fn set_project_variants(path: PathBuf, variants: Vec<Variant>) -> Result<()> {
+    let saved = Project::save_variants(&path, &variants);
+    saved.map_err(|e| format!("Can't change the project: {e}"))
+}
+
+/// The parts of a project, for choosing what variants do with them.
+#[tauri::command(async)]
+pub fn project_parts(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<ListedPart>> {
+    let (_, netlist) = compiled(&workspace, &path)?;
+    Ok(engine::parts_of(&netlist))
+}
+
+/// The parts on a sheet or board that a variant leaves out. On a sheet, only those that are left out wherever
+/// it is used.
+#[tauri::command(async)]
+pub fn not_fitted(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    variant: String,
+    document: PathBuf,
+) -> Result<Vec<u32>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let variant = variant_of(&project, Some(&variant))?;
+    let variant = variant.ok_or("Every design has all of its parts without a variant")?;
+    Ok(match Kind::of(&document) {
+        Some(Kind::Board) => {
+            let board = workspace.open(&document).map_err(text)?;
+            board
+                .pages
+                .first()
+                .map(|page| page.left_out(variant))
+                .unwrap_or_default()
+        }
+        _ => engine::left_out(&netlist, variant, &document),
+    })
+}
+
+#[derive(Serialize)]
+pub struct Difference {
+    change: Change,
+    /// Why it can't be made.
+    problem: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Comparison {
+    differences: Vec<Difference>,
+    /// What the schematic could take over instead.
+    back: Vec<BackChange>,
+}
+
+/// The libraries that a project's footprints can come from: its own, those that are open, and
+/// those beside it.
+fn footprints(workspace: &Workspace, project: &Project) -> FootprintLibraries {
+    let own = project.documents.iter().filter(|d| d.exists);
+    let own = own.map(|d| d.path.clone());
+    let beside = project
+        .path
+        .parent()
+        .and_then(|f| std::fs::read_dir(f).ok());
+    let beside = beside.into_iter().flatten();
+    let beside = beside.filter_map(|entry| Some(entry.ok()?.path()));
+    FootprintLibraries::new(own.chain(workspace.open_paths()).chain(beside))
+}
+
+/// Lists what would have to change on a board to match the project's schematic.
+#[tauri::command(async)]
+pub fn compare_board(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    board: PathBuf,
+) -> Result<Comparison> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let wanted = wanted(&project.options, &netlist);
+    let changes = workspace.ask(&board, |editor| {
+        let mut changes = editor.compare_with(&wanted)?;
+        changes.extend(editor.compare_colors(&wanted, &project.net_colors)?);
+        engine::Result::Ok(changes)
+    });
+    let changes = changes.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
+    let back = back_changes(&netlist, &project.options, &changes);
+    let mut libraries = footprints(&workspace, &project);
+    let differences = changes.into_iter().map(|change| {
+        let problem = change.footprint().and_then(|(name, library)| match name {
+            "" => Some("The schematic gives no footprint".to_owned()),
+            _ if libraries.find(name, library).is_some() => None,
+            _ => Some(format!("Footprint not found: {name}")),
+        });
+        Difference { change, problem }
+    });
+    Ok(Comparison {
+        differences: differences.collect(),
+        back,
+    })
+}
+
+/// Makes some of those changes, as one step.
+#[tauri::command(async)]
+pub fn update_board(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    board: PathBuf,
+    changes: Vec<Change>,
+) -> Result<Changed> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    let mut libraries = footprints(&workspace, &project);
+    let needed = changes.iter().filter_map(Change::footprint);
+    let found = needed.map(|(name, library)| libraries.find(name, library));
+    let clipboard = Clipboard::with_footprints(found.collect());
+    let edit = Edit::Synchronize { changes };
+    let outcome = workspace.edit(&board, |editor| editor.apply(0, &edit, &clipboard));
+    let outcome = outcome.map_err(text)?.ok_or(READ_ONLY)?;
+    changed(workspace, board, outcome)
+}
+
+/// The nets of a page that are drawn in their own colors. Those of a sheet are in its project, and some may
+/// have been chosen since that was written.
+#[tauri::command(async)]
+pub fn colored_nets(
+    workspace: State<Workspace>,
+    place: Place,
+    project: Option<PathBuf>,
+    pending: Vec<(String, Option<Rgb>)>,
+) -> Result<Vec<Colored>> {
+    let document = place.open(&workspace)?;
+    if document.kind == Kind::Board {
+        return Ok(document.pages[place.page].colored_nets());
+    }
+    let Some(project) = project.filter(|_| document.kind == Kind::Schematic) else {
+        return Ok(Vec::new());
+    };
+    // Most projects have none, and then there is no need to look at the others' sheets.
+    let own = Project::open(&project).map_err(|e| format!("Can't open the project: {e}"))?;
+    if own.net_colors.is_empty() && pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (mut project, netlist) = compiled(&workspace, &project)?;
+    project.color_nets(&pending);
+    Ok(project.colored_nets(&netlist, &place.path))
+}
+
+/// The names that the net of an object on a sheet has in the project. There can be several, if the sheet is
+/// used more than once, or if it is a bus.
+#[tauri::command(async)]
+pub fn project_nets(
+    workspace: State<Workspace>,
+    project: PathBuf,
+    path: PathBuf,
+    object: u32,
+) -> Result<Vec<String>> {
+    let (_, netlist) = compiled(&workspace, &project)?;
+    Ok(netlist.nets_at(&path, object))
+}
+
+/// Gives nets of a project's sheets colors, or takes them away.
+#[tauri::command(async)]
+pub fn set_net_colors(path: PathBuf, colors: Vec<(String, Option<Rgb>)>) -> Result<()> {
+    let saved = Project::save_net_colors(&path, &colors);
+    saved.map_err(|e| format!("Can't change the project: {e}"))
+}
+
+/// Takes the colors away from all nets on a project's sheets.
+#[tauri::command(async)]
+pub fn clear_net_colors(path: PathBuf) -> Result<()> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    let all = project.net_colors.into_iter().map(|(name, _)| (name, None));
+    set_net_colors(path, all.collect())
+}
+
+/// Lists what a project's rules don't allow.
+#[tauri::command(async)]
+pub fn validate(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Violation>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    Ok(check(&project.options, &netlist))
+}
+
+#[derive(Serialize)]
+pub struct Annotated {
+    path: PathBuf,
+    /// Records of designators with their new texts.
+    designators: Vec<(u32, String)>,
+}
+
+/// Works out new designators for a project, and leaves changing the sheets to the interface.
+#[tauri::command(async)]
+pub fn annotate(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    how: Annotation,
+) -> Result<Vec<Annotated>> {
+    let (project, netlist) = compiled(&workspace, &path)?;
+    let sheets = engine::annotate(&project.options, &netlist, how).into_iter();
+    let sheets = sheets.map(|(path, designators)| Annotated { path, designators });
+    Ok(sheets.collect())
+}
+
+#[derive(Serialize)]
+pub struct Sheet {
+    path: PathBuf,
+    /// File names of the sheets its sheet symbols stand for.
+    children: Vec<String>,
+}
+
+/// Reads schematic sheets and says which sheets they contain. Files that can't be read have none.
+#[tauri::command(async)]
+pub fn hierarchy(workspace: State<Workspace>, paths: Vec<PathBuf>) -> Vec<Sheet> {
+    let children = |path: &Path| {
+        let Ok(document) = workspace.open(path) else {
+            return Vec::new();
+        };
+        let objects = document.pages.iter().flat_map(|p| &p.objects);
+        let files = objects.filter(|o| o.kind == "Sheet Symbol File Name");
+        files
+            .map(|o| o.name.rsplit('\\').next().unwrap_or(&o.name).to_owned())
+            .collect()
+    };
+    paths
+        .into_iter()
+        .map(|path| Sheet {
+            children: children(&path),
+            path,
+        })
+        .collect()
+}
+
+/// Writes a project that has no files yet.
+#[tauri::command(async)]
+pub fn create_project(path: PathBuf) -> Result<()> {
+    Project::create(&path).map_err(text)
+}
+
+/// The parts of sheets with their parameters and footprints.
+#[tauri::command(async)]
+pub fn part_rows(
+    workspace: State<Workspace>,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<(PathBuf, Vec<PartRow>)>> {
+    let rows = paths.into_iter().map(|path| {
+        let rows = workspace.ask(&path, Editor::part_rows).map_err(text)?;
+        Ok((path, rows.ok_or(READ_ONLY)?.map_err(text)?))
+    });
+    rows.collect()
+}
+
+#[tauri::command(async)]
+pub fn add_to_project(project: PathBuf, files: Vec<PathBuf>) -> Result<()> {
+    Project::add_files(&project, &files).map_err(text)
+}
+
+/// Takes a file out of a project, and leaves it on the disk.
+#[tauri::command(async)]
+pub fn remove_from_project(project: PathBuf, file: PathBuf) -> Result<()> {
+    Project::remove_file(&project, &file).map_err(text)
+}

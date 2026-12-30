@@ -1,0 +1,293 @@
+//! What is on a board as plain geometry: copper, keepouts, and edges.
+
+use super::*;
+
+/// The copper of a board, for finding out what is connected.
+pub(super) fn copper_of(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
+    // Boards inside a panel are finished, and their nets are their own.
+    let mut pieces = all_copper(parts, items, objects);
+    pieces.retain(|p| objects[p.object as usize].record.is_some());
+    pieces
+}
+
+/// The same, with that of boards inside a panel.
+pub(super) fn all_copper(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
+    let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let on = |layer: i32| match layer {
+        layers::TOP..=layers::BOTTOM => 1u32 << (layer - layers::TOP),
+        _ => 0,
+    };
+    let mut pieces = Vec::new();
+    for (number, (item, object)) in items.iter().zip(objects).enumerate() {
+        let is_poured = parts.polygon_of(item).is_some();
+        let mut add = |layers: u32, outline: Outline, anchors: Vec<copper::At>| {
+            if layers != 0 && !outline.points.is_empty() {
+                let number = number as u32;
+                // Copper that a pour leaves by itself needs no connection.
+                let anchors = if is_poured { Vec::new() } else { anchors };
+                pieces.push(Copper::new(number, object.net, layers, outline, anchors));
+            }
+        };
+        match *item {
+            Item::Track(i) => {
+                let track = &parts.tracks[i];
+                let ends = vec![at(track.start), at(track.end)];
+                if !track.is_keepout {
+                    let outline = Outline::line(ends.clone(), track.width.to_mils());
+                    add(
+                        on(layers::of_object(track.layer, track.layer_v7)),
+                        outline,
+                        ends,
+                    );
+                }
+            }
+            Item::Arc(i) => {
+                let arc = &parts.arcs[i];
+                let points = arc_points(
+                    mils(arc.center),
+                    arc.radius.to_mils(),
+                    arc.start_angle,
+                    arc.end_angle,
+                );
+                let points: Vec<_> = points.into_iter().map(|p| p.map(f64::from)).collect();
+                let ends = points.first().into_iter().chain(points.last());
+                let ends = ends.copied().collect();
+                if !arc.is_keepout {
+                    let outline = Outline::line(points, arc.width.to_mils());
+                    add(
+                        on(layers::of_object(arc.layer, arc.layer_v7)),
+                        outline,
+                        ends,
+                    );
+                }
+            }
+            Item::Via(i) => {
+                let via = &parts.vias[i];
+                let (from, to) = (via.start_layer.max(1), via.end_layer.min(layers::BOTTOM));
+                let layers = (from..=to).map(on).fold(0, |a, b| a | b);
+                let size = via.diameter.to_mils();
+                let center = at(via.location);
+                let outline = Outline::rounded(center, [size; 2], 0.0, size / 2.0);
+                add(layers, outline, vec![center]);
+            }
+            Item::Pad(i) => {
+                let pad = &parts.pads[i];
+                let sides = if pad.layer != layers::MULTI {
+                    vec![(on(pad.layer), pad.size_top, pad.shape_top, 0)]
+                } else if pad.mode == 0 {
+                    vec![(u32::MAX, pad.size_top, pad.shape_top, 0)]
+                } else {
+                    let (top, bottom) = (on(layers::TOP), on(layers::BOTTOM));
+                    vec![
+                        (top, pad.size_top, pad.shape_top, 0),
+                        (!(top | bottom), pad.size_middle, pad.shape_middle, 1),
+                        (bottom, pad.size_bottom, pad.shape_bottom, 31),
+                    ]
+                };
+                for (layers, size, shape, index) in sides {
+                    let size = [size.x.to_mils(), size.y.to_mils()];
+                    if size[0] <= 0.0 || size[1] <= 0.0 {
+                        continue;
+                    }
+                    let center = at(pad.location);
+                    let offset = [
+                        pad.offset_x_from_hole_center[index],
+                        pad.offset_y_from_hole_center[index],
+                    ];
+                    let [x, y] = offset.map(|v| Coord::from_raw(v).to_mils());
+                    let (sin, cos) = pad.rotation.to_radians().sin_cos();
+                    let middle = [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos];
+                    let short = size[0].min(size[1]);
+                    let corner = match shape {
+                        PadShape::Round => short / 2.0,
+                        PadShape::RoundedRectangle => {
+                            f64::from(pad.corner_radius_percentage.clamp(0, 100)) / 200.0 * short
+                        }
+                        _ => 0.0,
+                    };
+                    let cut = match shape {
+                        PadShape::Octagonal => short / 4.0,
+                        PadShape::ChamferedRectangle => {
+                            f64::from(pad.corner_radius_percentage.clamp(0, 100)) / 200.0 * short
+                        }
+                        _ => 0.0,
+                    };
+                    let outline = if cut > 0.0 {
+                        Outline::cut(middle, size, pad.rotation, cut)
+                    } else {
+                        Outline::rounded(middle, size, pad.rotation, corner)
+                    };
+                    add(layers, outline, vec![center]);
+                }
+            }
+            Item::Fill(i) => {
+                let fill = &parts.fills[i];
+                if !fill.is_keepout {
+                    let outline = area_of(fill);
+                    let middle = outline.middle();
+                    add(on(fill.layer), outline, vec![middle]);
+                }
+            }
+            Item::Region(i) => {
+                let region = &parts.regions[i];
+                let is_copper = region.kind == RegionKind::Copper && !region.is_board_cutout;
+                if is_copper && !region.is_keepout {
+                    let ring = |points: &[CoordPoint]| points.iter().map(|p| at(*p)).collect();
+                    let outline: Vec<_> = ring(&region.outline);
+                    let holes = region.holes.iter().map(|h| ring(h)).collect();
+                    // Without anchors, because copper that a pour leaves by itself needs no connection.
+                    add(on(region.layer), Outline::area(outline, holes), Vec::new());
+                }
+            }
+            Item::Component(_)
+            | Item::Text(_)
+            | Item::Body(_)
+            | Item::Polygon(_)
+            | Item::Room(_)
+            | Item::Array(_)
+            | Item::Dimension(_) => {}
+        }
+    }
+    pieces
+}
+
+pub(super) fn edges(outline: &[Point], parts: &Parts) -> Vec<Vec<[f64; 2]>> {
+    let at = |p: &CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let cutouts = parts.regions.iter().filter(|r| r.is_board_cutout);
+    let cutouts = cutouts.map(|r| r.outline.iter().map(at).collect());
+    let outline = outline.iter().map(|p| p.map(f64::from)).collect();
+    let all = std::iter::once(outline).chain(cutouts);
+    all.filter(|ring: &Vec<_>| ring.len() > 2).collect()
+}
+
+/// Where new tracks can start or end, for attracting the pointer.
+pub(super) fn connections(parts: &Parts) -> Vec<(Vec<[f64; 2]>, bool)> {
+    let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let is_copper = |layer: i32| (layers::TOP..=layers::BOTTOM).contains(&layer);
+    let pads = parts.pads.iter().map(|p| (vec![at(p.location)], false));
+    let vias = parts.vias.iter().map(|v| (vec![at(v.location)], false));
+    let is_drawn = |i: &usize| parts.polygon_of(&Item::Track(*i)).is_none();
+    let tracks = (0..parts.tracks.len())
+        .filter(is_drawn)
+        .map(|i| &parts.tracks[i]);
+    let tracks = tracks.filter(|t| is_copper(t.layer));
+    let tracks = tracks.map(|t| (vec![at(t.start), at(t.end)], true));
+    pads.chain(vias).chain(tracks).collect()
+}
+
+pub(super) fn area_of(fill: &Fill) -> Outline {
+    let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let ([ax, ay], [bx, by]) = (at(fill.corner1), at(fill.corner2));
+    let middle = [(ax + bx) / 2.0, (ay + by) / 2.0];
+    let size = [(bx - ax).abs(), (by - ay).abs()];
+    Outline::rounded(middle, size, fill.rotation, 0.0)
+}
+
+/// What a keepout can keep out, as bits.
+pub(super) mod keeps_out {
+    pub const VIAS: u8 = 1;
+    pub const TRACKS: u8 = 2;
+    /// Poured copper, regions and fills.
+    pub const COPPER: u8 = 4;
+    /// Pads on one side.
+    pub const SMD_PADS: u8 = 8;
+    /// Pads with a hole.
+    pub const HOLE_PADS: u8 = 16;
+    pub const EVERYTHING: u8 = 31;
+
+    /// How Altium's Properties panel calls them, and the fields that change them.
+    pub const NAMES: [(u8, &str, &str); 5] = [
+        (VIAS, "Via", "KeepoutVias"),
+        (TRACKS, "Track", "KeepoutTracks"),
+        (COPPER, "Copper", "KeepoutCopper"),
+        (SMD_PADS, "SMD Pad", "KeepoutSmdPads"),
+        (HOLE_PADS, "TH Pad", "KeepoutThPads"),
+    ];
+}
+
+/// What a keepout keeps out, if its record says so. Those of older files don't, and keep out everything.
+pub(super) fn restrictions(parts: &Parts, item: &Item) -> Option<u8> {
+    let of_record = |raw: &Option<Vec<u8>>, at: usize| raw.as_ref()?.get(at).copied();
+    match *item {
+        Item::Track(i) => of_record(&parts.tracks[i].raw_record, 45),
+        Item::Arc(i) => of_record(&parts.arcs[i].raw_record, 56),
+        Item::Fill(i) => of_record(&parts.fills[i].raw_record, 46),
+        Item::Region(i) => {
+            let fields = parts.regions[i].additional_parameters.as_ref()?;
+            fields.get("KEEPOUTRESTRICTIONS")?.trim().parse().ok()
+        }
+        _ => None,
+    }
+}
+
+/// Areas that something may not enter, as copper without a net, and what they keep out. `what` has bits of
+/// `keeps_out`.
+pub(super) fn keepouts(
+    parts: &Parts,
+    items: &[Item],
+    objects: &[Object],
+    what: u8,
+) -> Vec<(Copper, u8)> {
+    let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
+    let on = |layer: i32, is_keepout: bool| match layer {
+        KEEP_OUT => u32::MAX,
+        layers::TOP..=layers::BOTTOM if is_keepout => 1u32 << (layer - layers::TOP),
+        _ => 0,
+    };
+    let mut pieces = Vec::new();
+    for (number, (item, object)) in items.iter().zip(objects).enumerate() {
+        let (layers, outline) = match *item {
+            Item::Track(i) => {
+                let track = &parts.tracks[i];
+                let ends = vec![at(track.start), at(track.end)];
+                let outline = Outline::line(ends, track.width.to_mils());
+                (on(track.layer, track.is_keepout), outline)
+            }
+            Item::Arc(i) => {
+                let arc = &parts.arcs[i];
+                let (center, radius) = (mils(arc.center), arc.radius.to_mils());
+                let points = arc_points(center, radius, arc.start_angle, arc.end_angle);
+                let points = points.into_iter().map(|p| p.map(f64::from)).collect();
+                let outline = Outline::line(points, arc.width.to_mils());
+                (on(arc.layer, arc.is_keepout), outline)
+            }
+            Item::Region(i) => {
+                let region = &parts.regions[i];
+                let points = region.outline.iter().map(|p| at(*p)).collect();
+                let ring = |hole: &Vec<CoordPoint>| hole.iter().map(|p| at(*p)).collect();
+                let holes = region.holes.iter().map(ring).collect();
+                let layers = on(region.layer, region.is_keepout);
+                (layers, Outline::area(points, holes))
+            }
+            Item::Fill(i) => {
+                let fill = &parts.fills[i];
+                (on(fill.layer, fill.is_keepout), area_of(fill))
+            }
+            // Holes that are larger than their pads.
+            Item::Pad(i) => {
+                let pad = &parts.pads[i];
+                let hole = pad.hole_size.to_mils();
+                let size = pad.size_top.x.to_mils().min(pad.size_top.y.to_mils());
+                if hole <= size {
+                    continue;
+                }
+                let long = match pad.hole_type {
+                    PadHoleType::Slot => Coord::from_raw(pad.hole_slot_length).to_mils(),
+                    _ => hole,
+                };
+                let angle = pad.rotation + pad.hole_rotation;
+                let size = [long.max(hole), hole];
+                let outline = Outline::rounded(at(pad.location), size, angle, hole / 2.0);
+                (u32::MAX, outline)
+            }
+            _ => continue,
+        };
+        let bits = restrictions(parts, item).unwrap_or(keeps_out::EVERYTHING);
+        if layers != 0 && bits & what != 0 && object.record.is_some() && !outline.points.is_empty()
+        {
+            let copper = Copper::new(number as u32, None, layers, outline, Vec::new());
+            pieces.push((copper, bits));
+        }
+    }
+    pieces
+}

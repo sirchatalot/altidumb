@@ -1,4 +1,4 @@
-// The commands of src-tauri/src/commands.rs. Positions are in mils.
+// The commands of src-tauri/src/commands/. Positions are in mils.
 
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
 import type { Goals, Package } from "./packages";

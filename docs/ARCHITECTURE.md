@@ -76,7 +76,8 @@ A sheet is in two streams, because harnesses have their own. `sheet::Sheet` has 
 harnesses last. On a page, their record numbers are marked (`sheet::HARNESS`), and `Sheet::place_of` turns
 them into places in the list.
 
-**Boards.** `board.rs` draws boards and footprints, and makes the page. `copper.rs` is all copper as
+**Boards.** `board.rs` makes the page of a board or footprint. `board/draw.rs` draws it and numbers its objects,
+`board/outlines.rs` has it as plain geometry, and `board/sections.rs` is what Properties says. `copper.rs` is all copper as
 plain geometry in mils, with an `Index` for finding neighbours, `groups` for what is connected and
 `missing` for connection lines. Under `board/`:
 
@@ -191,14 +192,14 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 
 | File | What it does |
 |---|---|
-| `api.ts` | One typed function for each Rust command. Mirrors `commands.rs` and the engine's `Edit` |
+| `api.ts` | One typed function for each Rust command. Mirrors `src-tauri/src/commands/` and the engine's `Edit` |
 | `app.ts` | Open documents, the project, messages. `change()` makes an edit and shows the result |
 | `space.ts` | `Space`: one open page. Camera, layers, selection, highlighting, and asking the user for a point (`choose`). Keeps clicks and keys that come before a tool is ready |
 | `violations.ts` | Checks boards after every change, works out what is new, and draws markers |
 | `stack.ts`, `pairs.ts` | Adding, removing and moving layers of a stack; finding differential pairs by name |
 | `settings.ts` | What the user chose in Preferences. Add a field there, a default, and a line in `PreferencesDialog.tsx` |
 | `polygons.ts`, `planes.tsx` | The order polygons are poured in; choosing the net of a plane |
-| `tools.ts` | What happens while something is placed, moved, routed or dragged |
+| `tools.ts`, `tools/` | What happens while something is placed, moved, routed or dragged |
 | `commands.tsx` | Everything menus and keys can do, by name, and in which documents |
 | `menus.ts` | The menus. `&` marks the letter that chooses an item |
 | `keymap.ts` | Shortcuts, from Altium's documentation |
@@ -243,7 +244,7 @@ As an example, "Repour Selected" took these steps. `git show e46dc2a` has all of
 3. **A test** in `crates/engine/tests/` that applies it to real boards, checks the result, and that
    undo gives the original bytes.
 4. **`api.ts`:** the same variant in the `Edit` type. Only something that isn't an edit needs a new
-   command in `commands.rs`, `lib.rs` and `api.ts`.
+   command in `src-tauri/src/commands/`, `lib.rs` and `api.ts`.
 5. **`commands.tsx`:** `"polygons.repour": { edits: "board", run: ... }`. A test finds commands by this
    pattern, `"name": {` or `"name": helper(`.
 6. **`menus.ts`:** the item where Altium has it, with Altium's letter. It was there already, greyed
@@ -252,7 +253,7 @@ As an example, "Repour Selected" took these steps. `git show e46dc2a` has all of
 
 **A new kind of object to place** needs `ItemKind` in `symbol/new.rs`, how it is made in
 `footprint/new.rs`, `sheet/new.rs` or `symbol/new.rs`, `ItemKind` in `api.ts`, its name in `NAMES` and
-`placePath` or `STEPS` in `tools.ts`, and a line in the lists of kinds in the tests. `git show 0448d5a`
+`placePath` or `STEPS` in `tools/draw.ts`, and a line in the lists of kinds in the tests. `git show 0448d5a`
 is an example.
 
 ## Speed

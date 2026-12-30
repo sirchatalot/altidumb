@@ -135,7 +135,7 @@ Several agents and people may work at once.
    ```
 
 3. Add a line under *In progress* in the first commit of your branch. Take it out in the last.
-4. Keep commits small and working, and rebase often. `board.rs`, `edit.rs`, `commands.rs`,
+4. Keep commits small and working, and rebase often. `board.rs`, `edit.rs`, `commands/`,
    `api.ts`, `menus.ts` and `commands.tsx` are touched by most features: only add to them, near
    related lines, and don't reorder them.
 5. The browser preview uses ports 1420 and 1421, so only one agent can use it at a time.

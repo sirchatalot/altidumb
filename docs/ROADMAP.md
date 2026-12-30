@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| 0.6.0, step 1 and 2 | Claude | `next` | 2026-12-30 | |
 
 ## First: what users ask for
 
@@ -29,9 +29,12 @@ pictures as files.
 
 | Step | Size | Where | Done when |
 |---|---|---|---|
-| **Other languages,** Chinese first. Move all texts of menus, dialogs, panels and messages into files, one for each language. The letters of menus stay those of Altium's documentation, so `P`, `T` starts a track in every language | L | `ui/src/menus.ts`, all dialogs, messages of `crates/engine` | A language can be chosen in Preferences, and a test finds texts that no file has |
-| **Old files:** texts in Cyrillic and Japanese | S | `encoding::decode_local` | Samples or made-up files show the right letters |
-| **Chinese in designs:** look at texts on sheets, boards, in PDFs and Gerber files, in new and old files | S to M | `render/text.rs`, `encoding.rs`, `board/gerber.rs` | Samples or made-up files show the right characters everywhere |
+| **1. Faster edits of boards.** Now every edit reads and draws the whole board again, and twice if polygons pour. Read again only the lists that changed, share the others, use all processors, and draw only what is shown | L | `altium-io`, `pcb/reader.rs`, `board.rs`, `board/draw.rs`, `board_file.rs` | Placing a track on the Novena mainboard takes 50 ms instead of 150, and with pouring 150 ms instead of 450 (`examples/speed.rs`). Pages are the same as if everything was read again |
+| **2. Other languages:** French, German, Spanish, Portuguese, Ukrainian, Japanese, Korean and Chinese. The letters of menus stay those of Altium's documentation, so `P`, `T` starts a track in every language, and on every keyboard | L | `ui/src/languages/`, all dialogs, messages of `crates/engine` | A language can be chosen in Preferences, and a test finds texts that a language doesn't have |
+| **3. Board shape, the rest:** see [Boards](#boards) | M | see there | |
+| **4. Old files:** texts in Cyrillic and Japanese | S | `encoding::decode_local` | Samples or made-up files show the right letters |
+| **5. Chinese in designs:** look at texts on sheets, boards, in PDFs and Gerber files, in new and old files | S to M | `render/text.rs`, `encoding.rs`, `board/gerber.rs` | Samples or made-up files show the right characters everywhere |
+| **6. Bugs** that users report, and those under [Known problems](#known-problems) | | | |
 
 ## Good first tasks
 
@@ -44,7 +47,7 @@ pictures as files.
 
 | Task | Size | Where | Hints |
 |---|---|---|---|
-| **Board shape, the rest:** Modify Board Shape, Move Board with all that is on it, primitives from the shape, a shape from a 3D body, rounding a corner while it is dragged, boards with flexible parts | M | `pcb/shape.rs`, `pcb/contour.rs`, `reshapeBorder` in `tools.ts` | The border has the same handles as a polygon. Cutouts work, and are regions |
+| **Board shape, the rest:** Modify Board Shape, Move Board with all that is on it, primitives from the shape, a shape from a 3D body, rounding a corner while it is dragged, boards with flexible parts | M | `pcb/shape.rs`, `pcb/contour.rs`, `reshapeBorder` in `tools/border.ts` | The border has the same handles as a polygon. Cutouts work, and are regions |
 | **Layer stack, the rest:** kinds of vias, impedance, the library of materials, reading and writing `.stackup` files, flexible parts | M | `pcb/stack.rs`, `pcb/stack_xml.rs`, `StackDialog.tsx` | Our presets aren't taken from Altium, which doesn't document its own. Impedance profiles aren't worked out again after a change |
 | **More rules in the check:** routing layers and via styles, hole clearances of pads, acute angles (no sample has that rule), Silk to Board Region (Altium doesn't describe it), polygons that changed since they were poured, courtyards and real 3D shapes for component clearance | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
 | **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |
@@ -52,7 +55,7 @@ pictures as files.
 | **Following tracks, the rest:** arcs should follow too, tracks between two things that move, pushing vias and other tracks | M | `board/attached.rs`, `board/push.rs` | Tracks follow a dragged via, and a component with `M, D`, and go around what is in the way. Where that isn't possible they end up on other copper, and the rule check finds that |
 | **Loop removal, the rest:** shortening a stub that is left behind a pad, arcs in old routes | S | `board/attached.rs` | `tests/attached.rs` counts the stubs |
 | **Differential pairs, the rest:** pushing other tracks, dragging both, classes of pairs, taking them over from the schematic, coupled lengths | M | `board/pairs.rs`, `pcb/pair.rs` | They are routed around obstacles. Where both nets are the other way around, there is no way yet |
-| **Length tuning, the rest:** arcs and rounded corners (`Space`), changing bends that are there, the gauge (`Shift+G`), tuning both tracks of a pair, xSignals, pin lengths, the rule `Length` | L | `board/length.rs`, `tuneLength` in `tools.ts` | Mitered bends work, with the target of the rule `MatchedLengths`. Only one sample has a violation of that to compare with |
+| **Length tuning, the rest:** arcs and rounded corners (`Space`), changing bends that are there, the gauge (`Shift+G`), tuning both tracks of a pair, xSignals, pin lengths, the rule `Length` | L | `board/length.rs`, `tuneLength` in `tools/route.ts` | Mitered bends work, with the target of the rule `MatchedLengths`. Only one sample has a violation of that to compare with |
 | **Polygons, the rest:** slicing, combining and subtracting, resizing, moving the border, making one from selected tracks, classes, arcs in hatched ones, pouring around new tracks by themselves, naming schemes. The rule check doesn't leave out polygons that say so yet | M | `pcb/contour.rs`, `pcb/polygon.rs`, `board/pour.rs` | A polygon is poured again when it changes, with those that depend on it. Altium has a preference for that |
 | **Planes, the rest:** texts on planes, direct and other connections by hand, the reports about broken planes and starved reliefs | S to M | `board/planes.rs` | Planes work, can be split, and are stored and plotted as Altium does, except that our plots are positive |
 | **Colors of nets, the rest:** patterns instead of one color (Board Insight Color Overrides), buses and harnesses, undoing them on sheets, choosing whether an update takes them over, and showing them in PDFs | S to M | `net_color.rs`, `netcolors.ts`, `renderer.ts` | Colors are read and written on both sides, `F5` hides them, and boards take them over from the schematic |

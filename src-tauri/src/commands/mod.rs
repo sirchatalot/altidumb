@@ -1,0 +1,110 @@
+//! What the interface can ask for. Positions are in mils, relative to the page's origin.
+
+pub mod boards;
+pub mod documents;
+pub mod output;
+pub mod pages;
+pub mod projects;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use base64::Engine;
+use engine::copper::{Copper, Outline};
+use engine::wizard::Design;
+use engine::wizard::ipc::Goals;
+use engine::wizard::package::Package;
+use engine::wizard::symbol::SymbolPlan;
+use engine::{
+    Annotation, BackChange, BomLine, BorderChange, Change, Checks, Clipboard, Colored, Condition,
+    Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FootprintLibraries, Group, Kind,
+    LayerInfo, ListedComponent, ListedPart, Listing, NetColor, NetLength, Netlist, ObjectClass,
+    Outcome, OutputKind, Page, Pair, PairRequest, PairRoute, PartRow, PdfOptions, Personal,
+    Picture, PinEntry, PlanePart, PolygonEntry, Preview, Printed, Privacy, Project,
+    ProjectSettings, Readiness, Replaced, Replacement, Request, Rgb, Route, RuleKind, RuleSet,
+    Section, SheetPort, SheetSymbol, Shown, Sizes, Solid, StackLayer, StepModel, StepOptions,
+    TeardropOptions, TuneRequest, Tuned, Variant, Violation, back_changes, check, compile,
+    counterpart, print, relative_name, rule_kinds, wanted,
+};
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Response;
+use tauri::{AppHandle, Manager, Runtime, State};
+
+use crate::workspace::Workspace;
+
+use documents::{Changed, READ_ONLY, changed};
+use projects::variant_of;
+
+pub(crate) type Result<T> = std::result::Result<T, String>;
+
+/// A page of an open file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Place {
+    path: PathBuf,
+    page: usize,
+}
+
+impl Place {
+    fn open(&self, workspace: &Workspace) -> Result<Arc<Document>> {
+        let document = open(workspace, &self.path)?;
+        if self.page < document.pages.len() {
+            Ok(document)
+        } else {
+            Err(format!("{} has no page {}", self.path.display(), self.page))
+        }
+    }
+}
+
+fn open(workspace: &Workspace, path: &Path) -> Result<Arc<Document>> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    workspace
+        .open(path)
+        .map_err(|e| format!("Can't open {name}: {e}"))
+}
+
+/// Compiles a project from its sheets as they are now, saved or not. The project can also be a
+/// sheet that is in none.
+pub(crate) fn compiled(workspace: &Workspace, path: &Path) -> Result<(Project, Netlist)> {
+    let project = match Kind::of(path) {
+        Some(Kind::Schematic) => Project::of_sheet(path),
+        _ => Project::open(path).map_err(|e| format!("Can't open the project: {e}"))?,
+    };
+    let netlist = compile(&project, |sheet| workspace.open(sheet).ok());
+    Ok((project, netlist))
+}
+
+fn text(error: impl std::fmt::Display) -> String {
+    let error = error.to_string();
+    let mut letters = error.chars();
+    let first = letters.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + letters.as_str()
+}
+
+#[derive(Serialize)]
+pub struct Startup {
+    /// Files given on the command line.
+    paths: Vec<PathBuf>,
+    /// Measure drawing speed and quit, instead of waiting for the user.
+    benchmark: bool,
+}
+
+#[tauri::command]
+pub fn startup() -> Startup {
+    let paths = std::env::args_os().skip(1).map(PathBuf::from);
+    Startup {
+        paths: paths
+            .filter(|p| p.is_file())
+            .filter_map(|p| p.canonicalize().ok())
+            .collect(),
+        benchmark: std::env::var_os("ALTIDUMB_BENCH").is_some(),
+    }
+}
+
+#[tauri::command]
+pub fn finish_benchmark<R: Runtime>(app: AppHandle<R>, report: serde_json::Value) {
+    if startup().benchmark {
+        println!("{report:#}");
+        app.exit(0);
+    }
+}

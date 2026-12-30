@@ -1,0 +1,490 @@
+// Routing: tracks, differential pairs, and bends that make tracks longer.
+
+import {
+  api,
+  type Conflicts,
+  type Edit,
+  type ItemKind,
+  type PairEnd,
+  type PairRequest,
+  type Point,
+  type RouteRequest,
+  type TuneRequest,
+} from "../api";
+import { attempt, change, showPanel, step } from "../app";
+import { askForText } from "../dialogs";
+import { corner, type Corner, CORNERS, distance, joined } from "../geometry";
+import { isPlane } from "../planes";
+import { set as setPreferences, settings } from "../settings";
+import { play } from "../sounds";
+import { type Space } from "../space";
+import { length, parseLength } from "../units";
+import { chooseKeepoutLayer, fieldsOf, nameOf, placing, showPending } from "./items";
+import { live } from "./live";
+
+export const netAt = async (space: Space, at: Point) =>
+  (await space.hit(at)).find((o) => o.net)?.net ?? null;
+
+/** Puts the next objects of a kind on the net of what is at a point, as Altium does. */
+async function takeNet(space: Space, kind: ItemKind, at: Point) {
+  const net = await netAt(space, at);
+  const fields = fieldsOf(space, kind);
+  if (net) fields.set("Net", { type: "text", value: net });
+  else fields.delete("Net");
+}
+
+/** Places a track with each click, starting where the last one ended. */
+export async function placeTracks(space: Space, keepout = false) {
+  const going = space.startTool();
+  const what = keepout ? "keepout track" : "track";
+  if (keepout) chooseKeepoutLayer(space);
+  let mode: Corner = "45";
+  let late = false;
+  while (going()) {
+    let last: Point | null = null;
+    for (;;) {
+      const from: Point | null = last;
+      const path = (at: Point) => (from ? [from, ...corner(from, at, mode, late), at] : []);
+      const at = await space.choose(`Place ${nameOf(what)}${from ? "" : ": Start"}`, {
+        snap: true,
+        preview: (at) => joined(path(at)),
+        keys: {
+          Space: () => (late = !late),
+          "Shift+Space": () => (mode = CORNERS[(CORNERS.indexOf(mode) + 1) % CORNERS.length]),
+          Tab: () => {
+            showPanel("properties");
+            attempt(showPending(space, what, () => {}));
+          },
+        },
+      });
+      if (!at) break;
+      // On an internal plane, lines are gaps and belong to no net.
+      if (isPlane(space, space.currentLayer)) fieldsOf(space, "track").delete("Net");
+      else if (!from && !keepout && space.kind === "board") await takeNet(space, "track", at);
+      for (const points of joined(path(at))) {
+        if (distance(...points) === 0) continue;
+        const placed = placing(space, what, points);
+        await change(space, () => placed, false);
+      }
+      last = at;
+    }
+    if (last === null) break;
+  }
+  if (going()) space.stopTool();
+}
+
+export const CONFLICTS: Record<Conflicts, string> = {
+  ignore: "Ignore Obstacles",
+  walkAround: "Walkaround Obstacles",
+  push: "Push Obstacles",
+  hugAndPush: "HugNPush Obstacles",
+  stop: "Stop At First Obstacle",
+};
+
+export const MODES = Object.keys(CONFLICTS) as Conflicts[];
+
+export function signalLayers(space: Space): number[] {
+  return space.info.layers.filter((l) => l.group === "signal").map((l) => l.id);
+}
+
+/** Routes connections: each click fixes the track up to there, and goes on from its end. */
+export async function routeTracks(space: Space) {
+  const going = space.startTool();
+  const signals = signalLayers(space);
+  while (going()) {
+    const begin = "Interactive Routing: choose where to start";
+    const start = await space.choose(begin, { snap: true, electrical: true });
+    if (!start) break;
+    play("start");
+    const { net, layers, width } = await api.routeStart(space.place, start);
+    if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
+    // A pad on one side can only be left on that side.
+    if (layers.length > 0 && !layers.includes(space.currentLayer)) space.setLayer(layers[0]);
+    const show = async () => {
+      if (net) await space.highlightNet(net);
+    };
+    await show();
+    const picked = settings.value.pickUpWidth ? width : null;
+    await routeFrom(space, going, start, net, picked, signals.length > 1, show);
+    space.setHighlight(null);
+  }
+  if (going()) space.stopTool();
+}
+
+/** The corners of the last route, which the next one starts with. */
+let routeCorners: Corner = "45";
+
+/** Altium's words for them. */
+const CORNER_NAMES: Record<Corner, string> = {
+  "45": "Track 45",
+  "90": "Track 90",
+  any: "Any Angle",
+};
+
+/** Routes one connection from its start until it meets its net, or the user ends it. */
+async function routeFrom(
+  space: Space,
+  going: () => boolean,
+  start: Point,
+  net: string | null,
+  /** The width of the track it starts from, if it goes on with that. */
+  picked: number | null,
+  hasLayers: boolean,
+  show: () => Promise<void>,
+) {
+  let from = start;
+  /** The pieces that are there already. */
+  const earlier: { from: Point; layer: number; corners: Point[] }[] = [];
+  let note = "";
+  while (going()) {
+    // Going to another layer, with * or in any other way, ends this piece with a via.
+    const { currentLayer: layer } = space;
+    const sizes = await api.routeSizes(space.place, net, layer);
+    if (!sizes) return;
+    const [least, most] = sizes.limits;
+    const width =
+      picked === null ? sizes.width : Math.max(least ?? 0, Math.min(most ?? Infinity, picked));
+    const signals = signalLayers(space);
+    const goesOn = () => space.currentLayer !== layer && signals.includes(space.currentLayer);
+    let slantedFirst = false;
+    let back = false;
+    let changed = false;
+    const request = (to: Point): RouteRequest => ({
+      from,
+      to,
+      layer,
+      net,
+      width,
+      conflicts: settings.value.conflicts,
+      slantedFirst,
+      corners: routeCorners,
+      via: goesOn() ? sizes.via : null,
+      replaces: settings.value.removeLoops ? earlier.flatMap((piece) => piece.corners) : null,
+    });
+    const prompt = () => {
+      const ending = goesOn() ? ", ending with a via" : "";
+      const keys = "Shift+R changes the mode, * the layer";
+      space.mode.value = `${CORNER_NAMES[routeCorners]}, ${CONFLICTS[settings.value.conflicts]}`;
+      return `Interactive Routing ${net ?? "No Net"}: ${CONFLICTS[settings.value.conflicts]}${ending}${note} (${keys})`;
+    };
+    const again = (act: () => void) => () => {
+      act();
+      changed = true;
+      space.prompt.value = prompt();
+    };
+    const edit = (to: Point): Edit => ({ type: "route", request: request(to) });
+    const to = await live(space, prompt(), from, edit, {
+      hide: [],
+      electrical: true,
+      keys: {
+        Space: again(() => (slantedFirst = !slantedFirst)),
+        "Shift+R": again(() => {
+          const { conflicts } = settings.value;
+          setPreferences({ conflicts: MODES[(MODES.indexOf(conflicts) + 1) % MODES.length] });
+        }),
+        "*": again(() => {
+          if (space.currentLayer !== layer) space.setLayer(layer);
+          else if (hasLayers) space.stepLayer(1, true);
+        }),
+        // Altium also has rounded ones.
+        "Shift+Space": again(() => {
+          routeCorners = CORNERS[(CORNERS.indexOf(routeCorners) + 1) % CORNERS.length];
+        }),
+        Backspace: () => {
+          back = true;
+          space.cancelPick();
+        },
+      },
+      layerChanged: () => {
+        changed = true;
+        space.prompt.value = prompt();
+      },
+      changed: () => {
+        const now = changed;
+        changed = false;
+        return now;
+      },
+    });
+    if (back) {
+      const last = earlier.pop();
+      if (!last) return;
+      play("back");
+      await step(true);
+      from = last.from;
+      space.setLayer(last.layer);
+      await show();
+      continue;
+    }
+    if (!to) return;
+    const wanted = request(to);
+    const target = await api.routeStart(space.place, to);
+    const route = await api.route(space.place, wanted);
+    const end = route.points.at(-1);
+    if (!end || route.points.length < 2) {
+      play("refused");
+      continue;
+    }
+    await change(space, () => ({ type: "route", request: wanted }), false);
+    const isDone = !route.via && route.reached && net !== null && target.net === net;
+    play(route.via ? "via" : isDone ? "done" : "corner");
+    await show();
+    earlier.push({ from, layer, corners: route.points.slice(1) });
+    from = end;
+    // Without room for the via, it goes on where it was.
+    note = wanted.via && !route.via ? ", no room for the via there" : "";
+    if (!route.via) space.setLayer(layer);
+    if (route.via) continue;
+    // Done where it meets something of its own net.
+    if (isDone) return;
+  }
+}
+
+/** Routes both nets of a differential pair, as `routeTracks` does with one. */
+export async function routePairs(space: Space) {
+  const going = space.startTool();
+  const signals = signalLayers(space);
+  let note = "";
+  while (going()) {
+    const begin = `Interactive Differential Pair Routing: choose either net of a pair${note}`;
+    note = "";
+    const start = await space.choose(begin, { snap: true, electrical: true });
+    if (!start) break;
+    const [{ net, layers }, pairs] = await Promise.all([
+      api.routeStart(space.place, start),
+      api.pairs(space.place),
+    ]);
+    const same = (name: string) => name.toLowerCase() === net?.toLowerCase();
+    const pair = pairs.find((p) => same(p.positive) || same(p.negative));
+    if (!net || !pair) {
+      note = net ? ` (${net} isn't in a pair)` : " (there is no net there)";
+      continue;
+    }
+    if (!signals.includes(space.currentLayer)) space.setLayer(signals[0]);
+    if (layers.length > 0 && !layers.includes(space.currentLayer)) space.setLayer(layers[0]);
+    const show = async () => {
+      const nets = await Promise.all(
+        [pair.positive, pair.negative].map((name) => api.netObjects(space.place, name)),
+      );
+      space.setHighlight({ name: pair.name, objects: nets.flat() });
+    };
+    await show();
+    await routePairFrom(space, going, start, net, pair.name, show);
+    space.setHighlight(null);
+  }
+  if (going()) space.stopTool();
+}
+
+/** How bends look, which the next ones start with. */
+const bends = { amplitude: 50, space: 20, miter: 0.5, singleSide: false, flipped: false };
+
+/** Route, Interactive Length Tuning: puts bends into a track, along the way the pointer goes. */
+export async function tuneLength(space: Space) {
+  const going = space.startTool();
+  const title = "Interactive Length Tuning";
+  let note = "";
+  while (going()) {
+    const from = await space.choose(`${title}: choose a track${note}`);
+    if (!from) break;
+    note = " (there is none that can have bends)";
+    const object = await space.objectAt(from);
+    if (object === null) continue;
+    let target: number | null = null;
+    const request = (to: Point): TuneRequest => ({ object, from, to, ...bends, target });
+    const start = await api.tune(space.place, request(from));
+    if (!start) continue;
+    note = "";
+    const { net, before } = start;
+    const rule = (await api.netLengths(space.place)).find((l) => l.net === net);
+    if (rule?.most && rule.most > before) target = rule.most;
+    await space.highlightNet(net);
+
+    let now = before;
+    let latest = 0;
+    let changed = false;
+    let problem = "";
+    const prompt = () => {
+      const units = space.units.value;
+      const wanted = target === null ? "" : ` of ${length(target, units)}`;
+      const grown = `, ${length(now - before, units)} longer`;
+      const why = problem && now === before ? `: ${problem}` : "";
+      return `${title} ${net}: ${length(now, units)}${wanted}${grown}${why}`;
+    };
+    const show = () => {
+      space.prompt.value = prompt();
+    };
+    const measure = async (at: Point) => {
+      const own = ++latest;
+      const tuned = await api.tune(space.place, request(at));
+      if (own !== latest || !going()) return;
+      now = tuned?.length ?? before;
+      show();
+    };
+    const again = (act: () => void) => () => {
+      act();
+      changed = true;
+    };
+    const ask = async () => {
+      const units = space.units.value;
+      const texts = await askForText(title, [
+        {
+          label: "Target Length",
+          text: target === null ? "" : length(target, units),
+          optional: true,
+        },
+        { label: "Max Amplitude", text: length(bends.amplitude, units) },
+        { label: "Space", text: length(bends.space, units) },
+        { label: "Miter (%)", text: String(Math.round(bends.miter * 100)) },
+      ]);
+      if (!texts) return;
+      const [wanted, amplitude, gap] = texts.map((text) => parseLength(text, units));
+      const miter = Number(texts[3]);
+      target = wanted;
+      if (amplitude && amplitude > 0) bends.amplitude = amplitude;
+      if (gap && gap > 0) bends.space = gap;
+      if (miter >= 0 && miter <= 100) bends.miter = miter / 100;
+      changed = true;
+      space.redraw();
+    };
+    const grow = (key: "amplitude" | "space", by: number) =>
+      again(() => (bends[key] = Math.max(5, bends[key] + by)));
+    const cut = (by: number) =>
+      again(() => (bends.miter = Math.min(1, Math.max(0, bends.miter + by))));
+    const edit = (to: Point): Edit => {
+      void attempt(measure(to));
+      return { type: "tune", request: request(to) };
+    };
+    const to = await live(space, prompt(), from, edit, {
+      hide: [],
+      failed: (why) => {
+        problem = why ?? "";
+        show();
+      },
+      keys: {
+        ",": grow("amplitude", -5),
+        ".": grow("amplitude", 5),
+        "1": cut(-0.1),
+        "2": cut(0.1),
+        "3": grow("space", -1),
+        "4": grow("space", 1),
+        // Altium's documentation names no keys for these two.
+        S: again(() => (bends.singleSide = !bends.singleSide)),
+        Y: again(() => (bends.flipped = !bends.flipped)),
+        Tab: () => void attempt(ask()),
+      },
+      changed: () => {
+        const was = changed;
+        changed = false;
+        return was;
+      },
+    });
+    latest++;
+    if (to && going()) await change(space, () => ({ type: "tune", request: request(to) }), false);
+    space.setHighlight(null);
+  }
+  if (going()) space.stopTool();
+}
+
+async function routePairFrom(
+  space: Space,
+  going: () => boolean,
+  start: Point,
+  net: string,
+  name: string,
+  show: () => Promise<void>,
+) {
+  type Piece = { goesOn: PairEnd | null; from: Point; layer: number; corners: [Point[], Point[]] };
+  const earlier: Piece[] = [];
+  let from = start;
+  let goesOn: PairEnd | null = null;
+  // Pushing others away with two tracks isn't possible yet.
+  const usual: Conflicts[] = ["walkAround", "stop", "ignore"];
+  let mode: Conflicts = "walkAround";
+  while (going()) {
+    const { currentLayer: layer } = space;
+    const signals = signalLayers(space);
+    const changesLayer = () => space.currentLayer !== layer && signals.includes(space.currentLayer);
+    let slantedFirst = false;
+    let changed = false;
+    let back = false;
+    let problem = "";
+    const request = (to: Point): PairRequest => ({
+      net,
+      from,
+      to,
+      layer,
+      conflicts: mode,
+      slantedFirst,
+      via: changesLayer(),
+      goesOn,
+      replaces: settings.value.removeLoops
+        ? [
+            earlier.flatMap((piece) => piece.corners[0]),
+            earlier.flatMap((piece) => piece.corners[1]),
+          ]
+        : null,
+    });
+    const prompt = () => {
+      const ending = changesLayer() ? ", ending with vias" : "";
+      const why = problem ? `: ${problem}` : "";
+      space.mode.value = CONFLICTS[mode];
+      return `Interactive Differential Pair Routing ${name}: ${CONFLICTS[mode]}${ending}${why}`;
+    };
+    const again = (act: () => void) => () => {
+      act();
+      changed = true;
+      space.prompt.value = prompt();
+    };
+    const to = await live(space, prompt(), from, (at) => ({ type: "routePair", request: request(at) }), {
+      hide: [],
+      electrical: true,
+      failed: (why) => {
+        problem = why ?? "";
+        space.prompt.value = prompt();
+      },
+      keys: {
+        Space: again(() => (slantedFirst = !slantedFirst)),
+        "Shift+R": again(() => (mode = usual[(usual.indexOf(mode) + 1) % usual.length])),
+        "*": again(() => {
+          if (space.currentLayer !== layer) space.setLayer(layer);
+          else if (signals.length > 1) space.stepLayer(1, true);
+        }),
+        "Shift+Space": () => {},
+        Backspace: () => {
+          back = true;
+          space.cancelPick();
+        },
+      },
+      layerChanged: () => {
+        changed = true;
+        space.prompt.value = prompt();
+      },
+      changed: () => {
+        const now = changed;
+        changed = false;
+        return now;
+      },
+    });
+    if (back) {
+      const last = earlier.pop();
+      if (!last) return;
+      await step(true);
+      ({ goesOn, from } = last);
+      space.setLayer(last.layer);
+      await show();
+      continue;
+    }
+    if (!to) return;
+    const wanted = request(to);
+    const route = await api.routePair(space.place, wanted);
+    // There is no way to there, which the status bar has said already.
+    if (route.problem || !route.end) continue;
+    await change(space, () => ({ type: "routePair", request: wanted }), false);
+    await show();
+    const [positive, negative] = route.lines;
+    earlier.push({ goesOn, from, layer, corners: [positive.slice(1), negative.slice(1)] });
+    goesOn = route.end;
+    from = to;
+    if (!route.via) space.setLayer(layer);
+    if (route.reached) return;
+  }
+}
