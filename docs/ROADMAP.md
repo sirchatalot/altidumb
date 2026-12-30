@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| 0.6.0, step 2 | Claude | `next` | 2026-12-30 | Step 1, faster edits of boards, is done |
+| 0.6.0 | Claude | `next` | 2026-12-30 | Faster edits, languages and texts in old files are done. Board shape is on the branch `outline` |
 
 ## First: what users ask for
 
@@ -20,7 +20,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 | Task | For | Size | Where | Hints |
 |---|---|---|---|---|
-| **Flicker on Windows** when the window changes its size: see what the reporter says about 0.3.0 | | S | `attach` in `space.ts` | #6. The drawing is no longer empty for a frame, but nobody has looked at it on Windows |
+| Nothing at the moment | | | | |
 
 ## Planned for 0.6.0
 
@@ -114,6 +114,8 @@ Found by a tester, and all **S**:
   need arcs.
 - With `Shift+Space`, the corners of a route are square or go anywhere only where nothing is in the way.
   Ways around something always have slanted corners.
+- The Mac's own menu bar (Hide, Quit, Cut and so on, `src-tauri/src/menu.rs`), reports and the page for soldering by hand
+  are in English only.
 - Korean in old files is shown as Chinese, because the same bytes mean something in both (`crates/altium/src/local.rs`).
   A hint would be the language of the system, or a choice in Preferences.
 
@@ -125,8 +127,6 @@ Found by a tester, and all **S**:
 - Boxes of dimensions: 7 more of 18 differ from Altium's by over 5 mil, mostly by the size of their texts
   (`board/dimensions.rs`).
 - Components that are moved: 96 of 100 pads are like Altium's, where 99 are in the other samples (`pcb/compare.rs`).
-- The Novena mainboard takes half a second for an edit if polygons pour again. Half of that is drawing the board, which
-  happens twice: before pouring, to see what changed, and after.
 - Old text files (`ASCII`), such as Novena's Romulator board, don't open.
 
 ## Known problems
