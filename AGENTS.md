@@ -53,7 +53,7 @@ Start from these pages, because guessed addresses rarely exist. All are under
 `shortcut-keys/schematic-editors`,
 `pcb/rigid-flex-design/standard/defining-bending-lines`, `pcb/3d-view`, `pcb/removing-unused-pads-adding-teardrops`, `pcb/rooms`,
 `defining-board-shape`, `pcb/board-panelization`, `sch-pcb/classes`, `sch-pcb/keeping-synchronized`,
-`sch-pcb/swapping-pins-pairs-parts`, `preferences/pcb-editor`, `preferences/schematic` and
+`sch-pcb/swapping-pins-pairs-parts`, `preferences`, `preferences/pcb-editor`, `preferences/schematic` and
 `preparing-for-manufacture/output-jobs`. If you find another useful one, add it here. If the documentation is silent, choose what seems most natural, and write the choice down in your commit.
 
 ## Before you say it's done

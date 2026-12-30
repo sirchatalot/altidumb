@@ -24,6 +24,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 |---|---|---|---|---|
 | Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
 | Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
+| Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Where the underlying feature does not exist yet (such as Smart Component Snap, Repour All Dependent Polygons After Editing, sheet cursor types, display/editing/routing options), implement that functionality too |
 
 ### Other user reports
 
@@ -39,6 +40,7 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
 ## Ready for 0.7.0
 
+- Keep the Preferences dialog at a fixed size while switching between menu items.
 - Resolve special strings, custom project parameters, predefined schematic and PCB strings (such as `.Pcb_File_Name_No_Path`), concatenation, formulas, and hierarchical per-instance sheet parameters in schematics, PCB silkscreen, Gerbers, PDFs, compilation, and bills of materials, keeping original expressions intact on save ([#25](https://github.com/sirchatalot/altidumb/issues/25)).
 - Read custom project parameters in MCP `open` and add, update, or remove them with `set_project_parameters` under `--write`, keeping original expressions and resolved text visible in `list_objects` ([#25](https://github.com/sirchatalot/altidumb/issues/25)).
 - Press `Tab` while routing to adjust track width, via diameter, hole size and conflict mode, then resume from the same point ([#12](https://github.com/sirchatalot/altidumb/issues/12)).
@@ -65,7 +67,6 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
 | Task | Size | Where | Done when |
 |---|---|---|---|
-| More preferences: Smart Component Snap, Repour All Dependent Polygons After Editing, cursor types on sheets | S | `settings.ts`, `PreferencesDialog.tsx` | They work as documented on `preferences/pcb-editor` |
 | Work with the Windows version, and fix what is wrong | M | [PORTING.md](PORTING.md#windows) says what to look at | It does what the macOS version does |
 
 ## Boards
