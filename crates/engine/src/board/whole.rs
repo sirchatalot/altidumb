@@ -27,28 +27,31 @@ impl Page {
         let Some(border) = self.edges().first().map(|ring| bounds(ring)) else {
             return Vec::new();
         };
-        let whole = |object: u32| {
-            let array = self.content.array_of(object);
-            array.or_else(|| self.object(object)?.owner)
-        };
         let mut areas: HashMap<u32, [f32; 4]> = HashMap::new();
         for shape in self.scene.layers.iter().flat_map(|l| &l.shapes) {
             if self.object(shape.object).is_none() {
                 continue;
             }
-            let object = whole(shape.object).unwrap_or(shape.object);
+            let object = self.whole(shape.object);
             let own = shape.bounds();
             let area = areas.entry(object).or_insert(own);
             *area = scene::join(*area, own);
         }
         let all: BTreeSet<u32> = (0..self.objects.len() as u32)
-            .map(|object| whole(object).unwrap_or(object))
+            .map(|object| self.whole(object))
             .collect();
         let is_here = |object: &u32| {
             let area = areas.get(object);
             area.is_none_or(|area| is_on(area.map(f64::from), border))
         };
         all.into_iter().filter(is_here).collect()
+    }
+
+    /// What an object moves with, such as its component, or itself.
+    fn whole(&self, object: u32) -> u32 {
+        let array = self.content.array_of(object);
+        let owner = array.or_else(|| self.object(object)?.owner);
+        owner.unwrap_or(object)
     }
 
     /// Whether an outline, such as that of a polygon without copper, is on the board.

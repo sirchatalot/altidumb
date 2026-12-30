@@ -210,6 +210,8 @@ export class Space {
   private crossed: Rect[] = [];
   /** The handles of the board's border while it is edited: its corners, and the middles of its sides. */
   border: Point[] | null = null;
+  /** Points all the way around it, also along arcs. */
+  private ring: Point[] = [];
   /** Board Planning Mode: the shape of the board can be changed, and the rest is dark. */
   planning = false;
   /** The parts of the board with layer stacks of their own, while its border is shown. */
@@ -495,7 +497,7 @@ export class Space {
       const sides = regions.length > 1 ? outline : [];
       sides.forEach((from, i) => lines.line(from, sides[(i + 1) % sides.length], pixel, BORDER));
       for (const { from, to, width } of bends) {
-        lines.line(from, to, Math.max(width, pixel), BENT);
+        lines.strip(from, to, Math.max(width, pixel), BENT);
         lines.line(from, to, 1.5 * pixel, BEND);
       }
     }
@@ -536,11 +538,14 @@ export class Space {
     if (this.editable && !pick && !waiting) {
       const { handles, sides } = this.handles();
       // Its copper may be somewhere else, or there may be none, so the border of a polygon is shown.
-      for (let i = 0; i < sides; i++) {
-        const [corner, middle] = [handles[i], handles[sides + i]];
-        const color = this.border ? BORDER : WHITE;
-        lines.line(corner, middle, pixel, color);
-        lines.line(middle, handles[(i + 1) % sides], pixel, color);
+      if (this.border) {
+        this.ring.forEach((at, i) => lines.line(at, this.ring[(i + 1) % this.ring.length], pixel, BORDER));
+      } else {
+        for (let i = 0; i < sides; i++) {
+          const [corner, middle] = [handles[i], handles[sides + i]];
+          lines.line(corner, middle, pixel, WHITE);
+          lines.line(middle, handles[(i + 1) % sides], pixel, WHITE);
+        }
       }
       handles.forEach(([x, y], i) => {
         const half = 3.5 * pixel;
@@ -1472,6 +1477,7 @@ export class Space {
 
   private async readBorder() {
     this.border = await api.border(this.place);
+    this.ring = await api.borderAfter(this.place, { type: "transform", motions: [] });
     // Files that can't be changed have none to show.
     this.regions.value = await api.boardRegions(this.place).catch(() => []);
     this.mode.value = t("Board shape: drag corners or sides, Ctrl adds a corner, Delete removes one");

@@ -448,7 +448,8 @@ impl BoardFile {
                     return Err(Fault::Mirrored);
                 }
                 if let Some(hidden) = trial {
-                    *hidden = self.objects(&board.spread(&ids)?);
+                    *hidden = self.objects(&ids);
+                    hidden.extend(self.objects(&board.spread(&ids)?));
                 }
                 board.move_border(motions)?;
                 board.transform(&ids, motions, false)?;

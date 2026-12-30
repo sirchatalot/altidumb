@@ -7,8 +7,8 @@ use std::sync::atomic::Ordering::Relaxed;
 
 use common::{changed, check_lists, place, streams};
 use engine::{
-    BorderChange, Clipboard, Edit, Editor, ItemKind, Motion, OutlineTracks, Stance, StepModel,
-    Value,
+    BorderChange, Clipboard, Edit, Editor, ItemKind, Motion, Object, OutlineTracks, Stance,
+    StepModel, Value,
 };
 
 fn boards() -> Vec<std::path::PathBuf> {
@@ -777,10 +777,19 @@ fn boards_move_with_everything_on_them() {
                 "{name}"
             );
             let after = editor.pages()[0].clone();
+            // While it moves, nothing that goes along is shown at its old place.
+            let (old, new) = (common::bounds(&before), common::bounds(&after));
+            for (object, (a, b)) in old.iter().zip(&new).enumerate() {
+                let Object { kind, record, .. } = &before.objects[object];
+                let is_hidden = shown.hidden.contains(&(object as u32));
+                // What a board in an array has beside its edge isn't known to belong to the array.
+                let is_known = is_hidden || record.is_none();
+                assert!(a == b || is_known, "{name}: {kind} {object}");
+            }
             // Each piece of copper is at its new place. All of it is on these boards, so nothing stays.
             let (old, new) = (before.copper(), after.copper());
             assert_eq!(old.len(), new.len(), "{name}");
-            for (a, b) in old.iter().zip(&new) {
+            for (a, b) in old.iter().zip(new) {
                 let kind = before.objects[a.object as usize].kind;
                 assert_eq!((a.object, a.net), (b.object, b.net), "{name}: {kind}");
                 let [left, bottom, right, top] = a.bounds;

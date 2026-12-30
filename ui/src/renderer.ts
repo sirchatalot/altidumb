@@ -591,6 +591,14 @@ export class Lines {
       .line([left, top], [left, bottom], width, color);
   }
 
+  /** A line that ends where it says, and not half its width later. */
+  strip(from: [number, number], to: [number, number], width: number, color: number[]): this {
+    const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    const along = [(to[0] - from[0]) / 2, (to[1] - from[1]) / 2];
+    this.shapes.push({ values: [...middle, ...along, width / 2, 0, 0], color });
+    return this;
+  }
+
   /** A filled square, `size` wide. */
   handle(at: [number, number], size: number, color: number[]): this {
     this.shapes.push({ values: [...at, size / 2, 0, size / 2, 0, 0], color });
