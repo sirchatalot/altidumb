@@ -174,6 +174,8 @@ test("key presses get Altium's names", () => {
 });
 
 test("shortcuts depend on the editor", () => {
+  assert.equal(shortcut("Shift+F12", "sch"), "panel.list");
+  assert.equal(shortcut("Shift+F12", "pcb"), "panel.list");
   assert.equal(shortcut("Ctrl+F", "sch"), "edit.find");
   assert.equal(shortcut("Ctrl+F", "pcb"), "view.flip");
   assert.equal(shortcut("Q", "sch"), undefined);

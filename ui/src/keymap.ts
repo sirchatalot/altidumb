@@ -95,6 +95,7 @@ export const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+Shift+X", "tools.crossSelect"],
   ["Shift+V", "tools.browseViolations", "pcb"],
   ["F11", "panel.properties"],
+  ["Shift+F12", "panel.list"],
 ];
 
 const byKey = new Map<string, string>();

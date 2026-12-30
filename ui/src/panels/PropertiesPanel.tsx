@@ -237,9 +237,11 @@ interface EditorProps {
   space: Space;
   units: Units;
   set: (value: Value) => void;
+  /** In the List panel the focused value may already be the one wanted for the other rows. */
+  multiple?: boolean;
 }
 
-export function ValueEditor({ row, name, space, units, set }: EditorProps) {
+export function ValueEditor({ row, name, space, units, set, multiple }: EditorProps) {
   const { value, field } = row;
   if (field!.choices.length > 0) {
     const known = value.type === "choice" && field!.choices.some(([n]) => n === value.value);
@@ -279,6 +281,7 @@ export function ValueEditor({ row, name, space, units, set }: EditorProps) {
     case "text":
       return (
         <TextInput
+          multiple={multiple}
           name={name}
           text={value.value}
           accept={(text) => set({ type: "text", value: text })}
@@ -287,6 +290,7 @@ export function ValueEditor({ row, name, space, units, set }: EditorProps) {
     case "length":
       return (
         <TextInput
+          multiple={multiple}
           name={name}
           text={length(value.value, units)}
           accept={(text) => {
@@ -299,6 +303,7 @@ export function ValueEditor({ row, name, space, units, set }: EditorProps) {
     case "angle":
       return (
         <TextInput
+          multiple={multiple}
           name={name}
           text={String(degrees(value.value))}
           accept={(text) => {
@@ -312,6 +317,7 @@ export function ValueEditor({ row, name, space, units, set }: EditorProps) {
       const [x, y] = space.info.datum;
       return (
         <TextInput
+          multiple={multiple}
           name={name}
           text={position([value.value[0] - x, value.value[1] - y], units)}
           accept={(text) => {
@@ -328,12 +334,17 @@ export function ValueEditor({ row, name, space, units, set }: EditorProps) {
 }
 
 /** Takes effect with Enter or when the user goes elsewhere. Esc brings the old text back. */
-function TextInput(props: { name: string; text: string; accept: (text: string) => false | void }) {
+function TextInput(props: {
+  name: string;
+  text: string;
+  multiple?: boolean;
+  accept: (text: string) => false | void;
+}) {
   const { name, text, accept } = props;
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
   const finish = () => {
-    if (typed !== null && typed !== text && accept(typed) === false) {
+    if (typed !== null && (typed !== text || props.multiple) && accept(typed) === false) {
       setWrong(true);
       return;
     }

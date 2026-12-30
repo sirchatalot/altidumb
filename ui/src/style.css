@@ -506,6 +506,27 @@ button.sort {
 .objects th:last-child {
   width: 99%;
 }
+.objects td:focus,
+.objects td:focus-within {
+  outline: 1px dotted currentColor;
+  outline-offset: -2px;
+}
+.objects td {
+  white-space: pre;
+}
+.objects .hint {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.objects .hint label {
+  margin-left: auto;
+}
+.objects .hint select {
+  width: auto;
+  padding: 0;
+}
 .objects td textarea {
   min-height: 0;
   padding: 1px 4px;

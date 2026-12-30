@@ -653,16 +653,15 @@ export interface BoardArray {
 
 export type BoardFile = Pick<BoardArray, "document" | "size">;
 
-/** An object with its properties, each by a name of its own. */
+/** Index into the List panel's shared columns and the value in that cell. */
 export interface Listed {
   object: number;
   kind: string;
-  rows: Row[];
+  cells: [column: number, value: Value][];
 }
 
 export interface Listing {
-  /** How many there are. Not all are listed if they are very many. */
-  total: number;
+  columns: [name: string, field: Field | null][];
   objects: Listed[];
 }
 

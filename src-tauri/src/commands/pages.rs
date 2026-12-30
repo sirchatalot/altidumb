@@ -30,11 +30,9 @@ pub fn list_objects(
     workspace: State<Workspace>,
     place: Place,
     objects: Option<Vec<u32>>,
-) -> Result<Listing> {
-    // As many as a window can show without a delay.
-    const MANY: usize = 2000;
+) -> Result<ObjectTable> {
     let document = place.open(&workspace)?;
-    Ok(document.pages[place.page].listed(objects.as_deref(), MANY))
+    Ok(document.pages[place.page].table(objects.as_deref()))
 }
 
 #[derive(Serialize)]
