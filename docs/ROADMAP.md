@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| 0.6.0 | Claude | `next` | 2026-12-30 | All steps are done. What is left is trying it out |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -21,15 +21,6 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | Task | For | Size | Where | Hints |
 |---|---|---|---|---|
 | Nothing at the moment | | | | |
-
-## Planned for 0.6.0
-
-**Size:** the downloads stay about as large as those of 0.4.0 (Windows 6.0 MB, Mac 16.9 MB). Avoid new libraries, and don't add sounds or
-pictures as files.
-
-| Step | Size | Where | Done when |
-|---|---|---|---|
-| **6. Bugs** that users report, and those under [Known problems](#known-problems) | | | |
 
 ## Good first tasks
 
