@@ -9,7 +9,8 @@ test("commands are listed with their keys and the letters of the menus", () => {
   assert.ok(all.length > 150, String(all.length));
   assert.deepEqual(find("Edit » Undo")?.keys, ["Ctrl+Z", "E, U"]);
   assert.equal(find("Edit » Undo")?.where, "Everywhere");
-  assert.deepEqual(find("Place » Wire")?.keys, ["P, W"]);
+  assert.deepEqual(find("Place » Wire")?.keys, ["Ctrl+W", "P, W"]);
+  assert.deepEqual(find("Route » Interactive Routing")?.keys, ["Ctrl+W", "U, T"]);
   assert.deepEqual(find("Place » Notes » Note")?.keys, ["P, E, N"]);
   assert.equal(find("Place » Wire")?.where, "Schematic");
   // Nothing is there twice.

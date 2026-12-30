@@ -91,6 +91,8 @@ export const SHORTCUTS: [string, string, Editor?][] = [
 
   ["Ctrl+Home", "jump.absoluteOrigin"],
   ["Ctrl+End", "jump.origin"],
+  ["Ctrl+W", "route.interactive", "pcb"],
+  ["Ctrl+W", "place.wire", "sch"],
   ["Ctrl+M", "reports.measure"],
   ["Ctrl+Shift+X", "tools.crossSelect"],
   ["Shift+V", "tools.browseViolations", "pcb"],

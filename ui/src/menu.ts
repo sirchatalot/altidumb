@@ -204,7 +204,8 @@ export function handleKey(event: KeyboardEvent) {
   }
   if (command) {
     event.preventDefault();
-    if (space?.choosing && SELECTION.test(command)) return;
+    // A second Ctrl+W must not drop the route or wire under the pointer.
+    if (space?.choosing && (key === "Ctrl+W" || SELECTION.test(command))) return;
     if (isEnabled(command)) run(command);
     return;
   }
