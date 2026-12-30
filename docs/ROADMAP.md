@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| List panel for 0.7.0 | Codex | `list-panel` | 2026-12-30 | `ListPanel.tsx`, `Page::listed`, board properties and the list command |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -22,7 +22,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 |---|---|---|---|---|
 | Nothing at the moment | | | | |
 
-## Planned for 0.7.0
+## Ready for 0.7.0
 
 - Browse the whole List panel, including objects past the first 2,000. Sort and filter across pages.
 - Choose which columns to show and in what order. Keep common properties visible by default.
@@ -68,7 +68,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | Task | Size | Where | Hints |
 |---|---|---|---|
 | **Channels of a sheet:** showing a sheet that repeats as each of its channels, and going through them with the wheel | M | `compile.rs`, `space.ts` | `wheelChannel` in Preferences does nothing yet |
-| **List panel, the rest:** more than one object at a time, columns to choose, boards with more than 2000 objects, all components of a library | M | `ListPanel.tsx`, `Page::listed` | It shows the properties that all listed objects have |
+| **List panel, the rest:** all components of a library, dragging to select cells, and editing parameters held in separate records together | M | `ListPanel.tsx`, `objectList.ts`, `Page::table` | All objects on the active page can be listed. Only cells with the same editable field and value type can be changed together |
 | **Harnesses and directives, the rest:** turning harness connectors, harness definition files (`.Harness`), dragging a connector with its harness, setting the harness type of ports by itself, taking differential pairs and classes from directives over to the board | M | `sheet/mod.rs`, `sheet/new.rs`, `compile.rs` | Harnesses are in a stream of their own, `/Additional`. `Sheet` has them after its other records |
 | **Pictures, the rest:** choosing another file for a picture, pictures in symbols, pictures that are only linked, keeping them smaller | S | `sheet/pictures.rs`, `pictures.ts` | They are placed on sheets, as bitmaps, which is what Altium's files have |
 | **Cutting, the rest:** Slice Tracks and Break Track in footprints | S | `pcb/slice.rs`, `footprint_library.rs` | They work on boards |
@@ -129,6 +129,8 @@ Found by a tester, and all **S**:
 
 - **Whether Altium accepts our files is not known.** We can't test it, and nobody should in our
   name. See [TESTING.md](TESTING.md#what-the-tests-are-based-on) for what we do instead.
+- With the List panel open, an edit fetches the whole table again. On the Novena mainboard (44,109 objects)
+  the list took several seconds to return in the browser preview while tests were running.
 - The router's worst cases take 0.2 to 0.3 s, which can be felt while moving the pointer.
 - Copying and pasting with `Cmd+C` and `Cmd+V` in the macOS app hasn't been tried by hand since the menu
   bar was added. The same commands work from the Edit menu in the window.

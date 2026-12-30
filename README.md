@@ -44,6 +44,17 @@ dimensions, and Altidumb draws the pads. An AI can misread a number, so compare 
 | **Output** | Gerber X2, drill, and pick and place files. Boards as STEP files. PDFs that can be searched. [Compared with Altium's](docs/TESTING.md#what-the-tests-are-based-on) for the same boards, they match |
 | **Your files** | What they say about you, also where nobody sees it (File, Personal Information). [A server for AI agents](docs/MCP.md) that can look at them, check them, and draw parts from a datasheet |
 
+### Edit several objects in the List panel
+
+Press `Shift+F12`, choose a kind such as Track and click a column heading to sort the whole list.
+Use *Choose Columns* to show, hide or reorder properties. *Automatic* shows a property when every
+listed object has it. The page selector takes you through long lists, 100 rows at a time.
+
+In *Edit* mode, click a cell and Shift-click another to select a range. Ctrl-click (Cmd-click on
+a Mac) adds or removes a row. Press `F2` or Space on a shared property, or right-click and choose
+*Edit*. Enter or a click outside the field applies the change to the selected rows in the current
+filter, including rows on other pages. Esc cancels it. One Undo takes the whole change back.
+
 ## What doesn't, yet
 
 - Pushing tracks aside with a differential pair, and tuning the length of both its tracks at once.

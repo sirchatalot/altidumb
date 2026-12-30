@@ -47,7 +47,7 @@ Then claim your task: see [Working in parallel](#working-in-parallel).
 ### Where Altium's behaviour is described
 
 Start from these pages, because guessed addresses rarely exist. All are under
-`https://www.altium.com/documentation/altium-designer/`: `shortcut-keys`, `design-object-selection`,
+`https://www.altium.com/documentation/altium-designer/`: `shortcut-keys`, `design-object-selection`, `editing-multiple-design-objects`,
 `pcb/placement-editing-techniques`, `schematic/placement-editing-techniques`,
 `pcb/defining-polygons-copper-regions`, `pcb/editing-polygonal-shaped-design-objects`, `shortcut-keys/pcb-editors`,
 `pcb/rigid-flex-design/standard/defining-bending-lines`, `pcb/3d-view`, `pcb/removing-unused-pads-adding-teardrops`, `pcb/rooms`,

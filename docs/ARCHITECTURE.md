@@ -177,6 +177,11 @@ sees one large board. What comes from another file has no `record`, and `array_o
 
 **Lists in panels** are `panels/Table.tsx`, which sorts by a click on a header and finds what is typed.
 
+**The List panel** uses `Page::table`. Cells with the same name and field share one column definition,
+including the net menu. `PageContent::fill_choices` adds that menu once per column or Properties selection.
+`objectList.ts` filters and sorts the whole table before taking a page for `ListPanel.tsx`. The MCP server
+uses `Page::listed` for a limited number of rows with their own fields.
+
 **The page for soldering by hand.** `board/soldering.rs` fills `board/soldering.html`, which has its own style and script and
 asks nothing from a network. `scene/src/svg.rs` draws shapes for browsers. Escape every name that you add with `plain`.
 
