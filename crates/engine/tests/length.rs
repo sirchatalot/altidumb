@@ -116,7 +116,7 @@ fn touching(page: &Page, tuned: &Tuned) -> Option<String> {
         let own = copper.iter().find(|p| p.object == line.objects[0]).unwrap();
         let bends = &line.points[1..line.points.len() - 1];
         let bends = Outline::line(bends.to_vec(), 2.0 * own.outline.radius);
-        for other in &copper {
+        for other in copper {
             let Some(object) = page.objects.get(other.object as usize) else {
                 continue;
             };

@@ -323,7 +323,7 @@ fn curve([from, bend, to]: [At; 3], is_curved: bool) -> Vec<At> {
 /// Works out the teardrops of a board.
 pub(super) fn find(check: &Check, options: &TeardropOptions) -> Teardrops {
     let (board, page) = (check.board, check.page);
-    let mut pieces = page.copper();
+    let mut pieces = page.copper().to_vec();
     // Polygons are poured again around new teardrops, and old teardrops are replaced.
     pieces.retain(|p| page.polygon_of(p.object).is_none() && !is_teardrop(board, p.object));
     let blocked = keepouts(&board.parts, &board.items, &page.objects, keeps_out::COPPER);
@@ -392,7 +392,7 @@ pub(super) fn find(check: &Check, options: &TeardropOptions) -> Teardrops {
 /// The polygons whose copper is closer to new teardrops than it may be.
 fn in_the_way(check: &Check, added: &[Teardrop]) -> BTreeSet<usize> {
     let page = check.page;
-    let mut poured = page.copper();
+    let mut poured = page.copper().to_vec();
     poured.retain(|p| page.polygon_of(p.object).is_some());
     let index = Index::new(&poured);
     let limit = check.largest_clearance();
@@ -631,7 +631,7 @@ pub(super) fn stale(board: &super::Board, page: &Page, before: &Page) -> Vec<u32
         .filter(|p| is_solid(page, p))
         .map(|p| key(page, p))
         .collect();
-    let mut gone = before.copper();
+    let mut gone = before.copper().to_vec();
     gone.retain(|p| is_solid(before, p) && !kept.contains(&key(before, p)));
     let index = Index::new(&gone);
     let mut close = Vec::new();

@@ -5,8 +5,8 @@ use altium::pcb::Document;
 use altium_io::{Layout, Params, Records};
 use scene::{Font, Point, Shape};
 
-use super::draw::ink;
-use super::{Board, Builder, Item, opaque, turn};
+use super::draw::{Pen, ink};
+use super::{Board, Item, Parts, opaque, turn};
 use crate::pcb::dimension::{self, Anchor, Drawing, Label};
 use crate::properties::Value;
 use crate::{Object, Section, layers, pcb};
@@ -22,7 +22,7 @@ pub(super) struct Dimension {
 
 impl Dimension {
     /// `mask` is how far the opening in the solder mask goes past pads that don't say so themselves.
-    pub fn read(document: &Document, mask: f64) -> Vec<Self> {
+    pub fn read(document: &Document, parts: &Parts, mask: f64) -> Vec<Self> {
         let stream = document.additional_streams.get("Dimensions6/Data");
         let records = stream.and_then(|s| Records::parse(Layout::Kinds, s));
         let records = records.map(|r| r.items).unwrap_or_default();
@@ -30,12 +30,9 @@ impl Dimension {
             let fields = record.params().unwrap_or_else(|| Params::parse(b"\0"));
             let layer = fields.get("LAYER").unwrap_or_default();
             let reach = dimension::anchors(&fields).map(|anchor| match anchor {
-                Anchor::Track(i) => document
-                    .tracks
-                    .get(i)
-                    .map_or(0.0, |t| t.width.to_mils() / 2.0),
+                Anchor::Track(i) => parts.tracks.get(i).map_or(0.0, |t| t.width.to_mils() / 2.0),
                 // Lines to a pad end at the opening of the solder mask, or at its hole if that is larger.
-                Anchor::Pad(i) => document.pads.get(i).map_or(0.0, |p| {
+                Anchor::Pad(i) => parts.pads.get(i).map_or(0.0, |p| {
                     let size = p.size_top.x.to_mils().max(p.size_top.y.to_mils());
                     let own = p.solder_mask_expansion_mode == MaskExpansionMode::Manual;
                     let mask = if own {
@@ -60,10 +57,9 @@ impl Dimension {
     }
 }
 
-impl Builder {
+impl Pen<'_> {
     /// Files don't have the lines of dimensions, only what they measure.
-    pub(super) fn draw_dimensions(&mut self) {
-        let dimensions = std::mem::take(&mut self.dimensions);
+    pub fn dimensions(&mut self, dimensions: &[Dimension]) {
         for (at, dimension) in dimensions.iter().enumerate() {
             let object = Object {
                 kind: "Dimension",
@@ -115,7 +111,6 @@ impl Builder {
                 painter.push(Shape::triangle(points, color, object));
             }
         }
-        self.dimensions = dimensions;
     }
 }
 
@@ -192,10 +187,9 @@ mod tests {
         let (mut all, mut wrong) = (0, Vec::new());
         for path in found {
             let document = Document::from_bytes(std::fs::read(&path).unwrap()).unwrap();
-            for (at, dimension) in Dimension::read(&document, super::super::solder_rule(&document))
-                .iter()
-                .enumerate()
-            {
+            let parts = super::super::lists::Lists::of(document.clone()).parts;
+            let mask = super::super::solder_rule(&document);
+            for (at, dimension) in Dimension::read(&document, &parts, mask).iter().enumerate() {
                 let Some(drawing) = &dimension.drawing else {
                     continue;
                 };

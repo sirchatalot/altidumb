@@ -90,7 +90,8 @@ These have all cost someone time.
   mask openings. Round before you move anything by them, or parts leave their grid.
 - **A test that prints isn't a test.** Count what was compared, and assert the count. Twice here, a
   loop compared nothing, or its limits had never been put in.
-- **Each edit draws the whole page again.** What takes 10 ms on one board is felt on a large one. Measure with
+- **Each edit makes a new page.** On boards, what didn't change is taken over, so say what your code depends on: see `Kept` in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). What takes 10 ms on one board is felt on a large one. Measure with
   `cargo run --release -p engine --example speed -- a.PcbDoc`, before and after. Windows takes about twice as long as a Mac.
 - **`draw.rs` and `speed.rs` in `crates/engine/examples` are tools, not leftovers.** Name scratch examples
   `scratch_*.rs` and delete only those.

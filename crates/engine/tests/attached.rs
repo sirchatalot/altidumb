@@ -67,7 +67,11 @@ fn tracks_follow_what_they_are_attached_to() {
                 tried += 1;
                 followed += lines.len();
                 // Every track that was attached has an end at the new place, and one at its old.
-                let ends: Vec<_> = after.copper().into_iter().flat_map(|c| c.anchors).collect();
+                let ends: Vec<_> = after
+                    .copper()
+                    .iter()
+                    .flat_map(|c| c.anchors.clone())
+                    .collect();
                 for line in &lines {
                     for end in [line.points[0], line.points[line.points.len() - 1]] {
                         assert!(ends.iter().any(|e| gap(*e, end) < 0.001), "{name}: {end:?}");
@@ -292,9 +296,9 @@ fn route_again(path: &std::path::Path) -> Counts {
             };
             let old: Vec<_> = tracks.iter().map(|t| t.anchors.clone()).collect();
             let tracks_now = |page: &Page| -> Vec<Vec<[f64; 2]>> {
-                let own = page.copper().into_iter().filter(|p| p.net == Some(net));
+                let own = page.copper().iter().filter(|p| p.net == Some(net));
                 let own = own.filter(|p| page.objects[p.object as usize].kind == "Track");
-                own.map(|p| p.anchors).collect()
+                own.map(|p| p.anchors.clone()).collect()
             };
             let first = request(from, middle, Vec::new());
             let Edit::Route { request: way } = &first else {

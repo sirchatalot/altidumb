@@ -41,7 +41,7 @@ fn problems(page: &Page) -> (usize, usize) {
 
 /// Copper that was poured, by the objects that are part of a polygon.
 fn poured(page: &Page) -> Vec<Copper> {
-    let pieces = page.copper().into_iter();
+    let pieces = page.copper().iter().cloned();
     pieces.filter(|c| c.anchors.is_empty()).collect()
 }
 
@@ -622,7 +622,7 @@ fn polygons_are_poured_again_around_what_changes() {
         let size = |page: &Page| -> f64 {
             let pieces = page
                 .copper()
-                .into_iter()
+                .iter()
                 .filter(|c| page.polygon_of(c.object).is_some());
             pieces
                 .map(|c| {

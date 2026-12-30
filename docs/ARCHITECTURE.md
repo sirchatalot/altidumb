@@ -76,10 +76,20 @@ A sheet is in two streams, because harnesses have their own. `sheet::Sheet` has 
 harnesses last. On a page, their record numbers are marked (`sheet::HARNESS`), and `Sheet::place_of` turns
 them into places in the list.
 
-**Boards.** `board.rs` makes the page of a board or footprint. `board/draw.rs` draws it and numbers its objects,
-`board/outlines.rs` has it as plain geometry, and `board/sections.rs` is what Properties says. `copper.rs` is all copper as
+**Boards.** `board/page.rs` makes the page of a board or footprint, and `board.rs` says what is on it. `board/lists.rs` reads
+the records, `board/draw.rs` draws them, `board/outlines.rs` has them as plain geometry, and `board/sections.rs` is what Properties says. `copper.rs` is all copper as
 plain geometry in mils, with an `Index` for finding neighbours, `groups` for what is connected and
 `missing` for connection lines. Under `board/`:
+
+An edit makes a new page, but most of it is taken over from the page before (`Kept` in `board/page.rs`):
+
+- Records are in one list for each kind (`Lists`). Only lists whose streams have changed are read again. `list_of` says which
+  list a stream belongs to. A stream that isn't named there isn't read at all.
+- Each kind of object is drawn by itself, with numbers from 0 (`Sheaf`). `KINDS` says which lists a kind depends on. **If you
+  make the drawing of a kind depend on something else, add that there.** Otherwise the board looks right only after it is opened
+  again. `tests/drawn_again.rs` finds that.
+- Planes stay if nothing on them has changed (`Planes::new`).
+- Panels are always made from scratch, because they depend on other files.
 
 | File | What it does |
 |---|---|

@@ -49,7 +49,7 @@ pub(crate) fn connected(page: &Page, objects: &[u32], reach: Reach) -> Vec<u32> 
             .collect();
     }
 
-    let mut pieces = page.copper();
+    let mut pieces = page.copper().to_vec();
     let is_whole = reach == Reach::Copper;
     pieces.retain(|p| is_whole || page.polygon_of(p.object).is_none());
     let kind = |piece: &Copper| page.objects[piece.object as usize].kind;

@@ -243,8 +243,8 @@ pub(crate) trait PageContent: Send + Sync {
     }
 
     /// The copper of a board, by what it is connected to.
-    fn copper(&self, _: &Page) -> Vec<crate::copper::Copper> {
-        Vec::new()
+    fn copper(&self) -> &[crate::copper::Copper] {
+        &[]
     }
 
     /// Where polygons may not pour, apart from other copper: keepouts and polygon cutouts.
@@ -414,11 +414,11 @@ impl Document {
                 return Ok(Self::from_pages(path, kind, pages));
             }
             Kind::Board => {
-                let document = altium::pcb::Document::from_bytes(bytes)?;
+                let package = Package::open(bytes)?;
                 let folder = path.parent().unwrap_or(Path::new("."));
-                let page = board::board_page(&title, document, folder, true);
-                let diagnostics = page.1;
-                (vec![page.0], diagnostics)
+                let source = board::Source::of(&package.contents().streams);
+                let read = board::page::read(&title, folder, source, None, true)?;
+                (vec![read.page], read.diagnostics)
             }
             Kind::IntegratedLibrary => {
                 let library = altium::IntegratedLibrary::from_bytes(bytes)?;
@@ -784,7 +784,7 @@ impl Page {
 
     /// The nearest points of the copper of two objects, in mils. `None` if one of them has no copper.
     pub fn nearest(&self, a: u32, b: u32) -> Option<([f64; 2], [f64; 2])> {
-        crate::board::nearest(&self.copper(), a, b)
+        crate::board::nearest(self.copper(), a, b)
     }
 
     /// How long the tracks and arcs among some objects are together, in mils, and how many of them there are.
@@ -795,8 +795,8 @@ impl Page {
     }
 
     /// The copper of a board as geometry. Empty for anything else.
-    pub fn copper(&self) -> Vec<crate::copper::Copper> {
-        self.content.copper(self)
+    pub fn copper(&self) -> &[crate::copper::Copper] {
+        self.content.copper()
     }
 
     pub(crate) fn pour_limits(&self) -> Vec<crate::copper::Copper> {

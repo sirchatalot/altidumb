@@ -255,12 +255,13 @@ export class Space {
 
   /** Reads the page again after a change, and selects some objects on it. */
   async reload(objects: readonly number[]) {
-    [this.info, this.scene, this.colored] = await Promise.all([
+    const [info, scene, colored, description] = await Promise.all([
       api.pageInfo(this.place),
       api.pageScene(this.place),
       coloredNets(this.place, this.kind),
+      objects.length > 0 ? api.describe(this.place, [...objects]) : null,
     ]);
-    const description = objects.length > 0 ? await api.describe(this.place, [...objects]) : null;
+    [this.info, this.scene, this.colored] = [info, scene, colored];
     this.mesh = this.camera ? await this.readMesh() : null;
     if (this.border) await this.readBorder();
     // The first object on a layer adds it. The user's choice of layers stays.

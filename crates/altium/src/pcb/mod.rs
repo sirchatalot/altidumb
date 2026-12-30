@@ -44,4 +44,5 @@ pub use primitives::{
     Arc, ComponentBody, Fill, Net, Pad, Region, RegionKind, SHAPE_OUTLINE_TOLERANCE,
     ShapeBasedRegion, ShapeVertex, Text, Track, Via, shape_outline_bounds,
 };
+pub use reader::resolve_region_pads;
 pub use rule::{DifferentialPair, ObjectClass, Room, Rule};

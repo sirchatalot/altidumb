@@ -39,8 +39,9 @@ fn unpoured(page: &Page) -> Vec<Copper> {
         is_region && page.properties(c.object)[0].title == "Polygon Pour"
     };
     page.copper()
-        .into_iter()
-        .filter(|c| !is_poured(c))
+        .iter()
+        .filter(|&c| !is_poured(c))
+        .cloned()
         .collect()
 }
 

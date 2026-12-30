@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use altium::pcb::{
-    Arc, Component, ComponentBody, Document, Fill, Library, Pad, Polygon, PolygonVertex, Region,
-    RegionKind, ShapeVertex, Text, Track, VertexKind, Via,
+    Arc as Curve, Component, ComponentBody, Document, Fill, Library, Pad, Polygon, PolygonVertex,
+    Region, RegionKind, ShapeVertex, Text, VertexKind, Via,
 };
 use altium::{
     Coord, CoordPoint, Diagnostic, MaskExpansionMode, PadHoleType, PadShape, PcbTextKind,
@@ -35,8 +35,10 @@ mod gerber;
 mod information;
 mod length;
 mod limits;
+mod lists;
 mod mask;
 mod outlines;
+pub(crate) mod page;
 mod pairs;
 mod planes;
 pub(crate) mod pour;
@@ -65,12 +67,12 @@ pub use solid::{Body, Flat, Hole, Solid};
 pub use teardrops::{Failed, Size, TeardropOptions, Teardrops};
 
 use dimensions::Dimension;
-use draw::{Builder, Expansions};
 use drc::Design;
 pub(crate) use drc::{CHECKED, shorten};
-use outlines::{
-    all_copper, area_of, connections, copper_of, edges, keepouts, keeps_out, restrictions,
-};
+use lists::Parts;
+pub(crate) use lists::Source;
+use outlines::{all_copper, area_of, copper_of, edges, keepouts, keeps_out, restrictions};
+pub(crate) use page::{footprint_page, footprint_pages};
 use sections::restriction_section;
 
 /// What an object number stands for, as an index into the matching list.
@@ -193,121 +195,10 @@ const KEEP_OUT: i32 = 56;
 /// What the decoder calls a part of an internal plane.
 const SPLIT_PLANE: i32 = 3;
 
-/// The objects of a board or footprint.
-#[derive(Default)]
-struct Parts {
-    components: Vec<Component>,
-    tracks: Vec<Track>,
-    arcs: Vec<Arc>,
-    pads: Vec<Pad>,
-    vias: Vec<Via>,
-    texts: Vec<Text>,
-    fills: Vec<Fill>,
-    regions: Vec<Region>,
-    bodies: Vec<ComponentBody>,
-    polygons: Vec<Polygon>,
-    models: Models,
-}
-
 /// Whether a track or an arc keeps a plane away from the board's edge. Altium makes those by itself,
 /// and nobody can change them.
 fn is_plane_edge(raw: Option<&[u8]>) -> bool {
     raw.is_some_and(|r| r.get(5..7) == Some(&pcb::EDGE.to_le_bytes()))
-}
-
-impl Parts {
-    /// The polygon that some copper was poured for.
-    fn polygon_of(&self, item: &Item) -> Option<usize> {
-        let raw = match *item {
-            Item::Region(i) => self.regions[i].raw_record.as_deref(),
-            Item::Track(i) => self.tracks[i].raw_record.as_deref(),
-            Item::Arc(i) => self.arcs[i].raw_record.as_deref(),
-            _ => None,
-        };
-        Link::read(raw?)
-            .polygon
-            .filter(|p| *p < self.polygons.len())
-    }
-}
-
-pub(crate) fn board_page(
-    name: &str,
-    mut document: Document,
-    folder: &Path,
-    whole: bool,
-) -> (Page, Vec<Diagnostic>) {
-    let mut diagnostics = document.diagnostics.clone();
-    // Before anything from other files joins them.
-    let own_nets = document.nets.len();
-    let arrays: Vec<_> = document.embedded_boards.iter().map(Array::read).collect();
-    let dimensions = Dimension::read(&document, solder_rule(&document));
-    let own = [
-        (kind::ARC, document.arcs.len()),
-        (kind::PAD, document.pads.len()),
-        (kind::VIA, document.vias.len()),
-        (kind::TRACK, document.tracks.len()),
-        (kind::TEXT, document.texts.len()),
-        (kind::FILL, document.fills.len()),
-        (kind::REGION, document.regions.len()),
-        (kind::BODY, document.component_bodies.len()),
-        (pcb::COMPONENT, document.components.len()),
-        (pcb::POLYGON, document.polygons.len()),
-        (pcb::ROOM, document.rules.len()),
-        (pcb::ARRAY, arrays.len()),
-        (pcb::DIMENSION, dimensions.len()),
-    ];
-    if !document.embedded_boards.is_empty() {
-        // Panels refer to other files, whose contents are drawn in place.
-        let loader = altium::pcb::FileBoardLoader::new(folder);
-        let known = document.diagnostics.len();
-        document = document.flatten_embedded_boards_with(&loader);
-        diagnostics.extend(document.diagnostics.iter().skip(known).cloned());
-    }
-    let mut info = BoardLayers::read(&document);
-    let fields = document.board_parameters.as_deref();
-    let (layers, delays) = pcb::read_all(fields.unwrap_or_default());
-    let copper = layers.iter().filter(|l| l.kind.is_copper());
-    info.add(copper.filter_map(|l| Some((pcb::old_number(l.id?)?, l.name.clone()))));
-    let outline = document.board_outline().ok().flatten().unwrap_or_default();
-    let outline = trace(&outline.iter().map(Corner::from).collect::<Vec<_>>());
-    let expansions = Expansions {
-        solder: solder_rule(&document),
-        via_solder: rule(&document, "SolderMaskExpansion", "IsVia").unwrap_or(4.0),
-        paste: rule(&document, "PasteMaskExpansion", "IsPad").unwrap_or(0.0),
-    };
-    let datum = document.board_origin();
-    let metric = document.display_unit() == Some(0);
-    let nets: Vec<_> = document.nets.iter().map(|n| n.name.clone()).collect();
-    let colors = document.nets.iter();
-    let colors = colors.map(|n| NetColor::of_board(&n.parameters)).collect();
-    let design = Design::read(&document);
-    let rooms = Room::read(&document);
-    let stack = length::Stack { layers, delays };
-    let parts = Parts {
-        components: document.components,
-        tracks: document.tracks,
-        arcs: document.arcs,
-        pads: document.pads,
-        vias: document.vias,
-        texts: document.texts,
-        fills: document.fills,
-        regions: document.regions,
-        bodies: document.component_bodies,
-        polygons: document.polygons,
-        models: Models::from_streams(|path| document.additional_streams.get(path), |_| true),
-    };
-    let mut builder = Builder::new(name, parts, expansions, &outline);
-    builder.own = own.into();
-    builder.own_nets = own_nets;
-    builder.whole = whole;
-    builder.design = design;
-    builder.rooms = rooms;
-    builder.arrays = arrays;
-    builder.dimensions = dimensions;
-    builder.stack = stack;
-    builder.colors = colors;
-    let page = builder.page(info, &nets, datum, metric);
-    (page, diagnostics)
 }
 
 /// The value of the first enabled rule of a kind that covers everything or just `only`.
@@ -328,41 +219,6 @@ fn rule(document: &Document, kind: &str, only: &str) -> Option<f64> {
     });
     let value = get(&matching.next()?.parameters, "EXPANSION")?;
     Some(Coord::parse_altium(&value).ok()?.to_mils())
-}
-
-pub(crate) fn footprint_pages(library: Library) -> Vec<Page> {
-    let models = Models::from_library(&library.models);
-    let footprints = library.components.into_iter();
-    footprints
-        .map(|f| footprint_page(f, models.clone()))
-        .collect()
-}
-
-pub(crate) fn footprint_page(footprint: Component, models: Models) -> Page {
-    let mut footprint = footprint;
-    let parts = Parts {
-        tracks: std::mem::take(&mut footprint.tracks),
-        arcs: std::mem::take(&mut footprint.arcs),
-        pads: std::mem::take(&mut footprint.pads),
-        vias: std::mem::take(&mut footprint.vias),
-        texts: std::mem::take(&mut footprint.texts),
-        fills: std::mem::take(&mut footprint.fills),
-        regions: std::mem::take(&mut footprint.regions),
-        bodies: std::mem::take(&mut footprint.component_bodies),
-        components: Vec::new(),
-        polygons: Vec::new(),
-        models,
-    };
-    let expansions = Expansions {
-        solder: 4.0,
-        via_solder: 4.0,
-        paste: 0.0,
-    };
-    let name = footprint.name.clone();
-    let mut builder = Builder::new(&name, parts, expansions, &[]);
-    builder.footprint = Some(footprint);
-    let layers = BoardLayers::for_footprint();
-    builder.page(layers, &[], CoordPoint::ZERO, false)
 }
 
 /// One corner of an outline, and the arc that follows it, if any.
@@ -430,7 +286,7 @@ fn place(p: CoordPoint) -> [f64; 2] {
 }
 
 /// An arc as a line through points on it.
-fn arc_line(arc: &Arc) -> Vec<[f64; 2]> {
+fn arc_line(arc: &Curve) -> Vec<[f64; 2]> {
     let radius = arc.radius.to_mils();
     let points = arc_points(mils(arc.center), radius, arc.start_angle, arc.end_angle);
     points.into_iter().map(|p| p.map(f64::from)).collect()
@@ -509,22 +365,24 @@ fn polygon_name(polygon: &Polygon) -> Option<String> {
 struct Board {
     /// Everything a new track has to keep away from, once it was needed.
     layout: OnceLock<push::Layout>,
-    design: Design,
-    rooms: Vec<Room>,
+    design: Arc<Design>,
+    rooms: Arc<Vec<Room>>,
     arrays: Vec<Array>,
     dimensions: Vec<Dimension>,
     /// Which array each object from another file is in, by the arrays' objects.
     in_arrays: HashMap<u32, u32>,
-    stack: length::Stack,
+    stack: Arc<length::Stack>,
     own_nets: usize,
     own_polygons: usize,
     /// The outline of the board and of holes in it.
     edges: Vec<Vec<[f64; 2]>>,
-    /// Where tracks can connect: the middle of pads and vias, and along tracks.
-    connections: Vec<(Vec<[f64; 2]>, bool)>,
+    /// Where tracks can connect, once somebody asked: the middle of pads and vias, and along tracks.
+    connections: OnceLock<Vec<(Vec<[f64; 2]>, bool)>>,
+    /// All copper that is the board's own, for finding out what is connected.
+    copper: Vec<Copper>,
     parts: Parts,
     items: Vec<Item>,
-    info: BoardLayers,
+    info: Arc<BoardLayers>,
     footprint: Option<Component>,
     planes: Vec<planes::Part>,
 }
@@ -601,7 +459,7 @@ impl PageContent for Board {
     }
 
     fn net_lengths(&self, page: &Page) -> Vec<NetLength> {
-        drc::Check::new(self, page).net_lengths(&page.copper())
+        drc::Check::new(self, page).net_lengths(page.copper())
     }
 
     fn polygon_of(&self, object: u32) -> Option<usize> {
@@ -738,7 +596,7 @@ impl PageContent for Board {
 
     fn pour(&self, page: &Page, wanted: &[pour::Settings]) -> Vec<pour::Fill> {
         let check = drc::Check::new(self, page);
-        let mut copper = copper_of(&self.parts, &self.items, &page.objects);
+        let mut copper = self.copper.clone();
         let own = keepouts(&self.parts, &self.items, &page.objects, keeps_out::COPPER);
         copper.extend(own.into_iter().map(|(copper, _)| copper));
         let obstacles = copper.into_iter().filter_map(|copper| {
@@ -791,7 +649,8 @@ impl PageContent for Board {
     }
 
     fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
-        &self.connections
+        self.connections
+            .get_or_init(|| outlines::connections(&self.parts))
     }
 
     fn check_rules(&self, page: &Page, which: RuleSet) -> Vec<Violation> {
@@ -897,8 +756,8 @@ impl PageContent for Board {
         has_net && (is_arc || self.part_of_route(page, object).is_some())
     }
 
-    fn copper(&self, page: &Page) -> Vec<Copper> {
-        copper_of(&self.parts, &self.items, &page.objects)
+    fn copper(&self) -> &[Copper] {
+        &self.copper
     }
 
     fn pour_limits(&self, page: &Page) -> Vec<Copper> {
@@ -978,7 +837,7 @@ impl Board {
 
     fn layout(&self, page: &Page) -> &push::Layout {
         self.layout.get_or_init(|| {
-            let mut pieces = copper_of(&self.parts, &self.items, &page.objects);
+            let mut pieces = self.copper.clone();
             let role = |copper: &Copper| match self.items[copper.object as usize] {
                 ref item if self.parts.polygon_of(item).is_some() => push::Role::Poured,
                 Item::Track(i) => {

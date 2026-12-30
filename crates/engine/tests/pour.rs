@@ -26,8 +26,9 @@ fn size(areas: &Areas) -> f64 {
 /// Copper without anchors is poured, or drawn as a region.
 fn regions(page: &Page) -> Vec<Copper> {
     page.copper()
-        .into_iter()
-        .filter(|c| c.anchors.is_empty())
+        .iter()
+        .filter(|&c| c.anchors.is_empty())
+        .cloned()
         .collect()
 }
 

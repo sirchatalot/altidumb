@@ -12,9 +12,9 @@ fn finished_boards_are_connected_and_have_no_shorts() {
         let page = &document.pages[0];
         let start = std::time::Instant::now();
         let pieces = page.copper();
-        let index = Index::new(&pieces);
-        let groups = groups(&pieces, &index);
-        let missing = missing(&pieces, &groups);
+        let index = Index::new(pieces);
+        let groups = groups(pieces, &index);
+        let missing = missing(pieces, &groups);
         let time = start.elapsed();
         let mut shorts = Vec::new();
         let mut close = Vec::new();

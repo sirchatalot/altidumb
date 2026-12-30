@@ -29,7 +29,7 @@ fn row(sections: &[Section], name: &str) -> Option<Value> {
 /// The copper of a component with the net of each piece, in the order of the file.
 fn copper(page: &Page, component: u32) -> Vec<(Copper, Option<String>)> {
     let own = page.members(component);
-    let pieces = page.copper().into_iter();
+    let pieces = page.copper().iter().cloned();
     let pieces = pieces.filter(|c| own.contains(&c.object));
     let net = |c: &Copper| c.net.map(|n| page.nets[n as usize].name.clone());
     pieces.map(|c| (c.clone(), net(&c))).collect()
@@ -297,7 +297,7 @@ fn everything_turns_by_any_angle() {
             };
             let own = |page: &Page| {
                 let own = page.members(object);
-                let all = page.copper().into_iter();
+                let all = page.copper().iter().cloned();
                 all.filter(|c| own.contains(&c.object)).collect::<Vec<_>>()
             };
             let before = own(&page);

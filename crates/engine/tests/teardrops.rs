@@ -13,7 +13,7 @@ use i_overlay::float::single::SingleFloatOverlay;
 
 fn drops(page: &Page) -> Vec<Copper> {
     let own = page.teardrops_on(None);
-    let copper = page.copper().into_iter();
+    let copper = page.copper().iter().cloned();
     copper.filter(|c| own.contains(&c.object)).collect()
 }
 

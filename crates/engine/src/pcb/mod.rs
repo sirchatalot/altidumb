@@ -27,10 +27,12 @@ mod stack_xml;
 mod sync;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use altium_io::{Layout, Package, Params, Record, Records};
 
 use crate::align::{self, Unit};
+use crate::board::Source;
 use crate::board::pour::Settings;
 use crate::edit::{Fault, FieldValue};
 use crate::footprint::{self, Shape, kind, mil, model};
@@ -224,6 +226,8 @@ pub(crate) struct Board<'a> {
     streams: BTreeMap<String, Vec<u8>>,
     /// The tracks and pads that dimensions measure from, once somebody asked.
     measured: Option<BTreeSet<Id>>,
+    /// What the board's own record says about planes, once somebody asked.
+    edges: Option<Rc<planes::EdgeState>>,
 }
 
 fn data(storage: &str) -> String {
@@ -237,6 +241,7 @@ impl<'a> Board<'a> {
             lists: BTreeMap::new(),
             streams: BTreeMap::new(),
             measured: None,
+            edges: None,
         }
     }
 
@@ -280,12 +285,11 @@ impl<'a> Board<'a> {
     }
 
     /// All streams, with these instead of those of the file.
-    pub fn with(&self, changed: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
-        let old = self.package.contents().streams.iter();
-        let kept = old.filter(|(path, _)| !changed.contains_key(*path));
-        let all = kept.chain(changed);
-        all.map(|(path, bytes)| (path.clone(), bytes.clone()))
-            .collect()
+    pub fn source<'s>(&'s self, changed: &'s BTreeMap<String, Vec<u8>>) -> Source<'s> {
+        Source {
+            file: &self.package.contents().streams,
+            instead: Some(changed),
+        }
     }
 
     // Objects.

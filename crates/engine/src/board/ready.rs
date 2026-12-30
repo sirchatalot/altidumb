@@ -59,9 +59,9 @@ impl Board {
         let pieces = page.copper();
         let mut advice = vec![self.outline_advice()];
         advice.push(self.rule_advice(page));
-        advice.push(self.unrouted_advice(&pieces));
+        advice.push(self.unrouted_advice(pieces));
         advice.push(self.polygon_advice());
-        advice.extend(self.outside_advice(page, &pieces));
+        advice.extend(self.outside_advice(page, pieces));
         advice.push(self.designator_advice(page));
         advice.push(self.text_advice(page));
         Readiness {

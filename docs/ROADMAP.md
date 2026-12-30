@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| 0.6.0, step 1 and 2 | Claude | `next` | 2026-12-30 | |
+| 0.6.0, step 2 | Claude | `next` | 2026-12-30 | Step 1, faster edits of boards, is done |
 
 ## First: what users ask for
 
@@ -29,7 +29,6 @@ pictures as files.
 
 | Step | Size | Where | Done when |
 |---|---|---|---|
-| **1. Faster edits of boards.** Now every edit reads and draws the whole board again, and twice if polygons pour. Read again only the lists that changed, share the others, use all processors, and draw only what is shown | L | `altium-io`, `pcb/reader.rs`, `board.rs`, `board/draw.rs`, `board_file.rs` | Placing a track on the Novena mainboard takes 50 ms instead of 150, and with pouring 150 ms instead of 450 (`examples/speed.rs`). Pages are the same as if everything was read again |
 | **2. Other languages:** French, German, Spanish, Portuguese, Ukrainian, Japanese, Korean and Chinese. The letters of menus stay those of Altium's documentation, so `P`, `T` starts a track in every language, and on every keyboard | L | `ui/src/languages/`, all dialogs, messages of `crates/engine` | A language can be chosen in Preferences, and a test finds texts that a language doesn't have |
 | **3. Board shape, the rest:** see [Boards](#boards) | M | see there | |
 | **4. Old files:** texts in Cyrillic and Japanese | S | `encoding::decode_local` | Samples or made-up files show the right letters |

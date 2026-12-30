@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use altium_io::Package;
 
 use crate::align::{self, Arrangement, Unit};
+use crate::board::Source;
+use crate::board::page::Kept;
 use crate::board::pour::Settings;
 use crate::edit::{BorderChange, Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::footprint::{Shape, kind};
@@ -31,6 +33,8 @@ pub(crate) struct BoardFile {
     /// Where files that the board refers to are.
     folder: PathBuf,
     page: Arc<Page>,
+    /// What that was made from, for the next one.
+    kept: Option<Arc<Kept>>,
     /// The board as it was last drawn during a change. Mostly that is also how it is afterwards, and then it isn't
     /// read and drawn a second time.
     drawn: Arc<Mutex<Option<Drawn>>>,
@@ -40,6 +44,7 @@ struct Drawn {
     /// The streams that were different from those of the file at that time.
     changed: BTreeMap<String, Vec<u8>>,
     page: Arc<Page>,
+    kept: Option<Arc<Kept>>,
 }
 
 fn change_border(border: &mut Contour, change: &BorderChange) -> Outcomes<()> {
@@ -58,18 +63,27 @@ impl BoardFile {
     pub fn read(path: &Path, package: &Package) -> Result<Self> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let folder = path.parent().unwrap_or(Path::new(".")).to_owned();
-        let page = Arc::new(page(
-            &name,
-            &folder,
-            package.contents().streams.clone(),
-            true,
-        )?);
+        let source = Source::of(&package.contents().streams);
+        let read = board::page::read(&name, &folder, source, None, true)?;
         Ok(Self {
             name: name.into_owned(),
             folder,
-            page,
+            page: Arc::new(read.page),
+            kept: read.kept.map(Arc::new),
             drawn: Arc::default(),
         })
+    }
+
+    /// Reads the board after a change, given what was kept before it, and which streams are different since then.
+    fn read_from(
+        &self,
+        source: Source,
+        kept: Option<&Kept>,
+        stale: &BTreeSet<&str>,
+    ) -> Result<(Arc<Page>, Option<Arc<Kept>>)> {
+        let before = kept.map(|kept| (kept, stale));
+        let read = board::page::read(&self.name, &self.folder, source, before, true)?;
+        Ok((Arc::new(read.page), read.kept.map(Arc::new)))
     }
 
     fn ids(&self, objects: &[u32]) -> Vec<Id> {
@@ -510,24 +524,40 @@ impl BoardFile {
     fn after(&self, board: &Board) -> Outcomes<Self> {
         let changed = board.changed();
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
-        let page = match &*drawn {
-            Some(last) if last.changed == changed => Arc::clone(&last.page),
-            _ => {
-                let page = page(&self.name, &self.folder, board.with(&changed), true);
-                let page = Arc::new(page.map_err(|_| Fault::Unreadable)?);
-                *drawn = Some(Drawn {
+        let last = match drawn.take() {
+            Some(last) if last.changed == changed => last,
+            last => {
+                let (kept, stale): (_, BTreeSet<_>) = match &last {
+                    Some(last) => {
+                        let is_other =
+                            |path: &&String| last.changed.get(*path) != changed.get(*path);
+                        let paths = last.changed.keys().chain(changed.keys());
+                        (
+                            &last.kept,
+                            paths.filter(is_other).map(String::as_str).collect(),
+                        )
+                    }
+                    None => (&self.kept, changed.keys().map(String::as_str).collect()),
+                };
+                let read = self.read_from(board.source(&changed), kept.as_deref(), &stale);
+                let (page, kept) = read.map_err(|_| Fault::Unreadable)?;
+                crate::let_go(last);
+                Drawn {
                     changed,
-                    page: Arc::clone(&page),
-                });
-                page
+                    page,
+                    kept,
+                }
             }
         };
-        Ok(Self {
-            page,
+        let now = Self {
+            page: Arc::clone(&last.page),
+            kept: last.kept.clone(),
             name: self.name.clone(),
             folder: self.folder.clone(),
             drawn: Arc::clone(&self.drawn),
-        })
+        };
+        *drawn = Some(last);
+        Ok(now)
     }
 
     /// Pours the polygons among what was just added, around everything that is there now.
@@ -828,17 +858,6 @@ fn place(board: &mut Board, item: &NewItem) -> Outcomes<Vec<Thing>> {
     Ok(vec![thing])
 }
 
-/// `whole` says that it is all of a board. Only then internal planes are worked out.
-fn page(
-    name: &str,
-    folder: &Path,
-    streams: BTreeMap<String, Vec<u8>>,
-    whole: bool,
-) -> Result<Page> {
-    let document = altium::pcb::Document::from_streams(streams)?;
-    Ok(board::board_page(name, document, folder, whole).0)
-}
-
 impl Editable for BoardFile {
     fn kind(&self) -> Kind {
         Kind::Board
@@ -862,16 +881,28 @@ impl Editable for BoardFile {
             return Ok(());
         }
         let streams = &package.contents().streams;
-        let is_now = |drawn: &Drawn| {
-            let is_same = |(path, bytes): (&String, &Vec<u8>)| streams.get(path) == Some(bytes);
-            touched.iter().all(|t| drawn.changed.contains_key(t))
-                && drawn.changed.iter().all(is_same)
+        // What was drawn during the change is mostly how the board is now, or close to it.
+        let (kept, stale) = match &drawn {
+            Some(drawn) => {
+                let is_other = |path: &&String| {
+                    let then = drawn.changed.get(*path);
+                    then.is_none() || streams.get(*path) != then
+                };
+                let paths = drawn.changed.keys().chain(touched);
+                let stale: BTreeSet<_> = paths.filter(is_other).map(String::as_str).collect();
+                (&drawn.kept, stale)
+            }
+            None => (&self.kept, touched.iter().map(String::as_str).collect()),
         };
-        let now = match drawn.filter(is_now) {
-            Some(drawn) => drawn.page,
-            None => Arc::new(page(&self.name, &self.folder, streams.clone(), true)?),
+        let (page, kept) = match drawn.as_ref().filter(|_| stale.is_empty()) {
+            Some(drawn) => (Arc::clone(&drawn.page), drawn.kept.clone()),
+            None => self.read_from(Source::of(streams), kept.as_deref(), &stale)?,
         };
-        crate::let_go(std::mem::replace(&mut self.page, now));
+        crate::let_go((
+            drawn,
+            std::mem::replace(&mut self.page, page),
+            std::mem::replace(&mut self.kept, kept),
+        ));
         Ok(())
     }
 
@@ -1007,7 +1038,8 @@ impl Editable for BoardFile {
                 drop(&stale);
             }
             if has_planes_to_change {
-                let has_other_edges = edges != board.edge_state()?;
+                let now = board.edge_state()?;
+                let has_other_edges = !edges.has_edges_of(&now);
                 drop(&board.sync_planes(&page.planes(), has_other_edges)?);
             }
             now.pour(&mut board, &crowded, &BTreeSet::new())?;
@@ -1035,7 +1067,9 @@ impl Editable for BoardFile {
         let mut hidden = Vec::new();
         let select = self.change(&mut board, edit, clipboard, Some(&mut hidden))?;
         // Only what changed is read again, which is quick on any board.
-        let page = page(&self.name, &self.folder, board.excerpt(&select)?, false)?;
+        let excerpt = board.excerpt(&select)?;
+        let source = Source::of(&excerpt);
+        let page = board::page::read(&self.name, &self.folder, source, None, false)?.page;
         let is_drawn = |o: &crate::Object| {
             let id = o.record.map(|r| Id::of(r as usize));
             id.is_some_and(|id| id.0 < COMPONENT || select.contains(&id))

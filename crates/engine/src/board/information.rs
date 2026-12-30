@@ -76,9 +76,9 @@ impl Board {
             ),
         ]);
         let pieces = page.copper();
-        let mut together = groups(&pieces, &Index::new(&pieces));
-        super::planes::join(&pieces, &mut together, &self.planes);
-        let left = missing(&pieces, &together);
+        let mut together = groups(pieces, &Index::new(pieces));
+        super::planes::join(pieces, &mut together, &self.planes);
+        let left = missing(pieces, &together);
         facts.push(("Nets", "Nets", number(page.nets.len())));
         facts.push(("Nets", "Unrouted Connections", number(left.len())));
         facts
@@ -88,19 +88,35 @@ impl Board {
 /// Where copper, keepouts, cutouts or the board's shape are different after a change, with their layers. The copper
 /// of polygons doesn't count, because it only follows the rest.
 pub(crate) fn changed(before: &Page, after: &Page) -> Vec<([f64; 4], u32)> {
-    let list = |page: &Page| {
+    let net_of = |page: &Page, piece: &Copper| {
+        let net = piece.net.and_then(|n| page.nets.get(n as usize));
+        net.map(|n| n.name.clone())
+    };
+    let is_poured = |page: &Page, piece: &Copper| page.polygon_of(piece.object).is_some();
+    let is_same = |(a, b): &(&Copper, &Copper)| {
+        a.outline == b.outline
+            && a.layers == b.layers
+            && net_of(before, a) == net_of(after, b)
+            && is_poured(before, a) == is_poured(after, b)
+    };
+    // Mostly only a few are different, and all before and after them are the same.
+    let (old, new) = (before.copper(), after.copper());
+    let first = old.iter().zip(new).take_while(is_same).count();
+    let (old, new) = (&old[first..], &new[first..]);
+    let ends = old.iter().rev().zip(new.iter().rev());
+    let last = ends.take_while(is_same).count();
+    let (old, new) = (&old[..old.len() - last], &new[..new.len() - last]);
+    let list = |page: &Page, own: &[Copper]| {
         let mut found: HashMap<_, (i32, [f64; 4], u32)> = HashMap::new();
-        let own = page.copper().into_iter();
-        let own = own.filter(|c| page.polygon_of(c.object).is_none());
+        let own = own.iter().filter(|c| !is_poured(page, c)).cloned();
         for piece in own.chain(page.pour_limits()) {
             let round = |v: f64| (v * 100.0).round() as i64;
-            let net = piece.net.and_then(|n| page.nets.get(n as usize));
             let points = piece.outline.points.iter().map(|p| p.map(round));
             let key = (
                 points.collect::<Vec<_>>(),
                 round(piece.outline.radius),
                 piece.layers,
-                net.map(|n| n.name.clone()),
+                net_of(page, &piece),
             );
             found
                 .entry(key)
@@ -109,7 +125,7 @@ pub(crate) fn changed(before: &Page, after: &Page) -> Vec<([f64; 4], u32)> {
         }
         found
     };
-    let (mut old, new) = (list(before), list(after));
+    let (mut old, new) = (list(before, old), list(after, new));
     let mut changed = Vec::new();
     for (key, (count, bounds, layers)) in new {
         if old.remove(&key).is_none_or(|(n, ..)| n != count) {

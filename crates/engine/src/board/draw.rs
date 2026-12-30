@@ -1,4 +1,6 @@
-//! Draws boards and footprints, and numbers their objects on the way.
+//! Draws the objects of boards and footprints, one kind at a time.
+
+use std::collections::HashSet;
 
 use super::*;
 
@@ -14,6 +16,9 @@ const LABEL_FONT: Font = Font {
 /// In mils, so that labels on big pads don't hide the board.
 const LARGEST_LABEL: f32 = 40.0;
 
+/// How wide the rim of a keepout is.
+const RIM: f32 = 1.0;
+
 /// How far masks reach past their pads, unless a pad says otherwise.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Expansions {
@@ -22,270 +27,356 @@ pub(super) struct Expansions {
     pub paste: f64,
 }
 
-pub(super) struct Builder {
-    pub name: String,
-    pub parts: Parts,
+/// What all objects of a board or footprint are drawn with.
+pub(super) struct Common<'a> {
+    pub parts: &'a Parts,
+    pub nets: &'a [altium::pcb::Net],
+    /// The numbers of nets by their names.
+    pub numbers: HashMap<&'a str, u32>,
+    /// What components are called, in the order of their records.
+    pub names: &'a [String],
+    /// Pads whose shape is a region.
+    pub custom: &'a HashSet<usize>,
     pub expansions: Expansions,
-    /// Drawings by layer, in two steps so that areas end up below lines.
-    pub areas: BTreeMap<i32, Painter>,
-    pub lines: BTreeMap<i32, Painter>,
-    pub items: Vec<Item>,
-    pub objects: Vec<Object>,
-    pub outline: Vec<Point>,
-    /// What the texts say, for printing.
-    pub words: Vec<scene::Word>,
-    /// Object numbers of components.
-    pub owners: Vec<u32>,
-    /// In a library, the footprint without its objects.
-    pub footprint: Option<Component>,
-    /// On a board, how many objects of each kind are its own.
-    pub own: HashMap<u8, usize>,
-    pub own_nets: usize,
-    /// Of each net.
-    pub colors: Vec<NetColor>,
-    /// Whether it is all of a board, and not some objects of one.
-    pub whole: bool,
-    pub design: Design,
-    pub rooms: Vec<Room>,
-    pub placed_rooms: Vec<Room>,
-    pub dimensions: Vec<Dimension>,
-    pub arrays: Vec<Array>,
-    pub stack: length::Stack,
+    pub info: &'a BoardLayers,
+    pub records: Numbering,
 }
 
-impl Builder {
-    pub fn new(name: &str, parts: Parts, expansions: Expansions, outline: &[Point]) -> Self {
+/// Which records objects are.
+pub(super) enum Numbering {
+    /// On a board, by their place in their list.
+    Board,
+    /// On a panel, where the boards in it add objects that have no record here. This is how many of each kind do.
+    Panel(HashMap<u8, usize>),
+    /// In a library, where the objects of each kind are. The first record is the footprint's name.
+    Footprint(HashMap<u8, Vec<u32>>),
+}
+
+impl Numbering {
+    pub fn of_footprint(footprint: &Component) -> Self {
+        let mut records: HashMap<u8, Vec<u32>> = HashMap::new();
+        let order = footprint.primitive_order.iter();
+        for (kind, record) in order.zip(&footprint.primitive_records) {
+            let list = records.entry(*kind).or_default();
+            list.push(*record as u32 + 1);
+        }
+        Self::Footprint(records)
+    }
+
+    fn record(&self, item: &Item) -> Option<u32> {
+        let (kind, index) = match *item {
+            Item::Arc(i) => (kind::ARC, i),
+            Item::Pad(i) => (kind::PAD, i),
+            Item::Via(i) => (kind::VIA, i),
+            Item::Track(i) => (kind::TRACK, i),
+            Item::Text(i) => (kind::TEXT, i),
+            Item::Fill(i) => (kind::FILL, i),
+            Item::Region(i) => (kind::REGION, i),
+            Item::Body(i) => (kind::BODY, i),
+            Item::Component(i) => (pcb::COMPONENT, i),
+            Item::Polygon(i) => (pcb::POLYGON, i),
+            Item::Room(i) => (pcb::ROOM, i),
+            Item::Array(i) => (pcb::ARRAY, i),
+            Item::Dimension(i) => (pcb::DIMENSION, i),
+        };
+        let own = || pcb::Id(kind, index).number();
+        match self {
+            Self::Board => Some(own()),
+            Self::Panel(counts) => {
+                let is_own = counts.get(&kind).is_some_and(|count| index < *count);
+                is_own.then(own)
+            }
+            Self::Footprint(records) => records.get(&kind)?.get(index).copied(),
+        }
+    }
+}
+
+impl Common<'_> {
+    /// Components come first, so their object numbers are those of their records.
+    fn owner(&self, component: i32) -> Option<u32> {
+        let number = u32::try_from(component).ok()?;
+        ((number as usize) < self.names.len()).then_some(number)
+    }
+
+    /// Only names decide in the file's text records, so these are preferred.
+    fn net(&self, name: &Option<String>) -> Option<u32> {
+        self.numbers.get(name.as_deref()?).copied()
+    }
+
+    /// The name of a net that only its number is known of.
+    fn net_name(&self, net: Option<u32>) -> String {
+        let net = net.and_then(|n| self.nets.get(n as usize));
+        net.map(|n| n.name.clone()).unwrap_or_default()
+    }
+
+    /// Whether something is copper of a polygon that is shelved. Altium leaves it in the file, but it isn't there
+    /// until the polygon is restored, which pours it again.
+    fn is_shelved(&self, item: Item) -> bool {
+        let polygon = self.parts.polygon_of(&item);
+        let polygon = polygon.and_then(|p| self.parts.polygons.get(p));
+        polygon.is_some_and(|p| p.is_hidden)
+    }
+}
+
+/// Draws objects of one kind, and numbers them from 0.
+pub(super) struct Pen<'a> {
+    pub common: &'a Common<'a>,
+    /// Drawings by layer, in three steps so that areas end up below lines, and rims of keepouts above all.
+    pub areas: BTreeMap<i32, Painter>,
+    pub lines: BTreeMap<i32, Painter>,
+    pub rims: BTreeMap<i32, Painter>,
+    pub items: Vec<Item>,
+    pub objects: Vec<Object>,
+    /// What the texts say, for printing.
+    pub words: Vec<scene::Word>,
+}
+
+fn on_layer(painters: &mut BTreeMap<i32, Painter>, layer: i32, object: u32) -> &mut Painter {
+    let painter = painters.entry(layer).or_default();
+    painter.set_object(object);
+    painter
+}
+
+impl<'a> Pen<'a> {
+    pub fn new(common: &'a Common<'a>) -> Self {
         Self {
-            name: name.to_owned(),
-            parts,
-            expansions,
+            common,
             areas: BTreeMap::new(),
             lines: BTreeMap::new(),
+            rims: BTreeMap::new(),
             items: Vec::new(),
             objects: Vec::new(),
-            outline: outline.to_vec(),
             words: Vec::new(),
-            owners: Vec::new(),
-            footprint: None,
-            own: HashMap::new(),
-            own_nets: 0,
-            colors: Vec::new(),
-            whole: true,
-            design: Design::default(),
-            rooms: Vec::new(),
-            placed_rooms: Vec::new(),
-            dimensions: Vec::new(),
-            arrays: Vec::new(),
-            stack: length::Stack::default(),
         }
     }
 
     pub fn add(&mut self, item: Item, object: Object) -> u32 {
+        let record = self.common.records.record(&item);
         self.items.push(item);
-        self.objects.push(object);
+        self.objects.push(Object { record, ..object });
         self.items.len() as u32 - 1
     }
 
     fn area(&mut self, layer: i32, object: u32) -> &mut Painter {
-        let painter = self.areas.entry(layer).or_default();
-        painter.set_object(object);
-        painter
+        on_layer(&mut self.areas, layer, object)
     }
 
     pub fn line(&mut self, layer: i32, object: u32) -> &mut Painter {
-        let painter = self.lines.entry(layer).or_default();
-        painter.set_object(object);
-        painter
+        on_layer(&mut self.lines, layer, object)
     }
 
-    fn owner(&self, component: i32) -> Option<u32> {
-        self.owners.get(usize::try_from(component).ok()?).copied()
+    /// Components draw nothing themselves.
+    pub fn components(&mut self) {
+        let common = self.common;
+        for (i, component) in common.parts.components.iter().enumerate() {
+            let object = Object {
+                kind: "Component",
+                name: common.names[i].clone(),
+                unique_id: component.source_unique_id.clone(),
+                ..Object::default()
+            };
+            self.add(Item::Component(i), object);
+        }
     }
 
-    pub fn page(
-        mut self,
-        info: BoardLayers,
-        nets: &[String],
-        datum: CoordPoint,
-        metric: bool,
-    ) -> Page {
-        self.draw_board_area();
-        self.number_components();
-        let parts = std::mem::take(&mut self.parts);
-        let net = |index: u16| (usize::from(index) < nets.len()).then_some(u32::from(index));
-        let named = |index: u16| net(index).map_or("", |i| nets[i as usize].as_str());
-        // Only names decide in the file's text records, so prefer them where they exist.
-        let by_name: HashMap<_, _> = nets
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.as_str(), i))
-            .collect();
-        let find = |name: &Option<String>| {
-            name.as_deref()
-                .and_then(|n| by_name.get(n))
-                .map(|&i| i as u32)
-        };
-
-        // Altium leaves the copper of a shelved polygon in the file, but it isn't there until the polygon
-        // is restored, which pours it again.
-        let shelved = |item: Item| {
-            let polygon = parts.polygon_of(&item);
-            polygon.is_some_and(|p| parts.polygons.get(p).is_some_and(|p| p.is_hidden))
-        };
-        for (i, region) in parts.regions.iter().enumerate() {
-            if shelved(Item::Region(i)) {
+    pub fn regions(&mut self) {
+        let common = self.common;
+        for (i, region) in common.parts.regions.iter().enumerate() {
+            if common.is_shelved(Item::Region(i)) {
                 continue;
             }
             let link = Link::of(region);
-            let polygon = link.polygon.and_then(|p| parts.polygons.get(p));
+            let polygon = link.polygon.and_then(|p| common.parts.polygons.get(p));
             // A polygon gives its net by number.
             let net = link
                 .net
                 .or_else(|| polygon?.net.as_deref()?.trim().parse().ok());
-            let net = net.filter(|n| *n < nets.len());
+            let net = net.filter(|n| *n < common.nets.len()).map(|n| n as u32);
             let object = Object {
                 kind: region_kind(region),
-                name: net.map(|n| nets[n].clone()).unwrap_or_default(),
-                owner: self.owner(region.component_index),
-                net: net.map(|n| n as u32),
+                name: common.net_name(net),
+                owner: common.owner(region.component_index),
+                net,
                 ..Object::default()
             };
             let object = self.add(Item::Region(i), object);
             self.draw_region(region, object);
+            if region.is_keepout {
+                let ring: Vec<_> = region.outline.iter().map(|p| mils(*p)).collect();
+                self.mark_keepout(region.layer, object, &ring);
+            }
         }
+    }
+
+    /// Polygons without any copper are outlines. Others are shown by their copper.
+    pub fn polygons(&mut self) {
+        let common = self.common;
+        let parts = common.parts;
         let regions = (0..parts.regions.len()).map(Item::Region);
         let tracks = (0..parts.tracks.len()).map(Item::Track);
         let copper = regions.chain(tracks);
-        let poured: std::collections::HashSet<_> =
-            copper.filter_map(|item| parts.polygon_of(&item)).collect();
+        let poured: HashSet<_> = copper.filter_map(|item| parts.polygon_of(&item)).collect();
         for (i, polygon) in parts.polygons.iter().enumerate() {
             if poured.contains(&i) || polygon.is_hidden || polygon.polygon_type == SPLIT_PLANE {
                 continue;
             }
             let net = polygon.net.as_deref().and_then(|n| n.trim().parse().ok());
-            let net = net.filter(|n: &usize| *n < nets.len());
+            let net = net.filter(|n: &u32| (*n as usize) < common.nets.len());
             let object = Object {
                 kind: "Polygon",
-                name: net.map(|n| nets[n].clone()).unwrap_or_default(),
-                net: net.map(|n| n as u32),
+                name: common.net_name(net),
+                net,
                 ..Object::default()
             };
             let object = self.add(Item::Polygon(i), object);
-            let outline = trace(
-                &polygon
-                    .vertices
-                    .iter()
-                    .map(Corner::from)
-                    .collect::<Vec<_>>(),
-            );
+            let corners: Vec<_> = polygon.vertices.iter().map(Corner::from).collect();
             // Lighter, because it may be on top of other copper of its layer.
             let color = opaque(layers::color(polygon.layer).map(|c| c / 2 + 127));
-            self.draw_outline(polygon.layer, object, &outline, 4.0, color);
+            self.draw_outline(polygon.layer, object, &trace(&corners), 4.0, color);
         }
-        for (i, fill) in parts.fills.iter().enumerate() {
+    }
+
+    pub fn fills(&mut self) {
+        let common = self.common;
+        for (i, fill) in common.parts.fills.iter().enumerate() {
             let object = Object {
                 kind: "Fill",
                 name: fill.net.clone().unwrap_or_default(),
-                owner: self.owner(fill.component_index),
-                net: find(&fill.net),
+                owner: common.owner(fill.component_index),
+                net: common.net(&fill.net),
                 ..Object::default()
             };
             let object = self.add(Item::Fill(i), object);
             self.draw_fill(fill, object);
+            if fill.is_keepout {
+                let ring = area_of(fill).points.into_iter();
+                let ring: Vec<_> = ring.map(|p| p.map(|v| v as f32)).collect();
+                self.mark_keepout(fill.layer, object, &ring);
+            }
         }
-        for (i, body) in parts.bodies.iter().enumerate() {
+    }
+
+    pub fn bodies(&mut self) {
+        let common = self.common;
+        for (i, body) in common.parts.bodies.iter().enumerate() {
             let object = Object {
                 kind: "3D Body",
                 name: body.name.clone().unwrap_or_default(),
-                owner: self.owner(body.component_index),
+                owner: common.owner(body.component_index),
                 ..Object::default()
             };
             let object = self.add(Item::Body(i), object);
             self.draw_body(body, object);
         }
-        for (i, track) in parts.tracks.iter().enumerate() {
-            if shelved(Item::Track(i)) {
+    }
+
+    pub fn tracks(&mut self) {
+        let common = self.common;
+        for (i, track) in common.parts.tracks.iter().enumerate() {
+            if common.is_shelved(Item::Track(i)) {
                 continue;
             }
             let object = Object {
                 kind: "Track",
                 name: track.net.clone().unwrap_or_default(),
-                owner: self.owner(track.component_index),
-                net: find(&track.net),
+                owner: common.owner(track.component_index),
+                net: common.net(&track.net),
                 ..Object::default()
             };
             let object = self.add(Item::Track(i), object);
-            if is_plane_edge(track.raw_record.as_deref()) {
-                continue;
+            let (start, end) = (mils(track.start), mils(track.end));
+            if !is_plane_edge(track.raw_record.as_deref()) {
+                let layer = layers::of_object(track.layer, track.layer_v7);
+                let color = opaque(layers::color(layer));
+                let width = track.width.to_mils() as f32;
+                self.line(layer, object).draw_line(start, end, width, color);
             }
-            let layer = layers::of_object(track.layer, track.layer_v7);
-            let color = opaque(layers::color(layer));
-            let width = track.width.to_mils() as f32;
-            self.line(layer, object)
-                .draw_line(mils(track.start), mils(track.end), width, color);
+            if track.is_keepout {
+                let way = f64::from((end[1] - start[1]).atan2(end[0] - start[0])).to_degrees();
+                let radius = (track.width.to_mils() - f64::from(RIM)) / 2.0;
+                let half = |at, from| arc_points(at, radius.max(0.0), from, from + 180.0);
+                let ring = [half(end, way - 90.0), half(start, way + 90.0)].concat();
+                self.mark_keepout(track.layer, object, &ring);
+            }
         }
-        for (i, arc) in parts.arcs.iter().enumerate() {
-            if shelved(Item::Arc(i)) {
+    }
+
+    pub fn arcs(&mut self) {
+        let common = self.common;
+        for (i, arc) in common.parts.arcs.iter().enumerate() {
+            if common.is_shelved(Item::Arc(i)) {
                 continue;
             }
             let object = Object {
                 kind: "Arc",
                 name: arc.net.clone().unwrap_or_default(),
-                owner: self.owner(arc.component_index),
-                net: find(&arc.net),
+                owner: common.owner(arc.component_index),
+                net: common.net(&arc.net),
                 ..Object::default()
             };
             let object = self.add(Item::Arc(i), object);
-            if is_plane_edge(arc.raw_record.as_deref()) {
-                continue;
+            let points =
+                |radius: f64| arc_points(mils(arc.center), radius, arc.start_angle, arc.end_angle);
+            let radius = arc.radius.to_mils();
+            if !is_plane_edge(arc.raw_record.as_deref()) {
+                let layer = layers::of_object(arc.layer, arc.layer_v7);
+                let color = opaque(layers::color(layer));
+                let width = arc.width.to_mils() as f32;
+                self.line(layer, object)
+                    .draw_lines(&points(radius), width, color);
             }
-            let layer = layers::of_object(arc.layer, arc.layer_v7);
-            let color = opaque(layers::color(layer));
-            let points = arc_points(
-                mils(arc.center),
-                arc.radius.to_mils(),
-                arc.start_angle,
-                arc.end_angle,
-            );
-            self.line(layer, object)
-                .draw_lines(&points, arc.width.to_mils() as f32, color);
+            if arc.is_keepout {
+                let half = (arc.width.to_mils() - f64::from(RIM)) / 2.0;
+                let mut ring = points((radius + half).max(0.0));
+                ring.extend(points((radius - half).max(0.0)).into_iter().rev());
+                self.mark_keepout(arc.layer, object, &ring);
+            }
         }
-        for (i, via) in parts.vias.iter().enumerate() {
+    }
+
+    pub fn vias(&mut self) {
+        let common = self.common;
+        for (i, via) in common.parts.vias.iter().enumerate() {
+            let name = via.net.clone();
             let object = Object {
                 kind: "Via",
-                name: via
-                    .net
-                    .clone()
-                    .unwrap_or_else(|| named(via.net_index).to_owned()),
-                owner: self.owner(via.component_index),
-                net: find(&via.net),
+                name: name.unwrap_or_else(|| common.net_name(Some(via.net_index.into()))),
+                owner: common.owner(via.component_index),
+                net: common.net(&via.net),
                 ..Object::default()
             };
             let object = self.add(Item::Via(i), object);
             self.draw_via(via, object);
         }
-        for (i, pad) in parts.pads.iter().enumerate() {
+    }
+
+    pub fn pads(&mut self) {
+        let common = self.common;
+        for (i, pad) in common.parts.pads.iter().enumerate() {
             let number = pad.designator.as_deref().unwrap_or_default();
-            let owner = self.owner(pad.component_index);
+            let owner = common.owner(pad.component_index);
             let name = match owner {
-                Some(owner) => format!("{}-{number}", self.objects[owner as usize].name),
+                Some(owner) => format!("{}-{number}", common.names[owner as usize]),
                 None => number.to_owned(),
             };
             let object = Object {
                 kind: "Pad",
                 name,
                 owner,
-                net: find(&pad.net),
+                net: common.net(&pad.net),
                 ..Object::default()
             };
             let object = self.add(Item::Pad(i), object);
-            let shape = parts.regions.iter().any(|r| r.pad_ref == Some(i));
-            self.draw_pad(pad, object, shape);
+            self.draw_pad(pad, object, common.custom.contains(&i));
         }
-        for (i, text) in parts.texts.iter().enumerate() {
+    }
+
+    pub fn texts(&mut self) {
+        let common = self.common;
+        for (i, text) in common.parts.texts.iter().enumerate() {
             let component = usize::try_from(text.component_index).ok();
-            let component = component.and_then(|c| parts.components.get(c));
-            let content = content(text, component, &info);
+            let component = component.and_then(|c| common.parts.components.get(c));
+            let content = content(text, component, common.info);
             let kind = if text.is_designator {
                 "Designator"
             } else if text.is_comment {
@@ -293,36 +384,25 @@ impl Builder {
             } else {
                 "Text"
             };
-            let owner = self.owner(text.component_index);
             let object = Object {
                 kind,
                 name: content.clone(),
-                owner,
+                owner: common.owner(text.component_index),
                 ..Object::default()
             };
             let object = self.add(Item::Text(i), object);
-            let hidden = component.is_some_and(|c| {
+            let is_hidden = component.is_some_and(|c| {
                 text.is_designator && !c.name_on || text.is_comment && !c.comment_on
             });
-            if !hidden && !text.is_hidden {
+            if !is_hidden && !text.is_hidden {
                 self.draw_text(text, &content, object);
             }
         }
-        self.draw_rooms();
-        self.draw_arrays();
-        self.draw_dimensions();
-        self.number_records();
-        self.mark_keepouts(&parts);
-        let has_planes = self.whole && info.planes().next().is_some();
-        if !has_planes {
-            self.draw_connections(&parts);
-        }
-        self.finish(parts, info, nets, datum, metric, has_planes)
     }
 
     /// Rooms are outlines. They come last, so that they don't change the numbers of what is there.
-    fn draw_rooms(&mut self) {
-        for room in std::mem::take(&mut self.rooms) {
+    pub fn rooms(&mut self, rooms: &[Room]) {
+        for room in rooms {
             let object = Object {
                 kind: "Room",
                 name: room.name.clone(),
@@ -333,14 +413,12 @@ impl Builder {
             let points: Vec<Point> = points.iter().map(|p| p.map(|v| v as f32)).collect();
             let color = opaque(layers::color(room.layer).map(|c| c / 2 + 64));
             self.draw_outline(room.layer, object, &points, 2.0, color);
-            self.placed_rooms.push(room);
         }
     }
 
     /// An array has a thin border, and is selected by clicking anything in it.
-    fn draw_arrays(&mut self) {
-        for at in 0..self.arrays.len() {
-            let array = &self.arrays[at];
+    pub fn arrays(&mut self, arrays: &[Array]) {
+        for (at, array) in arrays.iter().enumerate() {
             let points = array.corners.map(|p| p.map(|v| v as f32));
             let object = Object {
                 kind: "Embedded Board Array",
@@ -353,92 +431,14 @@ impl Builder {
         }
     }
 
-    /// Draws keepouts on signal layers with a rim in the color of the Keep-Out Layer. They look like
-    /// copper otherwise.
-    fn mark_keepouts(&mut self, parts: &Parts) {
-        const RIM: f32 = 1.0;
-        let color = opaque(layers::color(KEEP_OUT));
-        for (object, item) in self.items.clone().iter().enumerate() {
-            let (layer, is_keepout, ring) = match *item {
-                Item::Track(i) => {
-                    let track = &parts.tracks[i];
-                    let ([ax, ay], [bx, by]) = (mils(track.start), mils(track.end));
-                    let way = f64::from((by - ay).atan2(bx - ax)).to_degrees();
-                    let radius = (track.width.to_mils() - f64::from(RIM)) / 2.0;
-                    let end = |at, from| arc_points(at, radius.max(0.0), from, from + 180.0);
-                    let ring = [end([bx, by], way - 90.0), end([ax, ay], way + 90.0)].concat();
-                    (track.layer, track.is_keepout, ring)
-                }
-                Item::Arc(i) => {
-                    let arc = &parts.arcs[i];
-                    let half = (arc.width.to_mils() - f64::from(RIM)) / 2.0;
-                    let side = |by: f64| {
-                        let radius = (arc.radius.to_mils() + by).max(0.0);
-                        arc_points(mils(arc.center), radius, arc.start_angle, arc.end_angle)
-                    };
-                    let mut ring = side(half);
-                    ring.extend(side(-half).into_iter().rev());
-                    (arc.layer, arc.is_keepout, ring)
-                }
-                Item::Fill(i) => {
-                    let fill = &parts.fills[i];
-                    let ring = area_of(fill).points.into_iter();
-                    let ring = ring.map(|p| p.map(|v| v as f32)).collect();
-                    (fill.layer, fill.is_keepout, ring)
-                }
-                Item::Region(i) => {
-                    let region = &parts.regions[i];
-                    let ring = region.outline.iter().map(|p| mils(*p)).collect();
-                    (region.layer, region.is_keepout, ring)
-                }
-                _ => continue,
-            };
-            if is_keepout && (layers::TOP..=layers::BOTTOM).contains(&layer) {
-                self.draw_outline(layer, object as u32, &ring, RIM, color);
-            }
-        }
-    }
-
-    /// Draws lines for the connections that aren't routed yet.
-    fn draw_connections(&mut self, parts: &Parts) {
-        if self.footprint.is_some() {
-            return;
-        }
-        let pieces = copper_of(parts, &self.items, &self.objects);
-        let colors = std::mem::take(&mut self.colors);
-        let painter = self.line(layers::CONNECTIONS, NO_OBJECT);
-        connection_lines(painter, &pieces, &[], |net| color_of(colors.get(net)));
-        self.colors = colors;
-    }
-
-    fn draw_board_area(&mut self) {
-        let outline = std::mem::take(&mut self.outline);
-        if outline.len() < 3 {
-            return;
-        }
-        self.area(layers::BOARD, NO_OBJECT)
-            .draw_area(&outline, &[], [0, 0, 0, 255]);
-        self.outline = outline;
-    }
-
-    /// Components come first, so that their numbers are known when drawing their parts.
-    fn number_components(&mut self) {
-        let mut names = HashMap::new();
-        for text in self.parts.texts.iter().filter(|t| t.is_designator) {
-            names.insert(text.component_index, text.text.clone());
-        }
-        for i in 0..self.parts.components.len() {
-            let component = &self.parts.components[i];
-            let name = names.remove(&(i as i32)).filter(|n| !n.starts_with('.'));
-            let name = name.or_else(|| component.source_designator.clone());
-            let object = Object {
-                kind: "Component",
-                name: name.unwrap_or_default(),
-                unique_id: component.source_unique_id.clone(),
-                ..Object::default()
-            };
-            let object = self.add(Item::Component(i), object);
-            self.owners.push(object);
+    /// Draws a keepout on a signal layer with a rim in the color of the Keep-Out Layer. It looks like copper
+    /// otherwise.
+    fn mark_keepout(&mut self, layer: i32, object: u32, ring: &[Point]) {
+        if (layers::TOP..=layers::BOTTOM).contains(&layer) {
+            let mut closed = ring.to_vec();
+            closed.extend(ring.first());
+            let color = opaque(layers::color(KEEP_OUT));
+            on_layer(&mut self.rims, layer, object).draw_lines(&closed, RIM, color);
         }
     }
 
@@ -532,7 +532,7 @@ impl Builder {
         let expansion = if via.solder_mask_expansion_manual {
             via.solder_mask_expansion.to_mils()
         } else {
-            self.expansions.via_solder
+            self.common.expansions.via_solder
         };
         let opening = diameter + 2.0 * expansion as f32;
         for (layer, covered, side) in [
@@ -592,12 +592,12 @@ impl Builder {
         let solder = expand(
             pad.solder_mask_expansion_mode,
             pad.solder_mask_expansion,
-            self.expansions.solder,
+            self.common.expansions.solder,
         );
         let paste = expand(
             pad.paste_mask_expansion_mode,
             pad.paste_mask_expansion,
-            self.expansions.paste,
+            self.common.expansions.paste,
         );
         let (top, bottom) = (
             through || pad.layer == layers::TOP,
@@ -830,218 +830,6 @@ impl Builder {
             self.draw_outline(layer, object, &corners, 1.0, color);
         }
     }
-
-    /// Ties objects to their records.
-    fn number_records(&mut self) {
-        // In a library, where the objects of each kind are. The first record is the footprint's
-        // name.
-        let mut records: HashMap<u8, Vec<u32>> = HashMap::new();
-        if let Some(footprint) = &self.footprint {
-            let order = footprint.primitive_order.iter();
-            for (kind, record) in order.zip(&footprint.primitive_records) {
-                let list = records.entry(*kind).or_default();
-                list.push(*record as u32 + 1);
-            }
-        }
-        for (object, item) in self.objects.iter_mut().zip(&self.items) {
-            let (kind, index) = match *item {
-                Item::Arc(i) => (kind::ARC, i),
-                Item::Pad(i) => (kind::PAD, i),
-                Item::Via(i) => (kind::VIA, i),
-                Item::Track(i) => (kind::TRACK, i),
-                Item::Text(i) => (kind::TEXT, i),
-                Item::Fill(i) => (kind::FILL, i),
-                Item::Region(i) => (kind::REGION, i),
-                Item::Body(i) => (kind::BODY, i),
-                Item::Component(i) => (pcb::COMPONENT, i),
-                Item::Polygon(i) => (pcb::POLYGON, i),
-                Item::Room(i) => (pcb::ROOM, i),
-                Item::Array(i) => (pcb::ARRAY, i),
-                Item::Dimension(i) => (pcb::DIMENSION, i),
-            };
-            object.record = match self.footprint {
-                Some(_) => records.get(&kind).and_then(|r| r.get(index)).copied(),
-                None => {
-                    let is_own = self.own.get(&kind).is_some_and(|count| index < *count);
-                    is_own.then(|| pcb::Id(kind, index).number())
-                }
-            };
-        }
-    }
-
-    fn finish(
-        mut self,
-        parts: Parts,
-        info: BoardLayers,
-        nets: &[String],
-        datum: CoordPoint,
-        metric: bool,
-        has_planes: bool,
-    ) -> Page {
-        let mut drawn: BTreeMap<i32, Vec<Shape>> = BTreeMap::new();
-        for (layer, painter) in self.areas.into_iter().chain(self.lines) {
-            drawn
-                .entry(layer)
-                .or_default()
-                .extend(painter.into_shapes());
-        }
-        drawn.retain(|_, shapes| !shapes.is_empty());
-        let described = info.describe(drawn.keys().copied());
-
-        let layers = described.iter().map(|layer| {
-            let shapes = drawn.remove(&layer.id).unwrap_or_default();
-            scene::Layer {
-                id: layer.id,
-                shapes,
-            }
-        });
-        let scene = Scene {
-            // Positions stay the same while the board changes.
-            origin: [0.0; 2],
-            layers: layers.collect(),
-            pictures: Vec::new(),
-            words: std::mem::take(&mut self.words),
-        };
-
-        let area = if self.outline.len() >= 3 {
-            let points = self.outline.iter().map(|p| [p[0], p[1], p[0], p[1]]);
-            points.reduce(scene::join)
-        } else {
-            scene.bounds()
-        };
-        let mut members: Vec<Net> = nets
-            .iter()
-            .enumerate()
-            .map(|(i, name)| Net {
-                name: name.clone(),
-                objects: Vec::new(),
-                color: self.colors.get(i).copied().unwrap_or_default(),
-            })
-            .collect();
-        for (i, object) in self.objects.iter().enumerate() {
-            if let Some(net) = object.net {
-                members[net as usize].objects.push(i as u32);
-            }
-        }
-        let in_arrays = objects_in(&self.arrays, &self.items, &self.objects, &scene);
-        let zones = component_zones(&scene, &self.objects, &parts.components, &described);
-        let area = match self.footprint {
-            Some(_) => scene::join(area.unwrap_or_default(), [-100.0, -100.0, 100.0, 100.0]),
-            None => area.unwrap_or([-500.0, -500.0, 500.0, 500.0]),
-        };
-        let footprint = |get: fn(&Component) -> Option<String>| {
-            self.footprint.as_ref().and_then(get).unwrap_or_default()
-        };
-        let mut page = Page {
-            name: self.name,
-            component: footprint(|f| Some(f.name.clone())),
-            description: footprint(|f| f.description.clone()),
-            area: with_margin(area),
-            scene,
-            layers: described,
-            zones,
-            datum: [datum.x.to_mils(), datum.y.to_mils()],
-            metric,
-            objects: self.objects,
-            nets: members,
-            content: Box::new(Blank),
-        };
-        let mut board = Board {
-            layout: OnceLock::new(),
-            design: self.design,
-            rooms: self.placed_rooms,
-            arrays: self.arrays,
-            dimensions: self.dimensions,
-            in_arrays,
-            stack: self.stack,
-            own_nets: self.own_nets,
-            own_polygons: self.own.get(&pcb::POLYGON).copied().unwrap_or(0),
-            edges: edges(&self.outline, &parts),
-            connections: connections(&parts),
-            parts,
-            items: self.items,
-            info,
-            footprint: self.footprint.clone(),
-            planes: Vec::new(),
-        };
-        if has_planes {
-            // Which parts there are depends on the rules, which need the rest.
-            board.planes = planes::parts(&board, &page);
-            draw_planes(&board, &mut page);
-        }
-        page.content = Box::new(board);
-        page
-    }
-}
-
-/// Stands in for a board while it is put together.
-struct Blank;
-
-impl PageContent for Blank {
-    fn properties(&self, _: &Page, _: u32) -> Vec<Section> {
-        Vec::new()
-    }
-}
-
-/// Draws lines for the connections that nothing makes.
-/// The color of a net's connection lines.
-fn color_of(net: Option<&NetColor>) -> [u8; 4] {
-    let own = net.and_then(|n| n.color);
-    opaque(own.unwrap_or_else(|| layers::color(layers::CONNECTIONS)))
-}
-
-fn connection_lines(
-    painter: &mut Painter,
-    pieces: &[Copper],
-    planes: &[planes::Part],
-    color: impl Fn(usize) -> [u8; 4],
-) {
-    let mut groups = copper::groups(pieces, &copper::Index::new(pieces));
-    planes::join(pieces, &mut groups, planes);
-    let point = |at: copper::At| at.map(|v| v as f32);
-    for line in copper::missing(pieces, &groups) {
-        let color = color(line.net as usize);
-        painter.draw_line(point(line.from), point(line.to), 0.5, color);
-    }
-}
-
-/// Draws the copper of internal planes, and then the connections that are still missing. What is
-/// drawn on a plane is a gap, so it isn't shown as copper.
-fn draw_planes(board: &Board, page: &mut Page) {
-    let mut lines = Painter::default();
-    let pieces = copper_of(&board.parts, &board.items, &page.objects);
-    let color = |net: usize| color_of(page.nets.get(net).map(|n| &n.color));
-    connection_lines(&mut lines, &pieces, &board.planes, color);
-    let mut lines = lines.into_shapes();
-    for (layer, info) in page.scene.layers.iter_mut().zip(&mut page.layers) {
-        if layer.id == layers::CONNECTIONS {
-            layer.shapes.append(&mut lines);
-        }
-        let own: Vec<_> = board
-            .planes
-            .iter()
-            .filter(|p| p.layer == layer.id)
-            .collect();
-        if own.is_empty() {
-            continue;
-        }
-        let [r, g, b] = layers::color(layer.id);
-        let mut painter = Painter::default();
-        painter.set_object(NO_OBJECT);
-        for area in own.iter().flat_map(|p| &p.copper) {
-            let ring = |r: &pour::Ring| r.iter().map(|p| p.map(|v| v as f32)).collect::<Vec<_>>();
-            let holes: Vec<_> = area[1..].iter().map(ring).collect();
-            painter.draw_area(&ring(&area[0]), &holes, [r, g, b, 255]);
-        }
-        // Gaps stay visible as thin lines of their own, so that they can be found and selected.
-        let mut shapes = painter.into_shapes();
-        for shape in &mut layer.shapes {
-            shape.color = [r / 3, g / 3, b / 3, 255];
-        }
-        shapes.append(&mut layer.shapes);
-        layer.shapes = shapes;
-        info.used = true;
-    }
 }
 
 fn word(layer: i32, text: &str, at: Point, end: Point, height: f32) -> scene::Word {
@@ -1052,50 +840,6 @@ fn word(layer: i32, text: &str, at: Point, end: Point, height: f32) -> scene::Wo
         along: [end[0] - at[0], end[1] - at[1]],
         height,
     }
-}
-
-fn with_margin([left, bottom, right, top]: [f32; 4]) -> [f32; 4] {
-    let margin = 0.03 * (right - left).max(top - bottom).max(50.0);
-    [left - margin, bottom - margin, right + margin, top + margin]
-}
-
-/// The space each component's pads and drawing take up. Texts don't count.
-fn component_zones(
-    scene: &Scene,
-    objects: &[Object],
-    components: &[Component],
-    layers: &[LayerInfo],
-) -> Vec<Zone> {
-    let mut bounds: Vec<Option<[f32; 4]>> = vec![None; components.len()];
-    for shape in scene
-        .layers
-        .iter()
-        .flat_map(|l| &l.shapes)
-        .filter(|s| s.object != NO_OBJECT)
-    {
-        let object = &objects[shape.object as usize];
-        // Component objects are numbered first, in the same order as `components`.
-        let owner = object.owner.and_then(|o| bounds.get_mut(o as usize));
-        if let (Some(owner), false) = (
-            owner,
-            matches!(object.kind, "Designator" | "Comment" | "Text"),
-        ) {
-            *owner = Some(owner.map_or(shape.bounds(), |b| scene::join(b, shape.bounds())));
-        }
-    }
-    let zones = bounds
-        .into_iter()
-        .zip(components)
-        .enumerate()
-        .filter_map(|(i, (bounds, c))| {
-            let layer = layers.iter().position(|l| l.id == c.layer);
-            Some(Zone {
-                object: i as u32,
-                bounds: bounds?,
-                layer,
-            })
-        });
-    zones.collect()
 }
 
 /// The bounds of some triangles, or zeros if there are none.
@@ -1199,39 +943,4 @@ fn content(text: &Text, component: Option<&Component>, info: &BoardLayers) -> St
         _ => None,
     };
     filled.unwrap_or_else(|| raw.to_owned())
-}
-
-/// Which array each object from another file is in. Those have no record here.
-fn objects_in(
-    arrays: &[Array],
-    items: &[Item],
-    objects: &[Object],
-    scene: &Scene,
-) -> HashMap<u32, u32> {
-    let mut found = HashMap::new();
-    if arrays.is_empty() {
-        return found;
-    }
-    for shape in scene.layers.iter().flat_map(|l| &l.shapes) {
-        let object = objects.get(shape.object as usize);
-        if object.is_none_or(|o| o.record.is_some()) || found.contains_key(&shape.object) {
-            continue;
-        }
-        let [left, bottom, right, top] = shape.bounds().map(f64::from);
-        let middle = [(left + right) / 2.0, (bottom + top) / 2.0];
-        let array = arrays.iter().position(|a| a.has(middle));
-        let own = |at: usize| {
-            items
-                .iter()
-                .position(|i| matches!(i, Item::Array(a) if *a == at))
-        };
-        if let Some(array) = array.and_then(own) {
-            found.insert(shape.object, array as u32);
-            // Components draw nothing themselves.
-            if let Some(owner) = object.and_then(|o| o.owner) {
-                found.insert(owner, array as u32);
-            }
-        }
-    }
-    found
 }

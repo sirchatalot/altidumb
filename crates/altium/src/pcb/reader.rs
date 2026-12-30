@@ -1795,7 +1795,7 @@ impl Document {
         };
         let modeled_shapes = attach_shape_outlines(twins, &mut document, &mut diagnostics);
         resolve_net_names(&mut document);
-        resolve_region_pads(&mut document);
+        resolve_region_pads(&mut document.regions, document.pads.len());
         assign_primitives_to_components(&mut document);
         read_doc_additional_streams(&mut cf, &mut document, &mut diagnostics)?;
         // Twins now held by their primitives are rebuilt from them on write.
@@ -2509,9 +2509,8 @@ fn resolve_net_names(document: &mut Document) {
 /// [`Region::pad_ref`], an index into [`Document::pads`], taking the key out
 /// of the region's additional parameters; the writer writes it back from
 /// `pad_ref`. A `PADINDEX` that names no pad is left where it was.
-fn resolve_region_pads(document: &mut Document) {
-    let pads = document.pads.len();
-    for region in &mut document.regions {
+pub fn resolve_region_pads(regions: &mut [Region], pads: usize) {
+    for region in regions {
         let Some(extra) = region.additional_parameters.as_mut() else {
             continue;
         };

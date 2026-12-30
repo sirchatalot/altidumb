@@ -3,6 +3,7 @@
 //! both by itself, and so do we, after anything that they depend on has changed.
 
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use altium_io::{Params, Record};
 
@@ -22,6 +23,42 @@ pub(crate) const EDGE: u16 = 0xFFFE;
 
 /// Rounding in files, in mils.
 const SLACK: f64 = 0.01;
+
+/// What the board's own record says about planes, and where its border is.
+#[derive(Debug)]
+pub(crate) struct EdgeState {
+    /// Their layers and pullbacks.
+    planes: Vec<(i32, f64)>,
+    nets: Vec<String>,
+    border: String,
+    record: Record,
+}
+
+impl EdgeState {
+    /// Whether the lines along the edges of planes are the same.
+    pub fn has_edges_of(&self, other: &Self) -> bool {
+        self.planes == other.planes && self.border == other.border
+    }
+}
+
+/// Everything that the records about planes depend on.
+#[derive(Debug)]
+pub(crate) struct PlaneState {
+    edges: Rc<EdgeState>,
+    /// Tracks and arcs on planes, as they are in the file.
+    lines: [Vec<Vec<u8>>; 2],
+    /// The nets of the parts that planes are split into.
+    nets: Vec<String>,
+}
+
+impl PartialEq for PlaneState {
+    fn eq(&self, other: &Self) -> bool {
+        self.edges.has_edges_of(&other.edges)
+            && self.edges.nets == other.edges.nets
+            && self.lines == other.lines
+            && self.nets == other.nets
+    }
+}
 
 /// Something along the edge, as what it takes to find or make it.
 #[derive(Debug, Clone, PartialEq)]
@@ -118,42 +155,52 @@ fn is_on_plane(record: &Record) -> bool {
 impl Board<'_> {
     /// The internal planes of the stack: their layers and how far they end from the edge.
     fn planes(&mut self) -> Outcomes<Vec<(i32, f64)>> {
-        // Boards that have no stack we can read have no planes we know of.
-        let stack = self.stack().unwrap_or_default();
-        let planes = stack.iter().filter(|l| l.kind == LayerKind::Plane);
-        let planes = planes.filter_map(|l| Some((old_number(l.id?)?, l.pullback.unwrap_or(20.0))));
-        Ok(planes.collect())
+        Ok(self.edge_state()?.planes.clone())
     }
 
     /// Everything that the records about planes depend on. `None` if there are no planes.
-    pub fn plane_state(&mut self) -> Outcomes<Option<Vec<String>>> {
-        let planes = self.planes()?;
-        if planes.is_empty() {
+    pub fn plane_state(&mut self) -> Outcomes<Option<PlaneState>> {
+        let edges = self.edge_state()?;
+        if edges.planes.is_empty() {
             return Ok(None);
         }
-        let mut state = Vec::new();
-        for storage in ["Tracks6", "Arcs6"] {
+        let mut lines = [Vec::new(), Vec::new()];
+        for (storage, lines) in ["Tracks6", "Arcs6"].into_iter().zip(&mut lines) {
             let items = self.list(storage)?.items.iter();
             let own = items.filter(|r| is_on_plane(r));
-            state.extend(own.map(|r| format!("{storage} {:?}", r.blocks[0].data)));
+            lines.extend(own.map(|r| r.blocks[0].data.clone()));
         }
-        let fields = self.fields(BOARD, 0)?;
-        state.push(format!("{planes:?} {:?}", Contour::read(&fields).corners));
-        for (layer, _) in planes {
-            state.push(fields.get(&net_field(layer)).unwrap_or_default());
-        }
-        for fields in self.polygons()?.iter().filter(|f| !Self::is_pour(f)) {
-            state.push(fields.get("NET").unwrap_or_default());
-        }
-        Ok(Some(state))
+        let polygons = self.polygons()?;
+        let parts = polygons.iter().filter(|f| !Self::is_pour(f));
+        let nets = parts.map(|f| f.get("NET").unwrap_or_default()).collect();
+        Ok(Some(PlaneState { edges, lines, nets }))
     }
 
     /// What the lines along the edges of planes are made from: the planes with their pullback, and the
     /// border.
-    pub fn edge_state(&mut self) -> Outcomes<String> {
-        let planes = self.planes()?;
+    pub fn edge_state(&mut self) -> Outcomes<Rc<EdgeState>> {
+        let record = self.list(BOARD)?.items.first();
+        let record = record.ok_or(Fault::Missing)?.clone();
+        if let Some(known) = self.edges.as_ref().filter(|e| e.record == record) {
+            return Ok(Rc::clone(known));
+        }
+        // Boards that have no stack we can read have no planes we know of.
+        let stack = self.stack().unwrap_or_default();
+        let planes = stack.iter().filter(|l| l.kind == LayerKind::Plane);
+        let planes = planes.filter_map(|l| Some((old_number(l.id?)?, l.pullback.unwrap_or(20.0))));
+        let planes: Vec<_> = planes.collect();
         let fields = self.fields(BOARD, 0)?;
-        Ok(format!("{planes:?} {:?}", Contour::read(&fields).corners))
+        let nets = planes
+            .iter()
+            .map(|(layer, _)| fields.get(&net_field(*layer)));
+        let state = Rc::new(EdgeState {
+            nets: nets.map(Option::unwrap_or_default).collect(),
+            border: format!("{:?}", Contour::read(&fields).corners),
+            planes,
+            record,
+        });
+        self.edges = Some(Rc::clone(&state));
+        Ok(state)
     }
 
     /// Makes the records about planes fit the parts that there are now. Returns the objects and

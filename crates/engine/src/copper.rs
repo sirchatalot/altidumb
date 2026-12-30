@@ -4,6 +4,7 @@
 //! point, a rounded rectangle a smaller rectangle. Everything is in mils.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, OnceLock};
 
 pub type At = [f64; 2];
@@ -213,6 +214,15 @@ impl Outline {
             .chain(self.holes.iter().flat_map(|h| ring_sides(h, true)))
     }
 
+    /// The side of what has only one, which can be a point.
+    fn only_side(&self) -> Option<Side> {
+        match self.points[..] {
+            [from, to] if !self.filled => Some((from, to)),
+            [at] if !self.filled => Some((at, at)),
+            _ => None,
+        }
+    }
+
     /// Whether a point is on the area, not counting the radius.
     fn covers(&self, at: At) -> bool {
         self.filled && inside(&self.points, at) && !self.holes.iter().any(|h| inside(h, at))
@@ -271,6 +281,10 @@ impl Outline {
         other_bounds: [f64; 4],
     ) -> f64 {
         let reach = self.radius + other.radius;
+        // Most are tracks, vias and round pads.
+        if let (Some(own), Some(side)) = (self.only_side(), other.only_side()) {
+            return (between(own, side) - reach).max(0.0);
+        }
         let first = |o: &Self| o.points.first().copied();
         if first(other).is_some_and(|p| self.covers(p))
             || first(self).is_some_and(|p| other.covers(p))
@@ -433,6 +447,11 @@ impl Copper {
         }
     }
 
+    /// Sorts the sides if there are many, so that copies of this don't have to.
+    pub fn sort_sides(&self) {
+        self.strips();
+    }
+
     /// The sides sorted by place, if there are many.
     fn strips(&self) -> Option<&Strips> {
         let holes = self.outline.holes.iter().map(Vec::len);
@@ -487,10 +506,31 @@ fn near(a: [f64; 4], b: [f64; 4], limit: f64) -> bool {
     a[0] - limit <= b[2] && b[0] - limit <= a[2] && a[1] - limit <= b[3] && b[1] - limit <= a[3]
 }
 
+/// Quicker than the usual one, which is made for names that strangers choose.
+#[derive(Default)]
+struct CellHasher(u64);
+
+impl Hasher for CellHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_i32((*byte).into());
+        }
+    }
+
+    fn write_i32(&mut self, value: i32) {
+        let mixed = self.0.rotate_left(5) ^ u64::from(value.cast_unsigned());
+        self.0 = mixed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+}
+
 /// Finds the pieces near a place without looking at all of them.
 pub struct Index {
     cell: f64,
-    cells: HashMap<(i32, i32), Vec<u32>>,
+    cells: HashMap<(i32, i32), Vec<u32>, BuildHasherDefault<CellHasher>>,
     /// Pieces that are in very many cells, such as poured copper.
     big: Vec<u32>,
 }
@@ -499,7 +539,7 @@ impl Index {
     pub fn new(pieces: &[Copper]) -> Self {
         let mut index = Self {
             cell: 100.0,
-            cells: HashMap::new(),
+            cells: HashMap::default(),
             big: Vec::new(),
         };
         for (i, piece) in pieces.iter().enumerate() {
@@ -574,25 +614,37 @@ pub(crate) fn bounds(points: &[At]) -> [f64; 4] {
 
 /// Which pieces of each net are connected: a number for each piece, the same for those that are.
 pub fn groups(pieces: &[Copper], index: &Index) -> Vec<usize> {
-    let mut groups = crate::nets::Groups((0..pieces.len()).collect());
-    let mut close = Vec::new();
-    for (i, piece) in pieces.iter().enumerate() {
-        if piece.net.is_none() {
-            continue;
-        }
-        // A pad that differs between layers is several pieces, with its hole through all of them.
-        if i > 0 && pieces[i - 1].object == piece.object {
-            groups.join(i, i - 1);
-        }
-        index.near_among(piece.bounds, TOUCH, &mut close, |j| {
-            (j as usize) < i && pieces[j as usize].net == piece.net
-        });
-        for &j in &close {
-            let other = &pieces[j as usize];
-            if groups.root(i) != groups.root(j as usize) && piece.touches(other) {
-                groups.join(i, j as usize);
+    let alone = || crate::nets::Groups((0..pieces.len()).collect());
+    // Each thread joins what it finds for its own pieces, which is put together afterwards.
+    let joined = crate::in_parallel(pieces.len(), |range| {
+        let mut groups = alone();
+        let mut close = Vec::new();
+        let mut joined = Vec::new();
+        for i in range {
+            let piece = &pieces[i];
+            if piece.net.is_none() {
+                continue;
+            }
+            // A pad that differs between layers is several pieces, with its hole through all of them.
+            if i > 0 && pieces[i - 1].object == piece.object {
+                groups.join(i, i - 1);
+                joined.push((i, i - 1));
+            }
+            index.near_among(piece.bounds, TOUCH, &mut close, |j| {
+                (j as usize) < i && pieces[j as usize].net == piece.net
+            });
+            for j in close.iter().map(|j| *j as usize) {
+                if groups.root(i) != groups.root(j) && piece.touches(&pieces[j]) {
+                    groups.join(i, j);
+                    joined.push((i, j));
+                }
             }
         }
+        joined
+    });
+    let mut groups = alone();
+    for (a, b) in joined {
+        groups.join(a, b);
     }
     (0..pieces.len()).map(|i| groups.root(i)).collect()
 }

@@ -4,6 +4,8 @@
 //! into parts with nets of their own. Holes of other nets go through with room around them, and those
 //! of its own net are connected, with spokes across a gap if the rules want that.
 
+use std::sync::Arc;
+
 use altium::PadHoleType;
 use altium::pcb::RegionKind;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -13,6 +15,7 @@ use super::drc::Check;
 use super::pour::{Area, Ring, area_of, combined, grown, merged, merged_in_order, turned};
 use super::{Board, Corner, Item, SPLIT_PLANE, place as at, trace};
 use crate::copper::{At, Copper, Outline, gap, inside};
+use crate::nets::Groups;
 use crate::pcb::{LayerKind, old_number};
 use crate::{Page, layers};
 
@@ -77,23 +80,108 @@ impl Part {
     }
 }
 
-/// All parts of all planes of a board.
-pub(super) fn parts(board: &Board, page: &Page) -> Vec<Part> {
-    let mut check = Check::new(board, page);
-    let mut parts = Vec::new();
-    for plane in board.info.planes() {
-        let layer = plane + 38;
-        let holes = holes(board, page, layer);
-        for mut part in split(board, page, layer) {
-            fill(&mut check, board, &mut part, &holes);
-            parts.push(part);
+/// A plane with what it was made from, as far as edits often change that.
+struct Plane {
+    layer: i32,
+    gaps: Vec<Outline>,
+    voids: Vec<Outline>,
+    parts: Vec<Part>,
+}
+
+/// All planes of a board, for the page after the next edit.
+pub(super) struct Planes {
+    all: Vec<Arc<Plane>>,
+    edges: Vec<Ring>,
+    zones: Vec<crate::Zone>,
+    /// The object numbers of the first via and the first pad.
+    firsts: [u32; 2],
+}
+
+impl Planes {
+    /// Works out the planes of a board. Those `before` are still right if nothing on them has changed: it may only be
+    /// given if vias, pads, components, nets, polygons and rules are the same as they were then.
+    pub fn new(board: &Board, page: &Page, firsts: [u32; 2], before: Option<&Self>) -> Self {
+        let before = before.filter(|b| b.edges == board.edges && b.zones == page.zones);
+        let work = |plane: i32| {
+            let layer = plane + 38;
+            let (gaps, voids) = (gaps(board, layer), voids(board, layer));
+            let old = before.and_then(|before| {
+                let mut all = before.all.iter();
+                let is_same =
+                    |p: &&Arc<Plane>| p.layer == layer && p.gaps == gaps && p.voids == voids;
+                Some((all.find(is_same)?, before.firsts))
+            });
+            if let Some((plane, then)) = old {
+                return plane.renumbered(then, firsts);
+            }
+            let mut check = Check::new(board, page);
+            let holes = holes(board, page, layer);
+            let mut parts = split(board, page, layer, &gaps);
+            for part in &mut parts {
+                fill(&mut check, board, part, &holes, &voids);
+            }
+            Arc::new(Plane {
+                layer,
+                gaps,
+                voids,
+                parts,
+            })
+        };
+        let layers: Vec<_> = board.info.planes().collect();
+        let all = if cfg!(target_family = "wasm") || layers.len() < 2 {
+            layers.into_iter().map(work).collect()
+        } else {
+            std::thread::scope(|threads| {
+                let work = &work;
+                let started = layers.into_iter();
+                let started: Vec<_> = started.map(|l| threads.spawn(move || work(l))).collect();
+                let done = started.into_iter().map(|thread| {
+                    let plane = thread.join();
+                    plane.unwrap_or_else(|p| std::panic::resume_unwind(p))
+                });
+                done.collect()
+            })
+        };
+        Self {
+            all,
+            edges: board.edges.clone(),
+            zones: page.zones.clone(),
+            firsts,
         }
     }
-    parts
+
+    pub fn parts(&self) -> Vec<Part> {
+        let parts = self.all.iter().flat_map(|p| &p.parts);
+        parts.cloned().collect()
+    }
+}
+
+impl Plane {
+    /// The same plane on a page where vias and pads have other object numbers.
+    fn renumbered(self: &Arc<Self>, then: [u32; 2], now: [u32; 2]) -> Arc<Self> {
+        if then == now {
+            return Arc::clone(self);
+        }
+        let number = |object: u32| {
+            // Pads come after vias.
+            let kind = usize::from(object >= then[1]);
+            object - then[kind] + now[kind]
+        };
+        let part = |part: &Part| Part {
+            joined: part.joined.iter().map(|o| number(*o)).collect(),
+            ..part.clone()
+        };
+        Arc::new(Self {
+            layer: self.layer,
+            gaps: self.gaps.clone(),
+            voids: self.voids.clone(),
+            parts: self.parts.iter().map(part).collect(),
+        })
+    }
 }
 
 /// The areas that gaps split a plane into, largest first, with their nets.
-fn split(board: &Board, page: &Page, layer: i32) -> Vec<Part> {
+fn split(board: &Board, page: &Page, layer: i32, gaps: &[Outline]) -> Vec<Part> {
     let Some(edge) = board.edges.first() else {
         return Vec::new();
     };
@@ -114,8 +202,8 @@ fn split(board: &Board, page: &Page, layer: i32) -> Vec<Part> {
         grown(&Outline::line(line, 0.0), pullback, PRECISION, &mut away);
     }
     away.extend(board.edges[1..].iter().map(|cut| turned(cut.clone(), true)));
-    for outline in gaps(board, layer) {
-        grown(&outline, 0.0, PRECISION, &mut away);
+    for outline in gaps {
+        grown(outline, 0.0, PRECISION, &mut away);
     }
     let whole = vec![vec![turned(edge.clone(), true)]];
     let areas = combined(&whole, &merged_in_order(&away), OverlayRule::Difference);
@@ -274,7 +362,7 @@ fn holes(board: &Board, page: &Page, layer: i32) -> Vec<Hole> {
 }
 
 /// Cuts holes into a part, and finds out what it connects.
-fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole]) {
+fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole], voids: &[Outline]) {
     let mut away = Vec::new();
     let bounds = Outline::area(part.area[0].clone(), Vec::new()).bounds();
     let is_near = |hole: &&Hole| {
@@ -345,8 +433,8 @@ fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole]) {
         let ring = combined(&merged(&ring), &merged(&kept), OverlayRule::Difference);
         away.extend(ring.into_iter().flatten());
     }
-    for void in voids(board, part.layer) {
-        grown(&void, 0.0, PRECISION, &mut away);
+    for void in voids {
+        grown(void, 0.0, PRECISION, &mut away);
     }
     part.copper = combined(
         std::slice::from_ref(&part.area),
@@ -359,17 +447,24 @@ fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole]) {
 
 /// Joins everything that is connected by a part of a plane.
 pub(super) fn join(pieces: &[Copper], groups: &mut [usize], parts: &[Part]) {
+    if parts.is_empty() {
+        return;
+    }
+    let mut merged = Groups((0..pieces.len()).collect());
     for part in parts {
-        let joined = |i: &usize| part.joined.binary_search(&pieces[*i].object).is_ok();
-        let joined: Vec<_> = (0..pieces.len())
-            .filter(joined)
-            .map(|i| groups[i])
-            .collect();
-        if let Some(first) = joined.first() {
-            for group in groups.iter_mut().filter(|g| joined.contains(g)) {
-                *group = *first;
-            }
+        // Pieces are in the order of their objects. A pad can have several.
+        let own = part.joined.iter().flat_map(|object| {
+            let first = pieces.partition_point(|p| p.object < *object);
+            let count = pieces[first..].iter().take_while(|p| p.object == *object);
+            first..first + count.count()
+        });
+        let mut own = own.map(|i| groups[i]);
+        if let Some(first) = own.next() {
+            own.for_each(|group| merged.join(first, group));
         }
+    }
+    for group in groups {
+        *group = merged.root(*group);
     }
 }
 

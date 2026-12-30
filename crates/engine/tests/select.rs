@@ -159,8 +159,8 @@ fn connected_copper_is_the_whole_net_once_it_is_routed() {
         let planes: BTreeSet<_> = page.planes().into_iter().filter_map(|p| p.net).collect();
         let copper = page.copper();
         let open: BTreeSet<_> = {
-            let groups = engine::copper::groups(&copper, &engine::copper::Index::new(&copper));
-            let missing = engine::copper::missing(&copper, &groups);
+            let groups = engine::copper::groups(copper, &engine::copper::Index::new(copper));
+            let missing = engine::copper::missing(copper, &groups);
             missing.iter().map(|m| m.net).collect()
         };
         for (net, about) in page.nets.iter().enumerate().take(120) {
@@ -197,7 +197,7 @@ fn physical_connections_go_from_pad_to_pad() {
     for path in common::libraries("PcbDoc") {
         let (_, editor) = common::open(&path);
         let page = editor.pages()[0].clone();
-        let mut copper = page.copper();
+        let mut copper = page.copper().to_vec();
         copper.retain(|c| page.polygon_of(c.object).is_none());
         let kind = |o: u32| page.objects[o as usize].kind;
         // The slow way: everything against everything, over and over.

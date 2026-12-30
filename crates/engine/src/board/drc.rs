@@ -172,24 +172,24 @@ pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> V
     let mut check = Check::new(board, page);
     check.kinds = kinds;
     let pieces = page.copper();
-    let index = Index::new(&pieces);
+    let index = Index::new(pieces);
     if check.is_on("Clearance") || check.is_on("ShortCircuit") {
-        check.clearance(&pieces, &index);
+        check.clearance(pieces, &index);
     }
     if check.is_on("Clearance") {
-        check.keepouts(&pieces, &index);
+        check.keepouts(pieces, &index);
     }
     check.sizes();
     check.holes();
-    check.slivers(&pieces);
-    check.silkscreen(&pieces);
-    check.component_clearance(&pieces);
-    check.matched_lengths(&pieces);
-    check.board_edge(&pieces);
+    check.slivers(pieces);
+    check.silkscreen(pieces);
+    check.component_clearance(pieces);
+    check.matched_lengths(pieces);
+    check.board_edge(pieces);
     check.heights();
-    check.lengths(&pieces);
+    check.lengths(pieces);
     check.unpoured();
-    check.connections(&pieces, &index);
+    check.connections(pieces, &index);
     let mut found = std::mem::take(&mut check.found);
     // What someone looked at and accepted isn't shown again.
     found.retain(|violation| {
@@ -492,7 +492,7 @@ impl<'a> Check<'a> {
                 return found;
             }
             let pieces = self.page.copper();
-            for room in &self.board.rooms {
+            for room in self.board.rooms.iter() {
                 let corners = crate::pcb::Contour::read(&room.fields).points();
                 let area = Outline::area(corners.clone(), Vec::new());
                 let area = Copper::new(0, None, u32::MAX, area, Vec::new());

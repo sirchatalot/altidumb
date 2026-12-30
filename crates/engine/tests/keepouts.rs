@@ -222,7 +222,7 @@ fn poured(page: &Page) -> f64 {
         (sides.map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>() / 2.0).abs()
     };
     let is_poured = |c: &Copper| page.polygon_of(c.object).is_some();
-    let pieces = page.copper().into_iter().filter(is_poured);
+    let pieces = page.copper().iter().filter(|&x| is_poured(x)).cloned();
     let own =
         |c: Copper| area(&c.outline.points) - c.outline.holes.iter().map(|h| area(h)).sum::<f64>();
     pieces.map(own).sum()
