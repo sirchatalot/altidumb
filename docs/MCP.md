@@ -41,6 +41,21 @@ Other programs have a file for it, mostly like this:
 saved at once, and the version before goes to the `History` folder beside the file. Don't let an agent change a file that is
 open in Altidumb or elsewhere: whoever saves last wins.
 
+## Read custom project parameters
+
+Call `open` with the absolute path of the `.PrjPcb` file. This works in read-only mode.
+For example, send this JSON-RPC message on one line, using your project's path.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open","arguments":{"path":"/path/to/Board.PrjPcb"}}}
+```
+
+Parse the JSON text in `result.content[0].text`. Its `parameters` object maps each saved project
+parameter name to its string value. For example, a project might return
+`{"BoardName":"Controller","ProjectRev":"B"}` in that field. Look up `ProjectRev` without
+the leading `=` used on a sheet. Call `open` again after saving a project change to read the new value.
+The `edit` tool changes page objects and cannot change project parameters.
+
 ## A footprint from a screenshot
 
 Vendors often give a footprint only as a drawing. You don't have to work out pad centers from it by hand:
