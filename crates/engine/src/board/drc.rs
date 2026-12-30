@@ -385,6 +385,8 @@ impl<'a> Check<'a> {
                 diameter: size("WIDTH").unwrap_or(50.0),
                 hole: size("HOLEWIDTH").unwrap_or(28.0),
             },
+            diameter_limits: [size("MINWIDTH"), size("MAXWIDTH")],
+            hole_limits: [size("MINHOLEWIDTH"), size("MAXHOLEWIDTH")],
         }
     }
 

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { BoardRegion, Edit, Field, Point, Row, Section, Value } from "../api";
 import { active, attempt, change, documents, show } from "../app";
+import { RouteProperties } from "./RouteProperties";
 import { run } from "../commands";
 import type { Space } from "../space";
 import { length, parseLength, position, type Units } from "../units";
@@ -15,8 +16,10 @@ export function PropertiesPanel() {
 function Properties({ space }: { space: Space }) {
   const selection = space.selection.use();
   const pending = space.pending.use();
+  const routing = space.routing.use();
   const units = space.units.use();
   space.version.use();
+  if (routing) return <RouteProperties route={routing} units={units} />;
   if (pending) {
     const set = (field: Field, value: Value) => pending.set(field.key, value);
     return (

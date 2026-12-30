@@ -1428,3 +1428,18 @@ dialog .tabs button[aria-selected="true"] {
   stroke-width: 2;
   stroke-linejoin: round;
 }
+
+.route-properties label {
+  display: grid;
+  gap: 4px;
+  margin: 10px;
+}
+.route-properties small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--faint);
+}
+.route-properties input {
+  min-width: 0;
+}

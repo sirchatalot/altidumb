@@ -2025,5 +2025,7 @@
  "Altidumb": "Altidum",
  "Check {name} before ordering. It is not part of this export": "Check {name} before ordering. It is not part of this export",
  "Moved obsolete drill file to {path}": "Moved obsolete drill file to {path}",
- "Close Project": "Close Project"
+ "Close Project": "Close Project",
+ "Resume Routing": "Resume Routing",
+ "The hole must be smaller than the via.": "The hole must be smaller than the via."
 }

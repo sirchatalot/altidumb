@@ -31,6 +31,7 @@ import { areColorsShown, coloredNets } from "./netcolors";
 import { toLight, type Light } from "./live";
 import { lookOf } from "./looks";
 import { DEFAULTS, settings } from "./settings";
+import type { PausedRoute } from "./routing";
 import { Signal } from "./signal";
 import { Camera, mesh, unpack, type Mesh, type Model, type Vector } from "./solid";
 import { SIDES, THROUGH } from "./stage";
@@ -165,6 +166,7 @@ export class Space {
   /** How the tool in use does its work, for the heads-up display. */
   readonly mode = new Signal<string | null>(null);
   readonly hover = new Signal<Summary[]>([]);
+  readonly routing = new Signal<PausedRoute | null>(null);
   readonly pending = new Signal<Pending | null>(null);
   /** Mils between the points of the snap grid. */
   readonly snapPitch: Signal<number>;
@@ -1195,6 +1197,11 @@ export class Space {
 
   /** Lets the tool in use handle a key. Returns whether it did. */
   toolKey(key: string): boolean {
+    if (this.routing.value && key === "Esc") {
+      this.routing.value.resume();
+      return true;
+    }
+    if (this.routing.value && key !== "Tab") return true;
     const action = this.pick?.keys?.[key];
     if (!action) return false;
     action();
@@ -1213,6 +1220,8 @@ export class Space {
   private finishPick(at: Point | null) {
     const { pick } = this;
     if (!pick) return;
+    if (at && this.routing.value) return;
+    this.routing.value = null;
     const aimed = at && this.aimed(at);
     // After a quick movement nobody has looked yet for what is here.
     const looked = this.lookedAt;
@@ -1289,6 +1298,7 @@ export class Space {
     ) => canvas.addEventListener(name, handle, { signal: stop.signal, passive: false });
 
     on("pointerdown", (event) => {
+      if (this.routing.value) return;
       canvas.focus();
       canvas.setPointerCapture(event.pointerId);
       down = { button: event.button, x: event.offsetX, y: event.offsetY, moved: false };
@@ -1310,6 +1320,7 @@ export class Space {
       }
     });
     on("pointermove", (event) => {
+      if (this.routing.value) return;
       const at = this.toScene(event.offsetX, event.offsetY);
       this.pointer.value = at;
       const before = last;

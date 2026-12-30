@@ -146,7 +146,7 @@ function menuKey(menu: OpenMenu, key: string) {
 export function isTyping(event: Event): boolean {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return false;
-  if (target.closest("dialog, textarea")) return true;
+  if (target.closest("dialog, textarea, .route-properties")) return true;
   const field = target.closest("input, select");
   if (!field) return false;
   // Lists and boxes to tick keep the focus after they were used. A letter is a hotkey again then,

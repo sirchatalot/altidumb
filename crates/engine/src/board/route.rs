@@ -83,6 +83,8 @@ pub struct Sizes {
     /// The least and the most that a width may be, if a rule says so.
     pub limits: [Option<f64>; 2],
     pub via: ViaSize,
+    pub diameter_limits: [Option<f64>; 2],
+    pub hole_limits: [Option<f64>; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]

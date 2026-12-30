@@ -129,3 +129,61 @@ test("child sheets use project paths or the parent folder and ignore non-sheet l
   assert.equal(childSheet(parent, "File Name", null), null);
   assert.equal(childSheet(parent, "..\\Other.SchDoc", null), null);
 });
+
+test("Tab pauses a live route and resumes at the same point with the edited sizes", async () => {
+  const { routeTracks } = await vite.ssrLoadModule("/ui/src/tools/route.ts");
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const space = board();
+  const start = [110, 70];
+  const sizes = {
+    width: 8, limits: [5, 12], via: { diameter: 24, hole: 10 },
+    diameter_limits: [18, 32], hole_limits: [8, 14],
+  };
+  const original = { ...api };
+  const previews: import("../src/api").RouteRequest[] = [];
+  api.routeStart = async () => ({ net: null, width: null, layers: [] });
+  api.routeSizes = async () => sizes;
+  api.preview = (_: unknown, edit: { request: import("../src/api").RouteRequest }) => {
+    previews.push(edit.request);
+    return new Promise(() => {});
+  };
+  const choose = space.choose.bind(space);
+  let step = 0;
+  space.choose = (prompt: string, options: object) => {
+    step++;
+    if (step === 1) return Promise.resolve(start);
+    if (step > 2) return Promise.resolve(null);
+    return choose(prompt, options);
+  };
+  api.route = async (_: unknown, request: import("../src/api").RouteRequest) => {
+    previews.push(request);
+    return { points: [] };
+  };
+  try {
+    const work = routeTracks(space);
+    await new Promise((done) => setImmediate(done));
+    assert.ok(space.toolKey("Tab"));
+    assert.equal(space.routing.value.width, 8);
+    assert.ok(space.toolKey("Esc"));
+    assert.equal(space.routing.value, null);
+    assert.ok(space.choosing);
+    assert.ok(space.toolKey("Tab"));
+    space.finishPick([160, 75]);
+    assert.ok(space.choosing);
+    space.routing.value.resume({ width: 9, via: { diameter: 26, hole: 12 }, conflicts: "push" });
+    assert.equal(space.routing.value, null);
+    assert.ok(space.toolKey("*"));
+    space.lookedAt = [160, 75];
+    space.finishPick([160, 75]);
+    await work;
+    // The refused route starts another preview with the chosen width.
+    assert.equal(previews.length, 3);
+    assert.equal(previews[2].width, 9);
+    assert.deepEqual(previews[1].from, start);
+    assert.equal(previews[1].width, 9);
+    assert.deepEqual(previews[1].via, { diameter: 26, hole: 12 });
+    assert.equal(previews[1].conflicts, "push");
+  } finally {
+    Object.assign(api, original);
+  }
+});

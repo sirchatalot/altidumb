@@ -2025,5 +2025,7 @@
  "Altidumb": "Altidumb",
  "Check {name} before ordering. It is not part of this export": "発注前に {name} を確認してください。今回の出力には含まれません",
  "Moved obsolete drill file to {path}": "古いドリルファイルを {path} に移動しました",
- "Close Project": "プロジェクトを閉じる"
+ "Close Project": "プロジェクトを閉じる",
+ "Resume Routing": "配線を再開",
+ "The hole must be smaller than the via.": "穴径はビア径より小さくしてください。"
 }

@@ -10,6 +10,7 @@ import {
   type Point,
   type RouteRequest,
   type TuneRequest,
+  type ViaSize,
 } from "../api";
 import { attempt, change, showPanel, step } from "../app";
 import { askForText } from "../dialogs";
@@ -137,13 +138,14 @@ async function routeFrom(
   /** The pieces that are there already. */
   const earlier: { from: Point; layer: number; corners: Point[] }[] = [];
   let note = "";
+  let customVia: ViaSize | null = null;
   while (going()) {
     // Going to another layer, with * or in any other way, ends this piece with a via.
     const { currentLayer: layer } = space;
     const sizes = await api.routeSizes(space.place, net, layer);
     if (!sizes) return;
     const [least, most] = sizes.limits;
-    const width =
+    let width =
       picked === null ? sizes.width : Math.max(least ?? 0, Math.min(most ?? Infinity, picked));
     const signals = signalLayers(space);
     const goesOn = () => space.currentLayer !== layer && signals.includes(space.currentLayer);
@@ -159,7 +161,7 @@ async function routeFrom(
       conflicts: settings.value.conflicts,
       slantedFirst,
       corners: routeCorners,
-      via: goesOn() ? sizes.via : null,
+      via: goesOn() ? customVia ?? sizes.via : null,
       replaces: settings.value.removeLoops ? earlier.flatMap((piece) => piece.corners) : null,
     });
     const prompt = () => {
@@ -178,6 +180,24 @@ async function routeFrom(
       hide: [],
       electrical: true,
       keys: {
+        Tab: () => {
+          if (!space.routing.value) {
+            space.routing.value = {
+              width, via: customVia ?? sizes.via, sizes, conflicts: settings.value.conflicts,
+              resume: (options) => {
+                space.routing.value = null;
+                if (!options) return;
+                picked = width = options.width;
+                customVia = options.via;
+                setPreferences({ conflicts: options.conflicts });
+                changed = true;
+                space.prompt.value = prompt();
+                space.redraw();
+              },
+            };
+          }
+          showPanel("properties");
+        },
         Space: again(() => (slantedFirst = !slantedFirst)),
         "Shift+R": again(() => {
           const { conflicts } = settings.value;

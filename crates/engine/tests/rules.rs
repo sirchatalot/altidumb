@@ -177,6 +177,33 @@ fn every_kind_can_be_added_and_removed() {
 }
 
 #[test]
+fn routing_gets_via_limits_from_the_board() {
+    let path = boards()
+        .into_iter()
+        .find(|p| p.ends_with("odrive/v3/PCB.PcbDoc"))
+        .unwrap();
+    let mut board = Tried::open(&path);
+    let mut rules = board.rules.clone();
+    let via = rules.iter_mut().find(|r| r.kind == "RoutingVias").unwrap();
+    for (key, value) in &mut via.fields {
+        *value = Value::Length(match key.as_str() {
+            "MINWIDTH" => 18.0,
+            "WIDTH" => 22.0,
+            "MAXWIDTH" => 30.0,
+            "MINHOLEWIDTH" => 8.0,
+            "HOLEWIDTH" => 10.0,
+            "MAXHOLEWIDTH" => 12.0,
+            _ => continue,
+        });
+    }
+    board.attempt(rules, |editor, _| {
+        let sizes = editor.pages()[0].sizes_for("GND", 1).unwrap();
+        assert_eq!(sizes.diameter_limits, [Some(18.0), Some(30.0)]);
+        assert_eq!(sizes.hole_limits, [Some(8.0), Some(12.0)]);
+    });
+}
+
+#[test]
 fn the_check_uses_changed_rules() {
     let path = boards()
         .into_iter()

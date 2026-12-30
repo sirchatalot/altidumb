@@ -2025,5 +2025,7 @@
  "Altidumb": "Altidumb",
  "Check {name} before ordering. It is not part of this export": "Перевірте {name} перед замовленням. Цей файл не належить до поточного експорту",
  "Moved obsolete drill file to {path}": "Застарілий файл свердління переміщено в {path}",
- "Close Project": "Закрити проєкт"
+ "Close Project": "Закрити проєкт",
+ "Resume Routing": "Продовжити трасування",
+ "The hole must be smaller than the via.": "Отвір має бути меншим за перехідний отвір з контактним майданчиком."
 }

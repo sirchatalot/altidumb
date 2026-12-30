@@ -875,6 +875,8 @@ export interface RouteSizes {
   /** The least and the most that a width may be. */
   limits: [number | null, number | null];
   via: ViaSize;
+  diameter_limits: [number | null, number | null];
+  hole_limits: [number | null, number | null];
 }
 
 /** A track to find: see crates/engine/src/board/route.rs. */

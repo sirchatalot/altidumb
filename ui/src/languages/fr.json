@@ -2025,5 +2025,7 @@
  "Altidumb": "Altidumb",
  "Check {name} before ordering. It is not part of this export": "Vérifiez {name} avant de commander. Ce fichier ne fait pas partie de cet export",
  "Moved obsolete drill file to {path}": "Fichier de perçage obsolète déplacé vers {path}",
- "Close Project": "Fermer le projet"
+ "Close Project": "Fermer le projet",
+ "Resume Routing": "Reprendre le routage",
+ "The hole must be smaller than the via.": "Le trou doit être plus petit que le via."
 }
