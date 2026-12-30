@@ -54,7 +54,11 @@ Start from these pages, because guessed addresses rarely exist. All are under
 `pcb/rigid-flex-design/standard/defining-bending-lines`, `pcb/3d-view`, `pcb/removing-unused-pads-adding-teardrops`, `pcb/rooms`,
 `defining-board-shape`, `pcb/board-panelization`, `sch-pcb/classes`, `sch-pcb/keeping-synchronized`,
 `sch-pcb/swapping-pins-pairs-parts`, `preferences`, `preferences/pcb-editor`, `preferences/schematic` and
-`preparing-for-manufacture/output-jobs`. If you find another useful one, add it here. If the documentation is silent, choose what seems most natural, and write the choice down in your commit.
+`preparing-for-manufacture/output-jobs`. If you find another useful one, add it here. For
+Preferences and dialog implementations, use the images in the public documentation as a reference
+for formatting, order and grouping, and read text in those images to capture settings not
+mentioned in the prose (still copying layout and names only, never artwork or icons). If the
+documentation is silent, choose what seems most natural, and write the choice down in your commit.
 
 ## Before you say it's done
 
