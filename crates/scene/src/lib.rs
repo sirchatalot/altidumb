@@ -7,6 +7,7 @@
 //! Units are mils with Y pointing up. Coordinates are relative to [`Scene::origin`], which keeps
 //! the numbers small enough for 32-bit floats to resolve about 1/1000 mil.
 
+mod changes;
 mod glyphs;
 mod hit;
 mod painter;
@@ -114,18 +115,23 @@ impl Scene {
                 shape.write(&mut out);
             }
         }
-        word(&mut out, self.pictures.len() as u32);
+        self.encode_pictures(&mut out);
+        out
+    }
+
+    fn encode_pictures(&self, out: &mut Vec<u8>) {
+        let word = |out: &mut Vec<u8>, value: u32| out.extend_from_slice(&value.to_le_bytes());
+        word(out, self.pictures.len() as u32);
         for picture in &self.pictures {
-            word(&mut out, picture.before as u32);
-            word(&mut out, picture.object);
+            word(out, picture.before as u32);
+            word(out, picture.object);
             for value in picture.bounds {
-                word(&mut out, value.to_bits());
+                word(out, value.to_bits());
             }
-            word(&mut out, picture.data.len() as u32);
+            word(out, picture.data.len() as u32);
             out.extend_from_slice(&picture.data);
             out.resize(out.len().next_multiple_of(4), 0);
         }
-        out
     }
 }
 

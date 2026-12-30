@@ -20,6 +20,7 @@ import {
   type Violation,
   type Reach,
 } from "./api";
+import type { Scene } from "./scene";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { distance } from "./geometry";
 import { grow, type Growth } from "./grow";
@@ -250,7 +251,7 @@ export class Space {
   static selected: ((space: Space) => void) | null = null;
 
   static async open(place: Place, kind: Kind, editable: boolean): Promise<Space> {
-    const [info, scene] = await Promise.all([api.pageInfo(place), api.pageScene(place)]);
+    const [info, scene] = await Promise.all([api.pageInfo(place), api.pageScene(place, null)]);
     return new Space(place, kind, info, scene, editable);
   }
 
@@ -258,7 +259,7 @@ export class Space {
   async reload(objects: readonly number[]) {
     const [info, scene, colored, description] = await Promise.all([
       api.pageInfo(this.place),
-      api.pageScene(this.place),
+      api.pageScene(this.place, this.scene),
       coloredNets(this.place, this.kind),
       objects.length > 0 ? api.describe(this.place, [...objects]) : null,
     ]);
@@ -290,7 +291,7 @@ export class Space {
     readonly place: Place,
     readonly kind: Kind,
     public info: PageInfo,
-    private scene: ArrayBuffer,
+    private scene: Scene,
     /** Whether the document can be changed. */
     readonly editable: boolean,
   ) {
@@ -411,8 +412,7 @@ export class Space {
   private styles(): LayerStyle[] {
     const colored = areColorsShown(this.editor);
     if (this.editor === "sch") {
-      const layers = new DataView(this.scene).getUint32(0, true);
-      return Array.from({ length: layers }, (_, id) => ({ id, opacity: 1, tint: 0, colored }));
+      return this.scene.layers.map(({ id }) => ({ id, opacity: 1, tint: 0, colored }));
     }
     const front = this.front();
     const shown = new Map(this.layers.filter((l) => l.shown).map((l) => [l.id, l]));

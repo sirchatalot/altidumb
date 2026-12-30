@@ -5,6 +5,7 @@ import type { Goals, Package } from "./packages";
 import type { SymbolPlan } from "./pins";
 import type { Corner } from "./geometry";
 import { t } from "./language.ts";
+import { type Scene, updateScene } from "./scene.ts";
 
 export type Kind =
   | "schematic"
@@ -1113,7 +1114,9 @@ export const api = {
     invoke<void>("choose_footprint", { library, name }),
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
-  pageScene: (place: Place) => invoke<ArrayBuffer>("page_scene", { place }),
+  /** The drawing of a page. Only what changed since the older one is sent, if that is the last one that was. */
+  pageScene: async (place: Place, older: Scene | null) =>
+    updateScene(older, await invoke<ArrayBuffer>("page_scene", { place, known: older?.number ?? 0 })),
   border: (place: Place) => invoke<Point[]>("border", { place }),
   /** Points around the border of a board after a change. */
   borderAfter: (place: Place, change: BorderChange) =>

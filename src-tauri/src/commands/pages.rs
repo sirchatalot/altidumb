@@ -130,11 +130,21 @@ pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply>
     })
 }
 
-/// The drawing, packed by [`scene::Scene::encode`].
+/// The drawing: a number for it, whether it is only what changed since the one with the number `known`, and then what
+/// [`scene::Scene::encode_since`] or [`scene::Scene::encode`] writes.
 #[tauri::command(async)]
-pub fn page_scene(workspace: State<Workspace>, place: Place) -> Result<Response> {
+pub fn page_scene(workspace: State<Workspace>, place: Place, known: u32) -> Result<Response> {
     let document = place.open(&workspace)?;
-    Ok(Response::new(document.pages[place.page].scene.encode()))
+    let page = &document.pages[place.page];
+    let (number, older) = workspace.send(&place.path, place.page, page, known);
+    let drawing = match &older {
+        Some(older) => page.scene.encode_since(&older.scene),
+        None => page.scene.encode(),
+    };
+    let start = [number, u32::from(older.is_some())].map(u32::to_le_bytes);
+    // Large pages take a while to free.
+    engine::let_go(older);
+    Ok(Response::new([start.as_flattened(), &drawing].concat()))
 }
 
 /// Whether a layer of the scene counts, given the ids of the layers on show. Schematics have no

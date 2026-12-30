@@ -33,6 +33,47 @@ fn is_like_opened(editor: &Editor, what: &str) {
     assert!(texts(now) == texts(new), "{what}: the violations");
 }
 
+/// Puts a drawing together from an older one and what changed, as the canvas does. Returns how many bytes that took.
+fn is_like_updated(older: &Page, now: &Page, what: &str) -> usize {
+    let changes = now.scene.encode_since(&older.scene);
+    let numbers = |bytes: &[u8]| -> Vec<u32> {
+        let words = bytes.as_chunks().0.iter();
+        words.map(|w| u32::from_le_bytes(*w)).collect()
+    };
+    let mut words = numbers(&changes).into_iter();
+    let mut word = || words.next().unwrap();
+    const SIZE: usize = scene::Shape::SIZE / 4;
+    let mut all = vec![word()];
+    for _ in 0..all[0] {
+        let (id, index, count, stretches) = (word(), word(), word(), word());
+        all.extend([id, count]);
+        let before = older.scene.layers.get(index as usize).map(|layer| {
+            let mut only = scene::Scene::default();
+            only.layers.push(layer.clone());
+            numbers(&only.encode()[12..])
+        });
+        let stretches: Vec<_> = (0..stretches).map(|_| [word(), word(), word()]).collect();
+        for [from, count, shift] in stretches {
+            for i in 0..count as usize {
+                if from == u32::MAX {
+                    all.extend((0..SIZE).map(|_| word()));
+                    continue;
+                }
+                let start = (from as usize + i) * SIZE;
+                all.extend_from_slice(&before.as_ref().unwrap()[start..start + SIZE]);
+                let object = all.last_mut().unwrap();
+                *object = object.wrapping_add(shift);
+            }
+        }
+    }
+    assert_eq!(word(), 1, "{what}: the pictures are the same");
+    assert!(words.next().is_none(), "{what}: nothing is left over");
+    all.push(0);
+    let all: Vec<u8> = all.into_iter().flat_map(u32::to_le_bytes).collect();
+    assert!(all == now.scene.encode(), "{what}: the updated drawing");
+    changes.len()
+}
+
 #[test]
 fn after_an_edit_a_board_is_as_if_opened_again() {
     let mut edits = 0;
@@ -77,8 +118,17 @@ fn after_an_edit_a_board_is_as_if_opened_again() {
                 let _ = editor.preview(0, &edit, &clipboard);
                 editor.apply(0, &edit, &clipboard).unwrap();
                 is_like_opened(&editor, &format!("{name}, {what}, {repour}"));
+                let after = editor.pages()[0].clone();
+                let sent = is_like_updated(&page, &after, what);
+                let whole = after.scene.encode().len();
+                // Pouring again makes the copper anew.
+                assert!(
+                    repour || sent < whole / 20,
+                    "{name}, {what}: {sent} of {whole}"
+                );
                 editor.undo().unwrap();
                 is_like_opened(&editor, &format!("{name}, {what} taken back, {repour}"));
+                is_like_updated(&after, &editor.pages()[0], what);
                 edits += 1;
             }
             let wrong = Edit::Set {

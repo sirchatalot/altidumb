@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use engine::{Clipboard, Document, Editor, Kind, Result};
+use engine::{Clipboard, Document, Editor, Kind, Page, Result};
 
 /// A file that has been read.
 #[derive(Clone)]
@@ -12,11 +13,17 @@ struct Open {
     editor: Option<Arc<Mutex<Editor>>>,
 }
 
+/// A number for a drawing, and the page that it is of.
+type Sent = (u32, Arc<Page>);
+
 /// The files that have been read, shared by all commands.
 #[derive(Default)]
 pub struct Workspace {
     files: Mutex<HashMap<PathBuf, Open>>,
     clipboard: Mutex<Clipboard>,
+    /// The pages that the window has the drawings of, each with a number that is never used again.
+    sent: Mutex<HashMap<(PathBuf, usize), Sent>>,
+    drawings: AtomicU32,
 }
 
 /// Editors take back a change that fails, so a panic can't leave one half changed.
@@ -141,9 +148,27 @@ impl Workspace {
         *held = std::mem::take(&mut *held).with_part_of(&chosen);
     }
 
+    /// Notes that the window gets the drawing of a page. Returns the number of the drawing, and the page that `known` was
+    /// the drawing of, if that was the last one.
+    pub fn send(
+        &self,
+        path: &Path,
+        page: usize,
+        now: &Arc<Page>,
+        known: u32,
+    ) -> (u32, Option<Arc<Page>>) {
+        // The window counts from 1, because 0 means that it has none.
+        let number = self.drawings.fetch_add(1, Ordering::Relaxed) + 1;
+        let place = (path.to_owned(), page);
+        let last = lock(&self.sent).insert(place, (number, Arc::clone(now)));
+        let last = last.filter(|(number, _)| *number == known);
+        (number, last.map(|(_, page)| page))
+    }
+
     /// Forgets a file, so that opening it again reads it again.
     pub fn close(&self, path: &Path) {
         lock(&self.files).remove(path);
+        lock(&self.sent).retain(|(own, _), _| own != path);
     }
 }
 

@@ -295,7 +295,11 @@ Measured on an M2 with 8 GB. Please keep it that way.
 | Panning and zooming | 60 frames a second with 200,000 shapes |
 | Opening a board | about 50 ms |
 | Preview while a tool is active | aim for 16 ms; the worst route takes 0.2 s |
-| Rule check | 85 ms at most on the samples |
+| Rule check | 0.1 s on usual boards, 0.4 s on the largest samples. It runs beside other work |
 | Pouring a whole board | 0.4 s at most on the samples |
+
+**The window keeps the drawing it has.** After an edit, `page_scene` compares the new page with the one it sent last, and
+sends only the difference: 15 KB instead of 47 MB on the largest sample. `crates/scene/src/changes.rs` writes that and
+`ui/src/scene.ts` reads it. Layers without changes stay on the graphics card.
 
 `npm run bench -- FILE` measures drawing. It opens a window, which must stay visible.

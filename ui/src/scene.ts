@@ -1,0 +1,104 @@
+// The drawing of a page, as the canvas has it. After an edit, only what changed is sent.
+
+/** Bytes that a shape takes. */
+export const SHAPE_BYTES = 36;
+const NEW = 0xffffffff;
+
+export interface SceneLayer {
+  id: number;
+  shapes: Uint8Array;
+}
+
+export interface ScenePicture {
+  /** The index of the layer that it is under. */
+  before: number;
+  bounds: [number, number, number, number];
+  file: Uint8Array;
+}
+
+export interface Scene {
+  /** What to ask for changes since. */
+  number: number;
+  layers: SceneLayer[];
+  pictures: ScenePicture[];
+}
+
+/** Reads numbers one after the other. */
+class Reader {
+  private buffer: ArrayBuffer;
+  private data: DataView;
+  private at: number;
+  constructor(buffer: ArrayBuffer, at = 0) {
+    this.buffer = buffer;
+    this.data = new DataView(buffer);
+    this.at = at;
+  }
+  word = () => this.data.getUint32((this.at += 4) - 4, true);
+  float = () => this.data.getFloat32((this.at += 4) - 4, true);
+  bytes(length: number): Uint8Array {
+    const bytes = new Uint8Array(this.buffer, this.at, length);
+    this.at += Math.ceil(length / 4) * 4;
+    return bytes;
+  }
+}
+
+function readPictures(from: Reader): ScenePicture[] {
+  return Array.from({ length: from.word() }, () => {
+    const before = from.word();
+    from.word(); // The object, which only the engine needs.
+    const bounds: ScenePicture["bounds"] = [from.float(), from.float(), from.float(), from.float()];
+    return { before, bounds, file: from.bytes(from.word()) };
+  });
+}
+
+/** Reads what `Scene::encode` in Rust writes. */
+export function readScene(buffer: ArrayBuffer, start = 0, number = 0): Scene {
+  const from = new Reader(buffer, start);
+  const layers = Array.from({ length: from.word() }, () => {
+    const id = from.word() | 0;
+    return { id, shapes: from.bytes(from.word() * SHAPE_BYTES) };
+  });
+  return { number, layers, pictures: readPictures(from) };
+}
+
+/**
+ * Reads the answer of `page_scene`: a number for the drawing, whether it is only what `Scene::encode_since` writes, and
+ * the drawing. Layers and pictures that are the same as in the older one are the same objects.
+ */
+export function updateScene(older: Scene | null, buffer: ArrayBuffer): Scene {
+  const from = new Reader(buffer);
+  const number = from.word();
+  if (from.word() === 0) return readScene(buffer, 8, number);
+  // Changes are only sent to those who said what they have.
+  const last = older!;
+  const layers = Array.from({ length: from.word() }, () => readLayer(from, last));
+  const areSame = from.word() !== 0;
+  return { number, layers, pictures: areSame ? last.pictures : readPictures(from) };
+}
+
+function readLayer(from: Reader, older: Scene): SceneLayer {
+  const id = from.word() | 0;
+  const before: SceneLayer | undefined = older.layers[from.word()];
+  const count = from.word();
+  const stretches = Array.from({ length: from.word() }, () => [from.word(), from.word(), from.word()]);
+  const [first] = stretches;
+  const isWhole = stretches.length === 1 && first[0] === 0 && first[2] === 0;
+  if (before && ((isWhole && before.shapes.length === count * SHAPE_BYTES) || count + before.shapes.length === 0)) {
+    return before;
+  }
+  const shapes = new Uint8Array(count * SHAPE_BYTES);
+  // All machines that this runs on have the small end first, as the numbers here do.
+  const words = new Uint32Array(shapes.buffer);
+  let at = 0;
+  for (const [start, length, shift] of stretches) {
+    const size = length * SHAPE_BYTES;
+    if (start === NEW) shapes.set(from.bytes(size), at);
+    else shapes.set(before.shapes.subarray(start * SHAPE_BYTES, start * SHAPE_BYTES + size), at);
+    if (shift !== 0) {
+      const step = SHAPE_BYTES / 4;
+      for (let i = at / 4 + step - 1; i < (at + size) / 4; i += step) words[i] += shift;
+    }
+    at += size;
+  }
+  return { id, shapes };
+}

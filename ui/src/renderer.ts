@@ -2,10 +2,10 @@
 
 import type { Look as BoardLook } from "./looks";
 import type { Colored, Rect } from "./api";
+import { readScene, SHAPE_BYTES, type Scene, type ScenePicture } from "./scene";
 import type { Camera, Mesh, Models } from "./solid";
 import { Stage } from "./stage";
 
-const SHAPE_BYTES = 36;
 /** Width of the texture that holds the state of each object. */
 const STATE_WIDTH = 2048;
 
@@ -242,6 +242,7 @@ export class Renderer {
   private gridProgram: Program;
   private batches: Batch[] = [];
   private pictures: Picture[] = [];
+  private loaded: Scene | null = null;
   private overlay: Batch;
   /** Behind wires, in the colors of their nets. */
   private bands: Batch;
@@ -277,48 +278,39 @@ export class Renderer {
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
-  load(scene: ArrayBuffer) {
+  /** Shows a drawing. What it has in common with the last one stays on the graphics card. */
+  load(scene: Scene) {
     const { gl } = this;
-    for (const batch of this.batches) {
+    const last = new Map(this.loaded?.layers.map((layer, i) => [layer, this.batches[i]]));
+    const batches = scene.layers.map((layer) => {
+      const batch = last.get(layer) ?? this.createBatch(layer.id);
+      if (!last.delete(layer)) this.fill(batch, layer.shapes, gl.STATIC_DRAW);
+      return batch;
+    });
+    for (const batch of last.values()) {
       gl.deleteBuffer(batch.buffer);
       gl.deleteVertexArray(batch.vertices);
     }
+    this.batches = batches;
+    const { pictures } = scene;
+    const areNew = pictures !== this.loaded?.pictures;
+    this.loaded = scene;
+    if (!areNew) return;
     for (const picture of this.pictures) gl.deleteTexture(picture.texture);
     this.pictures = [];
-
-    const data = new DataView(scene);
-    let at = 0;
-    const word = () => data.getUint32((at += 4) - 4, true);
-    const float = () => data.getFloat32((at += 4) - 4, true);
-    this.batches = Array.from({ length: word() }, () => {
-      const batch = this.createBatch(word() | 0);
-      batch.count = word();
-      const bytes = new Uint8Array(scene, at, batch.count * SHAPE_BYTES);
-      at += bytes.length;
-      gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
-      return batch;
-    });
-    for (let pictures = word(); pictures > 0; pictures--) {
-      const before = word();
-      word(); // the object number, which only hit-testing needs
-      const bounds: Rect = [float(), float(), float(), float()];
-      const length = word();
-      const file = new Blob([new Uint8Array(scene, at, length)]);
-      at += Math.ceil(length / 4) * 4;
-      void this.loadPicture(before, bounds, file);
-    }
+    for (const picture of pictures) void this.loadPicture(picture, pictures);
   }
 
-  private async loadPicture(before: number, bounds: Rect, file: Blob) {
+  private async loadPicture({ before, bounds, file }: ScenePicture, all: ScenePicture[]) {
     const { gl } = this;
     let image: ImageBitmap;
     try {
-      image = await createImageBitmap(file, { premultiplyAlpha: "none" });
+      image = await createImageBitmap(new Blob([file as BlobPart]), { premultiplyAlpha: "none" });
     } catch {
       return; // A kind of picture that can't be shown.
     }
-    if (gl.isContextLost()) return;
+    // Others may be on show by now.
+    if (gl.isContextLost() || this.loaded?.pictures !== all) return;
     const texture = this.createTexture(gl.LINEAR_MIPMAP_LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -381,11 +373,11 @@ export class Renderer {
     this.fill(this.overlay, shapes);
   }
 
-  private fill(batch: Batch, shapes: Uint8Array) {
+  private fill(batch: Batch, shapes: Uint8Array, use: number = this.gl.STREAM_DRAW) {
     const { gl } = this;
     batch.count = shapes.byteLength / SHAPE_BYTES;
     gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, shapes, gl.STREAM_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, shapes, use);
   }
 
   /** Draws the layers in the order given. */
@@ -626,14 +618,7 @@ export class Ghost {
 
   /** `bright` ones look as if they were selected. */
   constructor(scene: ArrayBuffer, bright = false) {
-    const data = new DataView(scene);
-    const parts: Uint8Array[] = [];
-    let at = 4;
-    for (let layers = data.getUint32(0, true); layers > 0; layers--) {
-      const length = data.getUint32(at + 4, true) * SHAPE_BYTES;
-      parts.push(new Uint8Array(scene, at + 8, length));
-      at += 8 + length;
-    }
+    const parts = readScene(scene).layers.map((layer) => layer.shapes);
     this.shapes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
     parts.reduce((to, part) => (this.shapes.set(part, to), to + part.length), 0);
     // They aren't objects of the page.

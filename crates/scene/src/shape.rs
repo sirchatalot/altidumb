@@ -181,6 +181,26 @@ impl Shape {
         qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - corner
     }
 
+    /// Whether both look the same, whatever objects they belong to.
+    pub(crate) fn looks_like(&self, other: &Self) -> bool {
+        self.bits() == other.bits()
+    }
+
+    /// A number that is the same for shapes that look the same, and rarely for others.
+    pub(crate) fn looks(&self) -> u64 {
+        let mix = |sum: u64, value: u32| {
+            (sum ^ u64::from(value))
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                .rotate_left(29)
+        };
+        self.bits().into_iter().fold(0, mix)
+    }
+
+    fn bits(&self) -> [u32; 8] {
+        let [a, b, c, d, e, f, g] = self.values.map(f32::to_bits);
+        [a, b, c, d, e, f, g, u32::from_le_bytes(self.color)]
+    }
+
     pub(crate) fn write(&self, out: &mut Vec<u8>) {
         for value in self.values {
             out.extend_from_slice(&value.to_le_bytes());
