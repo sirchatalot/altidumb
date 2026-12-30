@@ -300,10 +300,7 @@ pub(crate) fn numbers_of(page: &Page, records: &[usize]) -> Vec<u32> {
 
 /// Leaves only what some records are drawn as.
 pub(crate) fn only(mut page: Page, records: &[usize]) -> Preview {
-    let objects: Vec<_> = numbers_of(&page, records)
-        .into_iter()
-        .flat_map(|o| page.members(o))
-        .collect();
+    let objects = page.members_of(&numbers_of(&page, records));
     let sections = page.properties_of(&numbers_of(&page, records));
     let wanted = |object: u32| objects.contains(&object);
     for layer in &mut page.scene.layers {

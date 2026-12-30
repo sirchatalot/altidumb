@@ -140,7 +140,7 @@ fn sheet<'a>(name: String, page: &Page, scene: &'a Scene, options: &PdfOptions) 
 /// A sheet's scene, with crosses over some parts as one more layer at the end.
 fn with_crosses(printed: &Printed) -> Option<Scene> {
     let page = printed.document.pages.first()?;
-    let boxes = printed.crossed.iter().filter_map(|o| page.box_of(*o));
+    let boxes = page.boxes_of(&printed.crossed).into_iter().flatten();
     let lines = boxes.flat_map(|[left, bottom, right, top]| {
         let line = |a, b| Shape::line(a, b, 10.0, CROSS, scene::NO_OBJECT);
         [

@@ -332,7 +332,7 @@ pub(super) fn find(check: &Check, options: &TeardropOptions) -> Teardrops {
     let index = Index::new(&pieces);
     let wanted: Option<BTreeSet<u32>> = options.objects.as_ref().map(|o| {
         // A component stands for its pads.
-        o.iter().flat_map(|o| page.members(*o)).collect()
+        page.members_of(o).into_iter().collect()
     });
     let mut found = Teardrops::default();
     for site in sites(check, &pieces[..own], &index, options) {

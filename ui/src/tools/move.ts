@@ -4,6 +4,7 @@ import {
   api,
   type Arrangement,
   type Conflicts,
+  type Description,
   type Edit,
   type Motion,
   type Point,
@@ -41,17 +42,19 @@ export async function moveObjects(
   if (wanted.length === 0) return;
   const same = wanted.every((o) => space.selectedObjects.includes(o));
   if (!same || space.selectedObjects.length !== wanted.length) attempt(space.select(wanted));
-  if (keepWires && space.kind === "schematic") return dragObjects(space, wanted, at);
+  // Asked once for all, because a drag begins only when this is known.
+  const found = await api.describe(space.place, wanted);
+  if (keepWires && space.kind === "schematic") return dragObjects(space, wanted, found, at);
   const board = space.kind === "board";
   if (board && (keepWires || grabbed)) {
     // As in Altium, tracks and vias stay connected when they are dragged, and components only when
     // the user asks for it.
-    if (wanted.length === 1 && (await dragTrack(space, wanted[0], at))) return;
-    const isVia = async () => (await api.describe(space.place, wanted)).objects[0]?.kind === "Via";
-    if (keepWires || (wanted.length === 1 && (await isVia()))) return dragObjects(space, wanted, at);
+    if (wanted.length === 1 && (await dragTrack(space, wanted[0], found, at))) return;
+    const isVia = wanted.length === 1 && found.objects[0]?.kind === "Via";
+    if (keepWires || isVia) return dragObjects(space, wanted, found, at);
   }
-  const from = await heldAt(space, wanted, at);
-  const { objects: chosen, members } = await api.describe(space.place, wanted);
+  const from = await heldAt(space, found, at);
+  const { objects: chosen, members } = found;
   // On a board, what belongs to a component moves with all of it. On a sheet, pins and texts go with their part.
   const hide = board ? await api.followers(space.place, wanted) : members;
   const moved = await float(space, {
@@ -76,10 +79,10 @@ const heldFrom = (at: Point, from: Point): Point => [from[0] - at[0], from[1] - 
  * Where the pointer holds what is moved. With Snap To Center, a component is held where it is known
  * to be, and a pad or via in its middle, so that these land on the grid.
  */
-async function heldAt(space: Space, objects: number[], at: Point): Promise<Point> {
+async function heldAt(space: Space, described: Description, at: Point): Promise<Point> {
   const usual = space.snapped(at);
-  if (space.kind !== "board" || !settings.value.snapToCenter || objects.length !== 1) return usual;
-  let found = await api.describe(space.place, objects);
+  if (space.kind !== "board" || !settings.value.snapToCenter || described.objects.length !== 1) return usual;
+  let found = described;
   const { owner = null, kind = "" } = found.objects[0] ?? {};
   const isText = ["Designator", "Comment", "Text"].includes(kind);
   // Texts of a component move by themselves.
@@ -126,8 +129,8 @@ async function movable(space: Space, objects: readonly number[]): Promise<number
 }
 
 /** Moves objects while wires or tracks stay attached, which change shape with every step. */
-async function dragObjects(space: Space, objects: number[], at: Point) {
-  const from = await heldAt(space, objects, at);
+async function dragObjects(space: Space, objects: number[], found: Description, at: Point) {
+  const from = await heldAt(space, found, at);
   const turns: Turn[] = [];
   const edit = (to: Point): Edit => {
     const motions = turns.map((turn) => turn(from));
@@ -135,7 +138,7 @@ async function dragObjects(space: Space, objects: number[], at: Point) {
     return { type: "transform", objects, motions, keep: true };
   };
   const wires = api.followers(space.place, objects);
-  const { members } = await api.describe(space.place, objects);
+  const { members } = found;
   const turn = (way: 1 | -1) => () => {
     turns.push((around) => spaceTurn(space, way, around));
     changed = true;
@@ -162,9 +165,8 @@ let dragging: Conflicts = "push";
  * Moves a track sideways while it stays connected, and pushes others away. Returns false for
  * anything but tracks, and for tracks that something along the way holds in place.
  */
-async function dragTrack(space: Space, object: number, at: Point): Promise<boolean> {
-  const { objects } = await api.describe(space.place, [object]);
-  if (objects[0]?.kind !== "Track") return false;
+async function dragTrack(space: Space, object: number, found: Description, at: Point): Promise<boolean> {
+  if (found.objects[0]?.kind !== "Track") return false;
   const from = space.snapped(at);
   const edit = (to: Point): Edit => ({
     type: "drag",

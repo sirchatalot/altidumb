@@ -293,11 +293,11 @@ pub fn describe(
     let page = &*document.pages[place.page];
     let mut members: Vec<_> = objects.clone();
     if objects.len() <= MANY {
-        members = objects.iter().flat_map(|&o| page.members(o)).collect();
+        members = page.members_of(&objects);
     }
     members.sort_unstable();
     members.dedup();
-    let boxes = objects.iter().take(MANY).filter_map(|&o| page.box_of(o));
+    let boxes = page.boxes_of(&objects[..objects.len().min(MANY)]);
     // Several pieces of copper can be one polygon.
     let polygon = objects.first().and_then(|o| page.polygon_of(*o));
     let is_one = |o: &u32| page.polygon_of(*o) == polygon;
@@ -326,7 +326,7 @@ pub fn describe(
         sections: page.properties_of(&objects),
         kinds: page.kinds_of(&objects),
         bounds: page.scene.bounds_of(|o| members.binary_search(&o).is_ok()),
-        boxes: boxes.collect(),
+        boxes: boxes.into_iter().flatten().collect(),
         handles,
         sides,
         objects: objects

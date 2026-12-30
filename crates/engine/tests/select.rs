@@ -367,3 +367,32 @@ fn all_of_a_large_selection_counts() {
     assert_eq!(kinds, [("Track", tracks.len() - 1), ("Via", 1)].into());
     assert!(page.properties_of(&tracks).is_empty());
 }
+
+/// One pass through the drawing finds the same boxes as looking for each object.
+#[test]
+fn boxes_go_around_objects_and_their_parts() {
+    let mut compared = 0;
+    for name in ["USB2CAN.PcbDoc", "USB2CAN.SchDoc"] {
+        let paths = common::libraries(&name[name.len() - 6..]);
+        let path = paths.iter().find(|p| p.ends_with(name)).unwrap();
+        let (_, editor) = common::open(path);
+        let page = editor.pages()[0].clone();
+        // With parts next to what they belong to, and one twice.
+        let mut asked: Vec<u32> = (0..page.objects.len() as u32).collect();
+        asked.push(0);
+        let boxes = page.boxes_of(&asked);
+        for (object, found) in asked.iter().zip(&boxes) {
+            let is_text = |o: &engine::Object| {
+                ["Parameter", "Designator", "Comment", "Text"].contains(&o.kind)
+            };
+            let own = page.scene.bounds_of(|o| {
+                let part = &page.objects[o as usize];
+                o == *object || part.owner == Some(*object) && !is_text(part)
+            });
+            assert_eq!(*found, own, "{name}: {object}");
+            compared += usize::from(own.is_some());
+        }
+        assert_eq!(page.members_of(&asked[..1]), page.members(0));
+    }
+    assert!(compared > 500, "{compared}");
+}
