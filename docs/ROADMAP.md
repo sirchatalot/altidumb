@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| List panel for 0.7.0 | Codex | `list-panel` | 2026-12-30 | `ListPanel.tsx`, `Page::listed`, board properties and the list command |
 
 ## First: what users ask for
 
@@ -21,6 +21,12 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | Task | For | Size | Where | Hints |
 |---|---|---|---|---|
 | Nothing at the moment | | | | |
+
+## Planned for 0.7.0
+
+- Browse the whole List panel, including objects past the first 2,000. Sort and filter across pages.
+- Choose which columns to show and in what order. Keep common properties visible by default.
+- Select a range or individual rows and change a shared property in one undo step.
 
 ## Good first tasks
 
