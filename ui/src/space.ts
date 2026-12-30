@@ -23,6 +23,7 @@ import {
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { distance } from "./geometry";
 import { grow, type Growth } from "./grow";
+import { Held } from "./held";
 import { inOrder } from "./layerorder";
 import { areColorsShown, coloredNets } from "./netcolors";
 import { toLight, type Light } from "./live";
@@ -215,6 +216,8 @@ export class Space {
   /** Whether something is being looked for: what to connect to, and what is under the pointer. */
   private hovering = false;
   private looking = false;
+  /** What is moved, also from letting it go until the page shows that. */
+  private held = new Held<Ghost>();
   /** What a wire would connect to, near the pointer. */
   private hot: Point | null = null;
   /** Where the pointer was when that was looked for. */
@@ -275,6 +278,7 @@ export class Space {
     this.liveLater++;
     this.lit.clear();
     this.selection.value = description;
+    this.held.clear();
     this.updateStates();
     this.redraw();
     this.bump();
@@ -489,7 +493,8 @@ export class Space {
       any = true;
     }
     const { pick } = this;
-    if (this.editor === "sch" && this.selection.value && !pick?.hide) {
+    const { waiting } = this.held;
+    if (this.editor === "sch" && this.selection.value && !pick?.hide && !waiting) {
       for (const [left, bottom, right, top] of this.selection.value.boxes) {
         const box: Rect = [left - 3 * pixel, bottom - 3 * pixel, right + 3 * pixel, top + 3 * pixel];
         lines.box(box, pixel, GREEN);
@@ -502,7 +507,7 @@ export class Space {
         any = true;
       }
     }
-    if (this.editable && !pick) {
+    if (this.editable && !pick && !waiting) {
       const { handles, sides } = this.handles();
       // Its copper may be somewhere else, or there may be none, so the border of a polygon is shown.
       for (let i = 0; i < sides; i++) {
@@ -549,8 +554,9 @@ export class Space {
       }
       any = true;
     }
-    const ghost = pick?.ghost?.(at);
-    const under = ghost?.shapes.at(at[0] - ghost.from[0], at[1] - ghost.from[1]);
+    const ghost = pick ? this.held.draw(pick.ghost?.(at), at) : waiting;
+    const under = ghost?.shapes.at(...ghost.by);
+    any ||= !!ghost;
     if (any || this.overlayDrawn) renderer.setOverlay(lines.pack(under));
     this.overlayDrawn = any;
   }
@@ -1025,7 +1031,7 @@ export class Space {
 
   private updateStates() {
     const selected = this.selection.value?.members ?? [];
-    const hidden = this.pick?.hide ?? [];
+    const hidden = this.pick?.hide ?? this.held.hidden;
     const highlighted = this.highlight.value?.objects ?? [];
     const live = this.live?.objects ?? [];
     this.renderer?.setStates(selected, highlighted, hidden, covered(this.violations.value), live);
@@ -1049,6 +1055,7 @@ export class Space {
   /** Lets the user choose a point. Gives null if they cancel. */
   choose(prompt: string, options: Omit<Pick, "resolve"> = {}): Promise<Point | null> {
     this.cancelPick();
+    this.putBack();
     // Tools need the drawing.
     this.show2d(true);
     this.prompt.value = prompt;
@@ -1063,6 +1070,13 @@ export class Space {
         else this.finishPick(next.at);
       }
     });
+  }
+
+  /** Shows the page as it is, without what was let go. */
+  private putBack() {
+    if (!this.held.clear()) return;
+    this.updateStates();
+    this.redraw();
   }
 
   /** Changes which objects aren't drawn while a point is chosen. */
@@ -1111,6 +1125,8 @@ export class Space {
     const mine = this.tool;
     void work.finally(() => {
       if (this.tool !== mine) return;
+      // If nothing changed after all.
+      this.putBack();
       const { early } = this;
       this.working = false;
       this.isTool = false;
@@ -1130,6 +1146,7 @@ export class Space {
     this.isTool = false;
     this.early = [];
     this.cancelPick();
+    this.putBack();
     this.pending.value = null;
     this.mode.value = null;
   }
@@ -1162,6 +1179,8 @@ export class Space {
     this.hot = null;
     this.lookedAt = null;
     this.prompt.value = null;
+    if (at) this.held.letGo(pick.hide);
+    else this.held.clear();
     if (pick.hide) this.updateStates();
     const tool = this.tool;
     const finish = (point: Point | null) => {
