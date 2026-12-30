@@ -3,11 +3,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 import { api, type BoardFile, type Point } from "./api";
-import { attempt, change, dialog, fileName, project } from "./app";
+import { attempt, change, dialog, fileName, project, reason } from "./app";
 import { arrayCorners } from "./arrays";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import { length, parseLength } from "./units";
+import { t } from "./language";
 
 /** What was chosen last. */
 let last = { count: ["2", "2"], margin: [100, 100], rotation: "0" };
@@ -17,7 +18,7 @@ async function place(space: Space, board: BoardFile, count: Point, margin: Point
   const { document, size } = board;
   const spacing: Point = [size[0] + margin[0], size[1] + margin[1]];
   const array = { document, size, rotation, count, spacing };
-  const at = await space.choose("Place Embedded Board Array", {
+  const at = await space.choose(t("Place Embedded Board Array"), {
     snap: true,
     preview: (at) => {
       const corners = arrayCorners({ ...array, at });
@@ -45,7 +46,7 @@ export function ArrayDialog({ space }: { space: Space }) {
     margins.includes(null) ||
     !Number.isFinite(Number(rotation || NaN));
   const browse = async () => {
-    const filters = [{ name: "PCB Documents", extensions: ["PcbDoc"] }];
+    const filters = [{ name: t("PCB Documents"), extensions: ["PcbDoc"] }];
     const chosen = await open({ filters });
     if (chosen) setPath(chosen);
   };
@@ -57,11 +58,11 @@ export function ArrayDialog({ space }: { space: Space }) {
       dialog.value = null;
       void attempt(place(space, board, counts as Point, margins as Point, Number(rotation)));
     } catch (error) {
-      setError(typeof error === "string" ? error : String(error));
+      setError(reason(error));
     }
   };
   const pair = (name: string, texts: string[], set: (texts: string[]) => void) =>
-    ["Column", "Row"].map((side, i) => (
+    [t("Column"), t("Row")].map((side, i) => (
       <label key={side}>
         {side} {name}
         <input
@@ -71,11 +72,11 @@ export function ArrayDialog({ space }: { space: Space }) {
       </label>
     ));
   return (
-    <Dialog title="Embedded Board Array" accept={() => void accept()}>
+    <Dialog title={t("Embedded Board Array")} accept={() => void accept()}>
       <label>
-        PCB Document
+        {t("PCB Document")}
         <select value={path} onChange={(event) => setPath(event.target.value)}>
-          {!path && <option value="">Choose a board</option>}
+          {!path && <option value="">{t("Choose a board")}</option>}
           {[...new Set([...boards, ...(path ? [path] : [])])].map((path) => (
             <option key={path} value={path}>
               {fileName(path)}
@@ -85,17 +86,17 @@ export function ArrayDialog({ space }: { space: Space }) {
       </label>
       <p className="buttons">
         <button type="button" onClick={() => attempt(browse())}>
-          Browse...
+          {t("Browse...")}
         </button>
       </p>
-      {pair("Count", count, setCount)}
-      {pair("Margin", margin, setMargin)}
+      {pair(t("Count"), count, setCount)}
+      {pair(t("Margin"), margin, setMargin)}
       <label>
-        Rotation
+        {t("Rotation")}
         <input value={rotation} onChange={(event) => setRotation(event.target.value)} />
       </label>
       <p className="hint">
-        Margins are the space between boards. The boards have to use the same layers as the panel.
+        {t("Margins are the space between boards. The boards have to use the same layers as the panel.")}
       </p>
       {error && (
         <p className="wrong" role="alert">

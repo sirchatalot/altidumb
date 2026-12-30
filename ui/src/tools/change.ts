@@ -14,6 +14,7 @@ import { type ArrayLayout, motionsOf } from "../arrays";
 import { type Space } from "../space";
 import { float } from "./items";
 import { mayChange } from "./move";
+import { t } from "../language";
 
 export function deleteSelection(space: Space) {
   return change(space, async () => {
@@ -28,7 +29,7 @@ export async function deleteEach(space: Space) {
   if (space.selectedObjects.length > 0) return deleteSelection(space);
   const going = space.startTool();
   while (going()) {
-    const at = await space.choose("Choose Object to Delete");
+    const at = await space.choose(t("Choose Object to Delete"));
     if (!at) break;
     const object = await space.objectAt(at);
     if (object === null || !(await mayChange(space, [object]))) continue;
@@ -41,7 +42,7 @@ export async function deleteEach(space: Space) {
  * user cancels. A selected object is taken at once.
  */
 export async function restack(space: Space, front: boolean, next = false) {
-  const command = `${front ? "Bring To Front" : "Send To Back"}${next ? " Of" : ""}`;
+  const command = `${front ? t("Bring To Front") : t("Send To Back")}${next ? " Of" : ""}`;
   const going = space.startTool();
   const find = async (question: string) => {
     for (;;) {
@@ -55,9 +56,9 @@ export async function restack(space: Space, front: boolean, next = false) {
   let object = selected !== undefined && others.length === 0 ? selected : null;
   const isGiven = object !== null;
   while (going()) {
-    object ??= await find("Choose Object");
+    object ??= await find(t("Choose Object"));
     if (object === null) break;
-    const target = next ? await find("Choose Target") : null;
+    const target = next ? await find(t("Choose Target")) : null;
     if (next && target === null) break;
     const objects = target === null ? [object] : [object, target];
     if (await mayChange(space, [object])) {
@@ -84,7 +85,7 @@ export async function copySelection(space: Space): Promise<boolean> {
     // As in Altium, which asks for this on boards but not on sheets.
     const going = space.startTool();
     const electrical = space.kind === "board";
-    const at = await space.choose("Choose Reference Point", { snap: true, electrical });
+    const at = await space.choose(t("Choose Reference Point"), { snap: true, electrical });
     if (going()) space.stopTool();
     if (!at) return false;
     from = at;
@@ -105,7 +106,7 @@ export async function paste(space: Space, again = false, how?: PasteOptions) {
     const edit = (motions: Motion[]): Edit =>
       how ? { type: "pasteSpecial", motions, how } : { type: "paste", motions };
     const solid = space.kind === "board" && heldSolid;
-    const pasted = await float(space, { prompt: "Paste", from: () => held, edit, solid });
+    const pasted = await float(space, { prompt: t("Paste"), from: () => held, edit, solid });
     if (!pasted) break;
     await change(space, () => pasted);
     if (!again) break;
@@ -115,9 +116,9 @@ export async function paste(space: Space, again = false, how?: PasteOptions) {
 /** Edit, Paste Special, Paste Array: after the dialog, asks where. */
 export async function pasteArray(space: Space, layout: ArrayLayout, how: PasteOptions, step: number) {
   const going = space.startTool();
-  const center = layout.type === "circular" ? await space.choose("Select Center of Circular Array", { snap: true }) : null;
+  const center = layout.type === "circular" ? await space.choose(t("Select Center of Circular Array"), { snap: true }) : null;
   if (going() && (center || layout.type === "linear")) {
-    const start = await space.choose("Select Starting Point for Array", { snap: true });
+    const start = await space.choose(t("Select Starting Point for Array"), { snap: true });
     if (start) await change(space, () => ({ type: "pasteArray", each: motionsOf(layout, held, start, center), how, step }));
   }
   if (going()) space.stopTool();
@@ -127,11 +128,11 @@ export async function pasteArray(space: Space, layout: ArrayLayout, how: PasteOp
 export async function breakWire(space: Space) {
   const going = space.startTool();
   while (going()) {
-    const at = await space.choose("Select Wire to Break");
+    const at = await space.choose(t("Select Wire to Break"));
     if (!at) break;
     const object = await space.objectAt(at);
     if (object === null) continue;
-    await attempt(change(space, () => ({ type: "breakWire", object, at }), false), "Break Wire");
+    await attempt(change(space, () => ({ type: "breakWire", object, at }), false), t("Break Wire"));
   }
   if (going()) space.stopTool();
 }
@@ -140,11 +141,11 @@ export async function breakWire(space: Space) {
 export async function sliceTracks(space: Space) {
   const going = space.startTool();
   while (going()) {
-    const from = await space.choose("Slice Tracks: Start of the Line");
+    const from = await space.choose(t("Slice Tracks: Start of the Line"));
     if (!from) break;
-    const to = await space.choose("Slice Tracks: End of the Line", { preview: (at) => [[from, at]] });
+    const to = await space.choose(t("Slice Tracks: End of the Line"), { preview: (at) => [[from, at]] });
     if (!to) break;
-    await attempt(change(space, () => ({ type: "slice", from, to, layer: null }), false), "Slice Tracks");
+    await attempt(change(space, () => ({ type: "slice", from, to, layer: null }), false), t("Slice Tracks"));
   }
   if (going()) space.stopTool();
 }
@@ -156,7 +157,7 @@ export async function smartPaste(space: Space, how: SmartPaste) {
   const isCopy = how.pasteAs === "themselves" && how.lines.length === 0;
   const from = (): Point => (isCopy ? held : [0, 0]);
   const edit = (motions: Motion[]): Edit => ({ type: "smartPaste", how, motions });
-  const pasted = await float(space, { prompt: "Smart Paste", from, edit });
+  const pasted = await float(space, { prompt: t("Smart Paste"), from, edit });
   if (pasted) await change(space, () => pasted);
 }
 
@@ -179,7 +180,7 @@ export async function setReference(space: Space, to: "pin1" | "center" | "locati
   let at: Point | null;
   if (to === "location") {
     space.startTool();
-    at = await space.choose("Choose Reference Point", { snap: true });
+    at = await space.choose(t("Choose Reference Point"), { snap: true });
   } else {
     const everything = await api.selectArea(space.place, all, true, layers);
     const pads = space.info.pads.filter((pad) => to === "center" || pad.name === "1");

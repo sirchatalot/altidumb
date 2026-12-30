@@ -28,6 +28,7 @@ import { setColorProject } from "./netcolors";
 import { loadVariants, markLeftOut, variant, variantFor } from "./variants";
 import { areaOf, forgetViolations, showFound, watch } from "./violations";
 import { fileName } from "./paths";
+import { t, told } from "./language.ts";
 
 export interface Message {
   kind: "Fatal Error" | "Error" | "Warning" | "Info";
@@ -105,10 +106,10 @@ export async function makeOutput(space: Space, kind: OutputKind) {
   const { path } = space.place;
   const own = project.value?.documents.some((d) => d.path === path) ? project.value.path : null;
   const { folder, files, warnings } = await api.makeOutput(path, own, variantFor(own), kind);
-  const source = "Output";
+  const source = t("Fabrication Outputs");
   report(
     ...warnings.map((text): Message => ({ kind: "Warning", text, source })),
-    ...files.map((name): Message => ({ kind: "Info", text: `Generated ${inFolder(folder, name)}`, source })),
+    ...files.map((name): Message => ({ kind: "Info", text: t("Generated {file}", { file: inFolder(folder, name) }), source })),
   );
   showPanel("messages");
 }
@@ -116,7 +117,7 @@ export async function makeOutput(space: Space, kind: OutputKind) {
 /** What went wrong, as text. */
 export function reason(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  return text.replace(/^"|"$/g, "");
+  return told(text.replace(/^"|"$/g, ""));
 }
 
 /** Runs something the user asked for, and shows a message if it fails. */
@@ -167,7 +168,7 @@ async function openProject(path: string) {
   const missing = opened.documents.filter((d) => !d.exists);
   report(
     ...missing.map((d): Message => {
-      return { kind: "Warning", text: `${d.name} is missing`, source: fileName(path) };
+      return { kind: "Warning", text: t("{name} is missing", { name: d.name }), source: fileName(path) };
     }),
   );
   const sheets = opened.documents.filter((d) => d.exists && d.kind === "schematic");
@@ -397,11 +398,11 @@ export async function save(path: string, elsewhere = false): Promise<string | nu
   const extension = path.split(".").pop() ?? "";
   const to = await askWhere({
     defaultPath: path,
-    filters: [{ name: "Altium document", extensions: [extension] }],
+    filters: [{ name: t("Altium document"), extensions: [extension] }],
   });
   if (!to) return null;
   if (to !== path && documents.value.some((d) => d.path === to)) {
-    throw new Error(`${fileName(to)} is already open. Close it first, or choose another name.`);
+    throw new Error(t("{to} is already open. Close it first, or choose another name.", { to: fileName(to) }));
   }
   const info = await inTurn(() => api.save(path, to));
   if (info.path === path) {
@@ -495,7 +496,7 @@ export function compiledPath(): string {
   const open = project.value;
   if (open && (!sheet || open.documents.some((d) => d.path === sheet))) return open.path;
   if (sheet) return sheet;
-  throw "Open a project or a schematic sheet first";
+  throw t("Open a project or a schematic sheet first");
 }
 
 /** Shows what a check found, instead of what it found the last time. */
@@ -516,21 +517,21 @@ function showViolations(found: Violation[], path: string, source: string, none: 
 /** Checks the project, and shows what its rules don't allow. */
 export async function validate() {
   const path = compiledPath();
-  const none = "Compile successful, no errors found.";
+  const none = t("Compile successful, no errors found.");
   // As in Altium, warnings alone don't open the panel.
-  if (showViolations(await api.validate(path), path, "Compiler", none)) showPanel("messages");
+  if (showViolations(await api.validate(path), path, t("Compiler"), none)) showPanel("messages");
 }
 
 /** Reports, Component Rule Check: looks for what is missing or twice in the symbols of a library. */
 export async function checkComponents({ place: { path } }: Space) {
-  const source = "Component Rule Check";
+  const source = t("Component Rule Check");
   const names = documents.value.find((d) => d.path === path)?.info.pages.map((p) => p.name) ?? [];
   const found = await api.componentProblems(path);
   const about = found.map(([page, text]): Message => {
     const place = { path, page };
-    return { kind: "Warning", text: `${names[page]}: ${text}`, source, document: fileName(path), place };
+    return { kind: "Warning", text: `${names[page]}: ${told(text)}`, source, document: fileName(path), place };
   });
-  const none: Message = { kind: "Info", text: "No problems were found.", source, document: fileName(path) };
+  const none: Message = { kind: "Info", text: t("No problems were found."), source, document: fileName(path) };
   messages.value = [...(about.length > 0 ? about : [none]), ...messages.value.filter((m) => m.source !== source)];
   showPanel("messages");
 }
@@ -540,12 +541,12 @@ export async function checkRules(space: Space) {
   const { path } = space.place;
   const [rules] = await api.rules(path);
   const none = rules.some((rule) => rule.enabled)
-    ? "No rule violations were found."
-    : "This board has no design rules, so nothing was checked.";
+    ? t("No rule violations were found.")
+    : t("This board has no design rules, so nothing was checked.");
   const found = await api.checkRules(path, "batch");
   const units = space.units.value;
   const said = found.map((v) => ({ ...v, text: inUnits(v.text, units) }));
-  showViolations(said, path, "Design Rule Checker", none);
+  showViolations(said, path, t("Design Rule Checker"), none);
   showFound(space, found);
   showPanel("messages");
 }
@@ -568,14 +569,14 @@ async function selectElsewhere(space: Space) {
     if (found.length > 0 || there.selectedObjects.length > 0) await there.select(found);
   }
 }
-Space.selected = (space) => void attempt(selectElsewhere(space), "Cross Select");
+Space.selected = (space) => void attempt(selectElsewhere(space), t("Cross Select"));
 
 /** Shows what a selected object is on the other side of the design. */
 export async function crossProbe(space: Space, object: number) {
   const name = space.selection.value?.objects[0]?.name ?? "";
   const found = await api.crossProbe(space.place, object, searchablePaths());
   if (!found) {
-    report({ kind: "Info", text: `Nothing matches ${name || "that"}`, source: "Cross Probe" });
+    report({ kind: "Info", text: name ? t("Nothing matches {name}", { name }) : t("Nothing matches that"), source: t("Cross Probe") });
     showPanel("messages");
     return;
   }
@@ -584,14 +585,14 @@ export async function crossProbe(space: Space, object: number) {
 }
 
 export const PANELS = {
-  projects: { title: "Projects", side: "left" },
-  navigator: { title: "Navigator", side: "left" },
-  pcb: { title: "PCB", side: "left" },
-  library: { title: "Library", side: "left" },
-  list: { title: "List", side: "below" },
-  properties: { title: "Properties", side: "right" },
-  layers: { title: "View Configuration", side: "right" },
-  messages: { title: "Messages", side: "below" },
+  projects: { title: t("Projects"), side: "left" },
+  navigator: { title: t("Navigator"), side: "left" },
+  pcb: { title: t("PCB"), side: "left" },
+  library: { title: t("Library"), side: "left" },
+  list: { title: t("List"), side: "below" },
+  properties: { title: t("Properties"), side: "right" },
+  layers: { title: t("View Configuration"), side: "right" },
+  messages: { title: t("Messages"), side: "below" },
 } as const;
 
 export type PanelId = keyof typeof PANELS;
@@ -624,17 +625,17 @@ export function showPanel(id: PanelId) {
 
 /** The library panel goes by the kind of library it shows, as Altium's two panels do. */
 export function nameLibraryPanel(space: Space | null) {
-  const title = { sch: "SCH Library", pcb: "PCB Library" };
+  const title = { sch: t("SCH Library"), pcb: t("PCB Library") };
   layout?.getPanel("library")?.api.setTitle(space ? title[space.editor] : PANELS.library.title);
 }
 
 /** What Altium calls the List panel for each kind of document. */
 export function nameListPanel(space: Space | null) {
   const names: Partial<Record<Kind, string>> = {
-    schematic: "SCH List",
-    symbolLibrary: "SCHLIB List",
-    board: "PCB List",
-    footprintLibrary: "PCBLIB List",
+    schematic: t("SCH List"),
+    symbolLibrary: t("SCHLIB List"),
+    board: t("PCB List"),
+    footprintLibrary: t("PCBLIB List"),
   };
   const title = (space && names[space.kind]) ?? PANELS.list.title;
   layout?.getPanel("list")?.api.setTitle(title);

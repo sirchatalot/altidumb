@@ -8,16 +8,17 @@ import { Dialog } from "./dialogs";
 import { Table, type Column } from "./panels/Table";
 import { Signal } from "./signal";
 import type { Sorting } from "./sorting";
+import { plural, t } from "./language";
 
 const KINDS: Record<Finding["kind"], string> = {
-  name: "Name",
-  email: "E-mail address",
-  folder: "Folder",
-  server: "Server",
-  workspace: "Workspace ID",
-  position: "Position",
-  time: "Time",
-  program: "Program",
+  name: t("Name"),
+  email: t("E-mail address"),
+  folder: t("Folder"),
+  server: t("Server"),
+  workspace: t("Workspace ID"),
+  position: t("Location of a photo"),
+  time: t("Time"),
+  program: t("Program"),
 };
 
 const order = new Signal<Sorting>({ column: "", down: false });
@@ -50,13 +51,16 @@ function rowsOf(files: [string, Privacy | null][]): Row[] {
 
 /** As lines with tabs between, for a spreadsheet or a text. */
 const asText = (rows: readonly Row[]) =>
-  [["Kind", "What it says", "Files", "Where", "Times"], ...rows.map(cells)].map((r) => r.join("\t")).join("\n");
+  [[t("Kind"), t("What it says"), t("Files"), t("Where"), t("Count")], ...rows.map(cells)].map((r) => r.join("\t")).join("\n");
 
-const where = (row: Row) => (row.leftover ? "No longer in use: " : "") + row.places.join("; ");
+const where = (row: Row) => {
+  const places = row.places.join("; ");
+  return row.leftover ? t("No longer in use: {places}", { places }) : places;
+};
 const cells = (row: Row) => [KINDS[row.kind], row.value, row.files.join(", "), where(row), String(row.count)];
 
 const filesColumn: Column<Row> = {
-  name: "Files",
+  name: t("Files"),
   key: (row) => row.files.length,
   view: ({ files }) => <span title={files.join("\n")}>{files.length === 1 ? files[0] : files.length}</span>,
 };
@@ -79,7 +83,7 @@ export function PrivacyDialog({ files, cleaned }: Props) {
   const unread = files.filter(([, found]) => !found).map(([path]) => fileName(path));
   const leftover = files.filter(([, found]) => (found?.leftover ?? 0) > 0).map(([path]) => fileName(path));
   const clean = async () => {
-    const folder = await open({ directory: true, title: "An empty folder for the copies" });
+    const folder = await open({ directory: true, title: t("An empty folder for the copies") });
     if (typeof folder !== "string") return;
     const copies = await api.cleanCopies(files.map(([path]) => path), folder, kinds);
     dialog.value = <PrivacyDialog key="cleaned" files={copies} cleaned={folder} />;
@@ -91,41 +95,44 @@ export function PrivacyDialog({ files, cleaned }: Props) {
   };
   return (
     <Dialog
-      title="Personal Information"
+      title={t("Personal Information")}
       wide
       buttons={[
-        "OK",
+        t("OK"),
         <button key="copy" type="button" disabled={rows.length === 0} onClick={() => attempt(copy())}>
-          {copied ? "Copied" : "Copy All"}
+          {copied ? t("Copied") : t("Copy All")}
         </button>,
         cleaned || rows.length === 0 ? null : (
           <button key="clean" type="button" disabled={kinds.length === 0} onClick={() => void clean().catch((error) => setWrong(reason(error)))}>
-            Save Cleaned Copies...
+            {t("Save Cleaned Copies...")}
           </button>
         ),
       ]}
     >
       {cleaned ? (
         <p>
-          {files.length === 1 ? "The copy is" : "The copies are"} in {cleaned}.{" "}
-          {rows.length === 0 ? "Nothing that we know of is left." : "This is what is left:"}
+          {files.length === 1 ? t("The copy is in {folder}.", { folder: cleaned }) : t("The copies are in {folder}.", { folder: cleaned })}{" "}
+          {rows.length === 0 ? t("Nothing that we know of is left.") : t("This is what is left:")}
         </p>
       ) : (
         <p>
-          What {files.length === 1 ? "this file says" : `these ${files.length} files say`} about people and their
-          computers, as saved on the disk. Much of it is not shown anywhere else.
+          {plural(
+            files.length,
+            "What this file says about people and their computers, as saved on the disk. Much of it is not shown anywhere else.",
+            "What these {n} files say about people and their computers, as saved on the disk. Much of it is not shown anywhere else.",
+          )}
         </p>
       )}
       <div className="list privacy">
         <Table
-          label="Personal Information"
+          label={t("Personal Information")}
           columns={[
             // Names come first, as they matter most.
-            { name: "Kind", key: (row) => Object.keys(KINDS).indexOf(row.kind), view: (row) => KINDS[row.kind] },
-            { name: "What It Says", key: (row) => row.value, view: (row) => <span title={row.value}>{row.value}</span> },
+            { name: t("Kind"), key: (row) => Object.keys(KINDS).indexOf(row.kind), view: (row) => KINDS[row.kind] },
+            { name: t("What It Says"), key: (row) => row.value, view: (row) => <span title={row.value}>{row.value}</span> },
             ...(files.length > 1 ? [filesColumn] : []),
-            { name: "Where", key: where, view: (row) => <span title={where(row)}>{where(row)}</span> },
-            { name: "Times", key: (row) => row.count },
+            { name: t("Where"), key: where, view: (row) => <span title={where(row)}>{where(row)}</span> },
+            { name: t("Count"), key: (row) => row.count },
           ]}
           items={rows}
           id={(row) => row.at}
@@ -135,10 +142,10 @@ export function PrivacyDialog({ files, cleaned }: Props) {
           text={(row) => cells(row).join(" ")}
         />
       </div>
-      {rows.length === 0 && !cleaned && <p>Nothing was found.</p>}
+      {rows.length === 0 && !cleaned && <p>{t("Nothing was found.")}</p>}
       {!cleaned && rows.length > 0 && (
         <fieldset className="kinds">
-          <legend>To take out in copies</legend>
+          <legend>{t("To take out in copies")}</legend>
           {there.map((kind) => (
             <label key={kind} className="option">
               <input
@@ -155,18 +162,16 @@ export function PrivacyDialog({ files, cleaned }: Props) {
       )}
       {leftover.length > 0 && (
         <p className="hint">
-          {leftover.join(", ")} still {leftover.length === 1 ? "has" : "have"} data from earlier versions, in parts
-          that are no longer in use.
+          {t("These still have data from earlier versions, in parts that are no longer in use: {files}", { files: leftover.join(", ") })}
         </p>
       )}
       {wrong && <p className="wrong">{wrong}</p>}
-      {unread.length > 0 && <p className="wrong">These couldn't be read: {unread.join(", ")}</p>}
+      {unread.length > 0 && <p className="wrong">{t("These couldn't be read: {files}", { files: unread.join(", ") })}</p>}
       <p className="hint">
-        This finds names in known fields, paths, addresses, times, and what pictures and 3D models say. It can't know
-        that a text on a sheet is about somebody.
+        {t("This finds names in known fields, paths, addresses, times, and what pictures and 3D models say. It can't know that a text on a sheet is about somebody.")}{" "}
         {cleaned
-          ? " Names of files stay, and so do older versions in a History folder, which aren't among the copies."
-          : " Copies lose data from earlier versions, too. Folders become x, so links to files elsewhere stop working."}
+          ? t("Names of files stay, and so do older versions in a History folder, which aren't among the copies.")
+          : t("Copies lose data from earlier versions, too. Folders become x, so links to files elsewhere stop working.")}
       </p>
     </Dialog>
   );

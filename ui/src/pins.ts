@@ -1,6 +1,8 @@
 // Lists of pins for the symbol wizard, and reading them from what somebody copied from a datasheet or a
 // spreadsheet.
 
+import { t } from "./language.ts";
+
 export type Side = "left" | "bottom" | "right" | "top";
 
 /** As in crates/engine/src/wizard/symbol.rs. */
@@ -30,31 +32,31 @@ export interface SymbolPlan {
 }
 
 export const LAYOUTS: [Layout, string][] = [
-  ["dualInLine", "Dual in-line"],
-  ["quadSide", "Quad side"],
-  ["connectorZigZag", "Connector zig-zag"],
-  ["connector", "Connector"],
-  ["singleInLine", "Single in-line"],
-  ["manual", "Manual"],
+  ["dualInLine", t("Dual in-line")],
+  ["quadSide", t("Quad side")],
+  ["connectorZigZag", t("Connector zig-zag")],
+  ["connector", t("Connector")],
+  ["singleInLine", t("Single in-line")],
+  ["manual", t("Manual")],
 ];
 
 /** Their places are the numbers that files have for them. */
 export const ELECTRICAL = [
-  "Input",
+  t("Input"),
   "I/O",
-  "Output",
-  "Open Collector",
-  "Passive",
+  t("Output"),
+  t("Open Collector"),
+  t("Passive"),
   "HiZ",
-  "Open Emitter",
-  "Power",
+  t("Open Emitter"),
+  t("Power"),
 ];
 
 export const SIDES: [Side, string][] = [
-  ["left", "Left"],
-  ["bottom", "Bottom"],
-  ["right", "Right"],
-  ["top", "Top"],
+  ["left", t("Left")],
+  ["bottom", t("Bottom")],
+  ["right", t("Right")],
+  ["top", t("Top")],
 ];
 
 export const PASSIVE = 4;

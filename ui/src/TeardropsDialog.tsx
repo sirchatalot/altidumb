@@ -5,14 +5,15 @@ import { api, type TeardropOptions, type TeardropSize } from "./api";
 import { attempt, change, dialog, report, showPanel, type Message } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
+import { t, told } from "./language";
 
 type Kind = "vias" | "pads" | "tracks" | "junctions";
 
 const KINDS: { kind: Kind; label: string; of: string }[] = [
-  { kind: "vias", label: "Via / TH Pad", of: "of the diameter" },
-  { kind: "pads", label: "SMD Pad", of: "of the track's width" },
-  { kind: "tracks", label: "Tracks", of: "of the narrow track's width" },
-  { kind: "junctions", label: "T-Junction", of: "of the primary track's width" },
+  { kind: "vias", label: t("Via / TH Pad"), of: t("of the diameter") },
+  { kind: "pads", label: t("SMD Pad"), of: t("of the track's width") },
+  { kind: "tracks", label: t("Tracks"), of: t("of the narrow track's width") },
+  { kind: "junctions", label: t("T-Junction"), of: t("of the primary track's width") },
 ];
 
 /** What was chosen last, except for the sizes, which are in the board. */
@@ -25,19 +26,19 @@ async function run(space: Space, options: TeardropOptions, withReport: boolean) 
   if (options.remove) return;
   // Objects have other numbers now, so places are looked up again.
   const [, failed] = await api.planTeardrops(space.place, options);
-  const source = "Teardrops";
+  const source = t("Teardrops");
   const { path, page } = space.place;
   const about = failed.map(
     ({ name, object, at, reason }): Message => ({
       kind: "Warning",
-      text: `${reason}: ${name || "track"} has no teardrop`,
+      text: t("{reason}: {name} has no teardrop", { reason: told(reason), name: name || t("Track") }),
       source,
       place: { path, page },
       objects: [object],
       area: [at[0] - 50, at[1] - 50, at[0] + 50, at[1] + 50],
     }),
   );
-  const done = `${count} teardrops added, ${failed.length} failed`;
+  const done = t("{count} teardrops added, {failed} failed", { count, failed: failed.length });
   report({ kind: "Info", text: done, source }, ...(withReport ? about : []));
   if (withReport || failed.length > 0) showPanel("messages");
 }
@@ -76,7 +77,7 @@ export function TeardropsDialog({ space, sizes }: { space: Space; sizes: Teardro
       tracks: given("tracks")?.length ?? null,
       junctions: given("junctions"),
     };
-    attempt(run(space, options, now.report), "Teardrops");
+    attempt(run(space, options, now.report), t("Teardrops"));
   };
   const radio = (label: string, checked: boolean, choose: () => void, disabled = false) => (
     <label className="option">
@@ -99,7 +100,7 @@ export function TeardropsDialog({ space, sizes }: { space: Space; sizes: Teardro
     <input
       type="number"
       min="1"
-      aria-label={`${label} ${key}`}
+      aria-label={key === "length" ? t("{label}, length", { label }) : t("{label}, width", { label })}
       disabled={!isOn(kind) || remove}
       value={Number.isNaN(size[kind][key]) ? "" : size[kind][key]}
       onChange={(event) =>
@@ -108,44 +109,44 @@ export function TeardropsDialog({ space, sizes }: { space: Space; sizes: Teardro
     />
   );
   return (
-    <Dialog title="Teardrops" wide accept={accept}>
+    <Dialog title={t("Teardrops")} wide accept={accept}>
       <div className="teardrops">
         <section>
-          <h3>Working Mode</h3>
-          {radio("Add", !remove, () => setRemove(false))}
-          {radio("Remove", remove, () => setRemove(true))}
+          <h3>{t("Working Mode")}</h3>
+          {radio(t("Add"), !remove, () => setRemove(false))}
+          {radio(t("Remove"), remove, () => setRemove(true))}
         </section>
         <section>
-          <h3>Objects</h3>
-          {radio("All", !only, () => setOnly(false))}
-          {radio("Selected only", only, () => setOnly(true), selected.length === 0)}
+          <h3>{t("Objects")}</h3>
+          {radio(t("All"), !only, () => setOnly(false))}
+          {radio(t("Selected only"), only, () => setOnly(true), selected.length === 0)}
         </section>
         <section>
-          <h3>Options</h3>
+          <h3>{t("Options")}</h3>
           <label>
-            Teardrop style
+            {t("Teardrop style")}
             <select
               value={now.curved ? "curved" : "line"}
               disabled={remove}
               onChange={(event) => setNow({ ...now, curved: event.target.value === "curved" })}
             >
-              <option value="curved">Curved</option>
-              <option value="line">Line</option>
+              <option value="curved">{t("Curved")}</option>
+              <option value="line">{t("Line")}</option>
             </select>
           </label>
-          {flag("force", "Force teardrops")}
-          {flag("adjust", "Adjust teardrop size")}
-          {flag("report", "Generate report")}
+          {flag("force", t("Force teardrops"))}
+          {flag("adjust", t("Adjust teardrop size"))}
+          {flag("report", t("Generate report"))}
         </section>
       </div>
-      <h3>Scope</h3>
+      <h3>{t("Scope")}</h3>
       <div className="table">
         <table>
           <thead>
             <tr>
-              <th>Objects</th>
-              <th>Length (%)</th>
-              <th>Width (%)</th>
+              <th>{t("Objects")}</th>
+              <th>{t("Length (%)")}</th>
+              <th>{t("Width (%)")}</th>
               <th />
             </tr>
           </thead>
@@ -167,7 +168,7 @@ export function TeardropsDialog({ space, sizes }: { space: Space; sizes: Teardro
                   </label>
                 </td>
                 <td>{percent(kind, "length", label)}</td>
-                <td>{kind === "tracks" ? "Auto" : percent(kind, "width", label)}</td>
+                <td>{kind === "tracks" ? t("Auto") : percent(kind, "width", label)}</td>
                 <td>{of}</td>
               </tr>
             ))}

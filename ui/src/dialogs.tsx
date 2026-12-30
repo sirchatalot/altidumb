@@ -3,6 +3,7 @@ import { api, type Found, type Point } from "./api";
 import { active, attempt, dialog, fileName, goTo, searchablePaths } from "./app";
 import type { Space } from "./space";
 import { length, parseLength } from "./units";
+import { t } from "./language";
 
 const close = () => {
   dialog.value = null;
@@ -23,7 +24,7 @@ interface DialogProps {
 }
 
 export function Dialog(props: DialogProps) {
-  const { title, wide, accept, onClose = close, buttons = ["OK"], cancel = "Cancel", children } = props;
+  const { title, wide, accept, onClose = close, buttons = [t("OK")], cancel = t("Cancel"), children } = props;
   const element = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => element.current!.showModal(), []);
@@ -71,12 +72,12 @@ export function askToSave(name: string): Promise<boolean | null> {
     };
     dialog.value = (
       <Dialog
-        title="Save Changes"
+        title={t("Save Changes")}
         accept={() => answer(true)}
         onClose={() => answer(null)}
-        buttons={["Yes", <button key="no" type="button" onClick={() => answer(false)}>No</button>]}
+        buttons={[t("Yes"), <button key="no" type="button" onClick={() => answer(false)}>{t("No")}</button>]}
       >
-        <p>Save changes to {name}?</p>
+        <p>{t("Save changes to {name}?", { name })}</p>
       </Dialog>
     );
   });
@@ -217,13 +218,13 @@ export function LocationDialog({ space }: { space: Space }) {
     space.center(space.fromUser([at[0], at[1]]));
   };
   return (
-    <Dialog title="Jump To Location" accept={accept}>
+    <Dialog title={t("Jump To Location")} accept={accept}>
       <label>
-        X-Location
+        {t("X-Location")}
         <input autoFocus value={x} aria-invalid={at[0] === null} onChange={(e) => setX(e.target.value)} />
       </label>
       <label>
-        Y-Location
+        {t("Y-Location")}
         <input value={y} aria-invalid={at[1] === null} onChange={(e) => setY(e.target.value)} />
       </label>
     </Dialog>
@@ -234,19 +235,19 @@ export function MeasureDialog(props: { from: Point; to: Point; close: () => void
   const [dx, dy] = [props.to[0] - props.from[0], props.to[1] - props.from[1]];
   const both = (mils: number) => `${length(mils, "mil")} (${length(mils, "mm")})`;
   return (
-    <Dialog title="Measure Distance" onClose={props.close}>
+    <Dialog title={t("Measure Distance")} onClose={props.close}>
       <table>
         <tbody>
           <tr>
-            <th>Distance</th>
+            <th>{t("Distance")}</th>
             <td>{both(Math.hypot(dx, dy))}</td>
           </tr>
           <tr>
-            <th>X Distance</th>
+            <th>{t("X Distance")}</th>
             <td>{both(Math.abs(dx))}</td>
           </tr>
           <tr>
-            <th>Y Distance</th>
+            <th>{t("Y Distance")}</th>
             <td>{both(Math.abs(dy))}</td>
           </tr>
         </tbody>
@@ -292,27 +293,27 @@ export function FindDialog() {
     attempt(goTo(item.place, [item.object]));
   };
   return (
-    <Dialog title="Find Text" accept={() => text && attempt(look())}>
+    <Dialog title={t("Find Text")} accept={() => text && attempt(look())}>
       <label>
-        Text To Find
+        {t("Text To Find")}
         <input autoFocus value={text} onChange={(event) => setText(event.target.value)} />
       </label>
       <label>
-        Sheet Scope
+        {t("Sheet Scope")}
         <select
           value={everywhere ? "all" : "one"}
           onChange={(event) => setEverywhere(event.target.value === "all")}
         >
-          <option value="all">Project and Open Documents</option>
-          <option value="one">Current Document</option>
+          <option value="all">{t("Project and Open Documents")}</option>
+          <option value="one">{t("Current Document")}</option>
         </select>
       </label>
       <p className="hint">
         {searching
-          ? "Searching"
+          ? t("Searching")
           : found
-            ? `${found.length} found. Double-click one to go there. F3 shows the next.`
-            : "Use * for any text and ? for any letter."}
+            ? t("{found} found. Double-click one to go there. F3 shows the next.", { found: found.length })
+            : t("Use * for any text and ? for any letter.")}
       </p>
       {found && found.length > 0 && (
         <ul className="choices">

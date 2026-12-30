@@ -5,6 +5,7 @@ import { api, type Point } from "./api";
 import { change, fileName } from "./app";
 import { bitmap, proportional, reduced } from "./bitmaps";
 import type { Space } from "./space";
+import { t } from "./language.ts";
 
 /** Points along a side. More can't be seen on paper, and sheets keep pictures without much packing. */
 const MOST = 1600;
@@ -16,7 +17,7 @@ async function decode(bytes: ArrayBuffer, isDrawing: boolean) {
     const image = new Image();
     image.src = url;
     await image.decode().catch(() => {
-      throw new Error("This picture can't be read");
+      throw new Error(t("This picture can't be read"));
     });
     // Drawings without a size of their own get one.
     const [width, height] = reduced(image.naturalWidth || MOST, image.naturalHeight || MOST, MOST);
@@ -39,16 +40,16 @@ function base64(bytes: Uint8Array): string {
 
 export async function placePicture(space: Space) {
   const extensions = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "svg"];
-  const path = await open({ filters: [{ name: "Pictures", extensions }] });
+  const path = await open({ filters: [{ name: t("Pictures"), extensions }] });
   if (!path) return;
   const pixels = await decode(await api.readPicture(path), /\.svg$/i.test(path));
   await api.choosePicture(fileName(path), base64(bitmap(pixels)));
   const ratio = pixels.width / pixels.height;
   const going = space.startTool();
-  const from = await space.choose("Place Graphic: First Corner", { snap: true });
+  const from = await space.choose(t("Place Graphic: First Corner"), { snap: true });
   const to =
     from &&
-    (await space.choose("Place Graphic: Second Corner", {
+    (await space.choose(t("Place Graphic: Second Corner"), {
       snap: true,
       preview: (at) => {
         const [x, y] = proportional(from, at, ratio);

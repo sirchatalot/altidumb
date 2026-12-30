@@ -7,36 +7,37 @@ import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import { smartPaste } from "./tools";
 import { length, parseLength } from "./units";
+import { t } from "./language";
 
 type Choices<T> = [T, string][];
 
 const PASTE_AS: Choices<SmartPaste["pasteAs"]> = [
-  ["themselves", "Themselves"],
-  ["netLabels", "Net Labels"],
-  ["ports", "Ports"],
-  ["portsAndLabels", "Ports, Wires and Net Labels"],
-  ["textStrings", "Text Strings"],
-  ["textFrame", "Text Frame"],
+  ["themselves", t("Themselves")],
+  ["netLabels", t("Net Labels")],
+  ["ports", t("Ports")],
+  ["portsAndLabels", t("Ports, Wires and Net Labels")],
+  ["textStrings", t("Text Strings")],
+  ["textFrame", t("Text Frame")],
 ];
 const SORT: Choices<SmartPaste["sort"]> = [
-  ["location", "By Location"],
-  ["alphaNumeric", "Alpha-Numeric"],
+  ["location", t("By Location")],
+  ["alphaNumeric", t("Alpha-Numeric")],
 ];
 const NAMES: Choices<SmartPaste["names"]> = [
-  ["keep", "Keep"],
-  ["expandBuses", "Expand Buses"],
-  ["groupLowerFirst", "Group Nets - Lower First"],
-  ["groupHigherFirst", "Group Nets - Higher First"],
+  ["keep", t("Keep")],
+  ["expandBuses", t("Expand Buses")],
+  ["groupLowerFirst", t("Group Nets - Lower First")],
+  ["groupHigherFirst", t("Group Nets - Higher First")],
 ];
 const WIDTHS: Choices<SmartPaste["portWidth"]> = [
-  ["default", "Use Default Size"],
-  ["widest", "Set Width To Widest"],
-  ["fit", "Set Width To Fit"],
+  ["default", t("Use Default Size")],
+  ["widest", t("Set Width To Widest")],
+  ["fit", t("Set Width To Fit")],
 ];
 const INCREMENTS: Choices<PasteArray["increment"]> = [
-  ["none", "None"],
-  ["horizontalFirst", "Horizontal First"],
-  ["verticalFirst", "Vertical First"],
+  ["none", t("None")],
+  ["horizontalFirst", t("Horizontal First")],
+  ["verticalFirst", t("Vertical First")],
 ];
 
 export function SmartPasteDialog({ space, copied }: { space: Space; copied: Copied[] }) {
@@ -72,7 +73,7 @@ export function SmartPasteDialog({ space, copied }: { space: Space; copied: Copi
     const array = isArray ? { columns, rows, spacing: [x, y], increment, step, removeZeros } : null;
     const how = { ...now, kinds: chosen, lines, array } as SmartPaste;
     dialog.value = null;
-    attempt(smartPaste(space, how), "Smart Paste");
+    attempt(smartPaste(space, how), t("Smart Paste"));
   };
   const choice = <T extends string>(
     label: string,
@@ -99,10 +100,10 @@ export function SmartPasteDialog({ space, copied }: { space: Space; copied: Copi
     </label>
   );
   return (
-    <Dialog title="Smart Paste" wide accept={accept}>
+    <Dialog title={t("Smart Paste")} wide accept={accept}>
       <div className="smart-paste">
         <section>
-          <h3>Choose the objects to paste</h3>
+          <h3>{t("Choose the objects to paste")}</h3>
           {kinds.map((kind) => {
             const names = copied.filter((c) => c.kind === kind).map((c) => c.name);
             const shown = names.filter(Boolean).slice(0, 4).join(", ");
@@ -116,37 +117,37 @@ export function SmartPasteDialog({ space, copied }: { space: Space; copied: Copi
                     setChosen(event.target.checked ? [...chosen, kind] : chosen.filter((k) => k !== kind))
                   }
                 />
-                {kind} ({names.length}){shown && `: ${shown}${names.length > 4 ? ", ..." : ""}`}
+                {t(kind)} ({names.length}){shown && `: ${shown}${names.length > 4 ? ", ..." : ""}`}
               </label>
             );
           })}
-          <h3>Or text, a signal on each line</h3>
+          <h3>{t("Or text, a signal on each line")}</h3>
           <textarea rows={4} value={text} onChange={(event) => setText(event.target.value)} />
         </section>
         <section>
-          <h3>Choose Paste Action</h3>
+          <h3>{t("Choose Paste Action")}</h3>
           {choice(
-            "Paste As",
+            t("Paste As"),
             isText && !converts ? "netLabels" : now.pasteAs,
             isText ? PASTE_AS.slice(1) : PASTE_AS,
             (pasteAs) => change({ pasteAs }),
           )}
-          {choice("Sort Order", now.sort, SORT, (sort) => change({ sort }), !converts && !isText)}
-          {choice("Signal Names", now.names, NAMES, (names) => change({ names }), !converts && !isText)}
-          {choice("Port Width", now.portWidth, WIDTHS, (portWidth) => change({ portWidth }), !hasPorts)}
+          {choice(t("Sort Order"), now.sort, SORT, (sort) => change({ sort }), !converts && !isText)}
+          {choice(t("Signal Names"), now.names, NAMES, (names) => change({ names }), !converts && !isText)}
+          {choice(t("Port Width"), now.portWidth, WIDTHS, (portWidth) => change({ portWidth }), !hasPorts)}
         </section>
         <section>
-          <h3>Paste Array</h3>
+          <h3>{t("Paste Array")}</h3>
           <label className="option">
             <input type="checkbox" checked={isArray} onChange={() => setIsArray(!isArray)} />
-            Enable Paste Array
+            {t("Enable Paste Array")}
           </label>
-          {input("Columns", grid.columns, (columns) => setGrid({ ...grid, columns }))}
-          {input("Spacing", spacing[0], (x) => setSpacing([x, spacing[1]]))}
-          {input("Rows", grid.rows, (rows) => setGrid({ ...grid, rows }))}
-          {input("Spacing", spacing[1], (y) => setSpacing([spacing[0], y]))}
-          {choice("Text Increment", increment, INCREMENTS, setIncrement, !isArray)}
-          {input("Primary", grid.step, (step) => setGrid({ ...grid, step }))}
+          {input(t("Columns"), grid.columns, (columns) => setGrid({ ...grid, columns }))}
+          {input(t("Spacing"), spacing[0], (x) => setSpacing([x, spacing[1]]))}
+          {input(t("Rows"), grid.rows, (rows) => setGrid({ ...grid, rows }))}
+          {input(t("Spacing"), spacing[1], (y) => setSpacing([spacing[0], y]))}
+          {choice(t("Text Increment"), increment, INCREMENTS, setIncrement, !isArray)}
+          {input(t("Primary"), grid.step, (step) => setGrid({ ...grid, step }))}
           <label className="option">
             <input
               type="checkbox"
@@ -154,7 +155,7 @@ export function SmartPasteDialog({ space, copied }: { space: Space; copied: Copi
               disabled={!isArray}
               onChange={() => setRemoveZeros(!removeZeros)}
             />
-            Remove Leading Zeroes
+            {t("Remove Leading Zeroes")}
           </label>
         </section>
       </div>

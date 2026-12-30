@@ -7,6 +7,7 @@ import type { Lines } from "./renderer";
 import { settings } from "./settings";
 import type { Space } from "./space";
 import { inUnits, length, type Units } from "./units";
+import { told } from "./language.ts";
 
 /** What files say in general, for those that don't say anything. */
 const DEFAULT: RuleSets = {
@@ -99,7 +100,7 @@ export function violationsHere(space: Space): Item[] {
     return inside || (COVERED.has(v.rule) && v.objects.some((o) => under.has(o)));
   };
   const found = space.violations.value.filter(isHere).slice(0, 20);
-  return found.map((v) => ({ label: inUnits(v.text, space.units.value).replaceAll("&", ""), act: () => showViolation(space, v) }));
+  return found.map((v) => ({ label: told(inUnits(v.text, space.units.value)).replaceAll("&", ""), act: () => showViolation(space, v) }));
 }
 
 // Strokes on a grid of 4 by 6, for the few characters that markers need.

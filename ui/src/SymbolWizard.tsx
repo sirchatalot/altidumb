@@ -17,6 +17,7 @@ import {
   type WizardPin,
 } from "./pins";
 import type { Space } from "./space";
+import { t } from "./language";
 
 const MOST = 3000;
 
@@ -90,18 +91,18 @@ export function SymbolWizard({ space }: { space: Space }) {
   const text = (at: number, key: "designator" | "name" | "description" | "group", label: string) => (
     <td>
       <input
-        aria-label={`${label} of pin ${at + 1}`}
+        aria-label={t("{label} of pin {number}", { label, number: at + 1 })}
         value={pins[at][key]}
         onChange={(event) => setPin(at, { [key]: event.target.value })}
       />
     </td>
   );
   return (
-    <Dialog title="Symbol Wizard" wide accept={accept} buttons={["Place New Symbol"]}>
+    <Dialog title={t("Symbol Wizard")} wide accept={accept} buttons={[t("Place New Symbol")]}>
       <div className="wizard symbol">
         <section>
           <label>
-            Name
+            {t("Name")}
             <input
               autoFocus
               value={plan.name}
@@ -110,15 +111,15 @@ export function SymbolWizard({ space }: { space: Space }) {
             />
           </label>
           <label>
-            Designator
+            {t("Designator")}
             <input value={plan.designator} onChange={(event) => set({ designator: event.target.value })} />
           </label>
           <label>
-            Description
+            {t("Description")}
             <input value={plan.description} onChange={(event) => set({ description: event.target.value })} />
           </label>
           <label>
-            Number of Pins
+            {t("Number of Pins")}
             <input
               type="number"
               min="1"
@@ -131,7 +132,7 @@ export function SymbolWizard({ space }: { space: Space }) {
             />
           </label>
           <label>
-            Layout Style
+            {t("Layout Style")}
             <select value={layout} onChange={(event) => setLayout(event.target.value as Layout)}>
               {LAYOUTS.map(([value, label]) => (
                 <option key={value} value={value}>
@@ -140,14 +141,14 @@ export function SymbolWizard({ space }: { space: Space }) {
               ))}
             </select>
           </label>
-          <figure>{made && <img src={made.picture} alt="The symbol" className={problem ? "old" : ""} />}</figure>
+          <figure>{made && <img src={made.picture} alt={t("The symbol")} className={problem ? "old" : ""} />}</figure>
         </section>
         <section onPaste={paste}>
           {pasting ? (
             <textarea
               autoFocus
-              aria-label="Table of pins"
-              placeholder={"Paste a table of pins here, from a spreadsheet or a datasheet. For example:\n\nPin\tName\tType\n1\tVCC\tPower\n2\tSDA\tI/O"}
+              aria-label={t("Table of pins")}
+              placeholder={t("Paste a table of pins here, from a spreadsheet or a datasheet. For example:\n\nPin\tName\tType\n1\tVCC\tPower\n2\tSDA\tI/O")}
               onPaste={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -160,7 +161,7 @@ export function SymbolWizard({ space }: { space: Space }) {
               <table>
                 <thead>
                   <tr>
-                    {["", "Group", "Display Name", "Designator", "Electrical Type", "Description", "Side"].map((h) => (
+                    {["", t("Group"), t("Display Name"), t("Designator"), t("Electrical Type"), t("Description"), t("Side")].map((h) => (
                       <th key={h}>{h}</th>
                     ))}
                   </tr>
@@ -169,19 +170,19 @@ export function SymbolWizard({ space }: { space: Space }) {
                   {pins.map((pin, at) => (
                     <tr key={at}>
                       <td>
-                        <button type="button" title="Move Up" disabled={at === 0} onClick={() => move(at, -1)}>
+                        <button type="button" title={t("Move Up")} disabled={at === 0} onClick={() => move(at, -1)}>
                           ▴
                         </button>
-                        <button type="button" title="Remove" disabled={pins.length === 1} onClick={() => set({ pins: pins.toSpliced(at, 1) })}>
+                        <button type="button" title={t("Remove")} disabled={pins.length === 1} onClick={() => set({ pins: pins.toSpliced(at, 1) })}>
                           ×
                         </button>
                       </td>
-                      {text(at, "group", "Group")}
-                      {text(at, "name", "Name")}
-                      {text(at, "designator", "Designator")}
+                      {text(at, "group", t("Group"))}
+                      {text(at, "name", t("Name"))}
+                      {text(at, "designator", t("Designator"))}
                       <td>
                         <select
-                          aria-label={`Type of pin ${at + 1}`}
+                          aria-label={t("Type of pin {number}", { number: at + 1 })}
                           value={pin.electrical}
                           onChange={(event) => setPin(at, { electrical: Number(event.target.value) })}
                         >
@@ -192,10 +193,10 @@ export function SymbolWizard({ space }: { space: Space }) {
                           ))}
                         </select>
                       </td>
-                      {text(at, "description", "Description")}
+                      {text(at, "description", t("Description"))}
                       <td>
                         <select
-                          aria-label={`Side of pin ${at + 1}`}
+                          aria-label={t("Side of pin {number}", { number: at + 1 })}
                           value={sides[at]}
                           onChange={(event) => setSide(at, event.target.value as Side)}
                         >
@@ -214,10 +215,10 @@ export function SymbolWizard({ space }: { space: Space }) {
           )}
           <p className="buttons">
             <button type="button" onClick={() => setPasting(!pasting)}>
-              {pasting ? "Back to the Table" : "Paste a Table..."}
+              {pasting ? t("Back to the Table") : t("Paste a Table...")}
             </button>
             <button type="button" onClick={() => set({ pins: resized(pins, Math.min(pins.length + 1, MOST)) })}>
-              Add Pin
+              {t("Add Pin")}
             </button>
           </p>
         </section>
@@ -231,7 +232,7 @@ export function SymbolWizard({ space }: { space: Space }) {
           </p>
         ))
       )}
-      <p className="hint">Pins in different groups have a space between them. A backslash after a letter draws a line over it.</p>
+      <p className="hint">{t("Pins in different groups have a space between them. A backslash after a letter draws a line over it.")}</p>
     </Dialog>
   );
 }

@@ -2,35 +2,37 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type DesignRule, type ObjectClass, type RuleField, type RuleKind, type Value } from "./api";
-import { change, dialog } from "./app";
+import { change, dialog, reason } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import { length, parseLength, type Units } from "./units";
+import { plural, t } from "./language";
 
 const close = () => {
   dialog.value = null;
 };
 
 type Part = "net" | "class" | "layer";
+const PARTS: Record<Part, string> = { net: "Net", class: "Net Class", layer: "Layer" };
 
 /** The ways to say what a rule is about, in Altium's words. The last can be anything. */
-const SCOPES: { label: string; parts: Part[]; read: RegExp; write: (...parts: string[]) => string }[] = [
-  { label: "All", parts: [], read: /^(All)?$/i, write: () => "All" },
-  { label: "Net", parts: ["net"], read: /^InNet\('([^']*)'\)$/i, write: (net) => `InNet('${net}')` },
+const SCOPES: { scope: string; parts: Part[]; read: RegExp; write: (...parts: string[]) => string }[] = [
+  { scope: "All", parts: [], read: /^(All)?$/i, write: () => "All" },
+  { scope: "Net", parts: ["net"], read: /^InNet\('([^']*)'\)$/i, write: (net) => `InNet('${net}')` },
   {
-    label: "Net Class",
+    scope: "Net Class",
     parts: ["class"],
     read: /^InNetClass\('([^']*)'\)$/i,
     write: (name) => `InNetClass('${name}')`,
   },
   {
-    label: "Layer",
+    scope: "Layer",
     parts: ["layer"],
     read: /^OnLayer\('([^']*)'\)$/i,
     write: (layer) => `OnLayer('${layer}')`,
   },
   {
-    label: "Net and Layer",
+    scope: "Net and Layer",
     parts: ["net", "layer"],
     read: /^InNet\('([^']*)'\) And OnLayer\('([^']*)'\)$/i,
     write: (net, layer) => `InNet('${net}') And OnLayer('${layer}')`,
@@ -108,17 +110,17 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
       if (rules !== props.rules) await change(space, () => ({ type: "rules", rules }), false);
       close();
     } catch (error) {
-      setError(typeof error === "string" ? error : String(error));
+      setError(reason(error));
     }
   };
 
   return (
-    <Dialog title="PCB Rules and Constraints Editor" wide accept={() => void accept()}>
+    <Dialog title={t("PCB Rules and Constraints Editor")} wide accept={() => void accept()}>
       <div className="rules">
         <ul className="rule-tree">
           {groups.map((group) => (
             <li key={group}>
-              <strong>{group}</strong>
+              <strong>{t(group)}</strong>
               <ul>
                 {all
                   .filter((k) => k.group === group)
@@ -132,7 +134,7 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
                           setChosen(null);
                         }}
                       >
-                        {k.label}
+                        {t(k.label)}
                       </button>
                       <ul>
                         {rules
@@ -171,15 +173,15 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
           />
         ) : (
           <div className="rule-page">
-            <h3>{about.label}</h3>
+            <h3>{t(about.label)}</h3>
             <div className="table">
               <table>
                 <thead>
                   <tr>
-                    <th>Priority</th>
-                    <th>Enabled</th>
-                    <th>Name</th>
-                    <th>Scope</th>
+                    <th>{t("Priority")}</th>
+                    <th>{t("Enabled")}</th>
+                    <th>{t("Name")}</th>
+                    <th>{t("Scope")}</th>
                     <th />
                   </tr>
                 </thead>
@@ -192,7 +194,7 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
                         <td>
                           <input
                             type="checkbox"
-                            aria-label={`Enable ${r.name}`}
+                            aria-label={t("Enable {name}", { name: r.name })}
                             checked={r.enabled}
                             onChange={(event) => set(index, { enabled: event.target.checked })}
                           />
@@ -201,10 +203,10 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
                         <td>{about.isPair ? r.scopes.join(" - ") : r.scopes[0]}</td>
                         <td className="order">
                           <button type="button" disabled={i === 0} onClick={() => raise(i, -1)}>
-                            Increase
+                            {t("Increase")}
                           </button>
                           <button type="button" disabled={i === own.length - 1} onClick={() => raise(i, 1)}>
-                            Decrease
+                            {t("Decrease")}
                           </button>
                         </td>
                       </tr>
@@ -213,10 +215,10 @@ export function RulesDialog(props: { space: Space; rules: DesignRule[]; kinds: R
                 </tbody>
               </table>
             </div>
-            {own.length === 0 && <p className="hint">There are no rules of this kind.</p>}
+            {own.length === 0 && <p className="hint">{t("There are no rules of this kind.")}</p>}
             {about.group !== "Other" && (
               <button type="button" onClick={add}>
-                New Rule
+                {t("New Rule")}
               </button>
             )}
           </div>
@@ -246,37 +248,37 @@ function Rule(props: {
   return (
     <div className="rule-page">
       <label>
-        Name
+        {t("Name")}
         <input value={rule.name} onChange={(event) => set({ name: event.target.value })} />
       </label>
       <label>
-        Comment
+        {t("Comment")}
         <input value={rule.comment} onChange={(event) => set({ comment: event.target.value })} />
       </label>
       <label>
-        Enabled
+        {t("Enabled")}
         <input
           type="checkbox"
           checked={rule.enabled}
           onChange={(event) => set({ enabled: event.target.checked })}
         />
       </label>
-      <h3>{about.isPair ? "Where The First Object Matches" : "Where The Object Matches"}</h3>
+      <h3>{about.isPair ? t("Where The First Object Matches") : t("Where The Object Matches")}</h3>
       <Scope space={space} text={rule.scopes[0]} set={(text) => scope(0, text)} />
       {about.isPair && (
         <>
-          <h3>Where The Second Object Matches</h3>
+          <h3>{t("Where The Second Object Matches")}</h3>
           <Scope space={space} text={rule.scopes[1]} set={(text) => scope(1, text)} />
         </>
       )}
-      <h3>Constraints</h3>
+      <h3>{t("Constraints")}</h3>
       {rule.fields.map(([key, value]) => {
         const known = about.fields.find((f) => f.key === key);
         return known && <Constraint key={key} about={known} value={value} units={units} set={(v) => field(key, v)} />;
       })}
-      {rule.fields.length === 0 && <p className="hint">Nothing can be changed here yet.</p>}
+      {rule.fields.length === 0 && <p className="hint">{t("Nothing can be changed here yet.")}</p>}
       <button type="button" onClick={props.remove}>
-        Delete Rule
+        {t("Delete Rule")}
       </button>
     </div>
   );
@@ -294,7 +296,7 @@ function Constraint(props: { about: RuleField; value: Value; units: Units; set: 
   if (value.type === "flag") {
     return (
       <label>
-        {about.label}
+        {t(about.label)}
         <input
           type="checkbox"
           checked={value.value}
@@ -307,12 +309,12 @@ function Constraint(props: { about: RuleField; value: Value; units: Units; set: 
     const known = about.choices.some(([name]) => name === shown);
     return (
       <label>
-        {about.label}
+        {t(about.label)}
         <select value={shown} onChange={(event) => set({ type: "text", value: event.target.value })}>
           {!known && <option value={shown}>{shown}</option>}
           {about.choices.map(([name, label]) => (
             <option key={name} value={name}>
-              {label}
+              {t(label)}
             </option>
           ))}
         </select>
@@ -325,12 +327,12 @@ function Constraint(props: { about: RuleField; value: Value; units: Units; set: 
     if (value.type === "text") return set({ type: "text", value: text });
     const mils = parseLength(text, units);
     // The browser shows this at the field, and doesn't let the dialog close.
-    input.current?.setCustomValidity(mils === null ? "This has to be a length, such as 10mil" : "");
+    input.current?.setCustomValidity(mils === null ? t("This has to be a length, such as 10mil") : "");
     if (mils !== null) set({ type: "length", value: Math.round(mils * 1e4) / 1e4 });
   };
   return (
     <label>
-      {about.label}
+      {t(about.label)}
       <input
         ref={input}
         value={text}
@@ -362,8 +364,8 @@ function Scope({ space, text, set }: { space: Space; text: string; set: (text: s
     // Not at every key.
     const timer = setTimeout(() => {
       void api.matching(space.place, text).then(
-        (count) => current && setMatches(`Matches ${count} ${count === 1 ? "object" : "objects"}`),
-        (problem) => current && setMatches(`Altidumb doesn't know this yet, so the rule applies to nothing: ${problem}`),
+        (count) => current && setMatches(plural(count, "Matches {n} object", "Matches {n} objects")),
+        (problem) => current && setMatches(t("Altidumb doesn't know this yet, so the rule applies to nothing: {problem}", { problem: reason(problem) })),
       );
     }, 250);
     return () => {
@@ -371,22 +373,24 @@ function Scope({ space, text, set }: { space: Space; text: string; set: (text: s
       clearTimeout(timer);
     };
   }, [space, text]);
-  const choose = (label: string) => {
-    const next = SCOPES.find((s) => s.label === label);
+  const choose = (scope: string) => {
+    const next = SCOPES.find((s) => s.scope === scope);
     setCustom(!next);
     if (next) set(next.write(...next.parts.map((part) => choices[part][0] ?? "")));
   };
   return (
     <div className="scope">
-      <select aria-label="Scope" value={simple?.label ?? CUSTOM} onChange={(event) => choose(event.target.value)}>
-        {[...SCOPES.map((s) => s.label), CUSTOM].map((label) => (
-          <option key={label}>{label}</option>
+      <select aria-label={t("Scope")} value={simple?.scope ?? CUSTOM} onChange={(event) => choose(event.target.value)}>
+        {[...SCOPES.map((s) => s.scope), CUSTOM].map((scope) => (
+          <option key={scope} value={scope}>
+            {t(scope)}
+          </option>
         ))}
       </select>
       {simple?.parts.map((part, i) => {
         const put = (value: string) => set(simple.write(...parts.map((old, at) => (at === i ? value : old))));
         return (
-          <select key={part} aria-label={part} value={parts[i]} onChange={(event) => put(event.target.value)}>
+          <select key={part} aria-label={t(PARTS[part])} value={parts[i]} onChange={(event) => put(event.target.value)}>
             {!choices[part].includes(parts[i]) && <option>{parts[i]}</option>}
             {choices[part].map((name) => (
               <option key={name}>{name}</option>
@@ -395,7 +399,7 @@ function Scope({ space, text, set }: { space: Space; text: string; set: (text: s
         );
       })}
       {!simple && (
-        <textarea aria-label="Query" rows={2} value={text} onChange={(event) => set(event.target.value)} />
+        <textarea aria-label={t("Query")} rows={2} value={text} onChange={(event) => set(event.target.value)} />
       )}
       <p className="hint">{matches}</p>
     </div>

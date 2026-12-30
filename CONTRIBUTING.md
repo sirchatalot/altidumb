@@ -14,6 +14,9 @@ reporting what breaks, fixing a label, or writing a whole feature.
   own words, and don't send screenshots of artwork, or anything from inside Altium's software.
 - **Follow Altium's public documentation** in Altidumb, and report the first step that doesn't work
   as written. That it should is the goal of this project.
+- **Read the translations.** An AI made them, and nobody who speaks the languages has read them yet. The files are
+  `ui/src/languages/*.json`: English on the left, the other language on the right. Correct what an engineer wouldn't say.
+  No programming is needed.
 
 **With code**
 

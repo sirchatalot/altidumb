@@ -6,11 +6,14 @@ import { DEFAULT_ORDER, isOrder, type LayerOrder } from "./layerorder.ts";
 import { Signal } from "./signal.ts";
 import type { Units } from "./units";
 import { isHeld, isPinchSpeed, type Held } from "./wheel.ts";
+import { isLanguage, PREFERENCES, t, type Language } from "./language.ts";
 
 /** The cross at the pointer while a tool is in use: small, across the window, or small and slanted. */
 export type Cursor = "small90" | "large90" | "small45";
 
 export interface Settings {
+  /** The language of the program, or an empty text for that of the system. Counts from the next start. */
+  language: Language | "";
   /** Whether boards are checked after each change. */
   onlineCheck: boolean;
   /** Whether dragging to the left selects what the area touches, and not only what is inside. */
@@ -79,12 +82,13 @@ export interface Settings {
 
 /** With the names that Altium has for them. */
 export const CURSORS: [Cursor, string][] = [
-  ["small90", "Small 90"],
-  ["large90", "Large 90"],
-  ["small45", "Small 45"],
+  ["small90", t("Small 90")],
+  ["large90", t("Large 90")],
+  ["small45", t("Small 45")],
 ];
 
 export const DEFAULTS: Readonly<Settings> = {
+  language: "",
   onlineCheck: true,
   leftRightSelection: true,
   sounds: false,
@@ -124,8 +128,6 @@ export const DEFAULTS: Readonly<Settings> = {
   libraryFolder: "",
 };
 
-const REMEMBERED = "preferences";
-
 /** Reads settings that were kept. What is missing or makes no sense has its default. */
 export function read(text: string | null): Settings {
   let kept: unknown;
@@ -139,6 +141,7 @@ export function read(text: string | null): Settings {
     const usual = found[key];
     const isSize = typeof value !== "number" || (Number.isFinite(value) && value > 0);
     const isKnown =
+      (key !== "language" || value === "" || isLanguage(value)) &&
       (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
       (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
       (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
@@ -160,9 +163,9 @@ export function write(settings: Settings): string {
 
 const storage = typeof localStorage === "undefined" ? null : localStorage;
 
-export const settings = new Signal<Settings>(read(storage?.getItem(REMEMBERED) ?? null));
+export const settings = new Signal<Settings>(read(storage?.getItem(PREFERENCES) ?? null));
 
 export function set(changed: Partial<Settings>) {
   settings.value = { ...settings.value, ...changed };
-  storage?.setItem(REMEMBERED, write(settings.value));
+  storage?.setItem(PREFERENCES, write(settings.value));
 }

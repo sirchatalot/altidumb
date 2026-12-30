@@ -4,11 +4,13 @@ import { attempt, dialog, report, showPanel } from "./app";
 import { Dialog } from "./dialogs";
 import { ValueView } from "./panels/PropertiesPanel";
 import type { Space } from "./space";
+import { choiceName, rowName, t } from "./language";
 
 /** The name of a value that is one of a few. */
-function choice({ value, field }: Row): string | undefined {
+function choice({ name, value, field }: Row): string | undefined {
   if (value.type !== "choice") return undefined;
-  return field?.choices.find(([number]) => number === value.value)?.[1];
+  const found = field?.choices.find(([number]) => number === value.value);
+  return found && choiceName(name, found[1]);
 }
 
 type Match = "Any" | "Same" | "Different";
@@ -43,7 +45,7 @@ export function SimilarDialog({ space, model, sections }: SimilarProps) {
     const before = clear ? [] : space.selectedObjects;
     const description = await space.select([...new Set([...before, ...found])]);
     if (found.length === 0) {
-      report({ kind: "Info", text: "No objects match", source: "Find Similar Objects" });
+      report({ kind: "Info", text: t("No objects match"), source: t("Find Similar Objects") });
       showPanel("messages");
     }
     if (zoom && description?.bounds) space.show(description.bounds);
@@ -53,40 +55,40 @@ export function SimilarDialog({ space, model, sections }: SimilarProps) {
     attempt(find());
   };
   return (
-    <Dialog title="Find Similar Objects" accept={accept}>
+    <Dialog title={t("Find Similar Objects")} accept={accept}>
       <div className="table">
         <table>
           <tbody>
             <tr className="title">
-              <td colSpan={3}>Kind</td>
+              <td colSpan={3}>{t("Kind")}</td>
             </tr>
             <tr>
-              <td>Object Kind</td>
-              <td>{model.kind}</td>
-              <td>Same</td>
+              <td>{t("Object Kind")}</td>
+              <td>{t(model.kind)}</td>
+              <td>{t("Same")}</td>
             </tr>
             {rows.map((section) => (
               <Fragment key={section.title}>
                 <tr className="title">
-                  <td colSpan={3}>{section.title}</td>
+                  <td colSpan={3}>{t(section.title)}</td>
                 </tr>
                 {section.rows.map((row, index) => (
                   <tr key={index}>
-                    <td>{row.name}</td>
+                    <td>{rowName(section.title, row.name)}</td>
                     <td>
                       {choice(row) ?? <ValueView value={row.value} space={space} units={units} />}
                     </td>
                     <td>
                       <select
-                        aria-label={`Match ${row.name}`}
+                        aria-label={t("Match {name}", { name: rowName(section.title, row.name) })}
                         value={matches[row.id] ?? "Any"}
                         onChange={(event) =>
                           setMatches({ ...matches, [row.id]: event.target.value as Match })
                         }
                       >
-                        <option>Any</option>
-                        <option>Same</option>
-                        <option>Different</option>
+                        <option value="Any">{t("Any")}</option>
+                        <option value="Same">{t("Same")}</option>
+                        <option value="Different">{t("Different")}</option>
                       </select>
                     </td>
                   </tr>
@@ -98,11 +100,11 @@ export function SimilarDialog({ space, model, sections }: SimilarProps) {
       </div>
       <label className="option">
         <input type="checkbox" checked={zoom} onChange={(e) => setZoom(e.target.checked)} />
-        Zoom Matching
+        {t("Zoom Matching")}
       </label>
       <label className="option">
         <input type="checkbox" checked={clear} onChange={(e) => setClear(e.target.checked)} />
-        Clear Existing
+        {t("Clear Existing")}
       </label>
     </Dialog>
   );

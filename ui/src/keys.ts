@@ -20,8 +20,8 @@ const NAMES: Record<string, string> = {
 /** The name of a key press, or null if it means nothing to the editors. */
 export function keyName(event: KeyboardEvent): string | null {
   if (["Control", "Shift", "Alt", "Meta", "Dead"].includes(event.key)) return null;
-  // With Alt or Shift the key's character changes, so go by its place on the keyboard.
-  const letter = /^Key([A-Z])$/.exec(event.code)?.[1];
+  // Letters are where the user's keyboard has them. With Alt, or where they aren't Latin, their place decides.
+  const letter = /^[A-Za-z]$/.test(event.key) ? event.key.toUpperCase() : /^Key([A-Z])$/.exec(event.code)?.[1];
   const digit = /^Digit(\d)$/.exec(event.code)?.[1];
   const keypad = /^Numpad\d$/.test(event.code) && /^\d$/.test(event.key) && `Num${event.key}`;
   let key = letter || (event.key === "*" ? "*" : digit) || keypad || NAMES[event.key] || event.key;

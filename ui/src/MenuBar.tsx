@@ -4,6 +4,7 @@ import { commands, run } from "./commands";
 import { keysFor } from "./keymap";
 import { choose, closeMenu, isUsable, menuSet, openFromBar, openMenu, point, type OpenMenu } from "./menu";
 import { bars, splitLabel, type Entry } from "./menus";
+import { t } from "./language";
 
 function Label({ text }: { text: string }) {
   const [before, letter, after] = splitLabel(text);
@@ -42,7 +43,7 @@ export function MenuBar() {
         </button>
       ))}
       {/* As in Altium, at the right end of the bar, whatever is open. */}
-      <button className="gear" title="Preferences" aria-label="Preferences" onClick={() => run("tools.preferences")}>
+      <button className="gear" title={t("Preferences")} aria-label={t("Preferences")} onClick={() => run("tools.preferences")}>
         <Gear />
       </button>
     </nav>

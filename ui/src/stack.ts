@@ -1,6 +1,7 @@
 // What the Layer Stack Manager does with the layers of a board, from the top down.
 
 import type { StackLayer } from "./api.ts";
+import { t } from "./language.ts";
 
 type Added = "signal" | "plane";
 
@@ -112,11 +113,11 @@ export function addLayer(
 export function keeps(stack: StackLayer[], at: number): string | null {
   const layer = stack[at];
   const [top, bottom] = ends(stack);
-  if (at === top || at === bottom) return "The top and bottom layers can't be removed";
+  if (at === top || at === bottom) return t("The top and bottom layers can't be removed");
   if (isCopper(layer)) return null;
-  if (!isDielectric(layer)) return "Overlays and masks can't be removed";
+  if (!isDielectric(layer)) return t("Overlays and masks can't be removed");
   const alone = [stack[at - 1], stack[at + 1]].every(isCopper);
-  return alone ? "Copper layers need a dielectric between them" : null;
+  return alone ? t("Copper layers need a dielectric between them") : null;
 }
 
 function removeOne(stack: StackLayer[], at: number): StackLayer[] {
@@ -187,13 +188,13 @@ export function weightOf(thickness: number): string | null {
 
 /** Stacks to start from: the copper layers between the top one and the middle, from the top. */
 export const PRESETS: [string, Added[]][] = [
-  ["Two Layer", []],
-  ["Four Layer (2 x Signal, 2 x Plane)", ["plane"]],
-  ["Four Layer (4 x Signal)", ["signal"]],
-  ["Six Layer (4 x Signal, 2 x Plane)", ["plane", "signal"]],
-  ["Six Layer (6 x Signal)", ["signal", "signal"]],
-  ["Eight Layer (4 x Signal, 4 x Plane)", ["plane", "signal", "plane"]],
-  ["Ten Layer (6 x Signal, 4 x Plane)", ["plane", "signal", "signal", "plane"]],
+  [t("Two Layer"), []],
+  [t("Four Layer (2 x Signal, 2 x Plane)"), ["plane"]],
+  [t("Four Layer (4 x Signal)"), ["signal"]],
+  [t("Six Layer (4 x Signal, 2 x Plane)"), ["plane", "signal"]],
+  [t("Six Layer (6 x Signal)"), ["signal", "signal"]],
+  [t("Eight Layer (4 x Signal, 4 x Plane)"), ["plane", "signal", "plane"]],
+  [t("Ten Layer (6 x Signal, 4 x Plane)"), ["plane", "signal", "signal", "plane"]],
 ];
 
 /** Makes a stack like a preset. The outer layers, the masks and the innermost dielectric stay. */

@@ -10,6 +10,7 @@ import { CONFLICTS } from "./tools";
 import { length, parseLength, type Units } from "./units";
 import { watch } from "./violations";
 import { clashes, has, KEYS, toggled, WHEEL } from "./wheel";
+import { LANGUAGES, t, type Language } from "./language";
 
 type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
@@ -18,7 +19,7 @@ type Size = "sheetSnap" | "boardSnap" | "rotationStep";
 
 interface Form {
   flag: (key: Flag, label: string) => ReactNode;
-  choice: <K extends "conflicts" | "units" | "cursor" | "maskColor" | "finish">(
+  choice: <K extends "language" | "conflicts" | "units" | "cursor" | "maskColor" | "finish">(
     key: K,
     label: string,
     choices: [Settings[K], string][],
@@ -29,9 +30,9 @@ interface Form {
 }
 
 const UNITS: [Settings["units"], string][] = [
-  ["document", "As in the document"],
-  ["mil", "Mils"],
-  ["mm", "Millimeters"],
+  ["document", t("As in the document")],
+  ["mil", t("Mils")],
+  ["mm", t("Millimeters")],
 ];
 
 interface PageOf {
@@ -47,14 +48,14 @@ function WheelTable({ now, change }: Pick<Form, "now" | "change">) {
       <table className="wheel">
         <thead>
           <tr>
-            <th rowSpan={2}>Action</th>
-            <th colSpan={4}>Button Configuration</th>
+            <th rowSpan={2}>{t("Action")}</th>
+            <th colSpan={4}>{t("Button Configuration")}</th>
           </tr>
           <tr>
-            <th>Ctrl</th>
-            <th>Shift</th>
-            <th>Alt</th>
-            <th>Mouse</th>
+            <th>{t("Ctrl")}</th>
+            <th>{t("Shift")}</th>
+            <th>{t("Alt")}</th>
+            <th>{t("Mouse")}</th>
           </tr>
         </thead>
         <tbody>
@@ -71,17 +72,17 @@ function WheelTable({ now, change }: Pick<Form, "now" | "change">) {
                   />
                 </td>
               ))}
-              <td>{click ? "Wheel Click" : "Wheel"}</td>
+              <td>{click ? t("Wheel Click") : t("Wheel")}</td>
             </tr>
           ))}
         </tbody>
       </table>
       {both.map(([a, b]) => (
         <p key={a + b} className="wrong">
-          {a} and {b} have the same keys, so only the first works.
+          {t("{a} and {b} have the same keys, so only the first works.", { a, b })}
         </p>
       ))}
-      <p className="hint">Command works like Ctrl. Changing the channel has no effect yet.</p>
+      <p className="hint">{t("Command works like Ctrl. Changing the channel has no effect yet.")}</p>
     </>
   );
 }
@@ -92,8 +93,8 @@ function LayerDrawingOrder({ now, change }: Pick<Form, "now" | "change">) {
   const move = (by: -1 | 1) => change({ layerOrder: moved(now.layerOrder, chosen, by) });
   return (
     <>
-      <p>Layer Drawing Order</p>
-      <ul className="choices" aria-label="Layer Drawing Order">
+      <p>{t("Layer Drawing Order")}</p>
+      <ul className="choices" aria-label={t("Layer Drawing Order")}>
         {kinds.map((kind) => (
           <li key={kind} className={kind === chosen ? "chosen" : ""} onClick={() => setChosen(kind)}>
             {LAYER_KINDS[kind]}
@@ -102,41 +103,45 @@ function LayerDrawingOrder({ now, change }: Pick<Form, "now" | "change">) {
       </ul>
       <p>
         <button type="button" disabled={kinds[0] === chosen} onClick={() => move(-1)}>
-          Promote
+          {t("Promote")}
         </button>{" "}
         <button type="button" disabled={kinds.at(-1) === chosen} onClick={() => move(1)}>
-          Demote
+          {t("Demote")}
         </button>
       </p>
-      <p className="hint">What is further up in the list is drawn over the rest.</p>
+      <p className="hint">{t("What is further up in the list is drawn over the rest.")}</p>
     </>
   );
 }
 
 const PAGES: PageOf[] = [
   {
-    name: "System - General",
-    keys: ["leftRightSelection", "clickClears", "units", "sounds"],
-    show: ({ flag, choice }) => (
+    name: t("System - General"),
+    keys: ["language", "leftRightSelection", "clickClears", "units", "sounds"],
+    show: ({ now, flag, choice }) => (
       <>
-        {flag("leftRightSelection", "Use Left/Right Selection")}
-        {flag("clickClears", "Click Clears Selection")}
-        {choice("units", "Units of documents", UNITS)}
+        {choice("language", t("Language"), [["", t("Same as the system")], ...LANGUAGES.map(([code, name]): [Language, string] => [code, name])])}
+        {now.language !== settings.value.language && (
+          <p className="hint">{t("The language changes when Altidumb is started again.")}</p>
+        )}
+        {flag("leftRightSelection", t("Use Left/Right Selection"))}
+        {flag("clickClears", t("Click Clears Selection"))}
+        {choice("units", t("Units of documents"), UNITS)}
         {/* Not in Altium. */}
-        {flag("sounds", "Sound effects while routing")}
+        {flag("sounds", t("Sound effects while routing"))}
       </>
     ),
   },
   {
-    name: "System - Mouse Wheel Configuration",
+    name: t("System - Mouse Wheel Configuration"),
     keys: [...WHEEL.map((action) => action.key), "trackpad", "pinch", "pinchSpeed"],
     show: ({ flag, now, change }) => (
       <>
         <WheelTable now={now} change={change} />
-        {flag("trackpad", "Two fingers on a trackpad scroll, whatever the wheel does")}
-        {flag("pinch", "Pinching on a trackpad zooms")}
+        {flag("trackpad", t("Two fingers on a trackpad scroll, whatever the wheel does"))}
+        {flag("pinch", t("Pinching on a trackpad zooms"))}
         <label>
-          Pinch Zoom Speed
+          {t("Pinch Zoom Speed")}
           <input
             type="range"
             min={1}
@@ -150,40 +155,40 @@ const PAGES: PageOf[] = [
     ),
   },
   {
-    name: "Schematic - Graphical Editing",
+    name: t("Schematic - Graphical Editing"),
     keys: ["sheetNetColors"],
-    show: ({ flag }) => flag("sheetNetColors", "Net Color Override"),
+    show: ({ flag }) => flag("sheetNetColors", t("Net Color Override")),
   },
   {
-    name: "Schematic - Grids",
+    name: t("Schematic - Grids"),
     keys: ["sheetSnap"],
-    show: ({ size }) => size("sheetSnap", "Snap Grid"),
+    show: ({ size }) => size("sheetSnap", t("Snap Grid")),
   },
   {
-    name: "PCB Editor - General",
+    name: t("PCB Editor - General"),
     keys: ["onlineCheck", "snapToCenter", "repour", "protectLocked", "rotationStep", "cursor", "boardSnap"],
     show: ({ flag, choice, size }) => (
       <>
-        {flag("onlineCheck", "Online DRC")}
-        {flag("snapToCenter", "Snap To Center")}
-        {flag("repour", "Repour Polygons After Modification")}
-        {flag("protectLocked", "Protect Locked Objects")}
-        {size("rotationStep", "Rotation Step")}
-        {choice("cursor", "Cursor Type", CURSORS)}
-        {size("boardSnap", "Snap Grid")}
+        {flag("onlineCheck", t("Online DRC"))}
+        {flag("snapToCenter", t("Snap To Center"))}
+        {flag("repour", t("Repour Polygons After Modification"))}
+        {flag("protectLocked", t("Protect Locked Objects"))}
+        {size("rotationStep", t("Rotation Step"))}
+        {choice("cursor", t("Cursor Type"), CURSORS)}
+        {size("boardSnap", t("Snap Grid"))}
       </>
     ),
   },
   {
-    name: "PCB Editor - Board Insight Display",
+    name: t("PCB Editor - Board Insight Display"),
     keys: ["liveHighlight", "liveWithShift", "liveOutline"],
     show: ({ flag, now, change }) => (
       <>
-        <p>Live Highlighting</p>
-        {flag("liveHighlight", "Enabled")}
-        {flag("liveWithShift", "Live Highlighting only when Shift Key Down")}
+        <p>{t("Live Highlighting")}</p>
+        {flag("liveHighlight", t("Enabled"))}
+        {flag("liveWithShift", t("Live Highlighting only when Shift Key Down"))}
         <label>
-          Outline Strength
+          {t("Outline Strength")}
           <input
             type="range"
             min={1}
@@ -192,38 +197,38 @@ const PAGES: PageOf[] = [
             onChange={(event) => change({ liveOutline: Number(event.target.value) })}
           />
         </label>
-        <p className="hint">The net under the pointer lights up. Hold Shift to light up poured copper as well.</p>
+        <p className="hint">{t("The net under the pointer lights up. Hold Shift to light up poured copper as well.")}</p>
       </>
     ),
   },
   {
-    name: "PCB Editor - Display",
+    name: t("PCB Editor - Display"),
     keys: ["layerOrder"],
     show: ({ now, change }) => <LayerDrawingOrder now={now} change={change} />,
   },
   {
-    name: "PCB Editor - 3D View",
+    name: t("PCB Editor - 3D View"),
     keys: ["maskColor", "finish", "perspective"],
     show: ({ choice, flag }) => (
       <>
-        {choice("maskColor", "Solder Mask", MASK_COLORS)}
-        {choice("finish", "Surface Finish", FINISHES)}
-        {flag("perspective", "Perspective Projection")}
+        {choice("maskColor", t("Solder Mask"), MASK_COLORS)}
+        {choice("finish", t("Surface Finish"), FINISHES)}
+        {flag("perspective", t("Perspective Projection"))}
       </>
     ),
   },
   {
-    name: "PCB Editor - Interactive Routing",
+    name: t("PCB Editor - Interactive Routing"),
     keys: ["conflicts", "removeLoops", "pickUpWidth"],
     show: ({ flag, choice }) => (
       <>
         {choice(
           "conflicts",
-          "Routing Conflict Resolution",
+          t("Routing Conflict Resolution"),
           Object.entries(CONFLICTS) as [Settings["conflicts"], string][],
         )}
-        {flag("removeLoops", "Automatically Remove Loops")}
-        {flag("pickUpWidth", "Pickup Track Width From Existing Routes")}
+        {flag("removeLoops", t("Automatically Remove Loops"))}
+        {flag("pickUpWidth", t("Pickup Track Width From Existing Routes"))}
       </>
     ),
   },
@@ -241,7 +246,7 @@ export function PreferencesDialog() {
   const [now, setNow] = useState(settings.value);
   const isBoard = active.value?.editor === "pcb";
   const [at, setAt] = useState(
-    isBoard ? PAGES.findIndex((p) => p.name === "PCB Editor - General") : 0,
+    isBoard ? PAGES.findIndex((p) => p.name === t("PCB Editor - General")) : 0,
   );
   // What was typed, until it is a length.
   const [typed, setTyped] = useState<Partial<Record<keyof Settings, string>>>({});
@@ -325,16 +330,16 @@ export function PreferencesDialog() {
   const page = PAGES[at];
   return (
     <Dialog
-      title="Preferences"
+      title={t("Preferences")}
       wide
       accept={accept}
       buttons={[
-        "OK",
+        t("OK"),
         <button key="page" type="button" onClick={() => reset(page.keys)}>
-          Default (Page)
+          {t("Default (Page)")}
         </button>,
         <button key="all" type="button" onClick={() => reset(PAGES.flatMap((p) => p.keys))}>
-          Default (All)
+          {t("Default (All)")}
         </button>,
       ]}
     >
@@ -351,7 +356,7 @@ export function PreferencesDialog() {
           {page.show(form)}
         </section>
       </div>
-      <p className="hint">Grids and units apply to documents that are opened from now on.</p>
+      <p className="hint">{t("Grids and units apply to documents that are opened from now on.")}</p>
     </Dialog>
   );
 }

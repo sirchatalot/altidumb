@@ -5,6 +5,7 @@ import { colorNumber, keyOf, sorted, type Sorting } from "../sorting";
 import type { Space } from "../space";
 import { ValueEditor, ValueView } from "./PropertiesPanel";
 import { SortHeader } from "./SortHeader";
+import { t, told } from "../language";
 
 const KIND = "Object Kind";
 
@@ -12,7 +13,7 @@ const KIND = "Object Kind";
 export function ListPanel() {
   const space = active.use();
   useEffect(() => nameListPanel(active.value), [space]);
-  if (!space) return <p className="panel empty">No document is open</p>;
+  if (!space) return <p className="panel empty">{t("No document is open")}</p>;
   return <List key={`${space.place.path}:${space.place.page}`} space={space} />;
 }
 
@@ -68,32 +69,32 @@ function List({ space }: { space: Space }) {
     void attempt(space.select(isOff ? others : [...others, object]));
   };
   const from = {
-    schematic: "current document",
-    board: "current document",
-    symbolLibrary: "current component",
-    footprintLibrary: "current component",
+    schematic: t("from current document include"),
+    board: t("from current document include"),
+    symbolLibrary: t("from current component include"),
+    footprintLibrary: t("from current component include"),
   }[space.kind as string];
   return (
     <div className="panel objects">
       <p className="sentence">
-        <select value={mode} aria-label="Mode" onChange={(e) => setMode(e.target.value as "Edit" | "View")}>
-          <option>Edit</option>
-          <option>View</option>
+        <select value={mode} aria-label={t("Mode")} onChange={(e) => setMode(e.target.value as "Edit" | "View")}>
+          <option value="Edit">{t("Edit")}</option>
+          <option value="View">{t("View")}</option>
         </select>{" "}
         <select
           value={which}
-          aria-label="Objects"
+          aria-label={t("Objects")}
           onChange={(e) => setWhich(e.target.value as "all" | "selected")}
         >
-          <option value="all">all objects</option>
-          <option value="selected">selected objects</option>
+          <option value="all">{t("all objects")}</option>
+          <option value="selected">{t("selected objects")}</option>
         </select>{" "}
-        from {from ?? "current document"} include{" "}
-        <select value={shownKind} aria-label="Kinds" onChange={(e) => setKind(e.target.value)}>
-          <option value="">all types of objects</option>
+        {from ?? t("from current document include")}{" "}
+        <select value={shownKind} aria-label={t("Kinds")} onChange={(e) => setKind(e.target.value)}>
+          <option value="">{t("all types of objects")}</option>
           {kinds.map((name) => (
             <option key={name} value={name}>
-              only {name}
+              {t("only {name}", { name: t(name) })}
             </option>
           ))}
         </select>
@@ -103,7 +104,7 @@ function List({ space }: { space: Space }) {
           <thead>
             <tr>
               {[KIND, ...columns].map((column) => (
-                <SortHeader key={column} column={column} sorting={sorting} sort={setSorting} />
+                <SortHeader key={column} column={column} label={told(column)} sorting={sorting} sort={setSorting} />
               ))}
             </tr>
           </thead>
@@ -118,7 +119,7 @@ function List({ space }: { space: Space }) {
                   if (!isField) select(object.object, event.ctrlKey || event.metaKey);
                 }}
               >
-                <td>{object.kind}</td>
+                <td>{t(object.kind)}</td>
                 {columns.map((column) => {
                   const row = value(object, column);
                   const canEdit = mode === "Edit" && space.editable && row.field;
@@ -129,6 +130,7 @@ function List({ space }: { space: Space }) {
                       {canEdit ? (
                         <ValueEditor
                           row={row}
+                          name={told(column)}
                           space={space}
                           units={units}
                           set={(value) =>
@@ -136,7 +138,7 @@ function List({ space }: { space: Space }) {
                           }
                         />
                       ) : (
-                        <ValueView value={row.value} space={space} units={units} choices={row.field?.choices} />
+                        <ValueView value={row.value} space={space} units={units} name={row.name} choices={row.field?.choices} />
                       )}
                       {row.value.type === "color" && <span>{colorNumber(row.value.value)}</span>}
                     </td>
@@ -148,9 +150,9 @@ function List({ space }: { space: Space }) {
         </table>
       </div>
       <p className="hint">
-        {rows.length} of {listing.total} objects
+        {t("{rows} of {total} objects", { rows: rows.length, total: listing.total })}
         {listing.objects.length < listing.total && (
-          <Fragment>. Select fewer to see all of them.</Fragment>
+          <Fragment>{t(". Select fewer to see all of them.")}</Fragment>
         )}
       </p>
     </div>

@@ -13,6 +13,7 @@ import type { Sorting } from "../sorting";
 import type { Space } from "../space";
 import { length } from "../units";
 import { Table, type Column } from "./Table";
+import { menuLabel, t } from "../language";
 
 /** The color of nets that have none of their own. */
 const USUAL: Rgb = [158, 161, 117];
@@ -30,7 +31,7 @@ type Mode = "nets" | "components" | "pairs" | "planes";
 /** The nets and components of the document: Navigator for sheets, PCB for boards. */
 export function NavigatorPanel() {
   const space = active.use();
-  if (!space) return <p className="panel empty">No document is open</p>;
+  if (!space) return <p className="panel empty">{t("No document is open")}</p>;
   return <Navigator key={`${space.place.path}:${space.place.page}`} space={space} />;
 }
 
@@ -40,10 +41,10 @@ function Navigator({ space }: { space: Space }) {
   return (
     <div className={`panel list${isBoard && mode === "nets" ? " lengths" : ""}`}>
       <select value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
-        <option value="nets">Nets</option>
-        <option value="components">Components</option>
-        {isBoard && <option value="pairs">Differential Pairs Editor</option>}
-        {isBoard && <option value="planes">Split Plane Editor</option>}
+        <option value="nets">{t("Nets")}</option>
+        <option value="components">{t("Components")}</option>
+        {isBoard && <option value="pairs">{t("Differential Pairs Editor")}</option>}
+        {isBoard && <option value="planes">{t("Split Plane Editor")}</option>}
       </select>
       {mode === "pairs" && <Pairs space={space} />}
       {mode === "planes" && <Planes space={space} />}
@@ -81,7 +82,7 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
     const isWrong = least !== null && most !== null && (own.length < least || own.length > most);
     const wanted =
       least !== null && most !== null
-        ? `The rules ask for ${length(least, units)} to ${length(most, units)}`
+        ? t("The rules ask for {least} to {most}", { least: length(least, units), most: length(most, units) })
         : undefined;
     return (
       <span className={isWrong ? "wrong" : ""} title={wanted}>
@@ -92,8 +93,8 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
   if (mode === "components") {
     return (
       <Table
-        label="Components"
-        columns={[{ name: "Designator", key: (c) => c.name }]}
+        label={t("Components")}
+        columns={[{ name: t("Designator"), key: (c) => c.name }]}
         items={info.components}
         id={(c) => c.object}
         sorting={orders.components}
@@ -105,15 +106,15 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
   }
   const at = (event: { clientX: number; clientY: number }) => ({ x: event.clientX, y: event.clientY });
   const menuFor = (net: string): Item[] => [
-    { label: "Change Net &Color...", act: () => attempt(changeNetColor(space, net)) },
+    { label: menuLabel("Change Net &Color..."), act: () => attempt(changeNetColor(space, net)) },
     {
-      label: "&Display Override",
+      label: menuLabel("&Display Override"),
       items: [
-        { label: "Selected &On", act: () => attempt(overrideNets(space, [net], true)) },
-        { label: "Selected O&ff", act: () => attempt(overrideNets(space, [net], false)) },
+        { label: menuLabel("Selected &On"), act: () => attempt(overrideNets(space, [net], true)) },
+        { label: menuLabel("Selected O&ff"), act: () => attempt(overrideNets(space, [net], false)) },
         "-",
         {
-          label: "&All Off",
+          label: menuLabel("&All Off"),
           act: () => attempt(overrideNets(space, info.nets.filter((n) => n.shown).map((n) => n.name), false)),
         },
       ],
@@ -124,8 +125,8 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
     <span className="netcolor">
       <input
         type="checkbox"
-        title="Show its copper in this color"
-        aria-label={`Color of ${name}`}
+        title={t("Show its copper in this color")}
+        aria-label={t("Color of {name}", { name })}
         checked={shown}
         onClick={(event) => event.stopPropagation()}
         onChange={() => attempt(overrideNets(space, [name], !shown))}
@@ -135,16 +136,16 @@ function Names({ space, mode }: { space: Space; mode: "nets" | "components" }) {
     </span>
   );
   const columns: Column<Net>[] = [
-    { name: "Name", key: (net) => net.name, view: isRouted ? named : undefined },
-    { name: "Nodes", key: (net) => net.nodes },
+    { name: t("Name"), key: (net) => net.name, view: isRouted ? named : undefined },
+    { name: t("Nodes"), key: (net) => net.nodes },
   ];
   if (isRouted) {
     const key = (net: { name: string }) => lengths?.get(net.name)?.length ?? -1;
-    columns.push({ name: "Routed Length", key, view: (net) => routed(net.name) });
+    columns.push({ name: t("Routed Length"), key, view: (net) => routed(net.name) });
   }
   return (
     <Table
-      label="Nets"
+      label={t("Nets")}
       columns={columns}
       items={info.nets}
       id={(net) => net.name}
@@ -169,7 +170,7 @@ function Planes({ space }: { space: Space }) {
       isCurrent = false;
     };
   }, [space, version]);
-  if (parts.length === 0) return <p className="empty">The layer stack has no internal planes.</p>;
+  if (parts.length === 0) return <p className="empty">{t("The layer stack has no internal planes.")}</p>;
   const name = (layer: number) => space.info.layers.find((l) => l.id === layer)?.name;
   const show = async (part: PlanePart, at: number) => {
     setChosen(at);
@@ -180,10 +181,10 @@ function Planes({ space }: { space: Space }) {
   };
   return (
       <Table
-        label="Split Planes"
+        label={t("Split Planes")}
         columns={[
-          { name: "Split Planes", key: ({ part }) => `${part.net ?? "No Net"} (${name(part.layer)})` },
-          { name: "Nodes", key: ({ part }) => part.objects.length },
+          { name: t("Split Planes"), key: ({ part }) => `${part.net ?? t("No Net")} (${name(part.layer)})` },
+          { name: t("Nodes"), key: ({ part }) => part.objects.length },
         ]}
         items={parts.map((part, at) => ({ part, at }))}
         id={({ at }) => at}
@@ -223,10 +224,10 @@ function Pairs({ space }: { space: Space }) {
     if (bounds) space.show(bounds);
   };
   const edit = async (old?: Pair) => {
-    const texts = await askForText("Differential Pair", [
-      { label: "Positive Net", text: old?.positive },
-      { label: "Negative Net", text: old?.negative },
-      { label: "Name", text: old?.name },
+    const texts = await askForText(t("Differential Pair"), [
+      { label: t("Positive Net"), text: old?.positive },
+      { label: t("Negative Net"), text: old?.negative },
+      { label: t("Name"), text: old?.name },
     ]);
     if (!texts) return;
     const [positive, negative, name] = texts.map((text) => text.trim());
@@ -237,26 +238,26 @@ function Pairs({ space }: { space: Space }) {
   return (
     <>
       <div className="buttons">
-        <button onClick={() => attempt(edit())}>Add...</button>
+        <button onClick={() => attempt(edit())}>{t("Add...")}</button>
         <button disabled={!own} onClick={() => attempt(edit(own))}>
-          Edit...
+          {t("Edit...")}
         </button>
         <button disabled={!own} onClick={() => set(pairs.filter((p) => p !== own))}>
-          Delete
+          {t("Delete")}
         </button>
         <button
           disabled={names().length === 0}
-          title="Makes a pair of each two nets whose names end with _P and _N, for example"
+          title={t("Makes a pair of each two nets whose names end with _P and _N, for example")}
           onClick={() => set([...pairs, ...names()])}
         >
-          Create From Nets
+          {t("Create From Nets")}
         </button>
       </div>
       <Table
-        label="Differential Pairs"
+        label={t("Differential Pairs")}
         columns={[
-          { name: "Differential Pair", key: (pair) => pair.name },
-          { name: "Nets", key: (pair) => `${pair.positive}, ${pair.negative}` },
+          { name: t("Differential Pair"), key: (pair) => pair.name },
+          { name: t("Nets"), key: (pair) => `${pair.positive}, ${pair.negative}` },
         ]}
         items={pairs}
         id={(pair) => pair.name}

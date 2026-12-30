@@ -1,5 +1,7 @@
 // What the mouse wheel does: Preferences, System - Mouse Wheel Configuration.
 
+import { t } from "./language.ts";
+
 export type WheelAction =
   | "wheelZoom"
   | "wheelVertical"
@@ -13,12 +15,12 @@ export type Held = string;
 
 /** With Altium's names for them, and whether it is a click with the wheel. */
 export const WHEEL: { key: WheelAction; name: string; click?: boolean; editor?: "sch" | "pcb" }[] = [
-  { key: "wheelZoom", name: "Zoom Main Window" },
-  { key: "wheelVertical", name: "Vertical Scroll" },
-  { key: "wheelHorizontal", name: "Horizontal Scroll" },
-  { key: "wheelInsight", name: "Launch Board Insight (PCB Editor Only)", click: true, editor: "pcb" },
-  { key: "wheelLayer", name: "Change Layer (PCB Editor Only)", editor: "pcb" },
-  { key: "wheelChannel", name: "Change Channel (Schematic Only)", editor: "sch" },
+  { key: "wheelZoom", name: t("Zoom Main Window") },
+  { key: "wheelVertical", name: t("Vertical Scroll") },
+  { key: "wheelHorizontal", name: t("Horizontal Scroll") },
+  { key: "wheelInsight", name: t("Launch Board Insight (PCB Editor Only)"), click: true, editor: "pcb" },
+  { key: "wheelLayer", name: t("Change Layer (PCB Editor Only)"), editor: "pcb" },
+  { key: "wheelChannel", name: t("Change Channel (Schematic Only)"), editor: "sch" },
 ];
 
 export const KEYS = ["ctrl", "shift", "alt"] as const;

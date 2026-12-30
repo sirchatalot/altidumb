@@ -7,18 +7,19 @@ import { attempt, change, dialog, reason } from "./app";
 import { Dialog } from "./dialogs";
 import { COMMON, complete, FAMILIES, starting, type Family, type Goals, type Package, type Range, type RangeKey } from "./packages";
 import type { Space } from "./space";
+import { t, told } from "./language";
 
 const DENSITIES: [Package["density"], string][] = [
-  ["least", "Level C - High density (L)"],
-  ["nominal", "Level B - Medium density (N)"],
-  ["most", "Level A - Low density (M)"],
+  ["least", t("Level C - High density (L)")],
+  ["nominal", t("Level B - Medium density (N)")],
+  ["most", t("Level A - Low density (M)")],
 ];
 
 const GOALS: [keyof Goals, string][] = [
-  ["toe", "Toe Fillet"],
-  ["heel", "Heel Fillet"],
-  ["side", "Side Fillet"],
-  ["courtyard", "Courtyard Excess"],
+  ["toe", t("Toe Fillet")],
+  ["heel", t("Heel Fillet")],
+  ["side", t("Side Fillet")],
+  ["courtyard", t("Courtyard Excess")],
 ];
 
 /** The last one, so that a second footprint of the same kind needs less typing. */
@@ -53,7 +54,7 @@ export function FootprintWizard({ space }: { space: Space }) {
     // Not for each key, while somebody is typing.
     const timer = setTimeout(async () => {
       if (JSON.stringify(own, (_, v) => (Number.isNaN(v) ? "?" : v)).includes('"?"')) {
-        return setProblem("A number is missing");
+        return setProblem(t("A number is missing"));
       }
       try {
         const found = await api.designFootprint(complete(own));
@@ -81,10 +82,10 @@ export function FootprintWizard({ space }: { space: Space }) {
       <tr key={key}>
         <td>{label}</td>
         <td>
-          <Millimeters label={`${label}, minimum`} value={own[key].min} set={(min) => change({ min })} />
+          <Millimeters label={t("{label}, minimum", { label })} value={own[key].min} set={(min) => change({ min })} />
         </td>
         <td>
-          <Millimeters label={`${label}, maximum`} value={own[key].max} set={(max) => change({ max })} />
+          <Millimeters label={t("{label}, maximum", { label })} value={own[key].max} set={(max) => change({ max })} />
         </td>
       </tr>
     );
@@ -114,7 +115,7 @@ export function FootprintWizard({ space }: { space: Space }) {
   };
 
   return (
-    <Dialog title="IPC Compliant Footprint Wizard" wide accept={accept} buttons={["Finish"]}>
+    <Dialog title={t("IPC Compliant Footprint Wizard")} wide accept={accept} buttons={[t("Finish")]}>
       <div className="wizard">
         <ul className="choices">
           {(Object.keys(FAMILIES) as Family[]).map((kind) => (
@@ -131,7 +132,7 @@ export function FootprintWizard({ space }: { space: Space }) {
         <section>
           <p>{family.about}</p>
           <label>
-            Start From
+            {t("Start From")}
             <select
               value=""
               onChange={(event) => {
@@ -142,7 +143,7 @@ export function FootprintWizard({ space }: { space: Space }) {
               }}
             >
               <option value="" disabled>
-                Common sizes...
+                {t("Common sizes...")}
               </option>
               {COMMON[own.family].map(([label], at) => (
                 <option key={label} value={at}>
@@ -153,7 +154,7 @@ export function FootprintWizard({ space }: { space: Space }) {
           </label>
           {family.prefixes && (
             <label>
-              Component
+              {t("Component")}
               <select value={own.prefix} onChange={(event) => set({ prefix: event.target.value })}>
                 {family.prefixes.map(([prefix, label]) => (
                   <option key={prefix} value={prefix}>
@@ -166,9 +167,9 @@ export function FootprintWizard({ space }: { space: Space }) {
           <table>
             <thead>
               <tr>
-                <th>Dimensions (mm)</th>
-                <th>Minimum</th>
-                <th>Maximum</th>
+                <th>{t("Dimensions (mm)")}</th>
+                <th>{t("Minimum")}</th>
+                <th>{t("Maximum")}</th>
               </tr>
             </thead>
             <tbody>
@@ -199,14 +200,14 @@ export function FootprintWizard({ space }: { space: Space }) {
                         checked={own.thermal !== null}
                         onChange={(event) => set({ thermal: event.target.checked ? [2, 2] : null })}
                       />
-                      Thermal Pad
+                      {t("Thermal Pad")}
                     </label>
                   </td>
                   {own.thermal ? (
                     own.thermal.map((size, axis) => (
                       <td key={axis}>
                         <Millimeters
-                          label={axis === 0 ? "Thermal pad, width" : "Thermal pad, length"}
+                          label={axis === 0 ? t("Thermal pad, width") : t("Thermal pad, length")}
                           value={size}
                           set={(value) => set({ thermal: own.thermal!.with(axis, value) as [number, number] })}
                         />
@@ -222,7 +223,7 @@ export function FootprintWizard({ space }: { space: Space }) {
         </section>
         <section>
           <label>
-            Board Density
+            {t("Board Density")}
             <select
               value={own.density}
               onChange={(event) => set({ density: event.target.value as Package["density"], goals: null })}
@@ -237,11 +238,11 @@ export function FootprintWizard({ space }: { space: Space }) {
           <table>
             <thead>
               <tr>
-                <th>Solder and Tolerances (mm)</th>
+                <th>{t("Solder and Tolerances (mm)")}</th>
                 <th>
                   {own.goals && (
                     <button type="button" onClick={() => set({ goals: null })}>
-                      Default
+                      {t("Default")}
                     </button>
                   )}
                 </th>
@@ -263,10 +264,10 @@ export function FootprintWizard({ space }: { space: Space }) {
               {isLand &&
                 (["fabrication", "placement"] as const).map((key) => (
                   <tr key={key}>
-                    <td>{key === "fabrication" ? "Fabrication Tolerance" : "Placement Tolerance"}</td>
+                    <td>{key === "fabrication" ? t("Fabrication Tolerance") : t("Placement Tolerance")}</td>
                     <td>
                       <Millimeters
-                        label={`${key} tolerance`}
+                        label={key === "fabrication" ? t("Fabrication Tolerance") : t("Placement Tolerance")}
                         value={own.tolerances[key]}
                         set={(value) => set({ tolerances: { ...own.tolerances, [key]: value } })}
                       />
@@ -274,26 +275,26 @@ export function FootprintWizard({ space }: { space: Space }) {
                   </tr>
                 ))}
               <tr>
-                <td>Silkscreen Line Width</td>
+                <td>{t("Silkscreen Line Width")}</td>
                 <td>
-                  <Millimeters label="Silkscreen line width" value={own.silkscreen} set={(silkscreen) => set({ silkscreen })} />
+                  <Millimeters label={t("Silkscreen line width")} value={own.silkscreen} set={(silkscreen) => set({ silkscreen })} />
                 </td>
               </tr>
             </tbody>
           </table>
-          {isLand && flag("rounded", "Rounded pads")}
-          {flag("courtyard", "Courtyard on Mechanical 15")}
-          {flag("assembly", "Assembly outline on Mechanical 13")}
-          {flag("model", "3D body")}
+          {isLand && flag("rounded", t("Rounded pads"))}
+          {flag("courtyard", t("Courtyard on Mechanical 15"))}
+          {flag("assembly", t("Assembly outline on Mechanical 13"))}
+          {flag("model", t("3D body"))}
         </section>
-        <figure>{made && <img src={made.picture} alt="The footprint" className={problem ? "old" : ""} />}</figure>
+        <figure>{made && <img src={made.picture} alt={t("The footprint")} className={problem ? "old" : ""} />}</figure>
       </div>
       <label>
-        Name
+        {t("Name")}
         <input value={name ?? made?.design.name ?? ""} onChange={(event) => setName(event.target.value)} />
       </label>
       <label>
-        Description
+        {t("Description")}
         <input value={about ?? made?.design.description ?? ""} onChange={(event) => setAbout(event.target.value)} />
       </label>
       {problem ? (
@@ -301,12 +302,12 @@ export function FootprintWizard({ space }: { space: Space }) {
       ) : (
         made?.design.warnings.map((text) => (
           <p key={text} className="wrong">
-            {text}
+            {told(text)}
           </p>
         ))
       )}
       <p className="hint">
-        Pads are worked out as in IPC-7351B. Compare the result with the datasheet before you order boards.
+        {t("Pads are worked out as in IPC-7351B. Compare the result with the datasheet before you order boards.")}
       </p>
     </Dialog>
   );

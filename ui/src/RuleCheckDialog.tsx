@@ -7,6 +7,7 @@ import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import { set as setPreferences, settings } from "./settings";
 import { watch } from "./violations";
+import { t } from "./language";
 
 interface Props {
   space: Space;
@@ -51,12 +52,12 @@ export function RuleCheckDialog({ space, kinds, sets }: Props) {
   );
   return (
     <Dialog
-      title="Design Rule Checker"
+      title={t("Design Rule Checker")}
       wide
       accept={() => attempt(keep().then(() => checkRules(space)))}
       onClose={() => attempt(keep())}
-      buttons={["Run Design Rule Check..."]}
-      cancel="Close"
+      buttons={[t("Run Design Rule Check...")]}
+      cancel={t("Close")}
     >
       <label className="option">
         <input
@@ -64,32 +65,32 @@ export function RuleCheckDialog({ space, kinds, sets }: Props) {
           checked={isOnline}
           onChange={(event) => setIsOnline(event.target.checked)}
         />
-        Online DRC: check while editing
+        {t("Online DRC: check while editing")}
       </label>
-      <h3>Rules To Check</h3>
+      <h3>{t("Rules To Check")}</h3>
       <div className="table">
         <table>
           <thead>
             <tr>
-              <th>Rule</th>
-              <th>Category</th>
-              <th>Online {box("online", all, "All online")}</th>
-              <th>Batch {box("batch", all, "All in a batch")}</th>
+              <th>{t("Rule")}</th>
+              <th>{t("Category")}</th>
+              <th>{t("Online")} {box("online", all, t("All online"))}</th>
+              <th>{t("Batch")} {box("batch", all, t("All in a batch"))}</th>
             </tr>
           </thead>
           <tbody>
             {checked.map((kind) => (
               <tr key={kind.name}>
-                <td>{kind.label}</td>
-                <td>{kind.group}</td>
-                <td>{box("online", [kind.name], `${kind.label} online`)}</td>
-                <td>{box("batch", [kind.name], `${kind.label} in a batch`)}</td>
+                <td>{t(kind.label)}</td>
+                <td>{t(kind.group)}</td>
+                <td>{box("online", [kind.name], t("{label} online", { label: t(kind.label) }))}</td>
+                <td>{box("batch", [kind.name], t("{label} in a batch", { label: t(kind.label) }))}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {!sets && <p>This board has no settings for this, so all of them are checked.</p>}
+      {!sets && <p>{t("This board has no settings for this, so all of them are checked.")}</p>}
     </Dialog>
   );
 }

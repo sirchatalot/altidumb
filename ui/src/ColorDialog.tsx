@@ -8,6 +8,7 @@ import { fromHex, hex, NET_COLORS } from "./colors";
 import { areColorsShown, colorSetting, pending, project } from "./netcolors";
 import { set } from "./settings";
 import type { Space } from "./space";
+import { t } from "./language";
 
 /** View, Net Color Override: shows the colors, or hides them. */
 export function toggleNetColors(space: Space) {
@@ -29,13 +30,13 @@ export function askForColor(start: Rgb): Promise<Rgb | null> {
 function ColorDialog({ start, answer }: { start: Rgb; answer: (color: Rgb | null) => void }) {
   const [color, setColor] = useState(start);
   return (
-    <Dialog title="Choose Color" accept={() => answer(color)} onClose={() => answer(null)}>
+    <Dialog title={t("Choose Color")} accept={() => answer(color)} onClose={() => answer(null)}>
       <p>
         {NET_COLORS.map(([name, own]) => (
           <button
             key={name}
             type="button"
-            title={name.replace("&", "")}
+            title={t(name.replace("&", ""))}
             aria-pressed={hex(own) === hex(color)}
             onClick={() => setColor(own)}
           >
@@ -44,7 +45,7 @@ function ColorDialog({ start, answer }: { start: Rgb; answer: (color: Rgb | null
         ))}
       </p>
       <label>
-        Color
+        {t("Color")}
         <input
           type="color"
           value={hex(color)}
@@ -56,7 +57,7 @@ function ColorDialog({ start, answer }: { start: Rgb; answer: (color: Rgb | null
 }
 
 function needsProject(): string {
-  if (project === null) throw "Colors of nets are kept in a project. Open the one that this sheet is in first";
+  if (project === null) throw t("Colors of nets are kept in a project. Open the one that this sheet is in first");
   return project;
 }
 
@@ -70,7 +71,7 @@ export async function colorNets(space: Space, color: Rgb | null) {
   const going = space.startTool();
   try {
     while (going()) {
-      const at = await space.choose(color ? "Choose Net to Color" : "Choose Net to Clear");
+      const at = await space.choose(color ? t("Choose Net to Color") : t("Choose Net to Clear"));
       if (!at) break;
       const found = (await space.hit(at)).find((o) => o.net !== null);
       if (!found) continue;

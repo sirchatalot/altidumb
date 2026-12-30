@@ -5,14 +5,15 @@ import { api, type ObjectClass } from "./api";
 import { attempt, change, dialog } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
+import { t } from "./language";
 
 /** The kinds of class that can be changed, by their numbers in files. */
 const KINDS: [number, string][] = [
-  [0, "Net Classes"],
-  [1, "Component Classes"],
-  [3, "Pad Classes"],
-  [6, "Differential Pair Classes"],
-  [7, "Polygon Classes"],
+  [0, t("Net Classes")],
+  [1, t("Component Classes")],
+  [3, t("Pad Classes")],
+  [6, t("Differential Pair Classes")],
+  [7, t("Polygon Classes")],
 ];
 
 const natural = new Intl.Collator(undefined, { numeric: true });
@@ -46,7 +47,7 @@ function Names(props: { title: string; names: string[]; chosen: string[]; choose
       <h3>
         {props.title} ({props.names.length})
       </h3>
-      <input placeholder="Filter" value={filter} onChange={(event) => setFilter(event.target.value)} />
+      <input placeholder={t("Filter")} value={filter} onChange={(event) => setFilter(event.target.value)} />
       <select
         multiple
         size={14}
@@ -107,21 +108,21 @@ export function ClassesDialog({ space, classes, all }: Props) {
   const accept = () => {
     dialog.value = null;
     if (JSON.stringify(now) === JSON.stringify(classes)) return;
-    attempt(change(space, () => ({ type: "classes", classes: now }), false), "Object Classes");
+    attempt(change(space, () => ({ type: "classes", classes: now }), false), t("Object Classes"));
   };
   const listed = (kind: number) =>
     now.map((c, index) => ({ c, index })).filter(({ c }) => c.kind === kind);
 
   return (
-    <Dialog title="Object Class Explorer" wide accept={accept}>
+    <Dialog title={t("Object Class Explorer")} wide accept={accept}>
       <div className="classes">
         <ul className="choices">
           {KINDS.map(([kind, title]) => (
             <li key={kind} className="group">
               <div>
                 {title}
-                <button type="button" title={`Add to ${title}`} onClick={() => add(kind)}>
-                  Add
+                <button type="button" title={t("Add to {title}", { title })} onClick={() => add(kind)}>
+                  {t("Add")}
                 </button>
               </div>
               <ul>
@@ -141,15 +142,15 @@ export function ClassesDialog({ space, classes, all }: Props) {
         {own && !own.isSystem && (
           <div>
             <label>
-              Name
+              {t("Name")}
               <input value={own.name} onChange={(event) => set({ name: event.target.value })} />
             </label>
             <div className="members">
-              <Names title="Non-Members" names={others} chosen={coming} choose={setComing} />
+              <Names title={t("Non-Members")} names={others} chosen={coming} choose={setComing} />
               <div>
                 <button
                   type="button"
-                  aria-label="Add to class"
+                  aria-label={t("Add to class")}
                   disabled={coming.length === 0}
                   onClick={() => set({ members: [...own.members, ...coming] })}
                 >
@@ -157,21 +158,21 @@ export function ClassesDialog({ space, classes, all }: Props) {
                 </button>
                 <button
                   type="button"
-                  aria-label="Remove from class"
+                  aria-label={t("Remove from class")}
                   disabled={leaving.length === 0}
                   onClick={() => set({ members: own.members.filter((m) => !leaving.includes(m)) })}
                 >
                   &lt;
                 </button>
               </div>
-              <Names title="Members" names={members} chosen={leaving} choose={setLeaving} />
+              <Names title={t("Members")} names={members} chosen={leaving} choose={setLeaving} />
             </div>
             <button type="button" onClick={remove}>
-              Delete Class
+              {t("Delete Class")}
             </button>
           </div>
         )}
-        {own?.isSystem && <p className="hint">Altium keeps this class itself, so it can't be changed.</p>}
+        {own?.isSystem && <p className="hint">{t("Altium keeps this class itself, so it can't be changed.")}</p>}
       </div>
     </Dialog>
   );

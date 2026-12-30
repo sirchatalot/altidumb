@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useState } from "react";
-import { dialog, updateBoard, updateSchematics } from "./app";
+import { dialog, updateBoard, updateSchematics, reason } from "./app";
 import { byHeading, type Order } from "./differences";
 import { Dialog } from "./dialogs";
+import { t } from "./language";
 
 /** The Engineering Change Order: what to change on a board, on its sheets, or on both. */
 export function ChangeOrderDialog({ board, orders }: { board: string; orders: Order[] }) {
@@ -27,36 +28,36 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
       if (changes.length > 0) await updateBoard(board, changes);
       setState("done");
     } catch (error) {
-      setError(typeof error === "string" ? error : String(error));
+      setError(reason(error));
       setState("open");
     }
   };
   const status = (index: number, { problem }: Order) => {
     if (off.has(index)) return "";
     if (problem) return checked ? problem : "";
-    return state === "done" ? "Done" : checked ? "OK" : "";
+    return state === "done" ? t("Done") : checked ? t("OK") : "";
   };
   const open = state === "open";
   const buttons: [string, ...React.ReactNode[]] = [
-    "Close",
+    t("Close"),
     <button key="check" type="button" disabled={!open} onClick={() => setChecked(true)}>
-      Validate Changes
+      {t("Validate Changes")}
     </button>,
     <button key="run" type="button" disabled={!open || chosen.length === 0} onClick={execute}>
-      Execute Changes
+      {t("Execute Changes")}
     </button>,
   ];
   return (
-    <Dialog title="Engineering Change Order" wide buttons={buttons} onClose={() => (dialog.value = null)}>
+    <Dialog title={t("Engineering Change Order")} wide buttons={buttons} onClose={() => (dialog.value = null)}>
       <div className="table order">
         <table>
           <thead>
             <tr>
-              <th>Enable</th>
-              <th>Action</th>
-              <th>Affected Object</th>
-              <th>Affected Document</th>
-              <th>Status</th>
+              <th>{t("Enable")}</th>
+              <th>{t("Action")}</th>
+              <th>{t("Affected Object")}</th>
+              <th>{t("Affected Document")}</th>
+              <th>{t("Status")}</th>
             </tr>
           </thead>
           <tbody>
@@ -70,7 +71,7 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
                     <td>
                       <input
                         type="checkbox"
-                        aria-label={`Enable ${heading}`}
+                        aria-label={t("Enable {heading}", { heading })}
                         disabled={!open}
                         checked={indices.some((index) => !off.has(index))}
                         onChange={(event) => set(indices, event.target.checked)}
@@ -85,7 +86,7 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
                       <td>
                         <input
                           type="checkbox"
-                          aria-label={`Enable ${order.affected}`}
+                          aria-label={t("Enable {affected}", { affected: order.affected })}
                           disabled={!open}
                           checked={!off.has(index)}
                           onChange={(event) => set([index], event.target.checked)}
@@ -109,7 +110,7 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
           checked={onlyErrors}
           onChange={(event) => setOnlyErrors(event.target.checked)}
         />
-        Only Show Errors
+        {t("Only Show Errors")}
       </label>
       {error && (
         <p className="wrong" role="alert">

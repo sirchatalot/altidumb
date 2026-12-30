@@ -80,6 +80,7 @@ import { NET_COLORS } from "./colors";
 import { areColorsShown } from "./netcolors";
 import { lastPlace, openAt } from "./menu";
 import { showViolation, violationsHere } from "./violations";
+import { plural, t } from "./language";
 
 export interface Command {
   /** Works only in this kind of editor. */
@@ -107,9 +108,9 @@ const EVERYWHERE: Rect = [-1e9, -1e9, 1e9, 1e9];
 
 /** Asks for two opposite corners. Gives null if the user cancels. */
 async function chooseArea(space: Space): Promise<Rect | null> {
-  const a = await space.choose("Choose First Corner");
+  const a = await space.choose(t("Choose First Corner"));
   if (!a) return null;
-  const b = await space.choose("Choose Second Corner", { corner: a });
+  const b = await space.choose(t("Choose Second Corner"), { corner: a });
   return b && rect(a, b);
 }
 
@@ -130,15 +131,15 @@ async function selectTouching(space: Space) {
 
 /** Asks for the two ends of a line. */
 async function chooseLine(space: Space): Promise<Point[] | null> {
-  const from = await space.choose("Choose Line Start");
+  const from = await space.choose(t("Choose Line Start"));
   if (!from) return null;
-  const to = await space.choose("Choose Line End", { preview: (at) => [[from, at]] });
+  const to = await space.choose(t("Choose Line End"), { preview: (at) => [[from, at]] });
   return to && [from, to];
 }
 
 /** Asks for a line around something, which follows the pointer from one click to the next. */
 async function chooseLasso(space: Space): Promise<Point[] | null> {
-  const from = await space.choose("Choose Lasso Start");
+  const from = await space.choose(t("Choose Lasso Start"));
   if (!from) return null;
   const line = [from];
   const follow = (at: Point) => {
@@ -148,7 +149,7 @@ async function chooseLasso(space: Space): Promise<Point[] | null> {
   };
   const stop = space.pointer.subscribe(() => follow(space.pointer.value));
   try {
-    const end = await space.choose("Choose Lasso End", {
+    const end = await space.choose(t("Choose Lasso End"), {
       preview: (at) => [...line, at].map((p, i, all) => [p, all[(i + 1) % all.length]]),
     });
     return end && line.length > 2 ? [...line, end] : null;
@@ -179,10 +180,10 @@ async function selectOutside(space: Space) {
 }
 
 async function zoomAroundPoint(space: Space) {
-  const middle = await space.choose("Choose Center Point");
+  const middle = await space.choose(t("Choose Center Point"));
   if (!middle) return;
   const mirrored = (p: Point): Point => [2 * middle[0] - p[0], 2 * middle[1] - p[1]];
-  const b = await space.choose("Choose Corner", {
+  const b = await space.choose(t("Choose Corner"), {
     preview: (at) => {
       const [x1, y1] = mirrored(at);
       const [x2, y2] = at;
@@ -207,9 +208,9 @@ async function zoomAroundPoint(space: Space) {
 /** Keeps measuring until the user cancels, as Altium does. */
 async function measure(space: Space) {
   for (;;) {
-    const from = await space.choose("Select Measure Start Point");
+    const from = await space.choose(t("Select Measure Start Point"));
     if (!from) return;
-    const to = await space.choose("Select Measure End Point", { preview: (at) => [[from, at]] });
+    const to = await space.choose(t("Select Measure End Point"), { preview: (at) => [[from, at]] });
     if (!to) return;
     await new Promise<void>((done) => {
       const close = () => {
@@ -224,7 +225,7 @@ async function measure(space: Space) {
 async function probe(space: Space) {
   let object = space.selectedObjects[0];
   if (object === undefined) {
-    const at = await space.choose("Choose Object to Cross Probe");
+    const at = await space.choose(t("Choose Object to Cross Probe"));
     if (!at) return;
     const shown = space.layers.filter((l) => l.shown).map((l) => l.id);
     const [found] = await api.hit(space.place, at, 5, shown);
@@ -244,7 +245,7 @@ function selectNet(space: Space) {
 function askForNet(space: Space, use: (objects: number[], name: string) => unknown) {
   const items = space.info.nets.map((n) => n.name);
   const chosen = async (name: string) => use(await api.netObjects(space.place, name), name);
-  dialog.value = <JumpDialog title="Net Name" items={items} choose={(n) => attempt(chosen(n))} />;
+  dialog.value = <JumpDialog title={t("Net Name")} items={items} choose={(n) => attempt(chosen(n))} />;
 }
 
 function jumpToComponent(space: Space) {
@@ -255,7 +256,7 @@ function jumpToComponent(space: Space) {
     attempt(goTo(space.place, objects));
   };
   const items = components.map((c) => c.name);
-  dialog.value = <JumpDialog title="Component Designator" items={items} choose={choose} />;
+  dialog.value = <JumpDialog title={t("Component Designator")} items={items} choose={choose} />;
 }
 
 /** Lets the user choose among objects of some kinds by their names, and goes to it. */
@@ -273,7 +274,7 @@ const lastMarkers = new WeakMap<Space, string>();
 /** Goes to an error marker, and to the next one each time. */
 async function jumpToMarker(space: Space) {
   const marked = space.violations.value.filter((v) => v.objects.length > 0 || v.mark);
-  if (marked.length === 0) return tell("Jump to Error Marker", "There are no error markers.");
+  if (marked.length === 0) return tell(t("Jump to Error Marker"), t("There are no error markers."));
   const last = marked.findIndex((v) => v.text === lastMarkers.get(space));
   const next = marked[(last + 1) % marked.length];
   lastMarkers.set(space, next.text);
@@ -287,12 +288,12 @@ function jumpToOrigin(space: Space, absolute: boolean) {
 
 /** What the user is asked to click for each way to follow a connection. */
 const CONNECTED: Record<Reach, string> = {
-  copper: "Choose Connected Copper",
-  physical: "Choose Physical Connection",
-  physicalOnLayer: "Choose Physical Connection",
-  physicalWithPads: "Choose Physical Connection",
-  component: "Choose Component",
-  componentNets: "Choose Component",
+  copper: t("Choose Connected Copper"),
+  physical: t("Choose Physical Connection"),
+  physicalOnLayer: t("Choose Physical Connection"),
+  physicalWithPads: t("Choose Physical Connection"),
+  component: t("Choose Component"),
+  componentNets: t("Choose Component"),
 };
 
 /**
@@ -351,7 +352,7 @@ async function selectLayer(space: Space) {
 async function chooseSnap(space: Space) {
   const units = space.units.value;
   const now = length(space.snapPitch.value, units);
-  const [text] = (await askForText("Snap Grid", [{ label: "Grid", text: now }])) ?? [];
+  const [text] = (await askForText(t("Snap Grid"), [{ label: t("Grid"), text: now }])) ?? [];
   const pitch = text === undefined ? null : parseLength(text, units);
   if (pitch && pitch > 0) space.setSnap(pitch);
 }
@@ -361,7 +362,7 @@ const rotate = (space: Space, way: 1 | -1) =>
 
 async function manageVariants() {
   const open = project.value;
-  if (!open) throw "Open a project first";
+  if (!open) throw t("Open a project first");
   const [parts, all] = await Promise.all([
     api.projectParts(open.path),
     api.projectVariants(open.path),
@@ -371,7 +372,7 @@ async function manageVariants() {
 
 async function projectOptions() {
   const open = project.value;
-  if (!open) throw "Open a project first";
+  if (!open) throw t("Open a project first");
   const [settings, usual] = await api.projectSettings(open.path);
   dialog.value = <ProjectOptionsDialog path={open.path} settings={settings} usual={usual} />;
 }
@@ -381,8 +382,8 @@ let lastAngle = "90";
 
 async function rotateBy(space: Space) {
   if (space.selectedObjects.length === 0) return;
-  const title = "Rotation Angle (Degrees)";
-  const answer = await askForText(title, [{ label: "Angle", text: lastAngle }]);
+  const title = t("Rotation Angle (Degrees)");
+  const answer = await askForText(title, [{ label: t("Angle"), text: lastAngle }]);
   const degrees = Number(answer?.[0].replace(",", "."));
   // Altium turns by whole circles at most, clockwise if the angle is negative.
   if (!Number.isFinite(degrees) || degrees === 0 || Math.abs(degrees) > 360) return;
@@ -393,7 +394,7 @@ async function rotateBy(space: Space) {
 async function moveBy(space: Space) {
   if (space.selectedObjects.length === 0) return;
   const units = space.units.value;
-  const distances = await askForText("Move Selection by X, Y", [
+  const distances = await askForText(t("Move Selection by X, Y"), [
     { label: "X", text: "0" },
     { label: "Y", text: "0" },
   ]);
@@ -414,25 +415,25 @@ async function ask(
 }
 
 const newComponent = (space: Space) =>
-  ask(space, "New Component", [{ label: "Name", text: space.editor === "sch" ? "Component" : "PCBCOMPONENT" }], ([name]) => {
+  ask(space, t("New Component"), [{ label: t("Name"), text: space.editor === "sch" ? "Component" : "PCBCOMPONENT" }], ([name]) => {
     return { type: "addComponent", name };
   });
 
 const renameComponent = (space: Space) =>
-  ask(space, "Rename Component", [{ label: "Name", text: space.info.component }], ([name]) => {
+  ask(space, t("Rename Component"), [{ label: t("Name"), text: space.info.component }], ([name]) => {
     return { type: "rename", name };
   });
 
 const duplicateComponent = (space: Space) =>
-  ask(space, "Copy Component", [{ label: "Name", text: `${space.info.component}_1` }], ([name]) => {
+  ask(space, t("Copy Component"), [{ label: t("Name"), text: `${space.info.component}_1` }], ([name]) => {
     return { type: "duplicateComponent", name };
   });
 
 const addParameter = (space: Space) =>
   ask(
     space,
-    "Add Parameter",
-    [{ label: "Name" }, { label: "Value", optional: true }],
+    t("Add Parameter"),
+    [{ label: t("Name") }, { label: t("Value"), optional: true }],
     ([name, value]) => {
       const object = space.kind === "schematic" ? space.selectedObjects[0] : undefined;
       return { type: "addParameter", name, value, object };
@@ -440,15 +441,19 @@ const addParameter = (space: Space) =>
   );
 
 const addFootprint = (space: Space) =>
-  ask(space, "Add Footprint", [{ label: "Name" }], ([name]) => ({ type: "addFootprint", name }));
+  ask(space, t("Add Footprint"), [{ label: t("Name") }], ([name]) => ({ type: "addFootprint", name }));
 
 /** Numbers the parts of the project, or takes their numbers away. */
 async function annotate(how: Annotation) {
   const sheets = await api.annotate(compiledPath(), how);
   const count = sheets.reduce((sum, sheet) => sum + sheet.designators.length, 0);
-  if (count === 0) return tell("Annotate", "There are no designators to update.");
-  const names = count === 1 ? "is 1 designator" : `are ${count} designators`;
-  if (!(await askYesNo("Annotate", `There ${names} requiring update. Proceed with changes?`))) return;
+  if (count === 0) return tell(t("Annotate"), t("There are no designators to update."));
+  const question = plural(
+    count,
+    "There is {n} designator requiring update. Proceed with changes?",
+    "There are {n} designators requiring update. Proceed with changes?",
+  );
+  if (!(await askYesNo(t("Annotate"), question))) return;
   const front = active.value;
   for (const { path, designators } of sheets) {
     // Opened, so that nothing changes out of sight.
@@ -463,7 +468,7 @@ async function annotate(how: Annotation) {
 async function findSimilar(space: Space) {
   let object: number | undefined = space.selectedObjects[0];
   if (object === undefined) {
-    const at = await space.choose("Choose Object");
+    const at = await space.choose(t("Choose Object"));
     if (!at) return;
     object = (await space.objectAt(at)) ?? undefined;
     if (object === undefined) return;
@@ -480,12 +485,12 @@ const shownOf = () =>
 /** The open project, and its board that is in front, or open, or the first one. */
 function boardOfProject(): [project: string, board: string] {
   const open = project.value;
-  if (!open) throw "Open the project first, so that the board and its sheets are known";
+  if (!open) throw t("Open the project first, so that the board and its sheets are known");
   const boards = open.documents.filter((d) => d.kind === "board" && d.exists).map((d) => d.path);
   const front = active.value?.place.path;
   const isOpen = (path: string) => documents.value.some((d) => d.path === path);
   const board = boards.find((path) => path === front) ?? boards.find(isOpen) ?? boards[0];
-  if (!board) throw "The project has no PCB document";
+  if (!board) throw t("The project has no PCB document");
   return [open.path, board];
 }
 
@@ -494,7 +499,7 @@ async function compare(show: (board: string, found: Comparison) => ReactNode) {
   const [path, board] = boardOfProject();
   const found = await api.compareBoard(path, board);
   const shown = show(board, found);
-  if (!shown) return tell("Engineering Change Order", "No differences were detected.");
+  if (!shown) return tell(t("Engineering Change Order"), t("No differences were detected."));
   await goTo({ path: board, page: 0 });
   dialog.value = shown;
 }
@@ -540,13 +545,13 @@ const CONNECTIONS = 85;
 /** Measures between the edges of objects, until the user cancels. */
 async function measureObjects(space: Space) {
   for (;;) {
-    const ask = async (which: string) => {
-      const at = await space.choose(`Select ${which} Primitive to Measure`);
+    const ask = async (prompt: string) => {
+      const at = await space.choose(prompt);
       return at && space.objectAt(at);
     };
-    const one = await ask("First");
+    const one = await ask(t("Select First Primitive to Measure"));
     if (one === null) return;
-    const other = await ask("Second");
+    const other = await ask(t("Select Second Primitive to Measure"));
     if (other === null) return;
     const [from, to] = await api.nearest(space.place, one, other);
     await new Promise<void>((done) => {
@@ -562,9 +567,10 @@ async function measureObjects(space: Space) {
 /** Says how long the selected tracks and arcs are together. */
 async function measureSelected(space: Space) {
   const [mils, count] = await api.lengthOf(space.place, space.selectedObjects);
-  if (count === 0) return tell("Measure Selected Objects", "Select tracks or arcs first.");
-  const what = count === 1 ? "The selected object is" : `The ${count} selected tracks and arcs are`;
-  tell("Measure Selected Objects", `${what} ${length(mils, "mil")} (${length(mils, "mm")}) long.`);
+  if (count === 0) return tell(t("Measure Selected Objects"), t("Select tracks or arcs first."));
+  const long = `${length(mils, "mil")} (${length(mils, "mm")})`;
+  const said = plural(count, "The selected object is {long} long.", "The {n} selected tracks and arcs are {long} long.", { long });
+  tell(t("Measure Selected Objects"), said);
 }
 
 /** Makes a board darker or lighter around what is highlighted, in tenths. */
@@ -575,7 +581,7 @@ function dim(space: Space, by: 1 | -1) {
 }
 
 async function setOrigin(space: Space) {
-  const at = await space.choose("Choose Origin", { snap: true, electrical: true });
+  const at = await space.choose(t("Choose Origin"), { snap: true, electrical: true });
   if (at) await change(space, () => ({ type: "origin", at }));
 }
 
@@ -628,7 +634,7 @@ const inNetColor = (at: number): Command => ({
 
 export const commands: Record<string, Command> = {
   ...panels,
-  "file.open": { always: true, run: () => openFiles(DESIGNS, "Altium designs") },
+  "file.open": { always: true, run: () => openFiles(DESIGNS, t("Altium designs")) },
   "file.newSheet": { always: true, run: () => newDocument("schematic") },
   "file.newBoard": { always: true, run: () => newDocument("board") },
   "file.newSymbols": { always: true, run: () => newDocument("symbolLibrary") },
@@ -640,7 +646,7 @@ export const commands: Record<string, Command> = {
   "project.addFootprints": { always: true, run: () => addNew("PcbLib1", "PcbLib") },
   "project.addExisting": { always: true, run: addExisting },
   "project.remove": { always: true, run: removeFile },
-  "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], "PCB projects") },
+  "file.openProject": { always: true, run: () => openFiles(["PrjPcb"], t("PCB projects")) },
   "edit.similar": { run: findSimilar },
   "edit.smartPaste": {
     edits: "schematic",
@@ -1036,7 +1042,7 @@ export const commands: Record<string, Command> = {
     edits: "board",
     run: async (space) => {
       const polygons = await api.polygons(space.place);
-      if (polygons.length === 0) await tell("Polygon Pour Manager", "This board has no polygons.");
+      if (polygons.length === 0) await tell(t("Polygon Pour Manager"), t("This board has no polygons."));
       else dialog.value = <PolygonDialog space={space} polygons={polygons} />;
     },
   },
@@ -1145,10 +1151,10 @@ export const commands: Record<string, Command> = {
     },
   },
   "jump.component": { run: jumpToComponent },
-  "jump.pad": { editor: "pcb", run: (space) => jumpToNamed(space, "Jump To Pad Number", ["Pad"]) },
+  "jump.pad": { editor: "pcb", run: (space) => jumpToNamed(space, t("Jump To Pad Number"), ["Pad"]) },
   "jump.string": {
     editor: "pcb",
-    run: (space) => jumpToNamed(space, "Jump To String", ["Text", "Designator", "Comment"]),
+    run: (space) => jumpToNamed(space, t("Jump To String"), ["Text", "Designator", "Comment"]),
   },
   "jump.marker": { editor: "pcb", run: jumpToMarker },
   "jump.net": {

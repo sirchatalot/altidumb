@@ -9,6 +9,7 @@ import { search, textOf } from "./find";
 import { set, settings } from "./settings";
 import type { Space } from "./space";
 import { placeComponent, placePart } from "./tools";
+import { t } from "./language";
 
 /** Every symbol or footprint of the open libraries, those of the project, and those in the user's folder. */
 async function available(isBoard: boolean, folder: string) {
@@ -22,10 +23,10 @@ async function available(isBoard: boolean, folder: string) {
 /** Where the first part of a symbol is in its library. */
 async function placeOf({ library, name, parts }: ListedComponent): Promise<Place> {
   const { pages } = await api.openDocument(library);
-  const title = parts > 1 ? `${name} (Part 1)` : name;
+  const title = parts > 1 ? t("{name} (Part 1)", { name }) : name;
   // Integrated libraries have footprints, too.
   const page = pages.findIndex((page) => !page.board && page.name === title);
-  if (page < 0) throw new Error(`${name} isn't in ${fileName(library)} any more`);
+  if (page < 0) throw new Error(t("{name} isn't in {library} any more", { name, library: fileName(library) }));
   return { path: library, page };
 }
 
@@ -67,7 +68,7 @@ export function PartDialog({ space }: { space: Space }) {
   const found = useMemo(() => search(parts ?? [], searched, text), [parts, searched, text]);
   const chosen = found[at];
   const chooseFolder = async () => {
-    const chosen = await open({ directory: true, title: "A folder with libraries" });
+    const chosen = await open({ directory: true, title: t("A folder with libraries") });
     if (typeof chosen !== "string") return;
     set({ libraryFolder: chosen });
     setAt(0);
@@ -83,10 +84,10 @@ export function PartDialog({ space }: { space: Space }) {
     } else attempt(placeOf(part).then((place) => placePart(space, place, part.parts)));
   };
   return (
-    <Dialog title={isBoard ? "Place Component" : "Place Part"} accept={() => accept()}>
+    <Dialog title={isBoard ? t("Place Component") : t("Place Part")} accept={() => accept()}>
       <input
         autoFocus
-        placeholder="Name, description, or a parameter such as value=10k"
+        placeholder={t("Name, description, or a parameter such as value=10k")}
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -118,7 +119,7 @@ export function PartDialog({ space }: { space: Space }) {
       <p className="found">
         {chosen
           ? [
-              ["Library", fileName(chosen.library)],
+              [t("Library"), fileName(chosen.library)],
               ...chosen.parameters.slice(0, 12),
             ].map(([name, value], i) => (
               <span key={i}>
@@ -130,7 +131,7 @@ export function PartDialog({ space }: { space: Space }) {
       {isBoard &&
         (["designator", "comment"] as const).map((key) => (
           <label key={key}>
-            {key === "designator" ? "Designator" : "Comment"}
+            {key === "designator" ? t("Designator") : "Comment"}
             <input
               value={texts[key]}
               onChange={(event) => setTexts({ ...texts, [key]: event.target.value })}
@@ -139,23 +140,25 @@ export function PartDialog({ space }: { space: Space }) {
         ))}
       <p className="hint">
         {parts === null
-          ? "Reading libraries"
+          ? t("Reading libraries")
           : parts.length === 0
             ? isBoard
-              ? "Open a footprint library or a project that has one, or choose a folder."
-              : "Open a schematic library or a project that has one, or choose a folder."
-            : `${found.length} of ${parts.length} ${isBoard ? "footprints" : "parts"}`}
+              ? t("Open a footprint library or a project that has one, or choose a folder.")
+              : t("Open a schematic library or a project that has one, or choose a folder.")
+            : isBoard
+              ? t("{found} of {all} footprints", { found: found.length, all: parts.length })
+              : t("{found} of {all} parts", { found: found.length, all: parts.length })}
       </p>
       {wrong && <p className="wrong">{wrong}</p>}
-      {unread.length > 0 && <p className="wrong">Can't read {unread.map(fileName).join(", ")}</p>}
+      {unread.length > 0 && <p className="wrong">{t("Can't read {files}", { files: unread.map(fileName).join(", ") })}</p>}
       <div className="folder">
-        <span title={folder}>{folder ? `Also in ${folder}` : "Libraries of the project, and open ones"}</span>
+        <span title={folder}>{folder ? t("Also in {folder}", { folder }) : t("Libraries of the project, and open ones")}</span>
         <button type="button" onClick={() => attempt(chooseFolder())}>
-          {folder ? "Change..." : "Add a Folder..."}
+          {folder ? t("Change...") : t("Add a Folder...")}
         </button>
         {folder && (
           <button type="button" onClick={() => set({ libraryFolder: "" })}>
-            Remove
+            {t("Remove")}
           </button>
         )}
       </div>

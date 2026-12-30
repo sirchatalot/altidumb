@@ -7,6 +7,7 @@ import { addTo, removeFrom } from "../projectfiles";
 import { recent, recentDocuments, recentProjects } from "../recent";
 import { run } from "../commands";
 import { chooseVariant, NO_VARIATIONS, variant, variants } from "../variants";
+import { menuLabel, t } from "../language";
 
 export function ProjectsPanel() {
   const open = project.use();
@@ -17,11 +18,11 @@ export function ProjectsPanel() {
   if (!open && loose.length === 0) {
     return (
       <div className="panel empty">
-        <p>No project is open.</p>
-        <button onClick={() => run("file.openProject")}>Open Project</button>
-        <button onClick={() => run("file.open")}>Open File</button>
-        <button onClick={() => run("file.newProject")}>New Project</button>
-        {lately.length > 0 && <h3>Recent</h3>}
+        <p>{t("No project is open.")}</p>
+        <button onClick={() => run("file.openProject")}>{t("Open Project")}</button>
+        <button onClick={() => run("file.open")}>{t("Open File")}</button>
+        <button onClick={() => run("file.newProject")}>{t("New Project")}</button>
+        {lately.length > 0 && <h3>{t("Recent")}</h3>}
         <ul>
           {lately.map((path) => (
             <li key={path} title={path} onClick={() => attempt(openPath(path), fileName(path))}>
@@ -45,7 +46,7 @@ export function ProjectsPanel() {
         </Branch>
       )}
       {loose.length > 0 && (
-        <Branch label="Free Documents" strong>
+        <Branch label={t("Free Documents")} strong>
           {loose.map((d) => (
             <Leaf key={d.path} path={d.path} name={d.name} kind={d.info.kind} exists />
           ))}
@@ -61,12 +62,12 @@ function Variants() {
   const current = variant.use();
   if (all.length === 0) return null;
   return (
-    <Branch label="Variants">
+    <Branch label={t("Variants")}>
       {[null, ...all.map((v) => v.name)].map((name) => (
         <div role="treeitem" key={name ?? ""} aria-selected={name === current}>
           <div
             className={`row leaf open${name === current ? " strong" : ""}`}
-            title="Double click to make it current"
+            title={t("Double click to make it current")}
             onDoubleClick={() => chooseVariant(name)}
           >
             {name ?? NO_VARIATIONS}
@@ -104,21 +105,21 @@ function ProjectFiles({ files, inside }: { files: ProjectFile[]; inside: Map<str
     </Leaf>
   );
   const groups: [string, ProjectFile[]][] = [
-    ["Schematic Library Documents", of("symbolLibrary")],
-    ["PCB Library Documents", of("footprintLibrary")],
-    ["Compiled Libraries", of("integratedLibrary")],
-    ["Other Documents", of(null)],
+    [t("Schematic Library Documents"), of("symbolLibrary")],
+    [t("PCB Library Documents"), of("footprintLibrary")],
+    [t("Compiled Libraries"), of("integratedLibrary")],
+    [t("Other Documents"), of(null)],
   ];
   const libraries = groups.slice(0, 3).filter(([, f]) => f.length > 0);
   const others = groups[3][1];
   return (
     <>
-      <Branch label="Source Documents">
+      <Branch label={t("Source Documents")}>
         {top.map((s) => leaf(s))}
         {of("board").map((b) => leaf(b))}
       </Branch>
       {libraries.length > 0 && (
-        <Branch label="Libraries">
+        <Branch label={t("Libraries")}>
           {libraries.map(([label, found]) => (
             <Branch key={label} label={label}>
               {found.map((f) => leaf(f))}
@@ -127,7 +128,7 @@ function ProjectFiles({ files, inside }: { files: ProjectFile[]; inside: Map<str
         </Branch>
       )}
       {others.length > 0 && (
-        <Branch label="Other Documents" closed>
+        <Branch label={t("Other Documents")} closed>
           {others.map((f) => leaf(f))}
         </Branch>
       )}
@@ -171,13 +172,13 @@ function menuFor(path: string, usable: boolean): Entry[] {
   const isInProject = own?.documents.some((d) => d.path === path) ?? false;
   const entry = (label: string, act: () => Promise<unknown>): Entry => ({ label, act: () => attempt(act()) });
   const entries: Entry[] = [];
-  if (!document && usable) entries.push(entry("&Open", () => openPath(path)));
-  if (document?.info.state) entries.push(entry("&Save", () => save(path)));
-  if (document) entries.push(entry("&Close", () => close(path)));
-  if (own && isInProject) entries.push("-", entry("&Remove from Project", () => removeFrom(own.path, path)));
+  if (!document && usable) entries.push(entry(menuLabel("&Open"), () => openPath(path)));
+  if (document?.info.state) entries.push(entry(menuLabel("&Save"), () => save(path)));
+  if (document) entries.push(entry(menuLabel("&Close"), () => close(path)));
+  if (own && isInProject) entries.push("-", entry(menuLabel("&Remove from Project"), () => removeFrom(own.path, path)));
   // One that was never saved has no place that a project could name.
   const isSaved = /[\\/]/.test(path);
-  if (own && !isInProject && isSaved) entries.push("-", entry("&Add to Project", () => addTo(own.path, [path])));
+  if (own && !isInProject && isSaved) entries.push("-", entry(menuLabel("&Add to Project"), () => addTo(own.path, [path])));
   return entries[0] === "-" ? entries.slice(1) : entries;
 }
 
@@ -198,7 +199,7 @@ function Leaf({ path, name, kind, exists, children }: LeafProps) {
     <div role="treeitem">
       <div
         className={`row leaf${state}`}
-        title={exists ? path : `${path} is missing`}
+        title={exists ? path : t("{path} is missing", { path })}
         onClick={() => usable && attempt(openPath(path), name)}
         onContextMenu={(event) => openAt(menuFor(path, usable), { x: event.clientX, y: event.clientY })}
       >

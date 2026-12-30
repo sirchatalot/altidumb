@@ -4,6 +4,7 @@ import { attempt, dialog } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import { arrange } from "./tools";
+import { t } from "./language";
 
 type Choice = Along | "none";
 
@@ -13,7 +14,7 @@ export function AlignDialog({ space }: { space: Space }) {
   const [vertical, setVertical] = useState<Choice>("none");
   const [toGrid, setToGrid] = useState(false);
   const isSheet = space.editor === "sch";
-  const evenly = isSheet ? "Distribute equally" : "Space equally";
+  const evenly = isSheet ? t("Distribute equally") : t("Space equally");
   const accept = () => {
     dialog.value = null;
     const how = {
@@ -24,35 +25,35 @@ export function AlignDialog({ space }: { space: Space }) {
     attempt(arrange(space, { ...how, ...grid }));
   };
   return (
-    <Dialog title="Align Objects" accept={accept}>
+    <Dialog title={t("Align Objects")} accept={accept}>
       <label>
-        Horizontal
+        {t("Horizontal")}
         <select
           autoFocus
           value={horizontal}
           onChange={(event) => setHorizontal(event.target.value as Choice)}
         >
-          <option value="none">No Change</option>
-          <option value="low">Left</option>
-          <option value="center">Center</option>
-          <option value="high">Right</option>
+          <option value="none">{t("No Change")}</option>
+          <option value="low">{t("Left")}</option>
+          <option value="center">{t("Center")}</option>
+          <option value="high">{t("Right")}</option>
           <option value="distribute">{evenly}</option>
         </select>
       </label>
       <label>
-        Vertical
+        {t("Vertical")}
         <select value={vertical} onChange={(event) => setVertical(event.target.value as Choice)}>
-          <option value="none">No Change</option>
-          <option value="high">Top</option>
-          <option value="center">Center</option>
-          <option value="low">Bottom</option>
+          <option value="none">{t("No Change")}</option>
+          <option value="high">{t("Top")}</option>
+          <option value="center">{t("Center")}</option>
+          <option value="low">{t("Bottom")}</option>
           <option value="distribute">{evenly}</option>
         </select>
       </label>
       {isSheet && (
         <label className="option">
           <input type="checkbox" checked={toGrid} onChange={(e) => setToGrid(e.target.checked)} />
-          Move primitives to grid
+          {t("Move primitives to grid")}
         </label>
       )}
     </Dialog>

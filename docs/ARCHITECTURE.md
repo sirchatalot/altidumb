@@ -242,6 +242,26 @@ export async function placeThings(space: Space) {
 }
 ```
 
+### Texts and languages
+
+The interface is in English, German, Spanish, French, Portuguese, Ukrainian, Chinese, Japanese and Korean. The English
+text itself is the key, so code stays readable, and a text without a translation appears in English.
+
+| For | Use, from `ui/src/language.ts` |
+|---|---|
+| A text | `t("Place Track")`, or `t("Open {file}", { file })` with something to fill in |
+| A number of things | `plural(count, "{count} net", "{count} nets")` |
+| What the engine says: errors, violations, names of steps | `told(message)`. It finds the text that fits, and translates what is filled in |
+| An entry of a menu | `item("&Track", ...)` as before. The letter after `&` stays the same in every language |
+| A name of a property, and one of its choices | `rowName`, `choiceName`. They leave names from files as they are |
+
+- **Never translate what a file says**: names of nets, layers, parts and parameters.
+- **The engine speaks English.** Its texts are listed in `ui/src/languages/engine.txt`, with `{...}` for what is filled in.
+  `cargo test -p engine --test texts` says if one is missing.
+- `node scripts/texts.mjs` lists what each language lacks, and what nobody uses any more. `npm test` fails until all have all.
+- Texts are read once, when Altidumb starts. So `t` also works outside functions, and a new choice counts from the next start.
+- To add a language, put `ui/src/languages/CODE.json` next to the others, and add it to `LANGUAGES` and `FORMS`.
+
 ## Adding a command, from top to bottom
 
 As an example, "Repour Selected" took these steps. `git show e46dc2a` has all of it.

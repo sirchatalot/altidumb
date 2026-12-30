@@ -5,6 +5,7 @@ import { api, type Replaced, type Replacement } from "./api";
 import { attempt, change, dialog, fileName, goTo, openDocument, reason, searchablePaths, spaceFor } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
+import { t, told } from "./language";
 
 let last: Replacement = {
   find: "",
@@ -60,7 +61,7 @@ export function ReplaceDialog({ space }: { space: Space }) {
     if (chosen.length === 0 || isEmpty || error) return;
     last = how;
     dialog.value = null;
-    attempt(replace(), "Replace Text");
+    attempt(replace(), t("Replace Text"));
   };
   const flag = (key: "caseSensitive" | "wholeWords", label: string) => (
     <label className="option">
@@ -74,46 +75,46 @@ export function ReplaceDialog({ space }: { space: Space }) {
     setLeft(next);
   };
   return (
-    <Dialog title="Replace Text" wide accept={accept} buttons={[`Replace ${chosen.length}`]}>
+    <Dialog title={t("Replace Text")} wide accept={accept} buttons={[t("Replace {chosen}", { chosen: chosen.length })]}>
       <div className="replace">
         <label>
-          Text To Find
+          {t("Text To Find")}
           <input autoFocus value={how.find} onChange={(event) => set({ find: event.target.value })} />
         </label>
         <label>
-          Replace With
+          {t("Replace With")}
           <input value={how.replace} onChange={(event) => set({ replace: event.target.value })} />
         </label>
         <label>
-          Sheet Scope
+          {t("Sheet Scope")}
           <select value={everywhere ? "all" : "one"} onChange={(event) => setEverywhere(event.target.value === "all")}>
-            <option value="one">Current Document</option>
-            <option value="all">Project and Open Documents</option>
+            <option value="one">{t("Current Document")}</option>
+            <option value="all">{t("Project and Open Documents")}</option>
           </select>
         </label>
         <label>
-          Identifiers
+          {t("Identifiers")}
           <select
             value={how.identifiers}
             onChange={(event) => set({ identifiers: event.target.value as Replacement["identifiers"] })}
           >
-            <option value="all">All Identifiers</option>
-            <option value="nets">Net Identifiers Only</option>
-            <option value="designators">Designators Only</option>
+            <option value="all">{t("All Identifiers")}</option>
+            <option value="nets">{t("Net Identifiers Only")}</option>
+            <option value="designators">{t("Designators Only")}</option>
           </select>
         </label>
-        {flag("caseSensitive", "Case sensitive")}
-        {flag("wholeWords", "Whole words only")}
+        {flag("caseSensitive", t("Case sensitive"))}
+        {flag("wholeWords", t("Whole words only"))}
       </div>
       <div className="table replaced">
         <table>
           <thead>
             <tr>
               <th />
-              <th>Now</th>
-              <th>Then</th>
-              <th>Kind</th>
-              <th>Document</th>
+              <th>{t("Now")}</th>
+              <th>{t("Then")}</th>
+              <th>{t("Kind")}</th>
+              <th>{t("Document")}</th>
             </tr>
           </thead>
           <tbody>
@@ -124,14 +125,14 @@ export function ReplaceDialog({ space }: { space: Space }) {
                   <td>
                     <input
                       type="checkbox"
-                      aria-label={`Replace ${one.before}`}
+                      aria-label={t("Replace {before}", { before: one.before })}
                       checked={!left.has(key)}
                       onChange={() => toggle(key)}
                     />
                   </td>
                   <td>{one.before}</td>
                   <td>{one.after}</td>
-                  <td>{one.kind}</td>
+                  <td>{told(one.kind)}</td>
                   <td>{fileName(path)}</td>
                 </tr>
               );
@@ -141,7 +142,7 @@ export function ReplaceDialog({ space }: { space: Space }) {
       </div>
       <p className={error || isEmpty ? "wrong" : "hint"}>
         {error ||
-          (isEmpty ? "A text can't become empty. Clear its box to leave it as it is." : `${found.length} found`)}
+          (isEmpty ? t("A text can't become empty. Clear its box to leave it as it is.") : t("{count} found", { count: found.length }))}
       </p>
     </Dialog>
   );

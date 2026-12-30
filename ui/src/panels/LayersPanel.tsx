@@ -1,26 +1,27 @@
 import type { LayerInfo } from "../api";
 import { active } from "../app";
 import type { SingleLayer, Space } from "../space";
+import { t } from "../language";
 
 const GROUPS: [string, (layer: LayerInfo) => boolean][] = [
-  ["Signal And Plane Layers", (l) => l.group === "signal" || l.group === "plane"],
-  ["Component Layer Pairs", (l) => l.group === "componentPair"],
-  ["Mechanical Layers", (l) => l.group === "mechanical"],
-  ["Other Layers", (l) => l.group === "other" || l.group === "labels"],
+  [t("Signal And Plane Layers"), (l) => l.group === "signal" || l.group === "plane"],
+  [t("Component Layer Pairs"), (l) => l.group === "componentPair"],
+  [t("Mechanical Layers"), (l) => l.group === "mechanical"],
+  [t("Other Layers"), (l) => l.group === "other" || l.group === "labels"],
 ];
 
 const MODES: Record<SingleLayer, string> = {
-  off: "Not In Single Layer Mode",
-  gray: "Gray Scale Other Layers",
-  mono: "Monochrome Other Layers",
-  hide: "Hide Other Layers",
+  off: t("Not In Single Layer Mode"),
+  gray: t("Gray Scale Other Layers"),
+  mono: t("Monochrome Other Layers"),
+  hide: t("Hide Other Layers"),
 };
 
 /** Altium's View Configuration panel: which layers show, and which one is current. */
 export function LayersPanel() {
   const space = active.use();
   if (space?.editor !== "pcb") {
-    return <p className="panel empty">Open a board or footprint to see its layers</p>;
+    return <p className="panel empty">{t("Open a board or footprint to see its layers")}</p>;
   }
   return <Layers space={space} />;
 }

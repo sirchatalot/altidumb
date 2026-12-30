@@ -14,6 +14,7 @@ import { Ghost } from "../renderer";
 import { settings } from "../settings";
 import { KEEP_OUT_LAYER, type Space } from "../space";
 import { signalLayers } from "./route";
+import { t } from "../language";
 
 type Fields = Map<string, Value>;
 
@@ -21,46 +22,46 @@ type Fields = Map<string, Value>;
 const remembered = new Map<string, Fields>();
 
 export const NAMES: Record<ItemKind, string> = {
-  pin: "Pin",
-  line: "Line",
-  polygon: "Polygon",
-  rectangle: "Rectangle",
-  roundRectangle: "Round Rectangle",
-  arc: "Arc",
-  fullCircle: "Full Circle",
-  ellipse: "Ellipse",
-  pie: "Pie Chart",
-  bezier: "Bezier",
-  text: "Text String",
-  textFrame: "Text Frame",
-  note: "Note",
-  pad: "Pad",
-  via: "Via",
-  track: "Track",
-  fill: "Fill",
-  body: "3D Body",
-  region: "Region",
-  polygonPour: "Polygon Pour",
-  polygonCutout: "Polygon Pour Cutout",
-  boardCutout: "Board Cutout",
-  pcbText: "String",
-  wire: "Wire",
-  bus: "Bus",
-  busEntry: "Bus Entry",
-  junction: "Junction",
-  netLabel: "Net Label",
-  powerPort: "Power Port",
-  port: "Port",
-  noErc: "No ERC",
-  sheetSymbol: "Sheet Symbol",
-  sheetEntry: "Sheet Entry",
-  offSheetConnector: "Off Sheet Connector",
-  parameterSet: "Parameter Set",
-  differentialPair: "Differential Pair Directive",
-  blanket: "Blanket",
-  harnessConnector: "Harness Connector",
-  harnessEntry: "Harness Entry",
-  signalHarness: "Signal Harness",
+  pin: t("Pin"),
+  line: t("Line"),
+  polygon: t("Polygon"),
+  rectangle: t("Rectangle"),
+  roundRectangle: t("Round Rectangle"),
+  arc: t("Arc"),
+  fullCircle: t("Full Circle"),
+  ellipse: t("Ellipse"),
+  pie: t("Pie Chart"),
+  bezier: t("Bezier"),
+  text: t("Text String"),
+  textFrame: t("Text Frame"),
+  note: t("Note"),
+  pad: t("Pad"),
+  via: t("Via"),
+  track: t("Track"),
+  fill: t("Fill"),
+  body: t("3D Body"),
+  region: t("Region"),
+  polygonPour: t("Polygon Pour"),
+  polygonCutout: t("Polygon Pour Cutout"),
+  boardCutout: t("Board Cutout"),
+  pcbText: t("String"),
+  wire: t("Wire"),
+  bus: t("Bus"),
+  busEntry: t("Bus Entry"),
+  junction: t("Junction"),
+  netLabel: t("Net Label"),
+  powerPort: t("Power Port"),
+  port: t("Port"),
+  noErc: t("No ERC"),
+  sheetSymbol: t("Sheet Symbol"),
+  sheetEntry: t("Sheet Entry"),
+  offSheetConnector: t("Off Sheet Connector"),
+  parameterSet: t("Parameter Set"),
+  differentialPair: t("Differential Pair Directive"),
+  blanket: t("Blanket"),
+  harnessConnector: t("Harness Connector"),
+  harnessEntry: t("Harness Entry"),
+  signalHarness: t("Signal Harness"),
 };
 
 /** Kinds that connect to pins and wires, which attract them. */
@@ -101,7 +102,10 @@ const isKeepout = (what: Placed) => what.startsWith("keepout ");
 
 const kindOf = (what: Placed) => what.replace("keepout ", "") as ItemKind;
 
-export const nameOf = (what: Placed) => (isKeepout(what) ? "Keepout " : "") + NAMES[kindOf(what)];
+export const nameOf = (what: Placed) => {
+  const name = NAMES[kindOf(what)];
+  return isKeepout(what) ? t("Keepout {name}", { name }) : name;
+};
 
 export function fieldsOf(space: Space, what: Placed): Fields {
   // Arcs in symbols and in footprints have different fields.

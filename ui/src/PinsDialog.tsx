@@ -9,6 +9,7 @@ import { ELECTRICAL, pinsFrom } from "./pins";
 import { clicked, sorted, type Key, type Sorting } from "./sorting";
 import type { Space } from "./space";
 import { length, parseLength } from "./units";
+import { t } from "./language";
 
 /** A row keeps its number when the table is sorted. */
 type Row = PinEntry & { id: number };
@@ -16,31 +17,31 @@ type Row = PinEntry & { id: number };
 type TextKey = "designator" | "name" | "description";
 type FlagKey = "showDesignator" | "showName" | "hidden";
 
-const COLUMNS: [string, (pin: Row) => Key][] = [
-  ["Designator", (pin) => pin.designator],
-  ["Name", (pin) => pin.name],
-  ["Description", (pin) => pin.description],
-  ["Type", (pin) => ELECTRICAL[pin.electrical]],
-  ["Owner", (pin) => pin.part],
-  ["Show", (pin) => Number(!pin.hidden)],
-  ["Number", (pin) => Number(pin.showDesignator)],
-  ["Name ", (pin) => Number(pin.showName)],
-  ["Pin Length", (pin) => pin.length],
+const COLUMNS: [id: string, name: string, key: (pin: Row) => Key][] = [
+  ["designator", t("Designator"), (pin) => pin.designator],
+  ["name", t("Name"), (pin) => pin.name],
+  ["description", t("Description"), (pin) => pin.description],
+  ["type", t("Type"), (pin) => ELECTRICAL[pin.electrical]],
+  ["owner", t("Owner"), (pin) => pin.part],
+  ["show", t("Show"), (pin) => Number(!pin.hidden)],
+  ["number", t("Number"), (pin) => Number(pin.showDesignator)],
+  ["nameShown", t("Name"), (pin) => Number(pin.showName)],
+  ["length", t("Pin Length"), (pin) => pin.length],
 ];
 
 export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntry[]; parts: number }) {
   const units = space.units.use();
   const [rows, setRows] = useState<Row[]>(() => numbered(pins));
-  const [order, setOrder] = useState<Sorting>({ column: "Designator", down: false });
+  const [order, setOrder] = useState<Sorting>({ column: "designator", down: false });
   const [chosen, setChosen] = useState<number | null>(null);
   const [wrong, setWrong] = useState<ReadonlySet<number>>(new Set());
   const [note, setNote] = useState("");
-  const by = COLUMNS.find(([name]) => name === order.column)![1];
+  const by = COLUMNS.find(([name]) => name === order.column)![2];
   /** Sorted only when a header is clicked, so that rows don't jump away while somebody types. */
   const sort = (column: string) => {
     const next = clicked(order, column);
     setOrder(next);
-    setRows(sorted(rows, COLUMNS.find(([name]) => name === column)![1], next.down));
+    setRows(sorted(rows, COLUMNS.find(([name]) => name === column)![2], next.down));
   };
   const [isFirst, setFirst] = useState(true);
   if (isFirst) {
@@ -77,7 +78,7 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
     event.preventDefault();
     const [table, changed, added] = merged(rows, pinsFrom(text));
     setRows(table);
-    setNote(`${changed} pins changed, ${added} added`);
+    setNote(t("{changed} pins changed, {added} added", { changed, added }));
   };
   const accept = () => {
     if (wrong.size > 0) return;
@@ -90,7 +91,7 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
   const text = (row: Row, key: TextKey, label: string) => (
     <td>
       <input
-        aria-label={`${label} of pin ${row.designator}`}
+        aria-label={t("{label} of pin {designator}", { label, designator: row.designator })}
         value={row[key]}
         onChange={(event) => set(row.id, { [key]: event.target.value })}
       />
@@ -100,7 +101,7 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
     <td className="flag">
       <input
         type="checkbox"
-        aria-label={`${label} of pin ${row.designator}`}
+        aria-label={t("{label} of pin {designator}", { label, designator: row.designator })}
         checked={row[key] !== inverted}
         onChange={(event) => set(row.id, { [key]: event.target.checked !== inverted })}
       />
@@ -109,13 +110,13 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
   const twice = repeated(rows);
   return (
     <Dialog
-      title="Component Pin Editor"
+      title={t("Component Pin Editor")}
       wide
       accept={accept}
       buttons={[
-        "OK",
+        t("OK"),
         <button key="add" type="button" onClick={add}>
-          Add
+          {t("Add")}
         </button>,
         <button
           key="remove"
@@ -127,7 +128,7 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
             setChosen(null);
           }}
         >
-          Remove
+          {t("Remove")}
         </button>,
       ]}
     >
@@ -135,14 +136,14 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
         <table>
           <thead>
             <tr>
-              {COLUMNS.map(([name]) => (
+              {COLUMNS.map(([id, name]) => (
                 <th
-                  key={name}
-                  onClick={() => sort(name)}
-                  aria-sort={order.column === name ? (order.down ? "descending" : "ascending") : undefined}
+                  key={id}
+                  onClick={() => sort(id)}
+                  aria-sort={order.column === id ? (order.down ? "descending" : "ascending") : undefined}
                 >
                   {name}
-                  {order.column === name && (order.down ? " ▾" : " ▴")}
+                  {order.column === id && (order.down ? " ▾" : " ▴")}
                 </th>
               ))}
             </tr>
@@ -150,12 +151,12 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className={row.id === chosen ? "chosen" : ""} onFocus={() => setChosen(row.id)}>
-                {text(row, "designator", "Designator")}
-                {text(row, "name", "Name")}
-                {text(row, "description", "Description")}
+                {text(row, "designator", t("Designator"))}
+                {text(row, "name", t("Name"))}
+                {text(row, "description", t("Description"))}
                 <td>
                   <select
-                    aria-label={`Type of pin ${row.designator}`}
+                    aria-label={t("Type of pin {designator}", { designator: row.designator })}
                     value={row.electrical}
                     onChange={(event) => set(row.id, { electrical: Number(event.target.value) })}
                   >
@@ -168,23 +169,23 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
                 </td>
                 <td>
                   <select
-                    aria-label={`Part of pin ${row.designator}`}
+                    aria-label={t("Part of pin {designator}", { designator: row.designator })}
                     value={row.part}
                     onChange={(event) => set(row.id, { part: Number(event.target.value) })}
                   >
                     {Array.from({ length: parts + 1 }, (_, part) => (
                       <option key={part} value={part}>
-                        {part === 0 ? "Zero (all parts)" : `Part ${part}`}
+                        {part === 0 ? t("Zero (all parts)") : t("Part {part}", { part })}
                       </option>
                     ))}
                   </select>
                 </td>
-                {flag(row, "hidden", "Visibility", true)}
-                {flag(row, "showDesignator", "Number shown")}
-                {flag(row, "showName", "Name shown")}
+                {flag(row, "hidden", t("Visibility"), true)}
+                {flag(row, "showDesignator", t("Number shown"))}
+                {flag(row, "showName", t("Name shown"))}
                 <td>
                   <input
-                    aria-label={`Length of pin ${row.designator}`}
+                    aria-label={t("Length of pin {designator}", { designator: row.designator })}
                     aria-invalid={wrong.has(row.id)}
                     defaultValue={length(row.length, units)}
                     onChange={(event) => {
@@ -203,12 +204,11 @@ export function PinsDialog({ space, pins, parts }: { space: Space; pins: PinEntr
       </div>
       {twice.length > 0 && (
         <p className="wrong">
-          Several pins are called {twice.slice(0, 8).join(", ")}
-          {twice.length > 8 && ", ..."}
+          {t("Several pins are called {names}", { names: twice.slice(0, 8).join(", ") + (twice.length > 8 ? ", ..." : "") })}
         </p>
       )}
       <p className="hint">
-        {note || `${rows.length} pins. A table that you paste changes pins with the same designators, and adds the others.`}
+        {note || t("{count} pins. A table that you paste changes pins with the same designators, and adds the others.", { count: rows.length })}
       </p>
     </Dialog>
   );

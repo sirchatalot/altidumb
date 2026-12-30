@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { MULTIPLE_NETS, type StackLayer } from "./api";
-import { change, dialog } from "./app";
+import { change, dialog, reason } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import {
@@ -19,16 +19,17 @@ import {
   WEIGHTS,
 } from "./stack";
 import { length, parseLength } from "./units";
+import { t } from "./language";
 
 const KINDS: Record<StackLayer["kind"], string> = {
-  signal: "Signal",
-  plane: "Plane",
-  dielectric: "Dielectric",
-  core: "Core",
-  prepreg: "Prepreg",
-  solderMask: "Solder Mask",
-  overlay: "Overlay",
-  paste: "Paste Mask",
+  signal: t("Signal"),
+  plane: t("Plane"),
+  dielectric: t("Dielectric"),
+  core: t("Core"),
+  prepreg: t("Prepreg"),
+  solderMask: t("Solder Mask"),
+  overlay: t("Overlay"),
+  paste: t("Paste Mask"),
 };
 const BETWEEN = ["dielectric", "core", "prepreg"] as const;
 
@@ -44,7 +45,7 @@ function Cell(props: { label: string; value: string; read: (text: string) => boo
         setText(event.target.value);
         // Taken over at once, because Enter closes the dialog without leaving the field.
         const works = props.read(event.target.value);
-        event.target.setCustomValidity(works ? "" : "This has to be a number that isn't negative");
+        event.target.setCustomValidity(works ? "" : t("This has to be a number that isn't negative"));
       }}
       onBlur={(event) => event.target.validity.valid && setText(props.value)}
     />
@@ -67,7 +68,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
       if (stack !== before) await change(space, () => ({ type: "layerStack", layers: stack }), false);
       dialog.value = null;
     } catch (error) {
-      setError(typeof error === "string" ? error : String(error));
+      setError(reason(error));
     }
   };
   const add = (kind: "signal" | "plane", above: boolean) => {
@@ -96,27 +97,27 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
     </button>
   );
   return (
-    <Dialog title="Layer Stack Manager" wide accept={() => void accept()}>
+    <Dialog title={t("Layer Stack Manager")} wide accept={() => void accept()}>
       <div className="buttons">
-        {button("Signal Above", () => add("signal", true))}
-        {button("Signal Below", () => add("signal", false))}
-        {button("Plane Above", () => add("plane", true))}
-        {button("Plane Below", () => add("plane", false))}
-        {button("Delete", () => {
+        {button(t("Signal Above"), () => add("signal", true))}
+        {button(t("Signal Below"), () => add("signal", false))}
+        {button(t("Plane Above"), () => add("plane", true))}
+        {button(t("Plane Below"), () => add("plane", false))}
+        {button(t("Delete"), () => {
           setStack(removeLayer(stack, chosen, mirrors));
           setChosen(Math.max(0, chosen - 1));
         }, why)}
-        {button("Move Up", () => move(-1), moveLayer(stack, chosen, -1)[1] === chosen)}
-        {button("Move Down", () => move(1), moveLayer(stack, chosen, 1)[1] === chosen)}
+        {button(t("Move Up"), () => move(-1), moveLayer(stack, chosen, -1)[1] === chosen)}
+        {button(t("Move Down"), () => move(1), moveLayer(stack, chosen, 1)[1] === chosen)}
         <select
-          aria-label="Presets"
+          aria-label={t("Presets")}
           value=""
           onChange={(event) => {
             const wanted = PRESETS.find(([name]) => name === event.target.value);
             if (wanted) setStack(preset(stack, wanted[1]));
           }}
         >
-          <option value="">Presets</option>
+          <option value="">{t("Presets")}</option>
           {PRESETS.map(([name]) => (
             <option key={name}>{name}</option>
           ))}
@@ -127,15 +128,15 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
           <thead>
             <tr>
               <th>#</th>
-              <th>Name</th>
-              <th>Material</th>
-              <th>Type</th>
-              <th>Weight</th>
-              <th>Thickness</th>
-              <th>Dk</th>
-              <th>Df</th>
-              <th>Net</th>
-              <th title="How far a plane ends from the board's edge">Pullback</th>
+              <th>{t("Name")}</th>
+              <th>{t("Material")}</th>
+              <th>{t("Type")}</th>
+              <th>{t("Weight")}</th>
+              <th>{t("Thickness")}</th>
+              <th>{t("Dk")}</th>
+              <th>{t("Df")}</th>
+              <th>{t("Net")}</th>
+              <th title={t("How far a plane ends from the board's edge")}>{t("Pullback")}</th>
             </tr>
           </thead>
           <tbody>
@@ -155,7 +156,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   </td>
                   <td>
                     <input
-                      aria-label="Name"
+                      aria-label={t("Name")}
                       required
                       value={layer.name}
                       onChange={(event) => set(at, { name: event.target.value })}
@@ -164,7 +165,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   <td>
                     {layer.material !== null && (
                       <input
-                        aria-label="Material"
+                        aria-label={t("Material")}
                         value={layer.material}
                         onChange={(event) => set(at, { material: event.target.value })}
                       />
@@ -173,7 +174,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   <td>
                     {isBetween ? (
                       <select
-                        aria-label="Type"
+                        aria-label={t("Type")}
                         value={layer.kind}
                         onChange={(event) =>
                           set(at, { kind: event.target.value as StackLayer["kind"] })
@@ -192,7 +193,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   <td>
                     {isCopper && layer.thickness !== null && (
                       <select
-                        aria-label="Weight"
+                        aria-label={t("Weight")}
                         value={weightOf(layer.thickness) ?? ""}
                         onChange={(event) => {
                           const own = WEIGHTS.find(([name]) => name === event.target.value);
@@ -209,7 +210,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   <td>
                     {layer.thickness !== null && (
                       <Cell
-                        label="Thickness"
+                        label={t("Thickness")}
                         value={length(layer.thickness, units)}
                         read={(text) => {
                           const mils = parseLength(text, units);
@@ -223,7 +224,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   <td>
                     {layer.constant !== null && (
                       <Cell
-                        label="Dielectric constant"
+                        label={t("Dielectric constant")}
                         value={String(layer.constant)}
                         read={(text) => number(at, "constant", text)}
                       />
@@ -232,7 +233,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   <td>
                     {layer.loss !== null && (
                       <Cell
-                        label="Loss tangent"
+                        label={t("Loss tangent")}
                         value={String(layer.loss)}
                         read={(text) => number(at, "loss", text)}
                       />
@@ -241,11 +242,11 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   <td>
                     {layer.kind === "plane" && (
                       <select
-                        aria-label="Net"
+                        aria-label={t("Net")}
                         value={layer.net ?? ""}
                         onChange={(event) => set(at, { net: event.target.value || null })}
                       >
-                        <option value="">No Net</option>
+                        <option value="">{t("No Net")}</option>
                         {layer.net === MULTIPLE_NETS && <option>{MULTIPLE_NETS}</option>}
                         {nets.map((net) => (
                           <option key={net}>{net}</option>
@@ -256,7 +257,7 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
                   <td>
                     {layer.kind === "plane" && (
                       <Cell
-                        label="Pullback"
+                        label={t("Pullback")}
                         value={length(layer.pullback ?? 20, units)}
                         read={(text) => {
                           const mils = parseLength(text, units);
@@ -280,12 +281,10 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
           disabled={!canMirror}
           onChange={(event) => setSymmetric(event.target.checked)}
         />
-        Stack Symmetry
+        {t("Stack Symmetry")}
       </label>
       <p>
-        {copper} copper layers. Total thickness {length(totalThickness(stack), units)}, of which{" "}
-        {length(totalThickness(stack, "copper"), units)} is conductive and{" "}
-        {length(totalThickness(stack, "dielectric"), units)} dielectric.
+        {t("{copper} copper layers. Total thickness {total}, of which {conductive} is conductive and {dielectric} dielectric.", { copper, total: length(totalThickness(stack), units), conductive: length(totalThickness(stack, "copper"), units), dielectric: length(totalThickness(stack, "dielectric"), units) })}
       </p>
       {error && <p className="error">{error}</p>}
     </Dialog>

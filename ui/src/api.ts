@@ -4,6 +4,7 @@ import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
 import type { Goals, Package } from "./packages";
 import type { SymbolPlan } from "./pins";
 import type { Corner } from "./geometry";
+import { t } from "./language.ts";
 
 export type Kind =
   | "schematic"
@@ -586,7 +587,7 @@ export interface DesignRule {
 }
 
 /** What files say instead of a plane's net if its parts have different ones. */
-export const MULTIPLE_NETS = "(Multiple Nets)";
+export const MULTIPLE_NETS = t("(Multiple Nets)");
 
 /** Copies of another board in a panel: see crates/engine/src/pcb/array.rs. */
 export interface BoardArray {
@@ -991,7 +992,7 @@ async function invoke<T>(command: string, args: Record<string, unknown> = {}): P
   if (import.meta.env.DEV && !isTauri()) {
     // In a browser during development: see src-tauri/examples/bridge.rs.
     const reply = await fetch(`/bridge/${command}`, { method: "POST", body: JSON.stringify(args) });
-    if (!reply.ok) throw (await reply.text()) || "The bridge is not running";
+    if (!reply.ok) throw (await reply.text()) || t("The bridge is not running");
     const binary = reply.headers.get("Content-Type") === "application/octet-stream";
     return (await (binary ? reply.arrayBuffer() : reply.json())) as T;
   }

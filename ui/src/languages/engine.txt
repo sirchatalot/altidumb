@@ -1,0 +1,778 @@
+# What the engine says, and which the interface translates where it shows it: labels, messages and reasons for errors.
+# Texts have what is filled in between braces. What is called {what...} is a text of its own, and is translated too.
+# Names from files are never translated. Tests see to it that this list is complete (crates/engine/tests/texts.rs)
+# and that each language has all of it (ui/test/languages.test.ts).
+
+## Kinds of objects on sheets and in symbols
+Part
+Pin
+Parameter
+Bus
+Bus Entry
+Junction
+Net Label
+Off Sheet Connector
+Power Port
+Port
+Sheet Symbol
+Sheet Entry
+Sheet Symbol Designator
+Sheet Symbol File Name
+Harness Connector
+Harness Entry
+Harness Type
+Signal Harness
+Text String
+Parameter Set
+No ERC
+Note
+Text Frame
+Image
+Blanket
+Line
+Wire
+Rectangle
+Round Rectangle
+Polygon
+Ellipse
+Pie Chart
+Arc
+Elliptical Arc
+Bezier
+Sheet
+Text
+Designator
+Comment
+Symbol
+Other
+
+## Kinds of objects on boards and in footprints
+Component
+Fill
+3D Body
+Track
+Via
+Pad
+Room
+Region
+Cavity
+Teardrop
+Dimension
+Board Cutout
+Polygon Pour
+Polygon Pour Cutout
+Embedded Board Array
+Footprint
+
+## Properties of objects on sheets and in symbols
+Properties
+General
+Color
+Text Color
+Fill Color
+Vertex {n}
+Location
+Net Name
+Show Net Name
+Rotation
+Orientation
+Name
+Style
+Left
+Right
+I/O Type
+Width
+Height
+Border
+File Name
+Sheet Entries
+Primary Position
+Entries
+Harness Name
+Label
+Parameters
+Justification
+Embedded
+Keep Aspect Ratio
+{n} of {count}
+Description
+Design Item ID
+Library Reference
+Source
+Mirrored
+Pins
+Footprints
+Current
+Alternate
+Electrical Type
+Pin Length
+Hidden
+Input
+Output
+Open Collector
+Passive
+HiZ
+Open Emitter
+Power
+Unspecified
+Bidirectional
+Circle
+Arrow
+Bar
+Wave
+Power Ground
+Signal Ground
+Earth
+Value
+Visible
+Smallest
+Small
+Medium
+Large
+Solid
+Dashed
+Dotted
+Dash Dotted
+0 Degrees
+90 Degrees
+180 Degrees
+270 Degrees
+Bottom Left
+Bottom Center
+Bottom Right
+Center Left
+Center
+Center Right
+Top Left
+Top Center
+Top Right
+Standard
+Mechanical
+Graphical
+Net Tie (In BOM)
+Net Tie
+Standard (No BOM)
+Jumper
+No Symbol
+Clock
+Dot
+Active Low Input
+Active Low Output
+Postponed Output
+High Current
+Pulse
+Schmitt
+Open Collector Pull Up
+Open Emitter Pull Up
+Shift Left
+Open Output
+Right Left Signal Flow
+Analog Signal In
+Not Logic Connection
+Digital Signal In
+Left Right Signal Flow
+Bidirectional Signal Flow
+Type
+Corner
+Word Wrap
+Line Style
+Corner X Radius
+Corner Y Radius
+Secondary Radius
+X Radius
+Y Radius
+Radius
+Start
+End
+Start Angle
+End Angle
+Electrical
+Show Designator
+Show Name
+Symbols
+Inside
+Inside Edge
+Outside
+Outside Edge
+
+## Properties of objects on boards and in footprints
+Keepout Restrictions
+No Net
+Net
+Length
+Locked
+Keepout
+From
+To
+Diameter
+Hole Size
+Tented Top
+Tented Bottom
+Barcode
+Text Height
+Stroke Width
+Font
+Corner 1
+Corner 2
+Kind
+Vertices
+Holes
+Identifier
+Model
+Rotation X
+Rotation Y
+Rotation Z
+Standoff Height
+Overall Height
+PCB Document
+Column Count
+Row Count
+Column Spacing
+Row Spacing
+Column Margin
+Row Margin
+Object Match
+Scope
+Layer
+Keep Objects
+Room Locked
+Components Locked
+Components
+Don't Pour Over Same Net Objects
+Pour Over All Same Net Objects
+Pour Over Same Net Polygons Only
+Solid (Copper Regions)
+Hatched (Tracks/Arcs)
+None (Outlines Only)
+90 Degree
+45 Degree
+Horizontal
+Vertical
+Fill Mode
+Track Width
+Min Prim Length
+Grid Size
+Hatch Mode
+Pour Over
+Remove Dead Copper
+Remove Islands
+Remove Necks
+Less Than
+Pieces
+Designator Visible
+Comment Visible
+Primitives Locked
+Library
+Pads
+Pad Stack
+Shape
+Size X
+Size Y
+Corner Radius
+Hole
+Plated
+Mask Expansion
+Paste Mask
+Solder Mask
+Round
+Rectangular
+Octagonal
+Rounded Rectangle
+Square
+Slot
+Copper
+SMD Pad
+TH Pad
+Mils
+Inches
+Millimeters
+Centimeters
+None
+Units
+Precision
+Prefix
+Suffix
+Line Width
+Arrow Size
+
+## Rules
+Relief Connect
+Direct Connect
+No Connect
+90 Angle
+45 Angle
+Through Hole
+Any
+Shortest
+Daisy-Simple
+45 Degrees
+Min Size
+Max Size
+Preferred Size
+Min Hole Size
+Max Hole Size
+Preferred Hole Size
+Use Grid
+Tolerance
+Allow Testpoint Under Component
+Allow Top Side
+Allow Bottom Side
+Clearance
+Minimum Clearance
+Ignore Pad to Pad clearances within a footprint
+Short-Circuit
+Allow Short Circuit
+Un-Routed Net
+Modified Polygon
+Routing
+Min Width
+Preferred Width
+Max Width
+Routing Topology
+Topology
+Routing Priority
+Routing Layers
+Routing Corners
+Setback
+Routing Via Style
+Via Style
+Via Diameter Minimum
+Via Diameter Maximum
+Via Diameter Preferred
+Via Hole Size Minimum
+Via Hole Size Maximum
+Via Hole Size Preferred
+Fanout Control
+Differential Pairs Routing
+Min Gap
+Preferred Gap
+Max Gap
+Max Uncoupled Length
+Mask
+Solder Mask Expansion
+Expansion
+Paste Mask Expansion
+Plane
+Power Plane Connect Style
+Connect Style
+Conductors
+Conductor Width
+Air-Gap
+Pad Connect Style
+Pad Conductors
+Pad Conductor Width
+Pad Air-Gap
+Pad Expansion
+Via Connect Style
+Via Conductors
+Via Conductor Width
+Via Air-Gap
+Via Expansion
+Power Plane Clearance
+Polygon Connect Style
+Air Gap Width
+Thru-Hole Pad Connect Style
+Thru-Hole Pad Conductors
+Thru-Hole Pad Rotation
+Thru-Hole Pad Air Gap Width
+Thru-Hole Pad Conductor Width
+SMD Pad Connect Style
+SMD Pad Conductors
+SMD Pad Rotation
+SMD Pad Air Gap Width
+SMD Pad Conductor Width
+Via Rotation
+Via Air Gap Width
+Testpoint
+Fabrication Testpoint Style
+Fabrication Testpoint Usage
+Assembly Testpoint Style
+Assembly Testpoint Usage
+Manufacturing
+Minimum Annular Ring
+Minimum Annular Ring (x-y)
+Minimum
+Maximum
+Preferred
+Layer Pairs
+Enforce layer pairs settings
+Hole To Hole Clearance
+Allow Stacked Micro Vias
+Minimum Solder Mask Sliver
+Silk To Solder Mask Clearance
+Silkscreen To Object Minimum Clearance
+Check Clearance To Exposed Copper
+Silk To Silk Clearance
+Silkscreen Text to Any Silkscreen Object Clearance
+Net Antennae
+Net Antennae Tolerance
+Silk to Board Region Clearance
+Board Outline Clearance
+High Speed
+Matched Lengths
+Placement
+Component Clearance
+Minimum Horizontal Clearance
+Minimum Vertical Clearance
+Signal Integrity
+Supply Nets
+Voltage
+
+## Violations of design rules
+Track {at} on {layer}
+Arc {at} on {layer}
+Pad {at} on {layer}
+Via {at} from {first} to {last}
+Fill {at} on {layer}
+Region ({count} hole(s)) {layer}
+Polygon Region ({count} hole(s)) {layer}
+Component {at} on {layer}
+Collision
+Board Edge
+Outline Edge
+Cutout Edge
+Slot Hole Width
+Shelved
+Not Poured
+Rule {name} isn't checked, because of its scope: {what}
+Short-Circuit Constraint: Between {what1} And {what2}
+Clearance Constraint: ({sizes}) Between {what1} And {what2}
+Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}
+Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}
+Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}
+Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}
+Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}
+Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})
+Hole To Hole Clearance Constraint: ({sizes}) Between {what1} And {what2}
+Hole To Hole Clearance Constraint: (Pad/Via Touching Holes) Between {what1} And {what2}
+Un-Routed Net Constraint: Net {name} Between {what1} And {what2}
+Net Antennae: {what}
+{what}: {count} more
+Minimum Solder Mask Sliver Constraint: ({sizes}) Between {what1} And {what2} {sliver}
+Silk To Silk Clearance Constraint: ({sizes}) Between {what1} And {what2} Silk Text to Silk Clearance [{size}]
+Silk To Solder Mask Clearance Constraint: ({sizes}) Between {what1} And {what2} [{layer1}] to [{layer2}] clearance [{size}]
+Board Outline Clearance({what3}): ({what4} < {least}) Between {what1} And {what2}
+Component Clearance Constraint: ({what3} < {least}) Between {what1} And {what2}
+Height Constraint: ({sizes}) {what}
+Length Constraint: ({sizes}) Net {name}
+Modified Polygon: Polygon {what} ({name}) on {layer}
+Matched Net Lengths: Between Net {net1} And Net {net2}, {length1} is not within {tolerance} tolerance of {length2} ({difference} smaller)
+
+## What the compiler finds in a project
+Duplicate Part Designators
+Sheet Symbol with duplicate entries
+Un-Designated parts requiring annotation
+Documents
+Missing child sheet for sheet symbol
+Multiple Top-Level Documents
+Port not linked to parent sheet symbol
+Sheet Entry not linked to child sheet
+Nets
+Duplicate Nets
+Floating net labels
+Floating power objects
+Nets containing floating input pins
+Nets with multiple names
+Nets with no driving source
+Nets with only one pin
+Sheets containing duplicate ports
+Unconnected wires
+Others
+Off-grid object
+Bus range syntax error in {text}
+Component {name} has duplicate pins ({pins})
+Harness has multiple harness types ({names})
+Unconnected Harness Entry {name} at {at}
+Floating Directive {name} at {at}
+Net Parameter {name} of {directive} has no value
+{what} is outside the sheet at {at}
+Missing child-sheet in {file} in Symbol {name}
+Sheet-Entry {name} not matched to Port at {at}
+Port {name} not matched to Sheet-Entry at {at}
+Multiple top level documents: {names}
+Floating Net Label {name}
+Floating Power Object {name}
+Unconnected line {from} To {to}
+Unconnected {what} at {at}
+Sheet contains duplicate ports Port {name} at {from} and {to}
+Sheet Symbol with duplicate entries Sheet Entry {name} at {from} and {to}
+Un-Designated Part {name}
+Component {name} has unused sub-part ({parts})
+Duplicate Component Designators {name} at {from} and {to}
+Net {name} has only one pin ({pin})
+Net {name} contains floating input pins ({pins})
+Net {name} has no driving source ({pins})
+{name} contains {what1} and {what2} objects ({object1},{object2})
+Nets Wire {name} has multiple names ({names})
+Missing Negative Net in Differential Pair {name}
+Missing Positive Net in Differential Pair {name}
+Duplicate Net Names Wire {name}
+Off grid {what} at {at}
+Part {name}
+Pin {name}
+Port {name}
+Net Label {name}
+Power Port {name}
+Off Sheet Connector {name}
+Sheet Entry {name}
+Wire {name}
+Bus {name}
+Junction {name}
+Input Pin
+IO Pin
+Output Pin
+Open Collector Pin
+Passive Pin
+HiZ Pin
+Open Emitter Pin
+Power Pin
+Input Port
+Output Port
+Bidirectional Port
+Unspecified Port
+Input Sheet Entry
+Output Sheet Entry
+Bidirectional Sheet Entry
+Unspecified Sheet Entry
+
+## What a library's check finds
+Missing description
+Missing footprint
+Missing default designator
+Pins without a designator: {count}
+Duplicate pins: {names}
+Pins without a name: {names}
+Missing pins in sequence: {names}
+No pads
+Duplicate pads: {names}
+No pad has a designator
+Pads touch each other: {names}
+The origin is {distance} mil away from the middle of the pads
+
+## Reports, Before You Order
+Board shape
+The board has no outline.
+The board has an outline.
+The board has an outline, and 1 cutout.
+The board has an outline, and {count} cutouts.
+Design rules
+This board has no design rules, so nothing was checked.
+No rule is broken.
+1 violation: {kinds}.
+{count} violations: {kinds}.
+Connections
+All nets are connected.
+1 connection is missing, in 1 net.
+{count} connections are missing, in 1 net.
+{count} connections are missing, in {nets} nets.
+Polygons
+There are none.
+All of them have copper.
+Without copper: {what}.
+Parts
+All pads are on the board.
+With pads outside the board: {what}.
+Copper outside the board
+1 object is outside.
+{count} objects are outside.
+Designators
+Each part has one of its own.
+Missing or there twice: {what}.
+Texts
+All can be read from their side.
+1 text is the wrong way around.
+{count} texts are the wrong way around.
+Copper layers
+Thickness
+Smallest hole
+Hole sizes
+Narrowest track
+Usual clearance
+{names} and {count} more
+
+## Reports, Board Information
+Board Size
+Cutouts
+Total
+Top Side
+Bottom Side
+Primitives
+Pads, Through Hole
+Pads, Surface Mount
+Vias
+Tracks
+Arcs
+Fills
+Strings
+3D Bodies
+Unrouted Connections
+
+## Making symbols and footprints
+The footprint needs a name
+There have to be between 1 and 5000 pads
+{what} is too far away or too large
+{what} needs a width and a height
+The hole of {what} has to fit into it
+The pad at place {n}
+Pad {name}
+The body needs sizes above 0
+A height needs the width and length of the body, too
+A line needs at least two points that aren't too far away
+Some pads touch each other
+Several pads are called {name}
+Lengths have to be between 0 and 500 mm
+A minimum is larger than its maximum
+A length is missing
+There have to be between 1 and 3000 pins
+The pitch is missing
+The width of the tab is missing
+The length of the tab is missing
+The tab can't be as long as the package
+SOT23 packages have 3, 5, 6 or 8 leads
+Two rows need an even number of pins
+Four sides need an even number of pins, and at least 4
+Pads are only {gap} mm apart
+There are no pins
+There are too many pins
+Some pins have no designator
+Several pins are called {name}
+
+## Files that are made
+The board has no shape
+The board has no shape, so only its parts are in the file
+Square holes are drilled round
+{count} parts are only outlines with a height, because their models can't be read
+
+## Teardrops
+The track is too short
+Something else is too close
+
+## Why something can't be done
+Altidumb can't open this kind of file
+a board's shape needs tracks and arcs that meet end to end, all the way around
+a component needs its designator and comment, but they can be hidden
+a library needs at least one component
+a panel can have 1 to {count} boards in each direction
+a project file can't have this option
+arrays of boards can't be mirrored or put on the other side yet
+harness entries go on a harness connector
+no library has the footprint for {name}
+no track is crossed
+nothing has been copied
+objects can't be added or removed here, because {part} isn't understood
+on sheets and in symbols, things turn by quarters only
+select a polygon first
+sheet entries go on a sheet symbol
+the board has no Clearance rule, so poured copper would touch other nets
+the layer stack can't be changed: {what}
+the model of this 3D body can't be read
+the pair can't be routed: {what}
+the saved file did not read back correctly: {what}
+there is already a component called {name}
+there is another class called {name}
+there is more than one rule called {name}
+there is no internal plane here
+there is no room for bends here, or the net is long enough
+there is no wire here
+there is nothing like that here
+there is something on the layer {name}, or a via ends there. Delete or move that first
+this differential pair isn't possible: {what}
+this kind of file can't be edited yet
+this name is too long for a library
+this needs a different number of points
+this needs a name
+this part has data Altidumb can't take apart, so it can only be viewed
+this project file has no [Design] section
+this track is held in place, or there is no room for it
+{field} can't be changed
+a length can't be less than 0
+the smallest value has to come first, then the preferred, then the largest
+the top and bottom layers have to stay outside
+there can't be more than 32 signal layers
+there can't be more than 16 internal planes
+copper layers need a dielectric between them
+overlays and masks can't be added, moved or removed
+dielectrics have to be between copper layers
+a layer is there twice
+every layer needs a name
+thicknesses and constants can't be negative
+there is no number left for a new layer
+its details are in a form that isn't known
+the file describes it in two ways that don't agree
+an impedance profile or a kind of via needs a layer that is gone
+it needs two different nets
+one of its nets isn't on the board
+one of its nets belongs to another pair
+there is another one with its name
+this net isn't part of a differential pair
+one net of the pair isn't on the board
+there is no pad or track of the other net nearby on this layer
+both nets are the other way around there, so they would have to cross
+there is no room for both tracks here
+The project's options allow no way to swap these pins
+The project's options only allow this by net labels, and these pins have none of their own
+These pins have no net labels of their own, and aren't on one symbol
+These pins aren't on the sheets exactly once
+The sheet of this part repeats, and its other channels differ from this one
+The name doesn't fit how the project names parts in channels
+The part isn't on any sheet that can be changed
+The board has no text for this
+Only distances between copper can be measured
+A panel can't have itself in it
+The board is on another drive
+The file is no board with a shape
+This kind of file can't be edited yet
+This library has no parts for a sheet
+Can't look into {name}: {reason}
+Footprint not found: {name}
+Can't read {name}: {reason}
+There is no 3D model in {name} that can be shown
+This is not a kind of picture that can be placed
+This picture can't be read
+{name} is there already. Add it as an existing file instead
+There are no components to make a library from
+Can't save: {what}
+Can't open {name}: {what}
+Can't write the file: {reason}
+There is no board
+There is nothing to make files of
+Can't write to {name}: {reason}
+There is nothing to print
+Close the printouts that are open in other programs first
+There is no file
+These files are on different drives
+{name} is there already. Choose an empty folder
+{name} can't be cleaned
+Can't write {name}: {reason}
+Can't change the project: {what}
+The project has no variant called {name}
+Every design has all of its parts without a variant
+The schematic gives no footprint
+
+## Words that the interface itself has in lists
+Everywhere
+Schematic
+PCB
+No Report
+Warning
+Error
+Fatal Error
+Info
+Error Reporting
+Connection Matrix
+Options
+All
+Net Class
+Net and Layer
+Custom Query
+Object Kind
+Class
+Document
+Message
+Blue
+Light Blue
+Green
+Dark Green
+Red
+Fuchsia
+Yellow

@@ -7,17 +7,18 @@ import { Dialog } from "./dialogs";
 import { last, PAPERS, toOptions } from "./papers";
 import type { Space } from "./space";
 import { NO_VARIATIONS, variantFor } from "./variants";
+import { t } from "./language";
 
 const COLORS: [PdfColors, string][] = [
-  ["color", "Color"],
-  ["greyscale", "Greyscale"],
-  ["monochrome", "Monochrome"],
+  ["color", t("Color")],
+  ["greyscale", t("Greyscale")],
+  ["monochrome", t("Monochrome")],
 ];
 
 async function print(paths: string[], own: string | null, options: PdfOptions) {
   const { folder, files } = await api.exportPdf(paths, own, variantFor(own), options);
-  const source = "Smart PDF";
-  report(...files.map((name) => ({ kind: "Info" as const, text: `Generated ${inFolder(folder, name)}`, source })));
+  const source = t("Smart PDF");
+  report(...files.map((name) => ({ kind: "Info" as const, text: t("Generated {file}", { file: inFolder(folder, name) }), source })));
   showPanel("messages");
 }
 
@@ -38,8 +39,8 @@ export function PdfDialog({ space, printing = false }: { space: Space; printing?
     dialog.value = null;
     // Outputs of a document go to those of its project, if it has one.
     const [paths, options] = [whole ? all : [path], toOptions(now)];
-    if (printing) attempt(api.printDocuments(paths, owner, variantFor(owner), options), "Print");
-    else attempt(print(paths, owner, options), "Smart PDF");
+    if (printing) attempt(api.printDocuments(paths, owner, variantFor(owner), options), t("Print"));
+    else attempt(print(paths, owner, options), t("Smart PDF"));
   };
   const flag = (key: "composite" | "eachLayer" | "bookmarks", label: string) => (
     <label className="option">
@@ -53,7 +54,7 @@ export function PdfDialog({ space, printing = false }: { space: Space; printing?
   );
   const colors = (key: "sheetColors" | "boardColors") => (
     <label>
-      Color Mode
+      {t("Color Mode")}
       <select
         value={now[key]}
         onChange={(event) => setNow({ ...now, [key]: event.target.value as PdfColors })}
@@ -67,21 +68,21 @@ export function PdfDialog({ space, printing = false }: { space: Space; printing?
     </label>
   );
   return (
-    <Dialog title={printing ? "Print" : "Smart PDF"} buttons={[printing ? "Preview and Print" : "OK"]} accept={accept}>
-      <h3>{printing ? "Documents" : "Export Target"}</h3>
+    <Dialog title={printing ? t("Print") : t("Smart PDF")} buttons={[printing ? t("Preview and Print") : t("OK")]} accept={accept}>
+      <h3>{printing ? t("Documents") : t("Export Target")}</h3>
       <label className="option">
         <input type="radio" checked={whole} disabled={!isPart} onChange={() => setWhole(true)} />
-        Current Project{isPart && ` (${all.length} documents)`}
+        {isPart ? t("Current Project ({count} documents)", { count: all.length }) : t("Current Project")}
       </label>
       <label className="option">
         <input type="radio" checked={!whole} onChange={() => setWhole(false)} />
-        Current Document ({fileName(path)})
+        {t("Current Document ({name})", { name: fileName(path) })}
       </label>
-      <h3>{printing ? "Printer Paper" : "Page"}</h3>
+      <h3>{printing ? t("Printer Paper") : t("Page")}</h3>
       <label>
-        Size
+        {t("Size")}
         <select value={now.size ?? ""} onChange={(event) => setNow({ ...now, size: event.target.value || null })}>
-          {!printing && <option value="">As large as the drawing</option>}
+          {!printing && <option value="">{t("As large as the drawing")}</option>}
           {Object.keys(PAPERS).map((name) => (
             <option key={name}>{name}</option>
           ))}
@@ -90,18 +91,18 @@ export function PdfDialog({ space, printing = false }: { space: Space; printing?
       {now.size && (
         <>
           <label>
-            Scale Mode
+            {t("Scale Mode")}
             <select
               value={now.fits ? "fit" : "scaled"}
               onChange={(event) => setNow({ ...now, fits: event.target.value === "fit" })}
             >
-              <option value="fit">Fit Document On Page</option>
-              <option value="scaled">Scaled Print</option>
+              <option value="fit">{t("Fit Document On Page")}</option>
+              <option value="scaled">{t("Scaled Print")}</option>
             </select>
           </label>
           {!now.fits && (
             <label>
-              Scale (%)
+              {t("Scale (%)")}
               <input
                 type="number"
                 min={10}
@@ -115,27 +116,26 @@ export function PdfDialog({ space, printing = false }: { space: Space; printing?
           )}
           <p>
             {now.fits
-              ? "Pages are turned so that each drawing is as large as it can be."
-              : "At 100 %, things have their real size. What is larger than a page goes on several, to put together."}
+              ? t("Pages are turned so that each drawing is as large as it can be.")
+              : t("At 100 %, things have their real size. What is larger than a page goes on several, to put together.")}
           </p>
         </>
       )}
-      <h3>Schematics</h3>
+      <h3>{t("Schematics")}</h3>
       {colors("sheetColors")}
-      {whole && <p>Variant: {variantFor(owner) ?? NO_VARIATIONS}. Parts that it leaves out get a cross.</p>}
-      <h3>PCB</h3>
+      {whole && <p>{t("Variant: {name}. Parts that it leaves out get a cross.", { name: variantFor(owner) ?? NO_VARIATIONS })}</p>}
+      <h3>{t("PCB")}</h3>
       {colors("boardColors")}
-      {flag("composite", "A page with all layers on show")}
-      {flag("eachLayer", "A page for each layer")}
+      {flag("composite", t("A page with all layers on show"))}
+      {flag("eachLayer", t("A page for each layer"))}
       {printing ? (
         <p>
-          This opens the pages in your program for PDFs. Print them there, at 100 % or “actual size”, so that the
-          scale stays right.
+          {t("This opens the pages in your program for PDFs. Print them there, at 100 % or “actual size”, so that the scale stays right.")}
         </p>
       ) : (
         <>
-          <h3>Bookmarks</h3>
-          {flag("bookmarks", "Components and nets")}
+          <h3>{t("Bookmarks")}</h3>
+          {flag("bookmarks", t("Components and nets"))}
         </>
       )}
     </Dialog>

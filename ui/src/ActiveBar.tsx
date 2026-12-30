@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { isEnabled, run } from "./commands";
 import { keysFor } from "./keymap";
 import type { Space } from "./space";
+import { t } from "./language";
 
 /** Our own icons, 16 units wide. Filled parts use `f`. */
 const ICONS: Record<string, ReactNode> = {
@@ -45,46 +46,46 @@ const ICONS: Record<string, ReactNode> = {
 };
 
 const SHEET: Button[] = [
-  ["move", "edit.move", "Move"],
-  ["area", "view.area", "Zoom to Area"],
-  ["part", "place.part", "Place Part"],
-  ["line", "place.wire", "Place Wire"],
-  ["bus", "place.bus", "Place Bus"],
-  ["label", "place.netLabel", "Place Net Label"],
-  ["power", "place.powerPort", "Place Power Port"],
-  ["port", "place.port", "Place Port"],
-  ["sheet", "place.sheetSymbol", "Place Sheet Symbol"],
-  ["cross", "place.noErc", "Place Generic No ERC"],
-  ["text", "place.text", "Place Text String"],
+  ["move", "edit.move", t("Move")],
+  ["area", "view.area", t("Zoom to Area")],
+  ["part", "place.part", t("Place Part")],
+  ["line", "place.wire", t("Place Wire")],
+  ["bus", "place.bus", t("Place Bus")],
+  ["label", "place.netLabel", t("Place Net Label")],
+  ["power", "place.powerPort", t("Place Power Port")],
+  ["port", "place.port", t("Place Port")],
+  ["sheet", "place.sheetSymbol", t("Place Sheet Symbol")],
+  ["cross", "place.noErc", t("Place Generic No ERC")],
+  ["text", "place.text", t("Place Text String")],
 ];
 
 type Button = [icon: string, command: string, label: string];
 
 const SYMBOL: Button[] = [
-  ["move", "edit.move", "Move"],
-  ["area", "view.area", "Zoom to Area"],
-  ["pin", "place.pin", "Place Pin"],
-  ["line", "place.line", "Place Line"],
-  ["rectangle", "place.rectangle", "Place Rectangle"],
-  ["polygon", "place.polygon", "Place Polygon"],
-  ["arc", "place.arc", "Place Arc"],
-  ["circle", "place.fullCircle", "Place Full Circle"],
-  ["ellipse", "place.ellipse", "Place Ellipse"],
-  ["text", "place.text", "Place Text String"],
-  ["part", "tools.newPart", "New Part"],
+  ["move", "edit.move", t("Move")],
+  ["area", "view.area", t("Zoom to Area")],
+  ["pin", "place.pin", t("Place Pin")],
+  ["line", "place.line", t("Place Line")],
+  ["rectangle", "place.rectangle", t("Place Rectangle")],
+  ["polygon", "place.polygon", t("Place Polygon")],
+  ["arc", "place.arc", t("Place Arc")],
+  ["circle", "place.fullCircle", t("Place Full Circle")],
+  ["ellipse", "place.ellipse", t("Place Ellipse")],
+  ["text", "place.text", t("Place Text String")],
+  ["part", "tools.newPart", t("New Part")],
 ];
 
 const FOOTPRINT: Button[] = [
-  ["move", "edit.move", "Move"],
-  ["area", "view.area", "Zoom to Area"],
-  ["pad", "place.pad", "Place Pad"],
-  ["via", "place.via", "Place Via"],
-  ["track", "place.track", "Place Track"],
-  ["arc", "place.arc", "Place Arc"],
-  ["circle", "place.fullCircle", "Place Full Circle"],
-  ["fill", "place.fill", "Place Fill"],
-  ["region", "place.region", "Place Solid Region"],
-  ["text", "place.string", "Place String"],
+  ["move", "edit.move", t("Move")],
+  ["area", "view.area", t("Zoom to Area")],
+  ["pad", "place.pad", t("Place Pad")],
+  ["via", "place.via", t("Place Via")],
+  ["track", "place.track", t("Place Track")],
+  ["arc", "place.arc", t("Place Arc")],
+  ["circle", "place.fullCircle", t("Place Full Circle")],
+  ["fill", "place.fill", t("Place Fill")],
+  ["region", "place.region", t("Place Solid Region")],
+  ["text", "place.string", t("Place String")],
 ];
 
 /** Altium's Active Bar: the most used commands, at the top of the design space. */
@@ -93,7 +94,7 @@ export function ActiveBar({ space }: { space: Space }) {
   const buttons =
     space.kind === "schematic" ? SHEET : space.editor === "sch" ? SYMBOL : FOOTPRINT;
   return (
-    <div className="active-bar" role="toolbar" aria-label="Active Bar">
+    <div className="active-bar" role="toolbar" aria-label={t("Active Bar")}>
       {buttons.map(([icon, command, label]) => {
         const keys = keysFor(command, space.editor);
         return (

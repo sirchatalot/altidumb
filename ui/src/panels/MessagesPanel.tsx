@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { attempt, goTo, messages, type Message } from "../app";
 import { sorted, type Key, type Sorting } from "../sorting";
 import { SortHeader } from "./SortHeader";
+import { t, told } from "../language";
 
 const COLUMNS: Record<string, (message: Message) => Key> = {
   Class: (message) => message.kind,
@@ -31,10 +32,10 @@ export function MessagesPanel() {
         <thead>
           <tr>
             {Object.keys(COLUMNS).map((column) => (
-              <SortHeader key={column} column={column} sorting={sorting} sort={setSorting} />
+              <SortHeader key={column} column={column} label={t(column)} sorting={sorting} sort={setSorting} />
             ))}
             <th>
-              <button onClick={() => (messages.value = [])}>Clear All</button>
+              <button onClick={() => (messages.value = [])}>{t("Clear All")}</button>
             </th>
           </tr>
         </thead>
@@ -43,7 +44,7 @@ export function MessagesPanel() {
             <tr
               key={index}
               className={`${message.kind.toLowerCase().replace("fatal ", "")} ${message.old ? "old" : ""}`}
-              title={message.old ? "The document has changed since. Check it again." : undefined}
+              title={message.old ? t("The document has changed since. Check it again.") : undefined}
               // Keeps a double click from selecting a word.
               onMouseDown={(event) => event.detail > 1 && event.preventDefault()}
               onDoubleClick={() => {
@@ -51,10 +52,10 @@ export function MessagesPanel() {
                 if (place) attempt(goTo(place, objects, undefined, objects && area));
               }}
             >
-              <td>[{message.kind}]</td>
+              <td>[{t(message.kind)}]</td>
               <td>{message.document}</td>
               <td>{message.source}</td>
-              <td colSpan={2}>{message.text}</td>
+              <td colSpan={2}>{told(message.text)}</td>
             </tr>
           ))}
         </tbody>

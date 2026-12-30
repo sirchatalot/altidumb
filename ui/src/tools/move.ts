@@ -16,13 +16,14 @@ import { type Space } from "../space";
 import { float, spaceTurn, type Turn, turning } from "./items";
 import { live } from "./live";
 import { CONFLICTS, MODES } from "./route";
+import { plural, t } from "../language";
 
 /** Edit, Move, Rotate Selection: around a point that the user chooses. */
 export async function rotateSelection(space: Space, degrees: number) {
   const objects = await movable(space, space.selectedObjects);
   if (objects.length === 0) return;
   const going = space.startTool();
-  const around = await space.choose("Choose Reference Point", { snap: true });
+  const around = await space.choose(t("Choose Reference Point"), { snap: true });
   if (going()) space.stopTool();
   if (!around) return;
   await change(space, () => ({ type: "transform", objects, motions: [turning(degrees, around)] }));
@@ -54,7 +55,7 @@ export async function moveObjects(
   // On a board, what belongs to a component moves with all of it. On a sheet, pins and texts go with their part.
   const hide = board ? await api.followers(space.place, wanted) : members;
   const moved = await float(space, {
-    prompt: board ? "Move: Space rotates, L flips to the other side" : "Move: Space rotates, X and Y flip",
+    prompt: board ? t("Move: Space rotates, L flips to the other side") : t("Move: Space rotates, X and Y flip"),
     from: () => from,
     hold: heldFrom(at, from),
     edit: (motions, side) => ({ type: "transform", objects: wanted, motions, side }),
@@ -107,8 +108,8 @@ export async function mayChange(space: Space, objects: number[]): Promise<boolea
   if (space.kind !== "board" || objects.length === 0) return true;
   const { length } = await api.locked(space.place, objects);
   if (length === 0) return true;
-  const what = length === 1 ? "An object is locked" : `${length} objects are locked`;
-  const answer = await askYesNo("Confirm", `${what}. Do you want to continue?`);
+  const what = plural(length, "An object is locked", "{n} objects are locked");
+  const answer = await askYesNo(t("Confirm"), t("{what}. Do you want to continue?", { what }));
   // The button may have been let go while the question was open.
   space.forgetEarly();
   return answer;
@@ -140,7 +141,7 @@ async function dragObjects(space: Space, objects: number[], at: Point) {
     changed = true;
   };
   let changed = false;
-  const to = await live(space, "Drag: Space rotates", from, edit, {
+  const to = await live(space, t("Drag: Space rotates"), from, edit, {
     hide: [...members, ...(await wires)],
     hold: heldFrom(at, from),
     keys: { Space: turn(1), "Shift+Space": turn(-1) },
@@ -177,7 +178,7 @@ async function dragTrack(space: Space, object: number, at: Point): Promise<boole
   let changed = false;
   const prompt = () => {
     space.mode.value = CONFLICTS[dragging];
-    return `Drag Track: ${CONFLICTS[dragging]} (Shift+R changes the mode)`;
+    return t("Drag Track: {mode} (Shift+R changes the mode)", { mode: CONFLICTS[dragging] });
   };
   const to = await live(space, prompt(), from, edit, {
     hide: [],
@@ -213,7 +214,7 @@ export async function reshape(space: Space, object: number, handle: number, cont
   const start = space.snapped(space.pointer.value);
   if (!(await mayChange(space, [object]))) return;
   let isGone = false;
-  const at = await live(space, "Reshape", start, edit, {
+  const at = await live(space, t("Reshape"), start, edit, {
     // The copper of a polygon stays until it is poured again.
     hide: sides > 0 ? [] : [object],
     keys: {
@@ -233,10 +234,10 @@ export async function reshape(space: Space, object: number, handle: number, cont
  * the end that is nearer moves. Its other ends stay.
  */
 export async function moveTrack(space: Space, breaks: boolean) {
-  const name = breaks ? "Break Track" : "Drag Track End";
+  const name = breaks ? t("Break Track") : t("Drag Track End");
   const going = space.startTool();
   while (going()) {
-    const at = await space.choose(`${name}: Choose a Track`);
+    const at = await space.choose(breaks ? t("Break Track: Choose a Track") : t("Drag Track End: Choose a Track"));
     if (!at) break;
     const object = (await space.hit(at)).find((o) => o.kind === "Track")?.object;
     if (object === undefined || !going() || !(await mayChange(space, [object]))) continue;
@@ -254,11 +255,16 @@ export async function moveTrack(space: Space, breaks: boolean) {
   if (going()) space.stopTool();
 }
 
+const CHOOSE = {
+  Object: [t("Choose Object to Move"), t("Choose Object to Drag")],
+  Component: [t("Choose Component to Move"), t("Choose Component to Drag")],
+} as const;
+
 /** Edit, Move, Move: takes one object after another, of one kind or of any. */
-export async function moveOne(space: Space, keepWires = false, kind?: string) {
+export async function moveOne(space: Space, keepWires = false, kind?: "Component") {
   const going = space.startTool();
   while (going()) {
-    const at = await space.choose(`Choose ${kind ?? "Object"} to ${keepWires ? "Drag" : "Move"}`);
+    const at = await space.choose(CHOOSE[kind ? "Component" : "Object"][keepWires ? 1 : 0]);
     if (!at) break;
     const hits = await space.hit(at);
     const object = hits.find((o) => !kind || o.kind === kind)?.object ?? null;
@@ -269,7 +275,7 @@ export async function moveOne(space: Space, keepWires = false, kind?: string) {
 export async function moveSelection(space: Space, keepWires = false) {
   if (space.selectedObjects.length === 0) return;
   space.startTool();
-  const at = await space.choose("Choose Reference Point", { snap: true });
+  const at = await space.choose(t("Choose Reference Point"), { snap: true });
   if (at) await moveObjects(space, space.selectedObjects, at, keepWires);
 }
 
@@ -306,7 +312,7 @@ export async function arrange(space: Space, how: Arrangement) {
   if (centers && space.editor === "pcb") {
     const going = space.startTool();
     while (chosen.reference === undefined) {
-      const at = await space.choose("Choose Reference Object");
+      const at = await space.choose(t("Choose Reference Object"));
       if (!at || !going()) return;
       const found = (await space.hit(at)).find((o) => wanted.includes(o.object));
       chosen.reference = found?.object;

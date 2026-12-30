@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from "react";
 import type { PolygonEntry } from "./api";
-import { change, dialog } from "./app";
+import { change, dialog, reason } from "./app";
 import { Dialog } from "./dialogs";
 import { byArea, moved, reordered } from "./polygons";
 import type { Space } from "./space";
 import { length } from "./units";
+import { t } from "./language";
 
 export function PolygonDialog({ space, polygons }: { space: Space; polygons: PolygonEntry[] }) {
   const [now, setNow] = useState(() => reordered(polygons));
@@ -29,7 +30,7 @@ export function PolygonDialog({ space, polygons }: { space: Space; polygons: Pol
       }
       dialog.value = null;
     } catch (error) {
-      setError(String(error));
+      setError(reason(error));
     }
   };
   const move = (by: 1 | -1) => chosen !== null && setNow(moved(now, chosen, by));
@@ -46,44 +47,44 @@ export function PolygonDialog({ space, polygons }: { space: Space; polygons: Pol
   // Areas are in squares of the unit.
   const side = (area: number) => {
     const unit = units === "mm" ? 0.0254 : 1;
-    return `${(area * unit * unit).toFixed(units === "mm" ? 2 : 0)} sq ${units}`;
+    return t("{area} sq {units}", { area: (area * unit * unit).toFixed(units === "mm" ? 2 : 0), units });
   };
   const wouldMove = (by: 1 | -1) => chosen !== null && moved(now, chosen, by) !== now;
   return (
-    <Dialog title="Polygon Pour Manager" wide accept={() => void accept()}>
+    <Dialog title={t("Polygon Pour Manager")} wide accept={() => void accept()}>
       <div className="buttons">
         <button type="button" disabled={!wouldMove(-1)} onClick={() => move(-1)}>
-          Move Up
+          {t("Move Up")}
         </button>
         <button type="button" disabled={!wouldMove(1)} onClick={() => move(1)}>
-          Move Down
+          {t("Move Down")}
         </button>
         <button
           type="button"
-          title="The smallest first on each layer, so that larger ones make way for them"
+          title={t("The smallest first on each layer, so that larger ones make way for them")}
           onClick={() => setNow(byArea(now))}
         >
-          Auto Generate
+          {t("Auto Generate")}
         </button>
         <button type="button" onClick={() => all("shelved", true)}>
-          Shelve All
+          {t("Shelve All")}
         </button>
         <button type="button" onClick={() => all("shelved", false)}>
-          Unshelve All
+          {t("Unshelve All")}
         </button>
       </div>
       <div className="table stack">
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Layer</th>
-              <th>Net</th>
-              <th>Area</th>
-              <th>Shelved</th>
-              <th>Locked</th>
-              <th title="Ignore On-Line DRC Violations">Ignore DRC</th>
-              <th>Modified</th>
+              <th>{t("Name")}</th>
+              <th>{t("Layer")}</th>
+              <th>{t("Net")}</th>
+              <th>{t("Area")}</th>
+              <th>{t("Shelved")}</th>
+              <th>{t("Locked")}</th>
+              <th title={t("Ignore On-Line DRC Violations")}>{t("Ignore DRC")}</th>
+              <th>{t("Modified")}</th>
             </tr>
           </thead>
           <tbody>
@@ -96,24 +97,24 @@ export function PolygonDialog({ space, polygons }: { space: Space; polygons: Pol
               >
                 <td>
                   <input
-                    aria-label="Name"
+                    aria-label={t("Name")}
                     value={p.name}
                     onChange={(event) => set(p.index, { name: event.target.value })}
                   />
                 </td>
                 <td>{layers.get(p.layer)}</td>
-                <td>{p.net ?? "No Net"}</td>
-                <td title={`As a square: ${length(Math.sqrt(p.area), units)}`}>{side(p.area)}</td>
-                <td>{box(p, "shelved", "Shelved")}</td>
-                <td>{box(p, "locked", "Locked")}</td>
-                <td>{box(p, "ignoreViolations", "Ignore On-Line DRC Violations")}</td>
-                <td>{p.modified ? "Yes" : ""}</td>
+                <td>{p.net ?? t("No Net")}</td>
+                <td title={t("As a square: {area}", { area: length(Math.sqrt(p.area), units) })}>{side(p.area)}</td>
+                <td>{box(p, "shelved", t("Shelved"))}</td>
+                <td>{box(p, "locked", t("Locked"))}</td>
+                <td>{box(p, "ignoreViolations", t("Ignore On-Line DRC Violations"))}</td>
+                <td>{p.modified ? t("Yes") : ""}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p>On each layer, polygons are poured from the top of the list down. Later ones make way.</p>
+      <p>{t("On each layer, polygons are poured from the top of the list down. Later ones make way.")}</p>
       {error && <p className="error">{error}</p>}
     </Dialog>
   );

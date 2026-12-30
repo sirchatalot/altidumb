@@ -7,6 +7,7 @@ import { attempt, dialog, fileName, report, showPanel, type Message } from "./ap
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import { length, parseLength } from "./units";
+import { t } from "./language";
 
 /** What was chosen last. Smaller holes are mostly vias, which nobody needs in a mechanical drawing. */
 let last = { parts: true, smallestHole: 0.6 / 0.0254 };
@@ -15,14 +16,14 @@ async function save(space: Space, how: typeof last) {
   const { place } = space;
   const to = await askWhere({
     defaultPath: place.path.replace(/\.[^.\\/]*$/, "") + ".step",
-    filters: [{ name: "STEP files", extensions: ["step", "stp"] }],
+    filters: [{ name: t("STEP files"), extensions: ["step", "stp"] }],
   });
   if (!to) return;
-  const source = "Export STEP";
+  const source = t("Export STEP");
   const warnings = await api.exportStep(place, to, how);
   report(
     ...warnings.map((text): Message => ({ kind: "Warning", text, source })),
-    { kind: "Info", text: `Exported ${fileName(to)}`, source },
+    { kind: "Info", text: t("Exported {to}", { to: fileName(to) }), source },
   );
   showPanel("messages");
 }
@@ -37,20 +38,20 @@ export function StepDialog({ space }: { space: Space }) {
     if (isWrong) return;
     last = { parts, smallestHole };
     dialog.value = null;
-    attempt(save(space, last), "Export STEP");
+    attempt(save(space, last), t("Export STEP"));
   };
   return (
-    <Dialog title="Export STEP" accept={accept} buttons={["Export..."]}>
+    <Dialog title={t("Export STEP")} accept={accept} buttons={[t("Export...")]}>
       <label className="option">
         <input type="checkbox" checked={parts} onChange={(event) => setParts(event.target.checked)} />
-        Components with their 3D bodies
+        {t("Components with their 3D bodies")}
       </label>
       <label>
-        Smallest Hole
+        {t("Smallest Hole")}
         <input value={hole} aria-invalid={isWrong} onChange={(event) => setHole(event.target.value)} />
       </label>
       <p className={isWrong ? "wrong" : "hint"}>
-        {isWrong ? "The smallest hole isn't a length" : "Smaller holes are left out. 0 takes all, which makes a large file."}
+        {isWrong ? t("The smallest hole isn't a length") : t("Smaller holes are left out. 0 takes all, which makes a large file.")}
       </p>
     </Dialog>
   );

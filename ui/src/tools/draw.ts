@@ -18,6 +18,7 @@ import { MULTI_LAYER, type Space } from "../space";
 import { chooseKeepoutLayer, ELECTRICAL, nameOf, placing, showPending } from "./items";
 import { live } from "./live";
 import { signalLayers } from "./route";
+import { t } from "../language";
 
 /** How the user draws a path. Space and Shift+Space change the corners, also of the next one. */
 export interface Path {
@@ -125,7 +126,7 @@ export async function placePath(
     tab: () => attempt(showPending(space, what, () => {})),
   };
   while (going()) {
-    const points = await askForPath(space, `Place ${nameOf(what)}`, path);
+    const points = await askForPath(space, t("Place {what}", { what: nameOf(what) }), path);
     if (points.length === 0) break;
     if (points.length >= least) {
       const placed = placing(space, what, points);
@@ -137,25 +138,25 @@ export async function placePath(
 
 /** What to ask for, point by point, and what to draw meanwhile. */
 const STEPS: Partial<Record<ItemKind, { ask: string[]; draw: (points: Point[]) => Line[] }>> = {
-  rectangle: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
-  roundRectangle: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
-  textFrame: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
-  note: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
-  fill: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
-  sheetSymbol: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
-  harnessConnector: { ask: ["First Corner", "Second Corner"], draw: ([a, b]) => box(a, b) },
-  port: { ask: ["First End", "Second End"], draw: ([a, b]) => [[a, [b[0], a[1]]]] },
+  rectangle: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
+  roundRectangle: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
+  textFrame: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
+  note: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
+  fill: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
+  sheetSymbol: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
+  harnessConnector: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
+  port: { ask: [t("First End"), t("Second End")], draw: ([a, b]) => [[a, [b[0], a[1]]]] },
   fullCircle: {
-    ask: ["Center", "Radius"],
+    ask: [t("Center"), t("Radius")],
     draw: ([c, r]) => outline(c, distance(c, r), distance(c, r)),
   },
-  arc: { ask: ["Center", "Radius", "Start of Arc", "End of Arc"], draw: drawArc },
+  arc: { ask: [t("Center"), t("Radius"), t("Start of Arc"), t("End of Arc")], draw: drawArc },
   pie: {
-    ask: ["Center", "Radius", "Start of Pie", "End of Pie"],
+    ask: [t("Center"), t("Radius"), t("Start of Pie"), t("End of Pie")],
     draw: (points) => [...drawArc(points), ...points.slice(2).map((p): Line => [points[0], p])],
   },
   ellipse: {
-    ask: ["Center", "X Radius", "Y Radius"],
+    ask: [t("Center"), t("X Radius"), t("Y Radius")],
     draw: ([c, x, y]) => {
       const rx = Math.abs(x[0] - c[0]);
       return outline(c, rx, y ? Math.abs(y[1] - c[1]) : rx);
@@ -174,9 +175,9 @@ export async function placeDimension(space: Space) {
   const going = space.startTool();
   const options = { snap: true, electrical: true };
   while (going()) {
-    const from = await space.choose("Place Dimension: First Point to Measure", options);
+    const from = await space.choose(t("Place Dimension: First Point to Measure"), options);
     if (!from) break;
-    const to = await space.choose("Place Dimension: Second Point to Measure", {
+    const to = await space.choose(t("Place Dimension: Second Point to Measure"), {
       ...options,
       preview: (at) => [[from, at]],
     });
@@ -187,11 +188,11 @@ export async function placeDimension(space: Space) {
     });
     // Nothing can be measured until the pointer is off the two points.
     const start: Point = [to[0], to[1] + 100];
-    const line = await live(space, "Place Dimension: Where the Line Goes", start, edit, {
+    const line = await live(space, t("Place Dimension: Where the Line Goes"), start, edit, {
       hide: [],
       failed: () => {},
     });
-    if (line) await attempt(change(space, () => edit(line), false), "Place Dimension");
+    if (line) await attempt(change(space, () => edit(line), false), t("Place Dimension"));
   }
   if (going()) space.stopTool();
 }
@@ -207,10 +208,10 @@ export async function placeArcByEdge(space: Space) {
     },
   };
   while (going()) {
-    const start = await space.choose("Place Arc: Start of Arc", { snap: true, electrical, keys });
+    const start = await space.choose(t("Place Arc: Start of Arc"), { snap: true, electrical, keys });
     if (!start) break;
     const points = (end: Point): Point[] => [quarterCenter(start, end), start, start, end];
-    const end = await space.choose("Place Arc: End of Arc", {
+    const end = await space.choose(t("Place Arc: End of Arc"), {
       snap: true,
       electrical,
       preview: (at) => (distance(start, at) > 0 ? drawArc(points(at)) : []),
@@ -231,7 +232,7 @@ export async function placeShape(space: Space, kind: ItemKind, keepout = false) 
   while (going()) {
     const points: Point[] = [];
     for (const wanted of ask) {
-      const at = await space.choose(`Place ${nameOf(what)}: ${wanted}`, {
+      const at = await space.choose(t("Place {what}: {wanted}", { what: nameOf(what), wanted }), {
         snap: true,
         electrical: ELECTRICAL.has(kind),
         preview: (at) => (points.length > 0 ? draw([...points, at]) : []),
@@ -276,13 +277,13 @@ export async function placeRoom(space: Space, shape: "rectangle" | "polygon") {
   while (going()) {
     let points: Point[];
     if (shape === "polygon") {
-      points = await askForPath(space, "Place Room", path);
+      points = await askForPath(space, t("Place Room"), path);
       if (points.length === 0) break;
       if (points.length < 3) continue;
     } else {
-      const a = await space.choose("Place Room: First Corner", { snap: true });
+      const a = await space.choose(t("Place Room: First Corner"), { snap: true });
       if (!a) break;
-      const b = await space.choose("Place Room: Second Corner", {
+      const b = await space.choose(t("Place Room: Second Corner"), {
         snap: true,
         preview: (at) => box(a, at),
       });
@@ -302,7 +303,7 @@ export async function placeRoom(space: Space, shape: "rectangle" | "polygon") {
 export async function roomFromSelection(space: Space) {
   const { objects, bounds } = space.selection.value ?? {};
   const components = objects?.filter((o) => o.kind === "Component").map((o) => o.object) ?? [];
-  if (components.length === 0 || !bounds) throw "Select the components for the room first";
+  if (components.length === 0 || !bounds) throw t("Select the components for the room first");
   const [left, bottom, right, top] = bounds;
   const points: Point[] = [[left, bottom], [right, bottom], [right, top], [left, top]];
   await change(space, () => ({ type: "room", points, objects: components }));

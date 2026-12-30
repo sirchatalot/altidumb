@@ -2,6 +2,7 @@
 // command aren't built yet and show grayed out, so that everything is where Altium has it.
 
 import { NET_COLORS } from "./colors.ts";
+import { menuLabel } from "./language.ts";
 import { recent, recentDocuments, recentProjects } from "./recent.ts";
 
 export interface Item {
@@ -15,20 +16,23 @@ export interface Item {
 /** `-` is a line between items. */
 export type Entry = Item | "-";
 
-const item = (label: string, command?: string): Item => ({ label, command });
-const menu = (label: string, ...items: Entry[]): Item => ({ label, items });
+const item = (label: string, command?: string): Item => ({ label: menuLabel(label), command });
+const menu = (label: string, ...items: Entry[]): Item => ({ label: menuLabel(label), items });
 
 /** A menu of files that were open lately. It stays the same list until that changes. */
 function recentMenu(label: string, command: string, list: () => string[]): Item {
   let from: string[] | null = null;
   let items: Entry[] = [];
   return {
-    label,
+    label: menuLabel(label),
     get items() {
       if (from !== recent.value) {
         from = recent.value;
         // An "and" in a name isn't a mark for a letter.
-        const names = list().map((path, i) => item(`&${i + 1} ${path.replaceAll("&", "\uFF06")}`, `${command}.${i}`));
+        const names = list().map((path, i): Item => ({
+          label: `&${i + 1} ${path.replaceAll("&", "\uFF06")}`,
+          command: `${command}.${i}`,
+        }));
         items = names.length > 0 ? [...names, "-", item("&Clear Recent", "recent.clear")] : [];
       }
       return items;

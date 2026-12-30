@@ -25,6 +25,7 @@ import {
   type Turn,
 } from "./items";
 import { netAt } from "./route";
+import { t } from "../language";
 
 export async function placePin(space: Space) {
   const going = space.startTool();
@@ -42,7 +43,7 @@ export async function placePin(space: Space) {
   const turns: Turn[] = [];
   while (going()) {
     const edit = (motions: Motion[]) => placing(space, "pin", [[0, 0]], motions);
-    const placed = await float(space, { prompt: "Place Pin", from, edit, kind: "pin", turns });
+    const placed = await float(space, { prompt: t("Place Pin"), from, edit, kind: "pin", turns });
     if (!placed) break;
     for (const key of ["Designator", "Name"]) {
       fields.set(key, { type: "text", value: increment(textOf(fields.get(key))) });
@@ -59,7 +60,7 @@ async function placeSingle(space: Space, kind: ItemKind, next: () => void = () =
   while (going()) {
     const edit = (motions: Motion[]) => placing(space, kind, [[0, 0]], motions);
     const from = (): Point => [0, 0];
-    const prompt = `Place ${NAMES[kind]}`;
+    const prompt = t("Place {what}", { what: NAMES[kind] });
     const electrical = ELECTRICAL.has(kind);
     const placed = await float(space, { prompt, from, edit, kind, turns, electrical });
     if (!placed) break;
@@ -109,11 +110,11 @@ export function placeNetLabel(space: Space) {
 /** Places entries of what is clicked on: a sheet symbol, or a harness connector. */
 export const placeEntry = (kind: "sheetEntry" | "harnessEntry") => async (space: Space) => {
   const going = space.startTool();
-  const on = kind === "sheetEntry" ? "a sheet symbol" : "a harness connector";
+  const on = kind === "sheetEntry" ? t("a sheet symbol") : t("a harness connector");
   const own = fieldsOf(space, kind);
   if (!own.has("Name")) own.set("Name", { type: "text", value: "Entry1" });
   while (going()) {
-    const at = await space.choose(`Place ${NAMES[kind]}: click on ${on}`, {
+    const at = await space.choose(t("Place {what}: click on {on}", { what: NAMES[kind], on }), {
       snap: true,
       keys: {
         Tab: () => {
@@ -146,7 +147,7 @@ export async function placePart(space: Space, place: Place, parts: number) {
   while (going()) {
     const now = part;
     const edit = (motions: Motion[]): Edit => ({ type: "placePart", part: now, motions });
-    const prompt = parts > 1 ? `Place Part ${now} of ${parts}` : "Place Part";
+    const prompt = parts > 1 ? t("Place Part {now} of {parts}", { now, parts }) : t("Place Part");
     const placed = await float(space, { prompt, from: () => [0, 0], edit, turns });
     if (!placed) break;
     await change(space, () => placed, false);
@@ -171,7 +172,7 @@ export async function placeComponent(
     const edit = (motions: Motion[], side: boolean): Edit => {
       return { type: "placeComponent", designator: now, comment, motions, side };
     };
-    const prompt = `Place Component ${now}: Space rotates, L flips to the other side`;
+    const prompt = t("Place Component {now}: Space rotates, L flips to the other side", { now });
     const from = (): Point => [0, 0];
     const placed = await float(space, { prompt, from, edit, turns, sides: true, solid: true });
     if (!placed) break;
@@ -188,7 +189,7 @@ export async function placeSheetSymbol(space: Space, file: string, name: string,
   const going = space.startTool();
   const from = (): Point => [0, 0];
   const edit = (motions: Motion[]): Edit => ({ type: "placeSheetSymbol", file, name, ports, motions });
-  const placed = await float(space, { prompt: "Place Sheet Symbol", from, edit, solid: true });
+  const placed = await float(space, { prompt: t("Place Sheet Symbol"), from, edit, solid: true });
   if (placed) await change(space, () => placed);
   if (going()) space.stopTool();
 }
@@ -200,7 +201,7 @@ export async function placeModel(space: Space, stance: Stance) {
   const from = (): Point => [0, 0];
   const edit = (motions: Motion[]): Edit => ({ type: "placeModel", stance, motions });
   while (going()) {
-    const placed = await float(space, { prompt: "Place 3D Body", from, edit, turns, solid: true });
+    const placed = await float(space, { prompt: t("Place 3D Body"), from, edit, turns, solid: true });
     if (!placed) break;
     await change(space, () => placed, false);
   }

@@ -4,6 +4,7 @@ import { dialog, fileName } from "./app";
 import { ChangeOrderDialog } from "./ChangeOrderDialog";
 import { byHeading, canGo, ordersOf, rowsOf, type Direction } from "./differences";
 import { Dialog } from "./dialogs";
+import { t } from "./language";
 
 /** Project, Show Differences: what to do about each difference between a board and its sheets. */
 export function DifferencesDialog({ board, found }: { board: string; found: Comparison }) {
@@ -28,48 +29,48 @@ export function DifferencesDialog({ board, found }: { board: string; found: Comp
         value={isSame ? first : ""}
         onChange={(event) => decide(indices, event.target.value as Direction)}
       >
-        {!isSame && <option value="">Mixed</option>}
-        <option value="none">No Action</option>
-        <option value="board">Update PCB</option>
+        {!isSame && <option value="">{t("Mixed")}</option>}
+        <option value="none">{t("No Action")}</option>
+        <option value="board">{t("Update PCB")}</option>
         <option value="schematic" disabled={!indices.some((i) => canGo(rows[i], "schematic"))}>
-          Update Schematic
+          {t("Update Schematic")}
         </option>
       </select>
     );
   };
   return (
     <Dialog
-      title={`Differences between the schematic and ${fileName(board)}`}
+      title={t("Differences between the schematic and {board}", { board: fileName(board) })}
       wide
       onClose={() => (dialog.value = null)}
       buttons={[
-        "Close",
+        t("Close"),
         <button key="create" type="button" disabled={orders.length === 0} onClick={create}>
-          Create Engineering Change Order...
+          {t("Create Engineering Change Order...")}
         </button>,
       ]}
     >
       <div className="actions">
         <button type="button" onClick={() => decide(all, "board")}>
-          Update All in PCB
+          {t("Update All in PCB")}
         </button>
         <button
           type="button"
           disabled={!rows.some((row) => canGo(row, "schematic"))}
           onClick={() => decide(all, "schematic")}
         >
-          Update All in Schematic
+          {t("Update All in Schematic")}
         </button>
         <button type="button" onClick={() => decide(all, "none")}>
-          Set No Action For All
+          {t("Set No Action For All")}
         </button>
       </div>
       <div className="table differences">
         <table>
           <thead>
             <tr>
-              <th>Schematic</th>
-              <th>Update</th>
+              <th>{t("Schematic")}</th>
+              <th>{t("Update")}</th>
               <th>{fileName(board)}</th>
             </tr>
           </thead>
@@ -80,14 +81,14 @@ export function DifferencesDialog({ board, found }: { board: string; found: Comp
                   <td>
                     {heading} ({own.length})
                   </td>
-                  <td>{choice(`Update all of ${heading}`, own.map(([index]) => index))}</td>
+                  <td>{choice(t("Update all of {heading}", { heading }), own.map(([index]) => index))}</td>
                   <td />
                 </tr>
                 {own.map(([index, row]) => (
                   <tr key={index}>
                     <td>{row.schematic}</td>
                     <td title={row.back?.problem ?? undefined}>
-                      {choice(`Update ${row.schematic}`, [index])}
+                      {choice(t("Update {schematic}", { schematic: row.schematic }), [index])}
                     </td>
                     <td>{row.board}</td>
                   </tr>
@@ -98,7 +99,7 @@ export function DifferencesDialog({ board, found }: { board: string; found: Comp
         </table>
       </div>
       <p className="hint">
-        The schematic can take over designators, comments and footprints, and swaps of pins and parts.
+        {t("The schematic can take over designators, comments and footprints, and swaps of pins and parts.")}
       </p>
     </Dialog>
   );

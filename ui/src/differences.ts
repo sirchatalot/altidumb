@@ -1,5 +1,6 @@
 import type { BackChange, Change, Comparison, Difference, Rgb } from "./api";
 import { fileName } from "./paths.ts";
+import { t } from "./language.ts";
 
 /** Which side takes over a difference. */
 export type Direction = "board" | "schematic" | "none";
@@ -28,43 +29,43 @@ export interface Order {
 
 /** Altium's headings, in the order the engine lists the changes. */
 const GROUPS: Record<Change["type"], [heading: string, action: string]> = {
-  removePin: ["Remove Pins From Nets", "Remove"],
-  link: ["Change Component Links", "Modify"],
-  designator: ["Change Component Designators", "Modify"],
-  comment: ["Change Component Comments", "Modify"],
-  footprint: ["Change Component Footprints", "Modify"],
-  renameNet: ["Change Net Names", "Modify"],
-  netColor: ["Change Net Colors", "Modify"],
-  removeComponent: ["Remove Components", "Remove"],
-  removeNet: ["Remove Nets", "Remove"],
-  addComponent: ["Add Components", "Add"],
-  addNet: ["Add Nets", "Add"],
-  addPin: ["Add Pins To Nets", "Add"],
+  removePin: [t("Remove Pins From Nets"), t("Remove")],
+  link: [t("Change Component Links"), t("Modify")],
+  designator: [t("Change Component Designators"), t("Modify")],
+  comment: [t("Change Component Comments"), t("Modify")],
+  footprint: [t("Change Component Footprints"), t("Modify")],
+  renameNet: [t("Change Net Names"), t("Modify")],
+  netColor: [t("Change Net Colors"), t("Modify")],
+  removeComponent: [t("Remove Components"), t("Remove")],
+  removeNet: [t("Remove Nets"), t("Remove")],
+  addComponent: [t("Add Components"), t("Add")],
+  addNet: [t("Add Nets"), t("Add")],
+  addPin: [t("Add Pins To Nets"), t("Add")],
 };
 
 const BACK_GROUPS: Record<BackChange["kind"], string> = {
-  designator: "Change Component Designators",
-  comment: "Change Component Comments",
-  footprint: "Change Component Footprints",
-  pins: "Change Pin Names",
-  nets: "Move Pins to Different Nets",
-  part: "Change Sub-Part ID",
+  designator: t("Change Component Designators"),
+  comment: t("Change Component Comments"),
+  footprint: t("Change Component Footprints"),
+  pins: t("Change Pin Names"),
+  nets: t("Move Pins to Different Nets"),
+  part: t("Change Sub-Part ID"),
 };
 
 /** What the comparison calls each kind of difference. */
 const KINDS: Record<Change["type"], string> = {
-  removePin: "Different Pins on Nets",
-  link: "Different Component Links",
-  designator: "Different Designators",
-  comment: "Different Comments",
-  footprint: "Different Footprints",
-  renameNet: "Different Net Names",
-  netColor: "Changed Net Colors",
-  removeComponent: "Extra Components",
-  removeNet: "Extra Nets",
-  addComponent: "Missing Components",
-  addNet: "Missing Nets",
-  addPin: "Different Pins on Nets",
+  removePin: t("Different Pins on Nets"),
+  link: t("Different Component Links"),
+  designator: t("Different Designators"),
+  comment: t("Different Comments"),
+  footprint: t("Different Footprints"),
+  renameNet: t("Different Net Names"),
+  netColor: t("Changed Net Colors"),
+  removeComponent: t("Extra Components"),
+  removeNet: t("Extra Nets"),
+  addComponent: t("Missing Components"),
+  addNet: t("Missing Nets"),
+  addPin: t("Different Pins on Nets"),
 };
 
 const colorName = (color: Rgb) => `RGB(${color.join(", ")})`;
@@ -107,7 +108,7 @@ export function boardOrder(board: string, { change, problem }: Difference): Orde
 export function sheetOrder(back: BackChange): Order {
   return {
     heading: BACK_GROUPS[back.kind],
-    action: "Modify",
+    action: t("Modify"),
     affected: affectedBySheet(back),
     document: [...new Set(back.parts.map(([path]) => fileName(path)))].join(", "),
     problem: back.problem,
@@ -124,7 +125,7 @@ function sides(change: Change): [string, string] {
     case "removeComponent":
       return ["none", change.target.designator];
     case "link":
-      return [`${change.target.designator}, by its unique ID`, change.target.designator];
+      return [t("{designator}, by its unique ID", { designator: change.target.designator }), change.target.designator];
     case "designator":
       return [change.to, change.target.designator];
     case "comment":
@@ -141,12 +142,12 @@ function sides(change: Change): [string, string] {
     case "removeNet":
       return ["none", change.name];
     case "addPin":
-      return [change.net, change.from || "no net"].map((n) => `${change.name}-${change.pad}: ${n}`) as [
+      return [change.net, change.from || t("no net")].map((n) => `${change.name}-${change.pad}: ${n}`) as [
         string,
         string,
       ];
     default:
-      return [`${change.name}-${change.pad}: no net`, `${change.name}-${change.pad}: ${change.net}`];
+      return [t("{name}-{pad}: no net", { name: change.name, pad: change.pad }), `${change.name}-${change.pad}: ${change.net}`];
   }
 }
 
@@ -161,7 +162,7 @@ export function rowsOf({ differences, back }: Comparison): Row[] {
     const isSwap = back.kind === "pins" || back.kind === "nets" || back.kind === "part";
     const texts = changes.map((d) => sides(d.change));
     return {
-      heading: isSwap ? "Swapped Pins and Parts" : KINDS[changes[0].change.type],
+      heading: isSwap ? t("Swapped Pins and Parts") : KINDS[changes[0].change.type],
       schematic: texts.map(([schematic]) => schematic).join(", "),
       board: texts.map(([, board]) => board).join(", "),
       changes,

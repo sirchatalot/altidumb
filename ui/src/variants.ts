@@ -2,13 +2,14 @@
 
 import { api, type Rect, type Variant } from "./api";
 import { Signal } from "./signal";
+import { t } from "./language.ts";
 import type { Space } from "./space";
 
 export const variants = new Signal<Variant[]>([]);
 /** The name of the current variant, or null for the design without variations. */
 export const variant = new Signal<string | null>(null);
 /** What Altium calls that. */
-export const NO_VARIATIONS = "[No Variations]";
+export const NO_VARIATIONS = t("[No Variations]");
 
 let path: string | null = null;
 const remembered = (project: string) => `variant ${project}`;

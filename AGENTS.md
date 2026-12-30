@@ -97,6 +97,8 @@ These have all cost someone time.
   `scratch_*.rs` and delete only those.
 - **What only one system uses is dead code on the others,** and `clippy` fails there, not here. Give it the
   same `#[cfg(target_os = "macos")]` as what uses it. It has stopped a release twice.
+- **Every new text needs its translations.** Wrap it in `t()`, and add it to all files in `ui/src/languages`; texts of the
+  engine also to `engine.txt`. See [Texts and languages](docs/ARCHITECTURE.md#texts-and-languages).
 - **Two menu items can't share a letter.** `ui/test/keyboard.test.ts` checks this, because
   `P, T` and the like go through the menus.
 

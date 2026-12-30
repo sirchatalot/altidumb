@@ -1,23 +1,25 @@
 // In which order the layers of a board are drawn, as in Altium's Layer Drawing Order. The default is the
 // list that Altium 21 has.
 
+import { t } from "./language.ts";
+
 /** Kinds of layers, or single ones, from the front to the back. */
 export const LAYER_KINDS = {
-  multi: "Multi Layer",
-  topOverlay: "Top Overlay",
-  bottomOverlay: "Bottom Overlay",
-  connect: "Connect Layer",
-  current: "Current Layer",
-  signal: "Signal Layers",
-  topPaste: "Top Paste",
-  bottomPaste: "Bottom Paste",
-  topSolder: "Top Solder Mask",
-  bottomSolder: "Bottom Solder Mask",
-  planes: "Internal Plane Layers",
-  drillGuide: "Drill Guide",
-  keepOut: "Keep Out Layer",
-  mechanical: "Mechanical Layers",
-  drillDrawing: "Drill Drawing",
+  multi: t("Multi Layer"),
+  topOverlay: t("Top Overlay"),
+  bottomOverlay: t("Bottom Overlay"),
+  connect: t("Connect Layer"),
+  current: t("Current Layer"),
+  signal: t("Signal Layers"),
+  topPaste: t("Top Paste"),
+  bottomPaste: t("Bottom Paste"),
+  topSolder: t("Top Solder Mask"),
+  bottomSolder: t("Bottom Solder Mask"),
+  planes: t("Internal Plane Layers"),
+  drillGuide: t("Drill Guide"),
+  keepOut: t("Keep Out Layer"),
+  mechanical: t("Mechanical Layers"),
+  drillDrawing: t("Drill Drawing"),
 };
 
 export type LayerKind = keyof typeof LAYER_KINDS;

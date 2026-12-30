@@ -35,6 +35,7 @@ import { SIDES, THROUGH } from "./stage";
 import type { Units } from "./units";
 import { actionFor, heldIn, pinchedBy, Trackpad, zoomBy } from "./wheel";
 import { covered, drawMarks } from "./violations";
+import { t } from "./language.ts";
 
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
 
@@ -1447,7 +1448,7 @@ export class Space {
 
   private async readBorder() {
     this.border = await api.border(this.place);
-    this.mode.value = "Board shape: drag corners or sides, Ctrl adds a corner, Delete removes one";
+    this.mode.value = t("Board shape: drag corners or sides, Ctrl adds a corner, Delete removes one");
   }
 
   /** Board Planning Mode. The place and scale of the view stay, also from 3D. */

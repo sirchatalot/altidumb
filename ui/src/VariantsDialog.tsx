@@ -3,12 +3,13 @@
 
 import { useMemo, useState } from "react";
 import { api, type Fitting, type ProjectPart, type Variant } from "./api";
-import { attempt, dialog, fileName, reopenProject } from "./app";
+import { attempt, dialog, fileName, reopenProject, reason } from "./app";
 import { Dialog } from "./dialogs";
+import { t } from "./language";
 
 const FITTINGS: [Fitting, string][] = [
-  ["fitted", "Fitted"],
-  ["notFitted", "Not Fitted"],
+  ["fitted", t("Fitted")],
+  ["notFitted", t("Not Fitted")],
 ];
 
 const isSame = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -88,8 +89,8 @@ export function VariantsDialog(props: { path: string; parts: ProjectPart[]; vari
   };
   const accept = async () => {
     const names = now.map((v) => v.name.trim().toLowerCase());
-    if (names.includes("")) return setError("Each variant needs a name");
-    if (new Set(names).size < names.length) return setError("Two variants have the same name");
+    if (names.includes("")) return setError(t("Each variant needs a name"));
+    if (new Set(names).size < names.length) return setError(t("Two variants have the same name"));
     try {
       if (JSON.stringify(now) !== JSON.stringify(variants)) {
         await api.setProjectVariants(path, now);
@@ -97,43 +98,43 @@ export function VariantsDialog(props: { path: string; parts: ProjectPart[]; vari
       }
       dialog.value = null;
     } catch (problem) {
-      setError(String(problem));
+      setError(reason(problem));
     }
   };
 
   return (
-    <Dialog title={`Variant Management for ${fileName(path)}`} wide accept={() => void attempt(accept())}>
+    <Dialog title={t("Variant Management for {path}", { path: fileName(path) })} wide accept={() => void attempt(accept())}>
       <div className="variant-tools">
-        <input placeholder="Filter" value={filter} onChange={(e) => (setFilter(e.target.value), setAt(0))} />
+        <input placeholder={t("Filter")} value={filter} onChange={(e) => (setFilter(e.target.value), setAt(0))} />
         <label className="option">
           <input
             type="checkbox"
             checked={onlyVaried}
             onChange={(e) => (setOnlyVaried(e.target.checked), setAt(0))}
           />
-          Only varied components
+          {t("Only varied components")}
         </label>
         <button type="button" onClick={() => add()}>
-          Add Variant
+          {t("Add Variant")}
         </button>
         <button type="button" disabled={now.length === 0} onClick={() => add(now[column])}>
-          Copy Variant
+          {t("Copy Variant")}
         </button>
         <button type="button" disabled={now.length === 0} onClick={remove}>
-          Delete Variant
+          {t("Delete Variant")}
         </button>
       </div>
       <div className="table variants">
         <table>
           <thead>
             <tr>
-              <th>Designator</th>
-              <th>Comment</th>
-              <th>Document</th>
+              <th>{t("Designator")}</th>
+              <th>{t("Comment")}</th>
+              <th>{t("Document")}</th>
               {now.map((variant, i) => (
                 <th key={i} className={i === column ? "chosen" : ""}>
                   <input
-                    aria-label={`Name of variant ${i + 1}`}
+                    aria-label={t("Name of variant {number}", { number: i + 1 })}
                     value={variant.name}
                     onFocus={() => setColumn(i)}
                     onChange={(event) => change(i, { name: event.target.value })}
@@ -153,7 +154,7 @@ export function VariantsDialog(props: { path: string; parts: ProjectPart[]; vari
                   return (
                     <td key={i}>
                       <select
-                        aria-label={`${p.designator} in ${variant.name}`}
+                        aria-label={t("{designator} in {name}", { designator: p.designator, name: variant.name })}
                         className={fitting}
                         value={fitting}
                         onFocus={() => setColumn(i)}
@@ -164,7 +165,7 @@ export function VariantsDialog(props: { path: string; parts: ProjectPart[]; vari
                             {label}
                           </option>
                         ))}
-                        {fitting === "alternate" && <option value="alternate">Alternate Part</option>}
+                        {fitting === "alternate" && <option value="alternate">{t("Alternate Part")}</option>}
                       </select>
                     </td>
                   );
@@ -175,16 +176,17 @@ export function VariantsDialog(props: { path: string; parts: ProjectPart[]; vari
         </table>
       </div>
       <p className="hint">
-        {shown.length} of {parts.length} components
-        {shown.length > 500 && ". Use the filter to see those after the first 500"}
+        {shown.length > 500
+          ? t("{shown} of {all} components. Use the filter to see those after the first 500", { shown: shown.length, all: parts.length })
+          : t("{shown} of {all} components", { shown: shown.length, all: parts.length })}
       </p>
-      <h3>Component Parameters{part && ` of ${part.designator}`}</h3>
+      <h3>{part ? t("Component Parameters of {part}", { part: part.designator }) : t("Component Parameters")}</h3>
       <div className="table variant-parameters">
         <table>
           <thead>
             <tr>
-              <th>Parameter Name</th>
-              <th>Original Value</th>
+              <th>{t("Parameter Name")}</th>
+              <th>{t("Original Value")}</th>
               {now.map((variant, i) => (
                 <th key={i}>{variant.name}</th>
               ))}
@@ -200,7 +202,7 @@ export function VariantsDialog(props: { path: string; parts: ProjectPart[]; vari
                   return (
                     <td key={i}>
                       <input
-                        aria-label={`${name} in ${variant.name}`}
+                        aria-label={t("{name} in {name2}", { name, name2: variant.name })}
                         className={own === undefined ? "" : "varied"}
                         value={own ?? usual}
                         onChange={(event) => vary(i, part, name, event.target.value, usual)}

@@ -5,6 +5,7 @@ import { api, type PlanePart, type Point } from "./api";
 import { change, dialog } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
+import { t } from "./language";
 
 /** Whether a layer is an internal plane. */
 export function isPlane(space: Space, layer: number): boolean {
@@ -20,7 +21,7 @@ export async function choosePlaneNet(space: Space, layer: number, at: Point) {
 function PlaneDialog({ space, part, at }: { space: Space; part: PlanePart; at: Point }) {
   const [net, setNet] = useState(part.net ?? "");
   const nets = space.info.nets.map((n) => n.name).sort();
-  const name = space.info.layers.find((l) => l.id === part.layer)?.name;
+  const name = space.info.layers.find((l) => l.id === part.layer)?.name ?? "";
   const accept = async () => {
     dialog.value = null;
     if (net === (part.net ?? "")) return;
@@ -28,19 +29,20 @@ function PlaneDialog({ space, part, at }: { space: Space; part: PlanePart; at: P
     await change(space, () => edit, false);
   };
   return (
-    <Dialog title="Split Plane" accept={() => void accept()}>
+    <Dialog title={t("Split Plane")} accept={() => void accept()}>
       <label>
-        Connect to Net
+        {t("Connect to Net")}
         <select autoFocus value={net} onChange={(event) => setNet(event.target.value)}>
-          <option value="">No Net</option>
+          <option value="">{t("No Net")}</option>
           {nets.map((name) => (
             <option key={name}>{name}</option>
           ))}
         </select>
       </label>
       <p>
-        {part.isSplit ? `A part of ${name}` : `All of ${name}`}, with {part.objects.length} pads and
-        vias connected to it.
+        {part.isSplit
+          ? t("A part of {name}, with {count} pads and vias connected to it.", { name, count: part.objects.length })
+          : t("All of {name}, with {count} pads and vias connected to it.", { name, count: part.objects.length })}
       </p>
     </Dialog>
   );

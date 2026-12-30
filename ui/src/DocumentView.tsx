@@ -10,6 +10,7 @@ import { SPHERE, type Space, type Turning } from "./space";
 import { moveObjects, reshape, reshapeBorder } from "./tools";
 import { length } from "./units";
 import { violationsHere } from "./violations";
+import { menuLabel, t } from "./language";
 
 /** A document's tab: its design space, and for boards the layer tabs below it. */
 export function DocumentView({ path, panel }: { path: string; panel: DockviewPanelApi }) {
@@ -47,9 +48,9 @@ export function DocumentView({ path, panel }: { path: string; panel: DockviewPan
   }, [space, current, visible, path]);
 
   if (document && document.info.pages.length === 0) {
-    return <p className="empty">This library has no components.</p>;
+    return <p className="empty">{t("This library has no components.")}</p>;
   }
-  if (!space) return <p className="empty">Opening</p>;
+  if (!space) return <p className="empty">{t("Opening")}</p>;
   return (
     <div className="document">
       {visible && <Canvas key={space.id} space={space} />}
@@ -76,7 +77,7 @@ async function insight(space: Space, at: { x: number; y: number }) {
   if (found.length === 0) return;
   const items = found.map(({ object, kind, name }) => ({
     // An ampersand would underline the letter after it.
-    label: `${kind} ${name}`.replaceAll("&", "+"),
+    label: `${t(kind)} ${name}`.replaceAll("&", "+"),
     act: () => space.select([object]),
   }));
   openAt(items, at);
@@ -91,7 +92,7 @@ function Canvas({ space }: { space: Space }) {
       attempt(space.border ? reshapeBorder(space, handle, control) : reshape(space, object, handle, control));
     space.onMenu = (at) => {
       const found = violationsHere(space);
-      const violations: Entry[] = found.length > 0 ? [{ label: "V&iolations", items: found }, "-"] : [];
+      const violations: Entry[] = found.length > 0 ? [{ label: menuLabel("V&iolations"), items: found }, "-"] : [];
       openAt([...violations, ...contextMenu(space.editor)], at);
     };
     space.onInsight = (at) => attempt(insight(space, at));
@@ -127,15 +128,15 @@ function HeadsUp({ space }: { space: Space }) {
     <div className="heads-up">
       <div className="place">
         <span>x: {length(x, units)}</span>
-        <span>dx: {length(at[0] - space.mark[0], units)}</span>
+        <span>{t("dx: {length}", { length: length(at[0] - space.mark[0], units) })}</span>
         <span>y: {length(y, units)}</span>
-        <span>dy: {length(at[1] - space.mark[1], units)}</span>
+        <span>{t("dy: {length}", { length: length(at[1] - space.mark[1], units) })}</span>
       </div>
       <div>{layer?.name}</div>
       {mode && <div>{mode}</div>}
       {hover.slice(0, 3).map((o) => (
         <div key={o.object} className="found">
-          {o.kind} {o.net && o.kind !== "Pad" ? "" : o.name} {o.net && `(${o.net})`}
+          {t(o.kind)} {o.net && o.kind !== "Pad" ? "" : o.name} {o.net && `(${o.net})`}
         </div>
       ))}
     </div>
@@ -189,7 +190,7 @@ function LayerTabs({ space }: { space: Space }) {
           key={layer.id}
           role="tab"
           aria-selected={layer.id === space.currentLayer}
-          title="Ctrl and a click highlights the layer, and with Shift several"
+          title={t("Ctrl and a click highlights the layer, and with Shift several")}
           // Not as a click, because on macOS Ctrl makes that a click with the right button.
           onPointerDown={(event) => {
             if (event.button !== 0 || !(event.ctrlKey || event.metaKey)) return;

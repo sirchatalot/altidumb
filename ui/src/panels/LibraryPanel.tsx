@@ -6,6 +6,7 @@ import { component } from "../menus";
 import { Signal } from "../signal";
 import type { Sorting } from "../sorting";
 import { Table } from "./Table";
+import { t } from "../language";
 
 /** The components of an open library: SCH Library and PCB Library in Altium. */
 export function LibraryPanel() {
@@ -14,7 +15,7 @@ export function LibraryPanel() {
   const editor = space?.editor;
   useEffect(() => nameLibraryPanel(active.value), [editor]);
   const isLibrary = library && library.info.kind !== "schematic" && library.info.kind !== "board";
-  if (!isLibrary) return <p className="panel empty">Open a library to see its components</p>;
+  if (!isLibrary) return <p className="panel empty">{t("Open a library to see its components")}</p>;
   return <Library key={library.path} library={library} />;
 }
 
@@ -25,8 +26,8 @@ function Library({ library }: { library: OpenDocument }) {
   const page = library.page.use();
   const pages = library.info.pages.map((p, index) => ({ ...p, index }));
   const groups: [string, string, typeof pages][] = [
-    ["Symbols", "Design Item ID", pages.filter((p) => !p.board)],
-    ["Footprints", "Name", pages.filter((p) => p.board)],
+    [t("Symbols"), t("Design Item ID"), pages.filter((p) => !p.board)],
+    [t("Footprints"), t("Name"), pages.filter((p) => p.board)],
   ];
   const choose = (index: number) => (library.page.value = index);
   return (
@@ -43,7 +44,7 @@ function Library({ library }: { library: OpenDocument }) {
                 label={title}
                 columns={[
                   { name, key: (p) => p.name },
-                  { name: "Description", key: (p) => p.description },
+                  { name: t("Description"), key: (p) => p.description },
                 ]}
                 items={items}
                 id={(p) => p.index}
@@ -62,9 +63,9 @@ function Library({ library }: { library: OpenDocument }) {
       )}
       {isEnabled("tools.newComponent") && (
         <p className="buttons">
-          <button onClick={() => run("tools.newComponent")}>Add</button>
-          <button onClick={() => run("tools.removeComponent")}>Delete</button>
-          <button onClick={() => run("tools.rename")}>Edit</button>
+          <button onClick={() => run("tools.newComponent")}>{t("Add")}</button>
+          <button onClick={() => run("tools.removeComponent")}>{t("Delete")}</button>
+          <button onClick={() => run("tools.rename")}>{t("Edit")}</button>
         </p>
       )}
     </div>

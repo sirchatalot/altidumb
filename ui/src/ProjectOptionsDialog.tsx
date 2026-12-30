@@ -3,50 +3,51 @@
 
 import { useState } from "react";
 import { api, LEVELS, type Level, type ProjectSettings } from "./api";
-import { attempt, dialog, fileName, reopenProject } from "./app";
+import { attempt, dialog, fileName, reopenProject, reason } from "./app";
 import { Dialog } from "./dialogs";
+import { t } from "./language";
 
 const TABS = ["Error Reporting", "Connection Matrix", "Options", "Parameters"] as const;
 
 const SCOPES = [
-  "Automatic (Based on project contents)",
-  "Flat (Only ports global)",
-  "Hierarchical (Sheet entry <-> port connections, power ports global)",
-  "Global (Netlabels and ports global)",
-  "Strict Hierarchical (Sheet entry <-> port connections, power ports local)",
+  t("Automatic (Based on project contents)"),
+  t("Flat (Only ports global)"),
+  t("Hierarchical (Sheet entry <-> port connections, power ports global)"),
+  t("Global (Netlabels and ports global)"),
+  t("Strict Hierarchical (Sheet entry <-> port connections, power ports local)"),
 ];
 /** The order in which Altium lists them. */
 const SCOPE_ORDER = [0, 1, 2, 4, 3];
 
 const SWITCHES = [
-  ["portNames", "Allow Ports to Name Nets"],
-  ["entryNames", "Allow Sheet Entries to Name Nets"],
-  ["singlePinNets", "Allow Single Pin Nets"],
-  ["numberLocalNets", "Append Sheet Numbers to Local Nets"],
-  ["powerFirst", "Power Port Names Take Priority"],
-  ["swapByLabels", "Allow Pin Swapping by Adding / Removing Net-Labels"],
-  ["swapByPins", "Allow Pin Swapping by Changing Schematic Pins"],
+  ["portNames", t("Allow Ports to Name Nets")],
+  ["entryNames", t("Allow Sheet Entries to Name Nets")],
+  ["singlePinNets", t("Allow Single Pin Nets")],
+  ["numberLocalNets", t("Append Sheet Numbers to Local Nets")],
+  ["powerFirst", t("Power Port Names Take Priority")],
+  ["swapByLabels", t("Allow Pin Swapping by Adding / Removing Net-Labels")],
+  ["swapByPins", t("Allow Pin Swapping by Changing Schematic Pins")],
 ] as const;
 
 /** The rows and columns of the matrix, in the order of the file. */
 const KINDS = [
-  "Input Pin",
-  "IO Pin",
-  "Output Pin",
-  "Open Collector Pin",
-  "Passive Pin",
-  "HiZ Pin",
-  "Open Emitter Pin",
-  "Power Pin",
-  "Input Port",
-  "Output Port",
-  "Bidirectional Port",
-  "Unspecified Port",
-  "Input Sheet Entry",
-  "Output Sheet Entry",
-  "Bidirectional Sheet Entry",
-  "Unspecified Sheet Entry",
-  "Unconnected",
+  t("Input Pin"),
+  t("IO Pin"),
+  t("Output Pin"),
+  t("Open Collector Pin"),
+  t("Passive Pin"),
+  t("HiZ Pin"),
+  t("Open Emitter Pin"),
+  t("Power Pin"),
+  t("Input Port"),
+  t("Output Port"),
+  t("Bidirectional Port"),
+  t("Unspecified Port"),
+  t("Input Sheet Entry"),
+  t("Output Sheet Entry"),
+  t("Bidirectional Sheet Entry"),
+  t("Unspecified Sheet Entry"),
+  t("Unconnected"),
 ];
 
 const next = (level: Level): Level => LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length];
@@ -66,7 +67,7 @@ export function ProjectOptionsDialog(props: {
     const parameters = now.parameters.filter(([name, value]) => name.trim() !== "" || value !== "");
     if (parameters.some(([name]) => name.trim() === "")) {
       setTab("Parameters");
-      return setError("Each parameter needs a name");
+      return setError(t("Each parameter needs a name"));
     }
     const wanted = { ...now, parameters };
     try {
@@ -76,11 +77,11 @@ export function ProjectOptionsDialog(props: {
       }
       dialog.value = null;
     } catch (problem) {
-      setError(String(problem));
+      setError(reason(problem));
     }
   };
   return (
-    <Dialog title={`Options for PCB Project ${fileName(path)}`} wide accept={() => void attempt(accept())}>
+    <Dialog title={t("Options for PCB Project {path}", { path: fileName(path) })} wide accept={() => void attempt(accept())}>
       <div className="tabs" role="tablist">
         {TABS.map((name) => (
           <button
@@ -90,7 +91,7 @@ export function ProjectOptionsDialog(props: {
             aria-selected={name === tab}
             onClick={() => setTab(name)}
           >
-            {name}
+            {t(name)}
           </button>
         ))}
       </div>
@@ -118,28 +119,30 @@ function Reporting({ now, usual, set }: Tab & { usual: ProjectSettings }) {
         <table>
           <thead>
             <tr>
-              <th>Violation Type Description</th>
-              <th>Report Mode</th>
+              <th>{t("Violation Type Description")}</th>
+              <th>{t("Report Mode")}</th>
             </tr>
           </thead>
           <tbody>
             {groups.flatMap((group) => [
               <tr key={group} className="title">
-                <td colSpan={2}>Violations Associated with {group}</td>
+                <td colSpan={2}>{t("Violations Associated with {group}", { group: t(group) })}</td>
               </tr>,
               ...now.levels
                 .filter((l) => l.group === group)
                 .map(({ number, name, level }) => (
                   <tr key={number}>
-                    <td>{name}</td>
+                    <td>{t(name)}</td>
                     <td>
                       <select
-                        aria-label={name}
+                        aria-label={t(name)}
                         value={level}
                         onChange={(event) => change(number, event.target.value as Level)}
                       >
                         {LEVELS.map((l) => (
-                          <option key={l}>{l}</option>
+                          <option key={l} value={l}>
+                            {t(l)}
+                          </option>
                         ))}
                       </select>
                     </td>
@@ -150,11 +153,10 @@ function Reporting({ now, usual, set }: Tab & { usual: ProjectSettings }) {
         </table>
       </div>
       <p className="hint">
-        These are the kinds that Altidumb checks and can store a mode for. Others in the file stay as
-        they are.
+        {t("These are the kinds that Altidumb checks and can store a mode for. Others in the file stay as they are.")}
       </p>
       <button type="button" onClick={() => set({ levels: usual.levels })}>
-        Set To Installation Defaults
+        {t("Set To Installation Defaults")}
       </button>
     </div>
   );
@@ -168,10 +170,10 @@ function Connections({ now, usual, set }: Tab & { usual: ProjectSettings }) {
     const isIt = (i: number, j: number) => (i === a && j === b) || (i === b && j === a);
     set({ matrix: now.matrix.map((row, i) => row.map((l, j) => (isIt(i, j) ? level : l))) });
   };
-  const described = over && `${KINDS[over[0]]} connected to ${KINDS[over[1]]}: ${now.matrix[over[0]][over[1]]}`;
+  const described = over && t("{one} connected to {other}: {level}", { one: KINDS[over[0]], other: KINDS[over[1]], level: t(now.matrix[over[0]][over[1]]) });
   return (
     <div>
-      <div className="matrix" role="grid" aria-label="Connection Matrix" onPointerLeave={() => setOver(null)}>
+      <div className="matrix" role="grid" aria-label={t("Connection Matrix")} onPointerLeave={() => setOver(null)}>
         <span />
         {KINDS.map((kind) => (
           <span key={kind} className="column">
@@ -187,7 +189,7 @@ function Connections({ now, usual, set }: Tab & { usual: ProjectSettings }) {
               key={`${i} ${j}`}
               type="button"
               className={`level-${LEVELS.indexOf(level)}`}
-              aria-label={`${KINDS[i]} and ${KINDS[j]}: ${level}`}
+              aria-label={t("{one} and {other}: {level}", { one: KINDS[i], other: KINDS[j], level: t(level) })}
               onPointerEnter={() => setOver([i, j])}
               onFocus={() => setOver([i, j])}
               onClick={() => click(i, j)}
@@ -195,16 +197,16 @@ function Connections({ now, usual, set }: Tab & { usual: ProjectSettings }) {
           )),
         ])}
       </div>
-      <p className="hint">{described ?? "Click a square to go through the report modes"}</p>
+      <p className="hint">{described ?? t("Click a square to go through the report modes")}</p>
       <p className="legend">
         {LEVELS.map((level, i) => (
           <span key={level}>
-            <i className={`level-${i}`} /> {level}
+            <i className={`level-${i}`} /> {t(level)}
           </span>
         ))}
       </p>
       <button type="button" onClick={() => set({ matrix: usual.matrix })}>
-        Set To Installation Defaults
+        {t("Set To Installation Defaults")}
       </button>
     </div>
   );
@@ -213,7 +215,7 @@ function Connections({ now, usual, set }: Tab & { usual: ProjectSettings }) {
 function Names({ now, set }: Tab) {
   return (
     <div>
-      <h3>Netlist Options</h3>
+      <h3>{t("Netlist Options")}</h3>
       {SWITCHES.map(([key, label]) => (
         <label key={key} className="option">
           <input
@@ -224,9 +226,9 @@ function Names({ now, set }: Tab) {
           {label}
         </label>
       ))}
-      <h3>Net Identifier Scope</h3>
+      <h3>{t("Net Identifier Scope")}</h3>
       <select
-        aria-label="Net Identifier Scope"
+        aria-label={t("Net Identifier Scope")}
         value={now.scope}
         onChange={(event) => set({ scope: Number(event.target.value) })}
       >
@@ -255,8 +257,8 @@ function Parameters({ now, set }: Tab) {
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Value</th>
+              <th>{t("Name")}</th>
+              <th>{t("Value")}</th>
               <th />
             </tr>
           </thead>
@@ -266,7 +268,7 @@ function Parameters({ now, set }: Tab) {
                 {([0, 1] as const).map((part) => (
                   <td key={part}>
                     <input
-                      aria-label={`${part === 0 ? "Name" : "Value"} ${i + 1}`}
+                      aria-label={`${part === 0 ? t("Name") : t("Value")} ${i + 1}`}
                       value={parameter[part]}
                       onChange={(event) => change(i, part, event.target.value)}
                     />
@@ -275,7 +277,7 @@ function Parameters({ now, set }: Tab) {
                 <td>
                   <button
                     type="button"
-                    title="Remove"
+                    title={t("Remove")}
                     onClick={() => set({ parameters: parameters.filter((_, n) => n !== i) })}
                   >
                     &times;
@@ -287,7 +289,7 @@ function Parameters({ now, set }: Tab) {
         </table>
       </div>
       <button type="button" onClick={() => set({ parameters: [...parameters, ["", ""]] })}>
-        Add
+        {t("Add")}
       </button>
     </div>
   );

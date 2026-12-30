@@ -2,6 +2,7 @@
 
 import { SHORTCUTS } from "./keymap.ts";
 import { bars, type Entry } from "./menus.ts";
+import { t } from "./language.ts";
 
 export interface Shortcut {
   /** Where it is in the menus, without marks. */
@@ -71,7 +72,7 @@ export function shortcuts(): Shortcut[] {
 export function matching(all: readonly Shortcut[], text: string): Shortcut[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const has = ({ name, keys, where }: Shortcut) => {
-    const own = `${name} ${keys.join(" ")} ${where}`.toLowerCase();
+    const own = `${name} ${keys.join(" ")} ${t(where)}`.toLowerCase();
     return words.every((word) => own.includes(word));
   };
   return all.filter(has);

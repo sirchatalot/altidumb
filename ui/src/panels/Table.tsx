@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type 
 import type { Signal } from "../signal";
 import { findTyped, sorted, type Key, type Sorting } from "../sorting";
 import { SortHeader } from "./SortHeader";
+import { t } from "../language";
 
 export interface Column<T> {
   name: string;
@@ -76,7 +77,7 @@ export function Table<T>(props: Props<T>) {
     <>
       {text && (
         <input
-          placeholder="Filter"
+          placeholder={t("Filter")}
           value={filter}
           onChange={(event) => {
             const wanted = event.target.value;

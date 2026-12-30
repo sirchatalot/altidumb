@@ -7,6 +7,7 @@ import { Dialog } from "./dialogs";
 import { changesOf, namesOf, rowsOf, shown, type, type Row, type Typed } from "./partvalues";
 import { clicked, sorted, type Sorting } from "./sorting";
 import type { Space } from "./space";
+import { t } from "./language";
 
 interface Props {
   space: Space;
@@ -14,6 +15,9 @@ interface Props {
   /** Names of the footprints in the project's libraries, for the Footprint Manager. */
   footprints: string[] | null;
 }
+
+/** Columns that aren't parameters, whose names come from the files. */
+const OWN = new Set(["Designator", "Library Reference", "Comment", "Footprint"]);
 
 export function PartsManager({ space, sheets, footprints }: Props) {
   const all = useMemo(() => rowsOf(sheets), [sheets]);
@@ -91,7 +95,7 @@ export function PartsManager({ space, sheets, footprints }: Props) {
     }
     await goTo(space.place);
   };
-  const title = footprints ? "Footprint Manager" : "Parameter Manager";
+  const title = footprints ? t("Footprint Manager") : t("Parameter Manager");
   const accept = () => {
     if (count === 0 || wrong) return;
     dialog.value = null;
@@ -108,7 +112,7 @@ export function PartsManager({ space, sheets, footprints }: Props) {
         <input
           autoFocus
           list={name === "Footprint" ? "known-footprints" : undefined}
-          aria-label={`${name} of ${row.designator}`}
+          aria-label={t("{name} of {designator}", { name, designator: row.designator })}
           defaultValue={shown(row, name, typed) ?? ""}
           onFocus={(event) => event.target.select()}
           onKeyDown={(event) => press(event, row, name)}
@@ -117,32 +121,32 @@ export function PartsManager({ space, sheets, footprints }: Props) {
       );
     }
     const value = shown(row, name, typed);
-    return value === null ? <i>Different</i> : value;
+    return value === null ? <i>{t("Different")}</i> : value;
   };
   const isUnknown = (row: Row, name: string) => {
     if (name !== "Footprint" || known.size === 0) return false;
     return !known.has((shown(row, name, typed) ?? "").toLowerCase());
   };
   return (
-    <Dialog title={title} wide accept={accept} buttons={[`Change ${count}`]}>
+    <Dialog title={title} wide accept={accept} buttons={[t("Change {count}", { count })]}>
       <div className="parts-tools">
         <input
           autoFocus
-          aria-label="Filter"
-          placeholder="Filter"
+          aria-label={t("Filter")}
+          placeholder={t("Filter")}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
         {!footprints && (
           <>
             <input
-              aria-label="Name of a new parameter"
-              placeholder="New parameter"
+              aria-label={t("Name of a new parameter")}
+              placeholder={t("New parameter")}
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
             />
             <button type="button" disabled={!newName.trim()} onClick={addColumn}>
-              Add Column
+              {t("Add Column")}
             </button>
           </>
         )}
@@ -153,7 +157,7 @@ export function PartsManager({ space, sheets, footprints }: Props) {
             <tr>
               {columns.map((name) => (
                 <th key={name} onClick={() => setOrder(clicked(order, name))}>
-                  {name}
+                  {OWN.has(name) ? t(name) : name}
                   {order.column === name && (order.down ? " ▾" : " ▴")}
                 </th>
               ))}
@@ -169,7 +173,7 @@ export function PartsManager({ space, sheets, footprints }: Props) {
                     <td
                       key={name}
                       className={`${isTyped ? "typed" : ""}${isUnknown(row, name) ? " unknown" : ""}`}
-                      title={isUnknown(row, name) ? "In none of the project's libraries" : undefined}
+                      title={isUnknown(row, name) ? t("In none of the project's libraries") : undefined}
                       onClick={(event) => !editing && choose(row, event)}
                       onDoubleClick={() => {
                         if (!canChange) return;
@@ -195,8 +199,8 @@ export function PartsManager({ space, sheets, footprints }: Props) {
       )}
       <p className={wrong ? "wrong" : "hint"}>
         {wrong
-          ? "A footprint needs a name"
-          : `${rows.length} of ${all.length} parts. Double-click a cell to change it. If several rows are chosen, all of them change.`}
+          ? t("A footprint needs a name")
+          : t("{rows} of {all} parts. Double-click a cell to change it. If several rows are chosen, all of them change.", { rows: rows.length, all: all.length })}
       </p>
     </Dialog>
   );

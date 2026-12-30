@@ -4,10 +4,11 @@ import { active, attempt, change, documents, show } from "../app";
 import { run } from "../commands";
 import type { Space } from "../space";
 import { length, parseLength, position, type Units } from "../units";
+import { choiceName, rowName, t } from "../language";
 
 export function PropertiesPanel() {
   const space = active.use();
-  if (!space) return <p className="panel empty">Nothing selected</p>;
+  if (!space) return <p className="panel empty">{t("Nothing selected")}</p>;
   return <Properties space={space} />;
 }
 
@@ -22,7 +23,7 @@ function Properties({ space }: { space: Space }) {
       <div className="panel properties">
         <h3>{pending.title}</h3>
         <Sections sections={pending.sections} space={space} units={units} set={set} />
-        <p className="hint">Click in the design space to place it</p>
+        <p className="hint">{t("Click in the design space to place it")}</p>
       </div>
     );
   }
@@ -33,10 +34,10 @@ function Properties({ space }: { space: Space }) {
   if (count > 1 && !(space.editable && selection.sections.length > 0)) {
     return (
       <div className="panel properties">
-        <h3>{count} objects selected</h3>
-        <Fold title="Selection">
+        <h3>{t("{count} objects selected", { count })}</h3>
+        <Fold title={t("Selection")}>
           {Object.entries(selection.kinds).map(([kind, number]) => (
-            <RowView key={kind} name={kind}>
+            <RowView key={kind} name={t(kind)}>
               {number}
             </RowView>
           ))}
@@ -46,14 +47,14 @@ function Properties({ space }: { space: Space }) {
   }
   // The pieces of a polygon stand for all of it.
   const isPolygon = selection.sections[0]?.title === "Polygon Pour";
-  const kind = isPolygon ? "Polygon Pour" : selection.objects[0]?.kind;
+  const kind = isPolygon ? "Polygon Pour" : (selection.objects[0]?.kind ?? "");
   return (
     <div className="panel properties">
-      <h3>{count > 1 ? `${kind} (${count} objects)` : kind}</h3>
+      <h3>{count > 1 ? t("{kind} ({count} objects)", { kind: t(kind), count }) : t(kind)}</h3>
       <Sections sections={selection.sections} space={space} units={units} set={set} />
       {(kind === "Part" || kind === "Parameter Set") && count === 1 && space.editable && (
         <p className="buttons">
-          <button onClick={() => run("tools.addParameter")}>Add Parameter</button>
+          <button onClick={() => run("tools.addParameter")}>{t("Add Parameter")}</button>
         </p>
       )}
     </div>
@@ -84,7 +85,7 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
     const symbol = space.editor === "sch";
     return (
       <div className="panel properties">
-        <h3>{symbol ? "Component" : "Footprint"}</h3>
+        <h3>{symbol ? t("Component") : t("Footprint")}</h3>
         {symbol && document?.info.state && (
           <label className="option">
             <input
@@ -92,14 +93,14 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
               checked={document.info.state.shown.texts}
               onChange={(event) => attempt(show(space, { texts: event.target.checked }))}
             />
-            Always Show Comment/Designator
+            {t("Always Show Comment/Designator")}
           </label>
         )}
         <Sections sections={sections} space={space} units={units} set={setter(space)} />
         {symbol && space.editable && (
           <p className="buttons">
-            <button onClick={() => run("tools.addParameter")}>Add Parameter</button>
-            <button onClick={() => run("tools.addFootprint")}>Add Footprint</button>
+            <button onClick={() => run("tools.addParameter")}>{t("Add Parameter")}</button>
+            <button onClick={() => run("tools.addFootprint")}>{t("Add Footprint")}</button>
           </p>
         )}
       </div>
@@ -107,16 +108,16 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
   }
   return (
     <div className="panel properties">
-      <h3>{space.kind === "board" ? "Board" : "Document Options"}</h3>
-      <Fold title="General">
-        <RowView name="Units">{units === "mm" ? "mm" : "mils"}</RowView>
-        <RowView name="Visible Grid">{space.gridShown ? "Shown" : "Hidden"}</RowView>
-        <RowView name="Snap Grid">{length(snap, units)}</RowView>
-        {space.kind === "schematic" && <RowView name="Sheet Size">{position(size, units)}</RowView>}
-        {components.length > 0 && <RowView name="Components">{components.length}</RowView>}
-        {nets.length > 0 && <RowView name="Nets">{nets.length}</RowView>}
+      <h3>{space.kind === "board" ? t("Board") : t("Document Options")}</h3>
+      <Fold title={t("General")}>
+        <RowView name={t("Units")}>{units === "mm" ? "mm" : "mils"}</RowView>
+        <RowView name={t("Visible Grid")}>{space.gridShown ? t("Shown") : t("Hidden")}</RowView>
+        <RowView name={t("Snap Grid")}>{length(snap, units)}</RowView>
+        {space.kind === "schematic" && <RowView name={t("Sheet Size")}>{position(size, units)}</RowView>}
+        {components.length > 0 && <RowView name={t("Components")}>{components.length}</RowView>}
+        {nets.length > 0 && <RowView name={t("Nets")}>{nets.length}</RowView>}
       </Fold>
-      <p className="hint">Nothing selected</p>
+      <p className="hint">{t("Nothing selected")}</p>
     </div>
   );
 }
@@ -130,18 +131,24 @@ interface SectionsProps {
 
 function Sections({ sections, space, units, set }: SectionsProps) {
   return sections.map((section) => (
-    <Fold key={section.title} title={section.title}>
+    <Fold key={section.title} title={t(section.title)}>
       {section.rows.map((row, index) => (
-        <RowView key={`${index} ${row.name}`} name={row.name}>
+        <RowView key={`${index} ${row.name}`} name={rowName(section.title, row.name)}>
           {row.field && set ? (
-            <ValueEditor row={row} space={space} units={units} set={(v) => set(row.field!, v)} />
+            <ValueEditor
+              row={row}
+              name={rowName(section.title, row.name)}
+              space={space}
+              units={units}
+              set={(v) => set(row.field!, v)}
+            />
           ) : (
             <ValueView value={row.value} space={space} units={units} />
           )}
           {row.remove !== null && space.editable && (
             <button
               className="remove"
-              title={`Remove ${row.name}`}
+              title={t("Remove {name}", { name: rowName(section.title, row.name) })}
               onClick={() => {
                 const record = row.remove!;
                 attempt(change(space, () => ({ type: "removeRecord", record })));
@@ -152,7 +159,7 @@ function Sections({ sections, space, units, set }: SectionsProps) {
           )}
         </RowView>
       ))}
-      {section.rows.length === 0 && <p className="hint">None</p>}
+      {section.rows.length === 0 && <p className="hint">{t("None")}</p>}
     </Fold>
   ));
 }
@@ -163,11 +170,12 @@ interface ViewProps {
   value: Value;
   space: Space;
   units: Units;
-  /** What the choices of a field are called. */
+  /** Which property it is, and what its choices are called. */
+  name?: string;
   choices?: [number, string][];
 }
 
-export function ValueView({ value, space, units, choices }: ViewProps) {
+export function ValueView({ value, space, units, name = "", choices }: ViewProps) {
   switch (value.type) {
     case "text":
       return value.value;
@@ -180,7 +188,7 @@ export function ValueView({ value, space, units, choices }: ViewProps) {
     case "angle":
       return `${degrees(value.value)}\u00b0`;
     case "flag":
-      return value.value ? "Yes" : "No";
+      return value.value ? t("Yes") : t("No");
     case "color": {
       const color = `rgb(${value.value.join(" ")})`;
       return <i className="swatch" style={{ background: color }} title={color} />;
@@ -191,8 +199,10 @@ export function ValueView({ value, space, units, choices }: ViewProps) {
           {value.value}
         </button>
       );
-    case "choice":
-      return choices?.find(([number]) => number === value.value)?.[1] ?? value.value;
+    case "choice": {
+      const choice = choices?.find(([number]) => number === value.value);
+      return choice ? choiceName(name, choice[1]) : value.value;
+    }
     case "mixed":
       return "*";
   }
@@ -200,13 +210,15 @@ export function ValueView({ value, space, units, choices }: ViewProps) {
 
 interface EditorProps {
   row: Row;
+  /** What it is called on the screen. */
+  name: string;
   space: Space;
   units: Units;
   set: (value: Value) => void;
 }
 
-export function ValueEditor({ row, space, units, set }: EditorProps) {
-  const { value, field, name } = row;
+export function ValueEditor({ row, name, space, units, set }: EditorProps) {
+  const { value, field } = row;
   if (field!.choices.length > 0) {
     const known = value.type === "choice" && field!.choices.some(([n]) => n === value.value);
     return (
@@ -217,12 +229,12 @@ export function ValueEditor({ row, space, units, set }: EditorProps) {
       >
         {!known && (
           <option value={value.type === "choice" ? value.value : ""} disabled>
-            {value.type === "choice" ? `Other (${value.value})` : "*"}
+            {value.type === "choice" ? t("Other ({value})", { value: value.value }) : "*"}
           </option>
         )}
         {field!.choices.map(([number, text]) => (
           <option key={number} value={number}>
-            {text}
+            {choiceName(row.name, text)}
           </option>
         ))}
       </select>

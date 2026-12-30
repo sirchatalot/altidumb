@@ -8,17 +8,18 @@ import { enter, UNLOCKED } from "./duel";
 import { DuelView } from "./DuelView";
 import { matching, shortcuts } from "./shortcuts";
 import { length } from "./units";
+import { t, told } from "./language";
 
 export function ShortcutsDialog() {
   const all = useMemo(shortcuts, []);
   const [text, setText] = useState("");
   const found = matching(all, text);
   return (
-    <Dialog title="Shortcut Keys" wide buttons={["Close"]}>
+    <Dialog title={t("Shortcut Keys")} wide buttons={[t("Close")]}>
       <input
         autoFocus
-        aria-label="Find a command"
-        placeholder="Find a command, or keys"
+        aria-label={t("Find a command")}
+        placeholder={t("Find a command, or keys")}
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
@@ -26,9 +27,9 @@ export function ShortcutsDialog() {
         <table>
           <thead>
             <tr>
-              <th>Command</th>
-              <th>Keys</th>
-              <th>Where</th>
+              <th>{t("Command")}</th>
+              <th>{t("Keys")}</th>
+              <th>{t("Where")}</th>
             </tr>
           </thead>
           <tbody>
@@ -40,14 +41,14 @@ export function ShortcutsDialog() {
                     <kbd key={key}>{key}</kbd>
                   ))}
                 </td>
-                <td>{where}</td>
+                <td>{t(where)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <p className="hint">
-        Keys with commas are typed one after another. On a Mac, Cmd works like Ctrl, except where macOS needs it.
+        {t("Keys with commas are typed one after another. On a Mac, Cmd works like Ctrl, except where macOS needs it.")}
       </p>
     </Dialog>
   );
@@ -63,7 +64,7 @@ export function AboutDialog() {
     return () => window.removeEventListener("keydown", watch, true);
   }, [isOpen]);
   return (
-    <Dialog title="About Altidumb" buttons={["Close"]}>
+    <Dialog title={t("About Altidumb")} buttons={[t("Close")]}>
       <p>
         <b>Altidumb {version}</b>
       </p>
@@ -71,13 +72,12 @@ export function AboutDialog() {
         <DuelView />
       ) : (
         <>
-          <p>An open source schematic and PCB editor for Altium Designer files.</p>
+          <p>{t("An open source schematic and PCB editor for Altium Designer files.")}</p>
           <p className="selectable">https://github.com/sirchatalot/altidumb</p>
-          <p>Licensed under MIT or Apache 2.0, as you like.</p>
-          <p>Special shout-outs to the GD32 fan club.</p>
+          <p>{t("Licensed under MIT or Apache 2.0, as you like.")}</p>
+          <p>{t("Special shout-outs to the GD32 fan club.")}</p>
           <p className="hint">
-            An independent project. It is not affiliated with or endorsed by Altium. Altium Designer is a trademark of
-            its owner.
+            {t("An independent project. It is not affiliated with or endorsed by Altium. Altium Designer is a trademark of its owner.")}
           </p>
         </>
       )}
@@ -87,25 +87,25 @@ export function AboutDialog() {
 
 const shown = (value: Value) => {
   if (value.type === "length") return `${length(value.value, "mil")} (${length(value.value, "mm")})`;
-  return value.type === "text" ? value.value : "";
+  return value.type === "text" ? told(value.value) : "";
 };
 
 export function BoardInformationDialog({ facts }: { facts: [string, string, Value][] }) {
   const sections = [...new Set(facts.map(([section]) => section))];
   return (
-    <Dialog title="Board Information" buttons={["Close"]}>
+    <Dialog title={t("Board Information")} buttons={[t("Close")]}>
       <div className="table information">
         <table>
           {sections.map((section) => (
             <tbody key={section}>
               <tr className="title">
-                <td colSpan={2}>{section}</td>
+                <td colSpan={2}>{t(section)}</td>
               </tr>
               {facts
                 .filter(([own]) => own === section)
                 .map(([, name, value]) => (
                   <tr key={name}>
-                    <td>{name}</td>
+                    <td>{told(name)}</td>
                     <td>{shown(value)}</td>
                   </tr>
                 ))}

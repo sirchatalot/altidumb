@@ -6,12 +6,13 @@ import { settings } from "../settings";
 import { type Space } from "../space";
 import { askForPath, type Path } from "./draw";
 import { turning } from "./items";
+import { t } from "../language";
 
 /** Design, Board Shape, Redefine Board Shape: the board becomes what the user draws. */
 export async function redrawBoard(space: Space) {
   const going = space.startTool();
   const path: Path = { mode: "45", late: false, most: Infinity, closed: true };
-  const points = await askForPath(space, "Redefine Board Shape: choose its corners", path);
+  const points = await askForPath(space, t("Redefine Board Shape: choose its corners"), path);
   if (points.length >= 3) await change(space, () => ({ type: "boardShape", objects: [], points }), false);
   if (going()) space.stopTool();
 }
@@ -55,7 +56,7 @@ export async function reshapeBorder(space: Space, handle: number, control: boole
   const to = (at: Point): BorderChange => ({ type, handle, to: at });
   const start = space.snapped(space.pointer.value);
   let isGone = false;
-  const at = await space.choose("Edit Board Shape", {
+  const at = await space.choose(t("Edit Board Shape"), {
     snap: true,
     ...borderPreview(space, to),
     keys: {
@@ -87,7 +88,7 @@ export async function moveBorder(space: Space) {
     turns.push(motion);
     again();
   };
-  const at = await space.choose("Move Board Shape: Space rotates, X and Y flip", {
+  const at = await space.choose(t("Move Board Shape: Space rotates, X and Y flip"), {
     snap: true,
     preview,
     keys: {
