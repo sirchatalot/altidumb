@@ -6,7 +6,10 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::Relaxed;
 
 use common::{changed, check_lists, place, streams};
-use engine::{BorderChange, Clipboard, Edit, Editor, ItemKind, Motion, Value};
+use engine::{
+    BorderChange, Clipboard, Edit, Editor, ItemKind, Motion, OutlineTracks, Stance, StepModel,
+    Value,
+};
 
 fn boards() -> Vec<std::path::PathBuf> {
     let mut paths = common::libraries("PcbDoc");
@@ -735,7 +738,7 @@ fn apart(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
 fn boards_move_with_everything_on_them() {
     let none = Clipboard::default().repouring(true);
     let (count, pieces) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let along_planes = AtomicUsize::new(0);
+    let (along_planes, second) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let mut paths = boards();
     paths.push(flexible_board());
     common::check_all(&paths, |path| {
@@ -812,6 +815,30 @@ fn boards_move_with_everything_on_them() {
                     "{name}"
                 );
                 along_planes.fetch_add(old.len(), Relaxed);
+                // Some boards have their outline a second time, with round corners.
+                let corners = |streams: &common::Streams| {
+                    let all = streams.get("/BoardRegions/Data").map(|b| regions(b));
+                    let Some((record, text)) = all.and_then(|mut all| all.pop()) else {
+                        return Vec::new();
+                    };
+                    let main = 22 + text.len() + 1 + 4 + 16 * points(&record, &text).len();
+                    match record.len() > main {
+                        true => round_corners(&record, &text),
+                        false => Vec::new(),
+                    }
+                };
+                let (old, new) = (corners(&original), corners(&streams(saved.clone())));
+                assert_eq!(old.len(), new.len(), "{name}");
+                for (a, b) in old.iter().zip(&new) {
+                    let shifted: Vec<i32> = (0..2).map(|i| by(a.1[i], i)).collect();
+                    assert_eq!((a.0, &shifted[..]), (b.0, &b.1[..2]), "{name}");
+                    // Where there is no arc, nobody knows what its center says.
+                    if a.0 != 0 {
+                        let shifted: Vec<i32> = (0..2).map(|i| by(a.1[i + 2], i)).collect();
+                        assert_eq!((&shifted[..], a.1[4]), (&b.1[2..4], b.1[4]), "{name}");
+                    }
+                }
+                second.fetch_add(old.len(), Relaxed);
             }
             if check_lists(&original).is_ok() {
                 check_lists(&streams(saved.clone())).unwrap();
@@ -833,7 +860,7 @@ fn boards_move_with_everything_on_them() {
         Ok(())
     });
     println!("{pieces:?} pieces on {count:?} boards, {along_planes:?} tracks along planes");
-    assert!(along_planes.into_inner() > 10);
+    assert!(along_planes.into_inner() > 10 && second.into_inner() > 3);
     assert!(count.into_inner() > 13 && pieces.into_inner() > 20_000);
 }
 
@@ -879,7 +906,7 @@ fn what_is_beside_a_board_stays_when_it_moves() {
     assert_eq!(place_of(&editor), (vec![-555.0, -4355.0, 4095.0], -2005.0));
     let border = editor.border().unwrap();
     assert!(border[..4].contains(&[-4050.0, 3000.0]));
-    assert_eq!(editor.undo().unwrap().is_some(), true);
+    assert!(editor.undo().unwrap().is_some());
     assert_eq!(place_of(&editor), (vec![95.0, 3895.0, 4095.0], -2005.0));
     // With components it isn't.
     let (_, mut editor) = common::open(&boards()[0]);
@@ -887,4 +914,313 @@ fn what_is_beside_a_board_stays_when_it_moves() {
     let motions = vec![Motion::FlipX { around: [0.0, 0.0] }];
     let done = editor.apply(0, &Edit::MoveBoard { motions }, &none);
     assert!(done.unwrap_err().to_string().contains("mirrored"));
+}
+
+/// How far a point is from a ring of points.
+fn off(ring: &[[f64; 2]], at: [f64; 2]) -> f64 {
+    let next = ring.iter().cycle().skip(1);
+    let all = ring.iter().zip(next).map(|(a, b)| {
+        let along = [b[0] - a[0], b[1] - a[1]];
+        let square = along[0] * along[0] + along[1] * along[1];
+        let part = (at[0] - a[0]) * along[0] + (at[1] - a[1]) * along[1];
+        let part = (part / square.max(1e-12)).clamp(0.0, 1.0);
+        (a[0] + along[0] * part - at[0]).hypot(a[1] + along[1] * part - at[1])
+    });
+    all.fold(f64::INFINITY, f64::min)
+}
+
+/// Whether a point is inside a ring, by how often a line from it to the right crosses it.
+fn is_in(ring: &[[f64; 2]], at: [f64; 2]) -> bool {
+    let next = ring.iter().cycle().skip(1);
+    let crossed = ring.iter().zip(next).filter(|(a, b)| {
+        let x = || a[0] + (at[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+        (a[1] > at[1]) != (b[1] > at[1]) && x() > at[0]
+    });
+    crossed.count() % 2 == 1
+}
+
+#[test]
+fn tracks_go_along_the_shape_of_boards() {
+    let none = Clipboard::default();
+    let (centered, beside) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let (refused, holes) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    common::check_all(&boards(), |path| {
+        let (_, mut editor) = common::open(path);
+        let name = path.file_name().unwrap().display();
+        if editor.border().unwrap().is_empty() {
+            return Ok(());
+        }
+        // As they are in the file. What is drawn has holes that overlap as one.
+        let still = BorderChange::Transform {
+            motions: Vec::new(),
+        };
+        let mut rings = vec![editor.border_after(&still).unwrap()];
+        let cutouts = regions(&streams(editor.to_bytes().unwrap())["/Regions6/Data"]);
+        let cutouts = cutouts
+            .iter()
+            .filter(|(_, t)| t.contains("ISBOARDCUTOUT=TRUE"));
+        rings.extend(cutouts.map(|(record, text)| points(record, text)));
+        for outside in [false, true] {
+            let how = OutlineTracks {
+                layer: 1,
+                width: 12.0,
+                cutouts: true,
+                outside,
+                replace: false,
+            };
+            let before = editor.pages()[0].objects.len();
+            let done = editor.apply(0, &Edit::TraceShape { how }, &none);
+            let Ok(done) = done else {
+                assert!(outside, "{name}: {done:?}");
+                assert!(done.unwrap_err().to_string().contains("tool"), "{name}");
+                refused.fetch_add(1, Relaxed);
+                continue;
+            };
+            let page = editor.pages()[0].clone();
+            assert_eq!(page.objects.len(), before + done.objects.len(), "{name}");
+            let new = page.copper().into_iter();
+            let new: Vec<_> = new.filter(|c| done.objects.contains(&c.object)).collect();
+            assert_eq!(new.len(), done.objects.len(), "{name}");
+            let mut reached = 0.0;
+            for piece in &new {
+                assert!(piece.net.is_none() && piece.layers == 1, "{name}");
+                assert_eq!(piece.outline.radius, 6.0, "{name}");
+                let wanted = if outside { 6.0 } else { 0.0 };
+                for &at in &piece.outline.points {
+                    let far = rings.iter().map(|ring| (off(ring, at) - wanted).abs());
+                    let least = far.fold(f64::INFINITY, f64::min);
+                    // The rings have short sides in place of arcs.
+                    assert!(least < 0.6, "{name}: {least} {wanted}");
+                    if outside {
+                        let is_on_board =
+                            is_in(&rings[0], at) && !rings[1..].iter().any(|r| is_in(r, at));
+                        assert!(!is_on_board, "{name}: {at:?} is on the board");
+                    }
+                }
+                let ends = piece.outline.points.windows(2);
+                let length: f64 = ends
+                    .map(|p| (p[0][0] - p[1][0]).hypot(p[0][1] - p[1][1]))
+                    .sum();
+                reached += length;
+            }
+            // All the way around, not only a part of it.
+            let around = |ring: &Vec<[f64; 2]>| {
+                let next = ring.iter().cycle().skip(1);
+                let sides = ring.iter().zip(next);
+                sides
+                    .map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]))
+                    .sum::<f64>()
+            };
+            let whole: f64 = rings.iter().map(around).sum();
+            let slack = if outside { 0.25 } else { 0.001 };
+            assert!(
+                (reached / whole - 1.0).abs() < slack,
+                "{name}: {reached} of {whole}"
+            );
+            holes.fetch_add(rings.len() - 1, Relaxed);
+            let count = if outside { &beside } else { &centered };
+            count.fetch_add(new.len(), Relaxed);
+            let saved = editor.to_bytes().unwrap();
+            assert!(Editor::open(path, saved).unwrap().is_some());
+            editor.undo().unwrap();
+        }
+        Ok(())
+    });
+    println!("{centered:?} on the edge, {beside:?} beside, {holes:?} holes, {refused:?} refused");
+    assert!(centered.into_inner() > 200 && beside.into_inner() > 200);
+    assert!(holes.into_inner() > 10 && refused.into_inner() == 0);
+}
+
+#[test]
+fn tracks_along_the_shape_replace_only_free_ones() {
+    let none = Clipboard::default();
+    let mut editor = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    let shape = Edit::BoardShape {
+        objects: Vec::new(),
+        points: vec![[0.0, 0.0], [4000.0, 0.0], [4000.0, 3000.0], [0.0, 3000.0]],
+    };
+    editor.apply(0, &shape, &none).unwrap();
+    let keepout = |width: f64| Edit::TraceShape {
+        how: OutlineTracks {
+            layer: 56,
+            width,
+            cutouts: true,
+            outside: false,
+            replace: true,
+        },
+    };
+    let line = place(ItemKind::Track, &[[100.0, 100.0], [500.0, 100.0]]);
+    editor.apply(0, &line, &none).unwrap();
+    let count = |editor: &Editor| common::objects(&editor.pages()[0], "Track").len();
+    let elsewhere = count(&editor);
+    editor.apply(0, &keepout(10.0), &none).unwrap();
+    assert_eq!(count(&editor), elsewhere + 4);
+    // The four from before go, and the one on another layer stays.
+    let done = editor.apply(0, &keepout(8.0), &none).unwrap();
+    assert_eq!((count(&editor), done.objects.len()), (elsewhere + 4, 4));
+    let page = &editor.pages()[0];
+    let rows = page.properties(done.objects[0]).into_iter();
+    let is_keepout = rows
+        .flat_map(|s| s.rows)
+        .any(|r| r.name.contains("Keepout"));
+    assert!(is_keepout, "{:?}", page.properties(done.objects[0]));
+    assert!(editor.apply(0, &keepout(0.0), &none).is_err());
+}
+
+#[test]
+fn a_board_gets_the_shape_of_a_model() {
+    let model = StepModel::read("Box.step", common::step_box().as_bytes()).unwrap();
+    let clipboard = Clipboard::default().with_model(model);
+    let mut editor = Editor::create("New.PcbDoc".as_ref()).unwrap();
+    // Its largest side is 2 by 1 mm when it lies, and 2 by 0.5 mm when it stands.
+    for (rotation, size) in [
+        ([0.0, 0.0, 0.0], [2.0, 1.0]),
+        ([0.0, 0.0, 90.0], [1.0, 2.0]),
+        ([90.0, 0.0, 0.0], [2.0, 0.5]),
+    ] {
+        let place = Edit::PlaceModel {
+            stance: Stance {
+                rotation,
+                standoff: None,
+            },
+            motions: vec![Motion::Move { by: [300.0, 500.0] }],
+        };
+        let objects = editor.apply(0, &place, &clipboard).unwrap().objects;
+        let shape = Edit::BoardShape {
+            objects,
+            points: Vec::new(),
+        };
+        editor.apply(0, &shape, &clipboard).unwrap();
+        let border = editor.border().unwrap();
+        let corners = &border[..border.len() / 2];
+        assert_eq!(corners.len(), 4, "{corners:?}");
+        let across = |axis: usize| {
+            let all = || corners.iter().map(|c| c[axis]);
+            (
+                all().fold(f64::MAX, f64::min),
+                all().fold(f64::MIN, f64::max),
+            )
+        };
+        let (x, y) = (across(0), across(1));
+        assert!((x.1 - x.0 - size[0] / 0.0254).abs() < 1e-2, "{x:?}");
+        assert!((y.1 - y.0 - size[1] / 0.0254).abs() < 1e-2, "{y:?}");
+        // Where the body is, not at the origin.
+        assert!(x.1 >= 299.9 && x.0 <= 300.1 && y.1 >= 499.9 && y.0 <= 500.1);
+    }
+    // Leaning over, none of its sides is level.
+    let place = Edit::PlaceModel {
+        stance: Stance {
+            rotation: [30.0, 20.0, 0.0],
+            standoff: None,
+        },
+        motions: Vec::new(),
+    };
+    let objects = editor.apply(0, &place, &clipboard).unwrap().objects;
+    let shape = Edit::BoardShape {
+        objects,
+        points: Vec::new(),
+    };
+    let refused = editor.apply(0, &shape, &clipboard).unwrap_err();
+    assert!(refused.to_string().contains("flat face"));
+}
+
+/// The left, bottom, right and top of a model where it stands.
+fn around(page: &engine::Page, id: &String, frame: [[f64; 3]; 4]) -> [f64; 4] {
+    let (_, model) = page.models(std::slice::from_ref(id)).remove(0);
+    let [x, y, z, middle] = frame;
+    let to = |p: &[f32; 3]| {
+        let p = p.map(f64::from);
+        [0, 1].map(|i| middle[i] + p[0] * x[i] + p[1] * y[i] + p[2] * z[i])
+    };
+    let points = model.patches.iter().flat_map(|p| &p.points).map(to);
+    let none = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    points.fold(none, |b, [x, y]| {
+        [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+    })
+}
+
+#[test]
+fn boards_get_the_shape_of_the_bodies_on_them() {
+    let none = Clipboard::default();
+    let counts = [const { AtomicUsize::new(0) }; 4];
+    let add = |n: usize| counts[n].fetch_add(1, Relaxed);
+    common::check_all(&boards(), |path| {
+        let (_, mut editor) = common::open(path);
+        let name = path.file_name().unwrap().display();
+        let page = editor.pages()[0].clone();
+        let solid = page.solid();
+        let area_of = common::bounds(&page);
+        let bodies = common::objects(&page, "3D Body");
+        // Some boards have hundreds of the same.
+        let step = 1 + bodies.len() / 12;
+        for body in bodies.into_iter().step_by(step) {
+            let Some(area) = area_of[body as usize].map(|a| a.map(f64::from)) else {
+                continue;
+            };
+            // A component can have several, which are listed as its own.
+            let owner = page.objects[body as usize].owner.unwrap_or(body);
+            let own = solid.bodies.iter().filter(|b| b.object == owner);
+            let own: Vec<_> = own.collect();
+            let shape = Edit::BoardShape {
+                objects: vec![body],
+                points: Vec::new(),
+            };
+            if let Err(fault) = editor.apply(0, &shape, &none) {
+                let why = fault.to_string();
+                assert!(
+                    why.contains("flat face") || why.contains("model"),
+                    "{name}: {why}"
+                );
+                add(2);
+                continue;
+            }
+            let still = BorderChange::Transform {
+                motions: Vec::new(),
+            };
+            let ring = editor.border_after(&still).unwrap();
+            let is_inside = |area: [f64; 4]| {
+                ring.iter().all(|at| {
+                    at[0] > area[0] - 2.0
+                        && at[1] > area[1] - 2.0
+                        && at[0] < area[2] + 2.0
+                        && at[1] < area[3] + 2.0
+                })
+            };
+            // The box around a body with a model isn't always that of the model it has now.
+            let models = own.iter().filter_map(|b| b.model.as_ref());
+            let mut areas = models.map(|m| around(&page, &m.id, m.frame)).chain([area]);
+            assert!(
+                areas.any(is_inside),
+                "{name}: {ring:?} is outside of {area:?}"
+            );
+            add(0);
+            // Without a model it is exactly the outline of the body.
+            if !own.is_empty() && own.iter().all(|b| b.model.is_none()) {
+                let is_same = |b: &&&engine::Body| {
+                    let wanted = b.shape.rings[0].as_chunks::<2>().0.iter();
+                    let wanted: Vec<_> = wanted.map(|p| p.map(f64::from)).collect();
+                    let far = wanted.iter().map(|at| off(&ring, *at)).fold(0.0, f64::max);
+                    far < 0.6 && (inside(&wanted) / inside(&ring) - 1.0).abs() < 0.03
+                };
+                assert!(own.iter().any(|b| is_same(&b)), "{name}: {area:?}");
+                add(1);
+            }
+            editor.undo().unwrap();
+            // A component stands for its largest body.
+            if owner != body {
+                let shape = Edit::BoardShape {
+                    objects: vec![owner],
+                    points: Vec::new(),
+                };
+                editor.apply(0, &shape, &none).unwrap();
+                let largest = editor.border_after(&still).unwrap();
+                assert!(inside(&largest) > 0.999 * inside(&ring), "{name}");
+                editor.undo().unwrap();
+            }
+        }
+        add(3);
+        Ok(())
+    });
+    println!("shapes, of them extruded, refused, boards: {counts:?}");
+    assert!(counts[0].load(Relaxed) > 20);
 }

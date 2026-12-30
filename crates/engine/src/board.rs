@@ -31,6 +31,7 @@ mod draw;
 mod drc;
 mod export;
 mod fabrication;
+mod face;
 mod gerber;
 mod information;
 mod length;
@@ -55,6 +56,7 @@ mod whole;
 
 pub use export::{StepOptions, export_step};
 pub use fabrication::{Output, OutputFile};
+pub(crate) use face::largest_level;
 pub use information::Fact;
 pub(crate) use information::{changed as changed_copper, nearest};
 pub use length::{NetLength, TuneRequest, Tuned};

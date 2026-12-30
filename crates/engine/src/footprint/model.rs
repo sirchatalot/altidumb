@@ -60,12 +60,15 @@ pub struct Stance {
 }
 
 fn points_of(text: &[u8]) -> Option<Points> {
-    let model = step::read(text)?;
+    Some(all_points(step::read(text)?))
+}
+
+fn all_points(model: step::Model) -> Points {
     let mut points: Vec<[f32; 3]> = model.patches.into_iter().flat_map(|p| p.points).collect();
     // Triangles share most of their corners.
     points.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     points.dedup();
-    Some(Arc::new(points))
+    Arc::new(points)
 }
 
 impl StepModel {
@@ -138,12 +141,21 @@ pub(crate) fn listed(list: &[u8], id: &str, fields: &Params) -> Outcomes<Option<
     Ok(Some((records.to_bytes(), number)))
 }
 
-/// The points of a model in a file, given its streams and the folder that its models are in.
+/// The points of a model in a file. See `model_in`.
 pub(crate) fn points_in<'a>(
     stream: impl Fn(&str) -> Option<&'a [u8]>,
     folder: &str,
     id: &str,
 ) -> Option<Points> {
+    model_in(stream, folder, id).map(all_points)
+}
+
+/// A model in a file, given its streams and the folder that its models are in.
+pub(crate) fn model_in<'a>(
+    stream: impl Fn(&str) -> Option<&'a [u8]>,
+    folder: &str,
+    id: &str,
+) -> Option<step::Model> {
     let records = Records::parse(Layout::Blocks, stream(&format!("{folder}/Data"))?)?;
     let is_wanted = |r: &Record| {
         let own = r.params().and_then(|p| p.get("ID"));
@@ -153,7 +165,7 @@ pub(crate) fn points_in<'a>(
     let packed = stream(&format!("{folder}/{number}"))?;
     let mut text = Vec::new();
     ZlibDecoder::new(packed).read_to_end(&mut text).ok()?;
-    points_of(&text)
+    step::read(&text)
 }
 
 /// Where a model has to begin after a field of its body was set, if that is what was set.
@@ -179,7 +191,50 @@ pub(crate) fn turn(axis: usize, degrees: f64, p: [f64; 3]) -> [f64; 3] {
     turned
 }
 
+/// How the model of a body stands on the board, or on the footprint.
+pub(crate) struct Stand {
+    pub id: String,
+    around: [f64; 3],
+    at: [f64; 2],
+    /// How far it is turned with its part.
+    with_part: f64,
+    is_bottom: bool,
+}
+
+impl Stand {
+    fn read(params: &Params) -> Self {
+        let number = |key: &str| number(params, key);
+        Self {
+            id: params.get("MODELID").unwrap_or_default(),
+            around: ["MODEL.3D.ROTX", "MODEL.3D.ROTY", "MODEL.3D.ROTZ"].map(number),
+            at: [number("MODEL.2D.X"), number("MODEL.2D.Y")],
+            with_part: number("MODEL.2D.ROTATION"),
+            is_bottom: number("BODYPROJECTION") == 1.0,
+        }
+    }
+
+    /// Where a point of the model is, and how high above its origin.
+    pub fn place(&self, point: [f32; 3]) -> [f64; 3] {
+        let [x, y, height] = turned(point.map(f64::from), self.around);
+        // On the bottom side it is turned over around X.
+        let y = if self.is_bottom { -y } else { y };
+        let [x, y, _] = turn(2, self.with_part, [x, y, 0.0]);
+        [x + self.at[0], y + self.at[1], height]
+    }
+}
+
+fn number(params: &Params, key: &str) -> f64 {
+    let text = params.get(key).unwrap_or_default();
+    let text = text.trim().trim_end_matches("mil");
+    text.parse::<f64>().unwrap_or(0.0)
+}
+
 impl Shape {
+    /// How the model of a body stands.
+    pub(crate) fn stand(&self) -> Option<Stand> {
+        self.fields().map(|fields| Stand::read(&fields))
+    }
+
     /// Whether it is a body with a model from a STEP file.
     pub(crate) fn has_step(&self) -> bool {
         let field = |key: &str| self.params()?.0.get(key);
@@ -192,23 +247,11 @@ impl Shape {
         let Some((params, _)) = self.params() else {
             return false;
         };
-        let number = |key: &str| {
-            let text = params.get(key).unwrap_or_default();
-            let text = text.trim().trim_end_matches("mil");
-            text.parse::<f64>().unwrap_or(0.0)
-        };
-        let around = ["MODEL.3D.ROTX", "MODEL.3D.ROTY", "MODEL.3D.ROTZ"].map(number);
-        let at = [number("MODEL.2D.X"), number("MODEL.2D.Y")];
-        let with_part = number("MODEL.2D.ROTATION");
-        let is_bottom = number("BODYPROJECTION") == 1.0;
+        let stand = Stand::read(&params);
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
         for point in points {
-            let [x, y, height] = turned(point.map(f64::from), around);
-            // On the bottom side it is turned over around X.
-            let y = if is_bottom { -y } else { y };
-            let [x, y, _] = turn(2, with_part, [x, y, 0.0]);
-            for (axis, value) in [x + at[0], y + at[1], height].into_iter().enumerate() {
+            for (axis, value) in stand.place(*point).into_iter().enumerate() {
                 low[axis] = low[axis].min(value);
                 high[axis] = high[axis].max(value);
             }
@@ -216,7 +259,7 @@ impl Shape {
         if !low.iter().chain(&high).all(|v| v.is_finite()) {
             return false;
         }
-        let raised = standoff.map_or(number("MODEL.3D.DZ"), |standoff| standoff - low[2]);
+        let raised = standoff.map_or(number(&params, "MODEL.3D.DZ"), |standoff| standoff - low[2]);
         self.change_params(|p| {
             p.set("STANDOFFHEIGHT", &mil(low[2] + raised));
             p.set("OVERALLHEIGHT", &mil(high[2] + raised));

@@ -439,6 +439,7 @@ impl BoardFile {
                 }
                 Vec::new()
             }
+            Edit::TraceShape { how } => board.trace_shape(how)?,
             Edit::MoveBoard { motions } => {
                 let ids = self.all_on_board(board)?;
                 let is_flip = |m: &Motion| matches!(m, Motion::FlipX { .. } | Motion::FlipY { .. });
@@ -736,7 +737,6 @@ impl BoardFile {
                 ids.insert(Id(POLYGON, at));
             }
         }
-        ids.extend(board.plane_edges()?);
         Ok(ids.into_iter().collect())
     }
 

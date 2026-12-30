@@ -246,24 +246,6 @@ impl Board<'_> {
         Ok(gone)
     }
 
-    /// The tracks and arcs along the edge of planes.
-    pub fn plane_edges(&mut self) -> Outcomes<Vec<Id>> {
-        let mut found = Vec::new();
-        for (kind, storage) in [(kind::TRACK, "Tracks6"), (kind::ARC, "Arcs6")] {
-            let records = self.list(storage)?.items.iter().enumerate();
-            let is_edge = |r: &Record| {
-                let link = r
-                    .blocks
-                    .first()
-                    .and_then(|b| b.data.get(IN_POLYGON..IN_POLYGON + 2));
-                link == Some(&EDGE.to_le_bytes()[..])
-            };
-            let own = records.filter(|(_, r)| is_on_plane(r) && is_edge(r));
-            found.extend(own.map(|(at, _)| Id(kind, at)));
-        }
-        Ok(found)
-    }
-
     /// Makes the tracks and arcs along the edge what they should be.
     fn sync_edges(&mut self) -> Outcomes<Vec<Id>> {
         let sides = Contour::read(&self.fields(BOARD, 0)?).sides();

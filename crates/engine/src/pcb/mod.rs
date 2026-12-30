@@ -5,6 +5,7 @@
 //! when something is added or removed. Everything else keeps its bytes.
 
 mod array;
+mod body;
 #[cfg(test)]
 mod compare;
 mod contour;
@@ -26,6 +27,7 @@ mod source;
 mod stack;
 mod stack_xml;
 mod sync;
+mod trace;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
@@ -60,6 +62,7 @@ pub use source::{FootprintLibraries, LibraryFootprint};
 pub(crate) use source::{Model, models};
 pub use stack::{LayerKind, StackLayer, old_number, read_all};
 pub use sync::{Change, Target, Wanted, wanted};
+pub use trace::OutlineTracks;
 
 /// Kinds that aren't drawn objects, for telling records apart.
 pub(crate) const COMPONENT: u8 = 100;

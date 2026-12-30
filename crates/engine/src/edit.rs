@@ -92,6 +92,10 @@ pub enum Fault {
     Regions,
     #[error("the path has to begin and end on the border")]
     OffBorder,
+    #[error("a tool of this width doesn't fit everywhere along the shape. Choose a smaller width")]
+    Tool,
+    #[error("this 3D body has no flat face that is level with the board")]
+    Face,
     #[error("a board with components, or an array of boards, can't be mirrored")]
     Mirrored,
     #[error("the path crosses itself or the border. Only its ends can be on the border")]
@@ -260,7 +264,7 @@ pub enum Edit {
     Rules {
         rules: Vec<crate::DesignRule>,
     },
-    /// Gives a board another shape: that of tracks and arcs that go around, or one with corners at
+    /// Gives a board another shape: that of tracks and arcs that go around, that of a 3D body, or one with corners at
     /// some points.
     BoardShape {
         #[serde(default)]
@@ -279,6 +283,10 @@ pub enum Edit {
     /// Changes corners and sides of the board's border. Handles are as in [`Editor::border`].
     Border {
         change: BorderChange,
+    },
+    /// Adds tracks and arcs along the shape of a board.
+    TraceShape {
+        how: crate::OutlineTracks,
     },
     /// Moves or turns a board with everything on it. What is beside the board stays.
     MoveBoard {
@@ -474,6 +482,7 @@ impl Edit {
             Self::BoardShape { .. } | Self::Border { .. } => "Board Shape",
             Self::BoardCutout { .. } => "Board Cutout",
             Self::MoveBoard { .. } => "Move Board",
+            Self::TraceShape { .. } => "Create Primitives From Board Shape",
             Self::Synchronize { .. } => "Update PCB",
             Self::Transform { .. } => "Move",
             Self::Arrange { .. } => "Align",

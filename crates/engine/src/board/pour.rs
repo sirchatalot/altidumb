@@ -345,7 +345,7 @@ enum Connection {
 }
 
 /// More than 0 if it goes around counterclockwise.
-pub(super) fn area_of(ring: &[At]) -> f64 {
+pub(crate) fn area_of(ring: &[At]) -> f64 {
     let next = ring.iter().cycle().skip(1);
     ring.iter()
         .zip(next)

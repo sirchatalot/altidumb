@@ -6,7 +6,7 @@ use altium_io::Params;
 use super::contour::{self, Contour};
 use super::place::move_polygon;
 use super::regions::BendsOfRegion;
-use super::{Board, Id, data, outline};
+use super::{Board, COMPONENT, Id, data, outline};
 use crate::edit::Fault;
 use crate::footprint::{Shape, kind, mil, scientific};
 use crate::library::Outcomes;
@@ -23,19 +23,19 @@ const TOGETHER: f64 = 1.0;
 
 /// A side of the shape, from its corner to the next one.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Side {
-    from: At,
-    to: At,
-    arc: Option<Arc>,
+pub(super) struct Side {
+    pub from: At,
+    pub to: At,
+    pub arc: Option<Arc>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Arc {
-    center: At,
-    radius: f64,
+pub(super) struct Arc {
+    pub center: At,
+    pub radius: f64,
     /// In degrees. Always counterclockwise, whichever way the side goes.
-    start: f64,
-    end: f64,
+    pub start: f64,
+    pub end: f64,
 }
 
 pub(super) fn gap(a: At, b: At) -> f64 {
@@ -52,7 +52,7 @@ impl Arc {
     };
 
     /// Counterclockwise from one point to another.
-    fn between(center: At, from: At, to: At) -> Self {
+    pub(super) fn between(center: At, from: At, to: At) -> Self {
         let angle = |p: At| {
             let degrees = (p[1] - center[1]).atan2(p[0] - center[0]).to_degrees();
             degrees.rem_euclid(360.0)
@@ -91,7 +91,7 @@ impl Arc {
 }
 
 /// Points around the sides, with short lines instead of arcs.
-fn points(sides: &[Side]) -> Vec<At> {
+pub(super) fn points(sides: &[Side]) -> Vec<At> {
     let all = sides.iter().flat_map(|side| {
         let between = side.arc.map(|a| a.points(side.from)).unwrap_or_default();
         std::iter::once(side.from).chain(between)
@@ -219,7 +219,16 @@ impl Board<'_> {
         self.sync_packed_region()
     }
 
+    pub(super) fn border_sides(&mut self) -> Outcomes<Vec<Side>> {
+        Ok(sides_of_contour(&self.border()?))
+    }
+
     fn sides_of(&mut self, ids: &[Id]) -> Outcomes<Vec<Side>> {
+        match ids {
+            [body @ Id(kind::BODY, _)] => return self.sides_of_body(*body),
+            [Id(COMPONENT, at)] => return self.sides_of_component(*at),
+            _ => {}
+        }
         let mut sides = Vec::new();
         for &id in ids {
             let shape = self.thing(id)?.shape;
@@ -360,6 +369,40 @@ fn reshape_region(
             .for_each(|side| side.put(main));
     }
     Ok(())
+}
+
+/// The outline of a region or a body, from the record that has its arcs as arcs.
+pub(super) fn corners_of(twin: &Shape) -> Option<Vec<Side>> {
+    const SIZE: usize = 37;
+    let rest = twin.main().get(twin.after_fields()?..)?;
+    let (count, rest) = rest.split_first_chunk()?;
+    let count = u32::from_le_bytes(*count) as usize;
+    // One more than there are, because the first is there again.
+    let corners = rest.as_chunks::<SIZE>().0.get(..count.checked_add(1)?)?;
+    let read = |corner: &[u8; SIZE]| {
+        let length = |at: usize| {
+            let bytes = corner.get(at..at + 4)?.try_into().ok()?;
+            Some(f64::from(i32::from_le_bytes(bytes)) / 10_000.0)
+        };
+        let angle = |at: usize| {
+            let bytes = corner.get(at..at + 8)?.try_into().ok()?;
+            Some(f64::from_le_bytes(bytes)).filter(|v| v.is_finite())
+        };
+        let arc = Arc {
+            center: [length(9)?, length(13)?],
+            radius: length(17)?,
+            start: angle(21)?,
+            end: angle(29)?,
+        };
+        Some(([length(1)?, length(5)?], (corner[0] != 0).then_some(arc)))
+    };
+    let corners: Vec<_> = corners.iter().map(read).collect::<Option<_>>()?;
+    let sides = corners.windows(2).map(|c| Side {
+        from: c[0].0,
+        to: c[1].0,
+        arc: c[0].1,
+    });
+    Some(sides.collect())
 }
 
 /// The sides of an outline, from each corner to the next.
