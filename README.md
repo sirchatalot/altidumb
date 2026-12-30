@@ -8,7 +8,8 @@ reassess where your value lies.
 
 Altidumb opens your `.PrjPcb`, `.SchDoc`, `.PcbDoc`, `.SchLib`, `.PcbLib` and `.IntLib` files, edits them
 in place, and saves them in the same format. The menus, hotkeys and panels are the ones Altium users
-know, so `P, T` routes and `T, G, A` repours. It is written from public documentation, without any of
+know. `Ctrl+W` starts Interactive Routing on a board and places a wire on a sheet.
+`P, T` routes and `T, G, A` repours. It is written from public documentation, without any of
 Altium's code or artwork.
 
 ![The ODrive v3 board open in Altidumb](docs/images/board.jpg)
@@ -44,14 +45,30 @@ dimensions, and Altidumb draws the pads. An AI can misread a number, so compare 
 | **Output** | Gerber X2, drill, and pick and place files. Boards as STEP files. PDFs that can be searched. [Compared with Altium's](docs/TESTING.md#what-the-tests-are-based-on) for the same boards, they match |
 | **Your files** | What they say about you, also where nobody sees it (File, Personal Information). [A server for AI agents](docs/MCP.md) that can look at them, check them, and draw parts from a datasheet |
 
+### Work with projects
+
+File → New → Project adds `.PrjPcb` if you leave it off. Ctrl-double-click a sheet symbol
+(Cmd-double-click on Mac) to open its child sheet. Use File → Close Project or right-click
+the project in the Projects panel to close its documents. Other tabs stay open.
+
+### Export drill files again
+
+After NC Drill writes the new files, it moves obsolete drill files it recognises for the
+same board to a new *Previous drills* folder beside the output folder. Check Messages for
+their new locations and for files it could not identify before sending the output to a manufacturer.
+
 ### Edit several objects in the List panel
 
 Press `Shift+F12`, choose a kind such as Track and click a column heading to sort the whole list.
 Use *Choose Columns* to show, hide or reorder properties. *Automatic* shows a property when every
 listed object has it. The page selector takes you through long lists, 100 rows at a time.
 
-In *Edit* mode, click a cell and Shift-click another to select a range. Ctrl-click (Cmd-click on
-a Mac) adds or removes a row. Press `F2` or Space on a shared property, or right-click and choose
+Click a cell and use Up and Down to move by one row, Page Up and Page Down to move by a page,
+or Home and End to jump to the first or last row. Hold Shift to extend a selection across pages.
+You can also drag across rows or Shift-click the last row. Ctrl-click (Cmd-click on a Mac) adds
+or removes a row. With a cell focused, `Ctrl+A` selects every row that matches the current filter.
+
+In *Edit* mode, press `F2` or Space on a shared property, or right-click and choose
 *Edit*. Enter or a click outside the field applies the change to the selected rows in the current
 filter, including rows on other pages. Esc cancels it. One Undo takes the whole change back.
 

@@ -8,13 +8,15 @@ GitHub builds it and runs all tests on it for each change (`.github/workflows/ch
 installer for releases. **Nobody has worked with it by hand yet.** What to look at first:
 
 - Keys that the webview takes for itself, such as `F5`, `Ctrl+R`, `Ctrl+P` and `Ctrl+F`.
+  Check Ctrl-double-click on a sheet symbol ([#16](https://github.com/sirchatalot/altidumb/issues/16)).
+  Check that `Ctrl+W` starts Interactive Routing on a board and Place Wire on a sheet ([#9](https://github.com/sirchatalot/altidumb/issues/9)).
 - Saving while another program has the file open, which Windows forbids. `save.rs` should leave the file as
   it was, and say why.
 - One file under two paths that differ in case. The project's spelling wins now, so a file opened from a
   dialog could be open twice. macOS has the same question.
 - Drawing with WebGL2, and the speed, in WebView2.
 - Pinching on a trackpad. WebView2 keeps pinches to itself unless it may zoom the page, so `tauri.windows.conf.json`
-  allows that, and `main.tsx` keeps the page from zooming. This was tried on a Windows machine of GitHub's with
+  allows that, and `start.tsx` keeps the page from zooming. This was tried on a Windows machine of GitHub's with
   `Input.synthesizePinchGesture`: no events arrive without the setting, and a dozen with it. Pinching on a touchscreen
   isn't supported.
 

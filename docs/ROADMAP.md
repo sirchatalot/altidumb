@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Routing and wiring shortcuts, List selection | Codex | `list-panel` | 2026-12-30 | `keymap.ts`, `menu.ts`, `ListPanel.tsx`, `objectList.ts` |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -20,10 +20,33 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 | Task | For | Size | Where | Hints |
 |---|---|---|---|---|
-| Start Interactive Routing with Ctrl+W | [#9](https://github.com/sirchatalot/altidumb/issues/9) | S | `keymap.ts` | Check Windows WebView2 too |
+| Scope an importer for KiCad files | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Find out whether the first need is a board, a schematic or a project. Use published format documentation and original code only |
+| Check the default position of Bottom Overlay | [#14](https://github.com/sirchatalot/altidumb/issues/14) | S | `layerorder.ts` | Both overlays currently sit above copper by design. Try Preferences, PCB Editor - Display, Layer Drawing Order with the board flipped too. Keep custom orders |
+| Keep measurements after OK until Shift+C | [#13](https://github.com/sirchatalot/altidumb/issues/13) | M | `measure` in `commands.tsx`, `space.ts` | Only the line preview lasts until the second click. Keep several dimensions on screen and let the dialog move |
+| Open routing properties with Tab | [#12](https://github.com/sirchatalot/altidumb/issues/12) | M | `tools/route.ts` | Place Track has Tab. Interactive Routing needs width, via and conflict controls that respect the rules and resume the same segment |
+| Show project parameters and expressions in special strings | [#25](https://github.com/sirchatalot/altidumb/issues/25) | M | `schematic.rs`, project and board text | Start with =ProjectRev. The existing resolver looks up component parameters. Keep the expression in the file |
+| Check the last frame of a drag on sheets and boards | [#8](https://github.com/sirchatalot/altidumb/issues/8) | S | `tools/move.ts`, `space.ts` | Look for a frame between dropping the preview and drawing the changed page |
+| Check Ctrl-double-click on Windows | [#16](https://github.com/sirchatalot/altidumb/issues/16) | S | `DocumentView.tsx` | Cmd-double-click opened the child sheet on the Titan project in the Mac preview |
+| Check pinch zoom on a Windows touchpad | [#7](https://github.com/sirchatalot/altidumb/issues/7) | S | [PORTING.md](PORTING.md#windows) | Synthetic gestures worked. Check real hardware in 2D and 3D |
+| Compare zoom and pan on the Titan board | [#23](https://github.com/sirchatalot/altidumb/issues/23) | S | `bench.ts` | Keep the board, zoom and viewport fixed. The report is a benchmark |
+| Review the requested fabrication and assembly drawings | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Output | Draftsman remains outside the current plan. Identify which drawings could use the existing PDF output |
+| Check Ctrl+W in Windows WebView2 | [#9](https://github.com/sirchatalot/altidumb/issues/9) | S | `keymap.ts` | The shortcut was missing in 0.6.0. See [PORTING.md](PORTING.md#windows) |
 
 ## Ready for 0.7.0
 
+- Type a project name without the extension. New Project adds `.PrjPcb` and opens that file ([#20](https://github.com/sirchatalot/altidumb/issues/20)).
+- Choose Australian English in Preferences for Altidum ([#22](https://github.com/sirchatalot/altidumb/issues/22)).
+- Open Bill of Materials with `R, I` and Board Information with `R, B` ([#24](https://github.com/sirchatalot/altidumb/issues/24)).
+- Switch between millimetres and mils with `Q` without moving either grid ([#10](https://github.com/sirchatalot/altidumb/issues/10)).
+- Enter lengths with a decimal comma or point, including Smallest Hole in STEP export ([#11](https://github.com/sirchatalot/altidumb/issues/11)).
+- Close a project from File or the Projects panel. Unrelated documents stay open ([#15](https://github.com/sirchatalot/altidumb/issues/15)).
+- Ctrl-double-click a sheet symbol to open the child sheet. Use Cmd on a Mac ([#16](https://github.com/sirchatalot/altidumb/issues/16)).
+- See active copper above dimmed outlines in Single Layer Mode ([#17](https://github.com/sirchatalot/altidumb/issues/17)).
+- Cycle through objects with `Shift+Tab` without selecting hidden layers ([#18](https://github.com/sirchatalot/altidumb/issues/18)).
+- Keep obsolete drill files in a separate folder after exporting NC Drill again ([#26](https://github.com/sirchatalot/altidumb/issues/26)).
+- Use Num 1, Num 9 and Num 0 for the 0°, 90° and orthogonal views in 3D ([#27](https://github.com/sirchatalot/altidumb/issues/27)).
+- Press `Ctrl+W` to start Interactive Routing on boards ([#9](https://github.com/sirchatalot/altidumb/issues/9)) or place a wire on sheets.
+- Drag across List rows, move with the keyboard, or select all rows in the current filter with `Ctrl+A`.
 - Browse the whole List panel, including objects past the first 2,000. Sort and filter across pages.
 - Choose which columns to show and in what order. Keep common properties visible by default.
 - Select a range or individual rows and change a shared property in one undo step.
@@ -68,7 +91,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | Task | Size | Where | Hints |
 |---|---|---|---|
 | **Channels of a sheet:** showing a sheet that repeats as each of its channels, and going through them with the wheel | M | `compile.rs`, `space.ts` | `wheelChannel` in Preferences does nothing yet |
-| **List panel, the rest:** all components of a library, dragging to select cells, and editing parameters held in separate records together | M | `ListPanel.tsx`, `objectList.ts`, `Page::table` | All objects on the active page can be listed. Only cells with the same editable field and value type can be changed together |
+| **List panel, the rest:** all components of a library and editing parameters held in separate records together | M | `ListPanel.tsx`, `objectList.ts`, `Page::table` | All objects on the active page can be listed. Only cells with the same editable field and value type can be changed together |
 | **Harnesses and directives, the rest:** turning harness connectors, harness definition files (`.Harness`), dragging a connector with its harness, setting the harness type of ports by itself, taking differential pairs and classes from directives over to the board | M | `sheet/mod.rs`, `sheet/new.rs`, `compile.rs` | Harnesses are in a stream of their own, `/Additional`. `Sheet` has them after its other records |
 | **Pictures, the rest:** choosing another file for a picture, pictures in symbols, pictures that are only linked, keeping them smaller | S | `sheet/pictures.rs`, `pictures.ts` | They are placed on sheets, as bitmaps, which is what Altium's files have |
 | **Cutting, the rest:** Slice Tracks and Break Track in footprints | S | `pcb/slice.rs`, `footprint_library.rs` | They work on boards |
@@ -89,7 +112,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | **Parameter and Footprint Manager, the rest:** renaming and removing parameters, a picture of the footprint, checking that pads fit the pins, sheets' own parameters | S to M | `sheet/values.rs`, `PartsManager.tsx` | |
 | **Sheet symbols, the rest:** updating a symbol after the ports of its sheet changed (Synchronize Sheet Entries and Ports), moving parts into a new sheet | S to M | `sheet/hierarchy.rs` | |
 | **Make libraries, the rest:** asking what to do if parts with the same name look different. Now the first one is used | S | `sheet/library.rs`, `pcb/library.rs` | |
-| **Projects, the rest:** a menu for the right mouse button in the Projects panel, moving files, project groups | S | `project_files.rs`, `ProjectsPanel.tsx` | |
+| **Projects, the rest:** moving files, project groups | S | `project_files.rs`, `ProjectsPanel.tsx` | |
 | Pad stacks and custom pad shapes can be changed | M | `footprint/shape.rs` | The bytes are described there |
 
 ## Output
@@ -106,6 +129,7 @@ Gerber X2, drill, and pick and place files work.
 
 Found by a tester, and all **S**:
 
+- During routing, `Ctrl+W` does not yet toggle clearance boundaries.
 - Routes have slanted and square corners, or none. Altium also has rounded ones, for which routes would
   need arcs.
 - With `Shift+Space`, the corners of a route are square or go anywhere only where nothing is in the way.
