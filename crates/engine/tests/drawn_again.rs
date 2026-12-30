@@ -2,7 +2,9 @@
 
 mod common;
 
-use engine::{Clipboard, Edit, Editor, ItemKind, Motion, NewItem, Page, Value};
+use engine::{
+    BorderChange, Clipboard, Edit, Editor, ItemKind, Motion, NewItem, OutlineTracks, Page, Value,
+};
 
 fn is_like_opened(editor: &Editor, what: &str) {
     let opened = Editor::open(editor.path(), editor.to_bytes().unwrap());
@@ -219,4 +221,86 @@ fn every_kind_of_object_can_change() {
         ("Via", false),
     ];
     assert_eq!(found, expected);
+}
+
+/// The shape of a board reaches everything: planes, teardrops, what is outside, and copies of the outline.
+#[test]
+fn a_board_with_another_shape_is_as_if_opened_again() {
+    let mut edits = 0;
+    let flexible = "PiMX8MP_BRIDGE_FPC_r0.1.PcbDoc";
+    for name in ["Inverter.PcbDoc", "USB2CAN.PcbDoc", "PCB.PcbDoc", flexible] {
+        let mut paths = common::libraries("PcbDoc");
+        paths.extend(common::files_in("more/pi-mx8", "PcbDoc"));
+        let path = paths.iter().find(|p| p.ends_with(name)).unwrap();
+        let (_, mut editor) = common::open(path);
+        let clipboard = Clipboard::default().repouring(true);
+        let corner = editor.border().unwrap()[0];
+        let page = editor.pages()[0].clone();
+        let find = |kind: &str| page.objects.iter().position(|o| o.kind == kind);
+        let turn = Motion::Turn {
+            quarters: 1,
+            around: corner,
+        };
+        let how = OutlineTracks {
+            layer: 1,
+            width: 10.0,
+            cutouts: true,
+            outside: true,
+            replace: true,
+        };
+        let cut = BorderChange::Cut {
+            handle: 0,
+            to: corner,
+            size: 20.0,
+            round: true,
+        };
+        let mut all = vec![
+            (
+                "move",
+                Edit::MoveBoard {
+                    motions: vec![turn],
+                },
+            ),
+            ("trace", Edit::TraceShape { how }),
+            (
+                "cut",
+                Edit::Border {
+                    change: cut.clone(),
+                },
+            ),
+        ];
+        let mut objects = 0..page.objects.len() as u32;
+        if let Some(object) = objects.find(|o| page.polygon_of(*o).is_some()) {
+            let change = cut;
+            all.push(("cut a polygon", Edit::Outline { object, change }));
+        }
+        if let Some(body) = find("3D Body") {
+            let objects = vec![body as u32];
+            let points = Vec::new();
+            all.push((
+                "take the shape of a body",
+                Edit::BoardShape { objects, points },
+            ));
+        }
+        for (what, edit) in all {
+            let _ = editor.preview(0, &edit, &clipboard);
+            let what = format!("{name}, {what}");
+            if let Err(why) = editor.apply(0, &edit, &clipboard) {
+                assert!(
+                    what.contains("cut") || what.contains("body"),
+                    "{what}: {why}"
+                );
+                println!("{what}: {why}");
+                continue;
+            }
+            is_like_opened(&editor, &what);
+            let after = editor.pages()[0].clone();
+            is_like_updated(&page, &after, &what);
+            editor.undo().unwrap();
+            is_like_opened(&editor, &format!("{what} taken back"));
+            edits += 1;
+        }
+    }
+    println!("{edits} edits");
+    assert!(edits >= 15);
 }
