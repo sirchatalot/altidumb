@@ -11,26 +11,35 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| Routing properties, measurements and overlay order | Codex | `list-panel` | 2026-12-30 | #12, #13, #14. `route.ts`, `space.ts`, `drc.rs`, `layerorder.ts` and the panels |
 
 ## First: what users ask for
 
 What people report or ask for in [issues](https://github.com/sirchatalot/altidumb/issues) goes before everything below. Name
 the issue in the row. If a request belongs to a task further down, move that task up here.
 
+### High priority for the weekend of 2–3 January 2027
+
+| Task | For | Size | Where | First checks |
+|---|---|---|---|---|
+| Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
+| Resolve special strings on sheets, boards and in bills of materials | [#25](https://github.com/sirchatalot/altidumb/issues/25) | M | `schematic.rs`, board text, compilation and BOM | Start with `=ProjectRev` and project parameters on silkscreen. Cover predefined strings, values per channel, concatenation and formulas. Keep expressions intact when saving |
+| Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
+
+### Other user reports
+
 | Task | For | Size | Where | Hints |
 |---|---|---|---|---|
-| Scope an importer for KiCad files | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Find out whether the first need is a board, a schematic or a project. Use published format documentation and original code only |
 | Check the default position of Bottom Overlay | [#14](https://github.com/sirchatalot/altidumb/issues/14) | S | `layerorder.ts` | Both overlays currently sit above copper by design. Try Preferences, PCB Editor - Display, Layer Drawing Order with the board flipped too. Keep custom orders |
 | Keep measurements after OK until Shift+C | [#13](https://github.com/sirchatalot/altidumb/issues/13) | M | `measure` in `commands.tsx`, `space.ts` | Only the line preview lasts until the second click. Keep several dimensions on screen and let the dialog move |
 | Open routing properties with Tab | [#12](https://github.com/sirchatalot/altidumb/issues/12) | M | `tools/route.ts` | Place Track has Tab. Interactive Routing needs width, via and conflict controls that respect the rules and resume the same segment |
-| Show project parameters and expressions in special strings | [#25](https://github.com/sirchatalot/altidumb/issues/25) | M | `schematic.rs`, project and board text | Start with =ProjectRev. The existing resolver looks up component parameters. Keep the expression in the file |
-| Check the last frame of a drag on sheets and boards | [#8](https://github.com/sirchatalot/altidumb/issues/8) | S | `tools/move.ts`, `space.ts` | Look for a frame between dropping the preview and drawing the changed page |
 | Check Ctrl-double-click on Windows | [#16](https://github.com/sirchatalot/altidumb/issues/16) | S | `DocumentView.tsx` | Cmd-double-click opened the child sheet on the Titan project in the Mac preview |
 | Check pinch zoom on a Windows touchpad | [#7](https://github.com/sirchatalot/altidumb/issues/7) | S | [PORTING.md](PORTING.md#windows) | Synthetic gestures worked. Check real hardware in 2D and 3D |
 | Compare zoom and pan on the Titan board | [#23](https://github.com/sirchatalot/altidumb/issues/23) | S | `bench.ts` | Keep the board, zoom and viewport fixed. The report is a benchmark |
-| Review the requested fabrication and assembly drawings | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Output | Draftsman remains outside the current plan. Identify which drawings could use the existing PDF output |
 | Check Ctrl+W in Windows WebView2 | [#9](https://github.com/sirchatalot/altidumb/issues/9) | S | `keymap.ts` | The shortcut was missing in 0.6.0. See [PORTING.md](PORTING.md#windows) |
+
+The drag that briefly jumped back on release ([#8](https://github.com/sirchatalot/altidumb/issues/8)) was fixed in 0.6.0.
+See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
 ## Ready for 0.7.0
 
@@ -164,4 +173,4 @@ Found by a tester, and all **S**:
 
 ## Later, or not at all
 
-A browser version is on hold. [PORTING.md](PORTING.md#web) has what it would take. Simulation, Draftsman and Altium 365 are not planned.
+A browser version is on hold. [PORTING.md](PORTING.md#web) has what it would take. Simulation and Altium 365 are not planned.
