@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, type Listed, type Listing, type Row, type Value } from "../api";
 import { active, attempt, change, dialog, nameListPanel } from "../app";
 import { Dialog } from "../dialogs";
-import { menuLabel, t, told } from "../language";
+import { menuLabel, plural, t, told } from "../language";
 import { openAt } from "../menu";
 import {
-  KIND, available, cell, editCell, editTargets, forEditing, pageOf, selectRows, sortedRows, visible,
-  type Display, type Layout,
+  KIND, allRows, available, cell, dragRows, editCell, editTargets, forEditing, moveInList,
+  pageOf, selectRows, sortedRows, visible, type Display, type Drag, type Layout,
 } from "../objectList";
 import { colorNumber, sorted, type Sorting } from "../sorting";
 import type { Space } from "../space";
@@ -44,8 +44,20 @@ function List({ space }: { space: Space }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const anchor = useRef<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const [focus, setFocus] = useState<{ index: number; column: number } | null>(null);
+  const drag = useRef<(Drag & { to: number; moved: boolean }) | null>(null);
+  const [preview, setPreview] = useState<Set<number> | null>(null);
+  useLayoutEffect(() => {
+    if (!focus) return;
+    const body = list.current?.querySelector("tbody");
+    const target = body?.rows[focus.index]?.cells[focus.column];
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [focus]);
   useEffect(() => {
     let current = true;
+    drag.current = null;
+    setPreview(null);
     anchor.current = null;
     setEditing(null);
     void attempt(api.listObjects(space.place, null).then((table) => {
@@ -87,6 +99,10 @@ function List({ space }: { space: Space }) {
     if (!range || anchor.current === null) anchor.current = object;
     void attempt(space.select(next));
   };
+  const selectAll = () => {
+    anchor.current = rows[0]?.object ?? null;
+    void attempt(space.select(allRows(rows)));
+  };
   const put = (value: Value) => {
     if (!editing) return;
     setEditing(null);
@@ -108,7 +124,44 @@ function List({ space }: { space: Space }) {
         key={column}
         className={row?.value.type}
         tabIndex={0}
+        onPointerDown={(event) => {
+          drag.current = null;
+          if (isEditing || event.button !== 0 || event.pointerType !== "mouse") return;
+          if ((event.target as Element).closest("button")) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = {
+            from: object.object, to: object.object, moved: false,
+            before: space.selectedObjects, add: event.ctrlKey || event.metaKey,
+          };
+        }}
+        onPointerMove={(event) => {
+          const current = drag.current;
+          if (!current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          const under = document.elementFromPoint(event.clientX, event.clientY);
+          const tr = under?.closest<HTMLTableRowElement>("tr[data-object]");
+          if (!tr || !list.current?.contains(tr)) return;
+          const to = Number(tr.dataset.object);
+          if (to === current.to) return;
+          current.to = to;
+          current.moved = true;
+          setPreview(new Set(dragRows(rows, current, to)));
+        }}
+        onPointerUp={(event) => {
+          const current = drag.current;
+          if (!current?.moved || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          anchor.current = current.from;
+          void attempt(space.select(dragRows(rows, current, current.to)));
+          setPreview(null);
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          setPreview(null);
+        }}
         onClick={(event) => {
+          if (drag.current?.moved) {
+            drag.current = null;
+            return;
+          }
           if (isEditing || (event.target as Element).closest("button")) return;
           const add = event.ctrlKey || event.metaKey;
           if (mode === "Edit" && isSelected() && !add && !event.shiftKey && row?.field) {
@@ -118,11 +171,25 @@ function List({ space }: { space: Space }) {
           }
         }}
         onKeyDown={(event) => {
-          if (isEditing || (event.key !== "F2" && event.key !== " ")) return;
+          if (isEditing || event.target !== event.currentTarget || event.altKey) return;
+          const modified = event.ctrlKey || event.metaKey;
+          const all = modified && event.key.toLowerCase() === "a";
+          if (modified && !all) return;
+          const next = moveInList(rows, object, event.key);
+          if (!all && !next && event.key !== "F2" && event.key !== " ") return;
           event.preventDefault();
           event.stopPropagation();
-          if (!isSelected()) select(object.object, false, false);
-          start()?.();
+          if (all) return selectAll();
+          if (next) {
+            const target = pageOf(rows, next.page).rows[next.index];
+            anchor.current ??= object.object;
+            select(target.object, event.shiftKey, false);
+            setPage(next.page);
+            setFocus({ index: next.index, column: event.currentTarget.cellIndex });
+          } else {
+            if (!isSelected()) select(object.object, false, false);
+            start()?.();
+          }
         }}
         onContextMenu={(event) => {
           if (isEditing) return;
@@ -130,6 +197,7 @@ function List({ space }: { space: Space }) {
           if (!isSelected()) select(object.object, false, false);
           openAt([
             { label: menuLabel("&Edit"), act: start() },
+            { label: menuLabel("Select &All"), act: selectAll },
             { label: menuLabel("Choose &Columns"), act: choose },
           ], { x: event.clientX, y: event.clientY });
         }}
@@ -183,7 +251,8 @@ function List({ space }: { space: Space }) {
           </thead>
           <tbody>
             {shown.rows.map((object) => (
-              <tr key={object.object} className={selected.has(object.object) ? "chosen" : ""}>
+              <tr key={object.object} data-object={object.object}
+                className={(preview ?? selected).has(object.object) ? "chosen" : ""}>
                 {entry(object, KIND)}
                 {columns.map((column) => entry(object, column))}
               </tr>
@@ -194,7 +263,7 @@ function List({ space }: { space: Space }) {
       <div className="hint">
         {t("{rows} of {total} objects", { rows: rows.length, total: objects.length })}
         {chosen.length > 0 && (
-          <span>{t("{count} objects selected", { count: chosen.length })}</span>
+          <span>{plural(chosen.length, "{n} object selected", "{n} objects selected")}</span>
         )}
         {shown.pages > 1 && (
           <label>

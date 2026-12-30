@@ -1171,6 +1171,7 @@
  "all types of objects": "모든 유형의 개체",
  "only {name}": "{name}만",
  "{rows} of {total} objects": "개체 {total}개 중 {rows}개",
+ "Select All": "모두 선택",
  "Choose Columns": "열 선택",
  "Columns Setup": "열 설정",
  "Automatic": "자동",

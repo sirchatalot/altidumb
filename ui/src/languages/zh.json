@@ -1171,6 +1171,7 @@
  "all types of objects": "所有类型的对象",
  "only {name}": "仅{name}",
  "{rows} of {total} objects": "{rows} / {total} 个对象",
+ "Select All": "全选",
  "Choose Columns": "选择列",
  "Columns Setup": "列设置",
  "Automatic": "自动",

@@ -512,6 +512,7 @@ button.sort {
   outline-offset: -2px;
 }
 .objects td {
+  scroll-margin-top: 26px;
   white-space: pre;
 }
 .objects .hint {

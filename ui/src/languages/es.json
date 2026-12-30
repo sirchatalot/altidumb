@@ -1171,6 +1171,7 @@
  "all types of objects": "todos los tipos de objetos",
  "only {name}": "solo {name}",
  "{rows} of {total} objects": "{rows} de {total} objetos",
+ "Select All": "Seleccionar todo",
  "Choose Columns": "Elegir columnas",
  "Columns Setup": "Configuración de columnas",
  "Automatic": "Automático",

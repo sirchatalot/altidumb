@@ -1171,6 +1171,7 @@
  "all types of objects": "усі типи об’єктів",
  "only {name}": "лише {name}",
  "{rows} of {total} objects": "{rows} з {total} об’єктів",
+ "Select All": "Вибрати все",
  "Choose Columns": "Вибрати стовпці",
  "Columns Setup": "Налаштування стовпців",
  "Automatic": "Автоматично",

@@ -48,11 +48,41 @@ export function sortedRows(table: Listing, rows: Listed[], { column, down }: Sor
   return sorted(rows, (o) => keys.get(o)!, down);
 }
 
+const size = 100;
+
 export function pageOf(rows: Listed[], wanted: number) {
-  const size = 100;
   const pages = Math.max(1, Math.ceil(rows.length / size));
   const page = Math.max(0, Math.min(pages - 1, wanted));
   return { page, pages, rows: rows.slice(page * size, (page + 1) * size) };
+}
+
+/** Where to put the focus after a key press, in the current filter and sort order. */
+export function moveInList(rows: Listed[], focus: Listed, key: string) {
+  const at = rows.indexOf(focus);
+  if (at < 0) return null;
+  const last = rows.length - 1;
+  const places: Partial<Record<string, number>> = {
+    ArrowUp: at - 1, ArrowDown: at + 1,
+    PageUp: at - size, PageDown: at + size,
+    Home: 0, End: last,
+  };
+  const next = places[key];
+  if (next === undefined) return null;
+  const row = Math.max(0, Math.min(last, next));
+  return { page: Math.floor(row / size), index: row % size };
+}
+
+export const allRows = (rows: Listed[]) => rows.map((o) => o.object);
+
+export interface Drag {
+  from: number;
+  before: readonly number[];
+  add: boolean;
+}
+
+/** Always start from the original selection so dragging back shrinks the range. */
+export function dragRows(rows: Listed[], drag: Drag, to: number) {
+  return selectRows(rows, drag.before, drag.from, to, true, drag.add);
 }
 
 export function selectRows(

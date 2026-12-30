@@ -1171,6 +1171,7 @@
  "all types of objects": "alle Objektarten",
  "only {name}": "nur {name}",
  "{rows} of {total} objects": "{rows} von {total} Objekten",
+ "Select All": "Alles auswählen",
  "Choose Columns": "Spalten auswählen",
  "Columns Setup": "Spalten einrichten",
  "Automatic": "Automatisch",
