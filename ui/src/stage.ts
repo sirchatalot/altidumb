@@ -1,10 +1,12 @@
 // Draws a board in space with WebGL2: its layers on the side that is seen, and its parts.
 //
-// The layers are the same shapes as in 2D, drawn on the face of the board, so they are as sharp from close
-// by. What is seen of the board is marked in the stencil buffer, so nothing is drawn over a cutout.
+// At normal 3D zoom, each side of the board is baked once into a mipmapped texture (using the same
+// 2D shapes and stencil mask openings) so rotating and panning draws the board face in one quad;
+// zooming past the baked texel density seamlessly falls back to live vector layers. Repeated 3D
+// component models are drawn with WebGL2 hardware instancing.
 
 import type { Look } from "./looks";
-import { CORNER, HOLE, type Camera, type Mesh, type Model, type Models, type Part, type Vector } from "./solid";
+import { CORNER, HOLE, type Camera, type Mesh, type Model, type Models, type Part } from "./solid";
 
 const VERTEX = `#version 300 es
 layout(location = 0) in vec3 at;
@@ -37,6 +39,63 @@ void main() {
   // Many parts are black. Without some light of their own, their sides would look the same.
   vec3 color = plain ? paint.rgb : paint.rgb * light + 0.14 * (light - 0.45) + shine;
   result = vec4(color * paint.a, paint.a);
+}`;
+
+/** Hardware-instanced shader for repeated 3D component models (one draw call per model patch). */
+const INSTANCED_VERTEX = `#version 300 es
+layout(location = 0) in vec3 at;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 col0;
+layout(location = 3) in vec4 col1;
+layout(location = 4) in vec4 col2;
+layout(location = 5) in vec4 col3;
+layout(location = 6) in vec4 paint;
+uniform mat4 matrix;
+uniform vec3 right;
+uniform vec3 up;
+uniform vec3 toward;
+out float light;
+out float shine;
+out vec4 colorOut;
+void main() {
+  mat4 place = mat4(col0, col1, col2, col3);
+  vec3 way = mat3(place) * normal;
+  vec3 seen = vec3(dot(way, right), dot(way, up), dot(way, toward));
+  light = 0.45 + 0.55 * max(dot(seen, normalize(vec3(-0.35, 0.55, 0.9))), 0.0);
+  shine = 0.3 * pow(max(dot(seen, normalize(vec3(-0.2, 0.31, 1.0))), 0.0), 40.0);
+  colorOut = paint;
+  gl_Position = matrix * place * vec4(at, 1.0);
+}`;
+
+const INSTANCED_FRAGMENT = `#version 300 es
+precision highp float;
+in float light;
+in float shine;
+in vec4 colorOut;
+out vec4 result;
+void main() {
+  vec3 color = colorOut.rgb * light + 0.14 * (light - 0.45) + shine;
+  result = vec4(color * colorOut.a, colorOut.a);
+}`;
+
+/** Draws the board top/bottom mesh textured with its baked copper/mask/silkscreen face. */
+const FACE_VERTEX = `#version 300 es
+layout(location = 0) in vec3 at;
+uniform mat4 matrix;
+uniform vec4 boardBounds; // minX, minY, invW, invH
+out vec2 uv;
+void main() {
+  uv = (at.xy - boardBounds.xy) * boardBounds.zw;
+  gl_Position = matrix * vec4(at, 1.0);
+}`;
+
+const FACE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D faceTex;
+out vec4 result;
+void main() {
+  result = texture(faceTex, uv);
 }`;
 
 const layerVertex = (stateWidth: number) => `#version 300 es
@@ -189,6 +248,12 @@ void main() {
 /** Marks what is seen of holes in the stencil buffer. The other bits are for the layers. */
 const IN_HOLE = 0x80;
 
+/** Maximum side length (in texels) for a baked 3D board face texture. */
+const MAX_FACE_TEX = 2048;
+
+/** 16 floats for mat4 + 4 floats for RGBA paint color. */
+const INSTANCE_FLOATS = 20;
+
 type Color = [number, number, number];
 
 const LAMINATE: Color = [0.55, 0.5, 0.33];
@@ -214,6 +279,8 @@ export interface Backstage {
   stateWidth: number;
   flags: { selected: number; highlighted: number };
   isSelected: (object: number) => boolean;
+  /** Version token that changes whenever scene shapes or selection/highlight state change. */
+  version: () => string;
   /** Draws the shapes of a layer with the program in use. */
   drawLayer: (id: number) => void;
 }
@@ -223,8 +290,38 @@ interface Loaded {
   buffer: WebGLBuffer;
 }
 
+interface ModelLoaded extends Loaded {
+  instanceBuffer: WebGLBuffer;
+}
+
 interface Holes extends Loaded {
   count: number;
+}
+
+interface BakedFace {
+  key: string;
+  texture: WebGLTexture;
+  width: number;
+  height: number;
+  texelsPerMil: number;
+}
+
+interface ModelPatchDraw {
+  first: number;
+  count: number;
+  clear: boolean;
+  instanceCount: number;
+  buffer: WebGLBuffer;
+  vao: WebGLVertexArrayObject;
+}
+
+interface ModelGroup {
+  model: Model;
+  vertexBuffer: WebGLBuffer;
+  /** Precomputed 16-float matrices + source parts for this model. */
+  entries: { part: Part; matrix: Float32Array }[];
+  patches: ModelPatchDraw[];
+  packedVersion: string;
 }
 
 /** Where what isn't a model is. */
@@ -232,17 +329,40 @@ const HERE = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 export class Stage {
   private solids: Compiled;
+  private instanced: Compiled;
+  private faceProgram: Compiled;
   private layers: Compiled;
   private board: Loaded;
   private mesh: Mesh | null = null;
-  private models = new Map<Model, Loaded>();
+  private boardBounds: [number, number, number, number] = [0, 0, 1, 1]; // minX, minY, w, h
+  private models = new Map<Model, ModelLoaded>();
+  private modelGroups: ModelGroup[] = [];
+  private modelGroupVersion = "";
+  private plainParts: Part[] = [];
   private mouths: Compiled;
   private walls: Compiled;
   private holes: { top: Holes; bottom: Holes };
+  private faceFbo: WebGLFramebuffer | null = null;
+  private faceStencil: WebGLRenderbuffer | null = null;
+  private faceStencilW = 0;
+  private faceStencilH = 0;
+  private baked: { top: BakedFace | null; bottom: BakedFace | null } = { top: null, bottom: null };
+  private maxFaceSide: number;
+  private anisoExt: EXT_texture_filter_anisotropic | null;
+  private maxAniso = 1;
 
   constructor(private back: Backstage) {
-    const { stateWidth, flags } = back;
+    const { gl, stateWidth, flags } = back;
+    this.maxFaceSide = Math.min(MAX_FACE_TEX, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
+    this.anisoExt =
+      gl.getExtension("EXT_texture_filter_anisotropic") ||
+      gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
+    if (this.anisoExt) {
+      this.maxAniso = Math.min(4, gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number);
+    }
     this.solids = back.compile(VERTEX, FRAGMENT);
+    this.instanced = back.compile(INSTANCED_VERTEX, INSTANCED_FRAGMENT);
+    this.faceProgram = back.compile(FACE_VERTEX, FACE_FRAGMENT);
     this.layers = back.compile(
       layerVertex(stateWidth),
       layerFragment(flags.selected, flags.highlighted),
@@ -284,28 +404,249 @@ export class Stage {
     return (part.model && models.get(part.model.id)) ?? null;
   }
 
-  private loadModel(model: Model): Loaded {
+  private loadModelBuffer(model: Model): WebGLBuffer {
     const known = this.models.get(model);
-    if (known) return known;
+    if (known) return known.buffer;
     const { gl } = this.back;
-    const loaded = this.room();
+    const base = this.room();
     gl.bufferData(gl.ARRAY_BUFFER, model.corners, gl.STATIC_DRAW);
+    const loaded: ModelLoaded = { ...base, instanceBuffer: base.buffer };
     this.models.set(model, loaded);
-    return loaded;
+    return loaded.buffer;
+  }
+
+  private createPatchVao(vertexBuffer: WebGLBuffer, instanceBuffer: WebGLBuffer): WebGLVertexArrayObject {
+    const { gl } = this.back;
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+    for (const location of [0, 1]) {
+      gl.vertexAttribPointer(location, 3, gl.FLOAT, false, CORNER * 4, location * 12);
+      gl.enableVertexAttribArray(location);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
+    const stride = INSTANCE_FLOATS * 4;
+    for (let i = 0; i < 5; i++) {
+      const loc = 2 + i;
+      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, stride, i * 16);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribDivisor(loc, 1);
+    }
+    return vao;
   }
 
   private load(mesh: Mesh) {
     if (this.mesh === mesh) return;
     const { gl } = this.back;
     this.mesh = mesh;
+    this.modelGroupVersion = "";
+    this.invalidateBaked();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.board.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.corners, gl.STATIC_DRAW);
+    // Compute board XY bounds once for baked face texture UV mapping.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const start = mesh.top.first * CORNER;
+    const end = (mesh.top.first + mesh.top.count) * CORNER;
+    for (let i = start; i < end; i += CORNER) {
+      const x = mesh.corners[i];
+      const y = mesh.corners[i + 1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (Number.isFinite(minX) && maxX > minX && maxY > minY) {
+      const pad = 2;
+      this.boardBounds = [minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+    } else {
+      this.boardBounds = [0, 0, 1, 1];
+    }
     for (const side of ["top", "bottom"] as const) {
       const holes = this.holes[side];
       gl.bindBuffer(gl.ARRAY_BUFFER, holes.buffer);
       gl.bufferData(gl.ARRAY_BUFFER, mesh.holes[side], gl.STATIC_DRAW);
       holes.count = mesh.holes[side].length / HOLE;
     }
+  }
+
+  private invalidateBaked() {
+    const { gl } = this.back;
+    for (const side of ["top", "bottom"] as const) {
+      const b = this.baked[side];
+      if (b) {
+        gl.deleteTexture(b.texture);
+        this.baked[side] = null;
+      }
+    }
+  }
+
+  private ensureModelGroups(mesh: Mesh, models: Models) {
+    const token = `${models.size}`;
+    if (this.modelGroupVersion === token) return;
+    this.modelGroupVersion = token;
+    const grouped = new Map<Model, { part: Part; matrix: Float32Array }[]>();
+    const plain: Part[] = [];
+    for (const part of mesh.parts) {
+      const model = this.modelOf(part, models);
+      if (!model || !part.model) {
+        plain.push(part);
+        continue;
+      }
+      const [x, y, z, middle] = part.model.frame;
+      const matrix = new Float32Array([...x, 0, ...y, 0, ...z, 0, ...middle, 1]);
+      let list = grouped.get(model);
+      if (!list) {
+        list = [];
+        grouped.set(model, list);
+      }
+      list.push({ part, matrix });
+    }
+    const { gl } = this.back;
+    for (const group of this.modelGroups) {
+      for (const patch of group.patches) {
+        gl.deleteBuffer(patch.buffer);
+        gl.deleteVertexArray(patch.vao);
+      }
+    }
+    this.plainParts = plain;
+    this.modelGroups = [...grouped.entries()].map(([model, entries]) => ({
+      model,
+      vertexBuffer: this.loadModelBuffer(model),
+      entries,
+      patches: [],
+      packedVersion: "",
+    }));
+  }
+
+  private ensurePackedGroup(group: ModelGroup, version: string) {
+    if (group.packedVersion === version) return;
+    group.packedVersion = version;
+    const { gl } = this.back;
+    for (const old of group.patches) {
+      gl.deleteBuffer(old.buffer);
+      gl.deleteVertexArray(old.vao);
+    }
+    group.patches = [];
+    const scratch = new Float32Array(group.entries.length * INSTANCE_FLOATS);
+    for (const clear of [false, true]) {
+      for (const patch of group.model.patches) {
+        let count = 0;
+        for (const { part, matrix: place } of group.entries) {
+          const alpha = patch.opacity * part.color[3];
+          if ((alpha < 1) !== clear) continue;
+          const base = count * INSTANCE_FLOATS;
+          scratch.set(place, base);
+          const sel = this.back.isSelected(part.object);
+          const rgb = patch.color ?? [part.color[0], part.color[1], part.color[2]];
+          scratch[base + 16] = sel ? rgb[0] * 0.4 + 0.6 : rgb[0];
+          scratch[base + 17] = sel ? rgb[1] * 0.4 + 0.6 : rgb[1];
+          scratch[base + 18] = sel ? rgb[2] * 0.4 + 0.6 : rgb[2];
+          scratch[base + 19] = alpha;
+          count++;
+        }
+        if (count === 0) continue;
+        const buffer = gl.createBuffer()!;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, scratch.subarray(0, count * INSTANCE_FLOATS), gl.STATIC_DRAW);
+        const vao = this.createPatchVao(group.vertexBuffer, buffer);
+        group.patches.push({ first: patch.first, count: patch.count, clear, instanceCount: count, buffer, vao });
+      }
+    }
+  }
+
+  private bakeFace(sideName: "top" | "bottom", mesh: Mesh, dim: number, look: Look): BakedFace | null {
+    const [minX, minY, boardW, boardH] = this.boardBounds;
+    if (boardW <= 1 || boardH <= 1) return null;
+    const key = `${sideName}|${this.back.version()}|${dim}|${look.mask.join(",")}|${look.over.join(",")}|${look.metal.join(",")}|${look.print.join(",")}`;
+    const existing = this.baked[sideName];
+    if (existing && existing.key === key) return existing;
+
+    const { gl } = this.back;
+    const texelsPerMil = Math.min(this.maxFaceSide / boardW, this.maxFaceSide / boardH);
+    const width = Math.max(64, Math.min(this.maxFaceSide, Math.round(boardW * texelsPerMil)));
+    const height = Math.max(64, Math.min(this.maxFaceSide, Math.round(boardH * texelsPerMil)));
+
+    if (!this.faceFbo) this.faceFbo = gl.createFramebuffer();
+    if (!this.faceFbo) return null;
+    if (!this.faceStencil || this.faceStencilW !== width || this.faceStencilH !== height) {
+      if (this.faceStencil) gl.deleteRenderbuffer(this.faceStencil);
+      this.faceStencil = gl.createRenderbuffer();
+      if (!this.faceStencil) return null;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this.faceStencil);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, width, height);
+      this.faceStencilW = width;
+      this.faceStencilH = height;
+    }
+
+    const texture = existing?.texture ?? gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (this.anisoExt) {
+      gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
+    }
+    if (!existing || existing.width !== width || existing.height !== height) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.faceFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, this.faceStencil);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (!existing) gl.deleteTexture(texture);
+      return null;
+    }
+
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.STENCIL_TEST);
+    gl.clearColor(...look.mask, 1);
+    gl.clearStencil(1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+
+    const sx = 2 / boardW;
+    const sy = 2 / boardH;
+    const tx = -(minX * 2 + boardW) / boardW;
+    const ty = -(minY * 2 + boardH) / boardH;
+    const ortho = new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 0, 0, tx, ty, 0, 1]);
+    const side = SIDES[sideName];
+
+    const { layers } = this;
+    layers.use();
+    gl.uniformMatrix4fv(layers.at("matrix"), false, ortho);
+    gl.uniform1f(layers.at("height"), ((sideName === "bottom" ? -1 : 1) * mesh.thickness) / 2);
+    gl.uniform1f(layers.at("scale"), texelsPerMil);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.back.states);
+    const paint = (ids: number[], color: Color, fade = 0, sharp = false) => {
+      gl.uniform3f(layers.at("paint"), ...color);
+      gl.uniform1f(layers.at("dim"), fade);
+      gl.uniform1i(layers.at("sharp"), sharp ? 1 : 0);
+      for (const id of ids) this.back.drawLayer(id);
+    };
+    const copper = [side.copper, THROUGH];
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    gl.stencilFunc(gl.EQUAL, 1, 0xff);
+    paint(copper, look.over, dim);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+    paint([side.openings], LAMINATE, 0, true);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    gl.stencilFunc(gl.EQUAL, 2, 0xff);
+    paint(copper, look.metal, dim);
+    gl.stencilFunc(gl.LEQUAL, 1, 0xff);
+    paint([side.overlay], look.print);
+
+    gl.disable(gl.STENCIL_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.generateMipmap(gl.TEXTURE_2D);
+
+    const baked: BakedFace = { key, texture, width, height, texelsPerMil };
+    this.baked[sideName] = baked;
+    return baked;
   }
 
   /**
@@ -358,62 +699,127 @@ export class Stage {
   draw(mesh: Mesh, models: Models, camera: Camera, reach: number, dim: number, look: Look) {
     const { gl } = this.back;
     this.load(mesh);
+    this.ensureModelGroups(mesh, models);
+    const sideName = camera.isBelow ? "bottom" : "top";
+    const baked = this.bakeFace(sideName, mesh, dim, look);
+    const useBaked = baked !== null && camera.scale <= baked.texelsPerMil * 1.5;
+
     const { width, height } = gl.canvas;
     gl.viewport(0, 0, width, height);
     gl.clearColor(...BACKGROUND, 1);
     gl.clearStencil(0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     const matrix = camera.matrix(width, height, reach);
-    const side = camera.isBelow ? SIDES.bottom : SIDES.top;
+    const side = SIDES[sideName];
     const face = camera.isBelow ? mesh.bottom : mesh.top;
 
-    this.startSolids(matrix, camera);
-    gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.STENCIL_TEST);
-    gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-    this.drawSection(face, [...look.mask, 1], true);
-    gl.disable(gl.STENCIL_TEST);
-    this.drawSection(mesh.sides, [...LAMINATE, 1]);
+    if (useBaked) {
+      const [minX, minY, boardW, boardH] = this.boardBounds;
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilFunc(gl.ALWAYS, 1, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      this.faceProgram.use();
+      gl.uniformMatrix4fv(this.faceProgram.at("matrix"), false, matrix);
+      gl.uniform4f(this.faceProgram.at("boardBounds"), minX, minY, 1 / boardW, 1 / boardH);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, baked.texture);
+      gl.uniform1i(this.faceProgram.at("faceTex"), 0);
+      gl.bindVertexArray(this.board.vertices);
+      gl.drawArrays(gl.TRIANGLES, face.first, face.count);
+      gl.disable(gl.STENCIL_TEST);
+      this.startSolids(matrix, camera);
+      this.drawSection(mesh.sides, [...LAMINATE, 1]);
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.STENCIL_TEST);
+      this.drawHoles(mesh, camera, matrix, look.metal);
+      gl.disable(gl.STENCIL_TEST);
+    } else {
+      this.startSolids(matrix, camera);
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilFunc(gl.ALWAYS, 1, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      this.drawSection(face, [...look.mask, 1], true);
+      gl.disable(gl.STENCIL_TEST);
+      this.drawSection(mesh.sides, [...LAMINATE, 1]);
 
-    // Nothing of a board is in front of the side that is seen, so its layers need no depth.
-    gl.disable(gl.DEPTH_TEST);
-    gl.enable(gl.STENCIL_TEST);
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-    const { layers } = this;
-    layers.use();
-    gl.uniformMatrix4fv(layers.at("matrix"), false, matrix);
-    gl.uniform1f(layers.at("height"), ((camera.isBelow ? -1 : 1) * mesh.thickness) / 2);
-    gl.uniform1f(layers.at("scale"), camera.scale);
-    gl.bindTexture(gl.TEXTURE_2D, this.back.states);
-    const paint = (ids: number[], color: Color, fade = 0, sharp = false) => {
-      gl.uniform3f(layers.at("paint"), ...color);
-      gl.uniform1f(layers.at("dim"), fade);
-      gl.uniform1i(layers.at("sharp"), sharp ? 1 : 0);
-      for (const id of ids) this.back.drawLayer(id);
-    };
-    const copper = [side.copper, THROUGH];
-    gl.stencilFunc(gl.EQUAL, 1, 0xff);
-    paint(copper, look.over, dim);
-    // Where the mask is open is marked, because only there is copper bare.
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
-    paint([side.openings], LAMINATE, 0, true);
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-    gl.stencilFunc(gl.EQUAL, 2, 0xff);
-    paint(copper, look.metal, dim);
-    gl.stencilFunc(gl.LEQUAL, 1, 0xff);
-    paint([side.overlay], look.print);
-    this.drawHoles(mesh, camera, matrix, look.metal);
-    gl.disable(gl.STENCIL_TEST);
+      // Nothing of a board is in front of the side that is seen, so its layers need no depth.
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      const { layers } = this;
+      layers.use();
+      gl.uniformMatrix4fv(layers.at("matrix"), false, matrix);
+      gl.uniform1f(layers.at("height"), ((camera.isBelow ? -1 : 1) * mesh.thickness) / 2);
+      gl.uniform1f(layers.at("scale"), camera.scale);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.back.states);
+      const paint = (ids: number[], color: Color, fade = 0, sharp = false) => {
+        gl.uniform3f(layers.at("paint"), ...color);
+        gl.uniform1f(layers.at("dim"), fade);
+        gl.uniform1i(layers.at("sharp"), sharp ? 1 : 0);
+        for (const id of ids) this.back.drawLayer(id);
+      };
+      const copper = [side.copper, THROUGH];
+      gl.stencilFunc(gl.EQUAL, 1, 0xff);
+      paint(copper, look.over, dim);
+      // Where the mask is open is marked, because only there is copper bare.
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+      paint([side.openings], LAMINATE, 0, true);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      gl.stencilFunc(gl.EQUAL, 2, 0xff);
+      paint(copper, look.metal, dim);
+      gl.stencilFunc(gl.LEQUAL, 1, 0xff);
+      paint([side.overlay], look.print);
+      this.drawHoles(mesh, camera, matrix, look.metal);
+      gl.disable(gl.STENCIL_TEST);
+    }
 
-    this.startSolids(matrix, camera);
     gl.enable(gl.DEPTH_TEST);
-    for (const part of mesh.parts) this.drawPart(part, models, false);
+    this.drawParts(matrix, camera, false);
     // What can be seen through doesn't hide what is behind it.
     gl.depthMask(false);
-    for (const part of mesh.parts) this.drawPart(part, models, true);
+    this.drawParts(matrix, camera, true);
     gl.depthMask(true);
     gl.disable(gl.DEPTH_TEST);
+  }
+
+  private drawParts(matrix: Float32Array, camera: Camera, clear: boolean) {
+    const { gl } = this.back;
+    // 1. Extruded bodies stored directly in `this.board`.
+    let solidsStarted = false;
+    for (const part of this.plainParts) {
+      const [r, g, b, opacity] = part.color;
+      if ((opacity < 1) !== clear) continue;
+      if (!solidsStarted) {
+        this.startSolids(matrix, camera);
+        solidsStarted = true;
+      }
+      const lit = (c: number) => (this.back.isSelected(part.object) ? c * 0.4 + 0.6 : c);
+      this.drawSection(part, [lit(r), lit(g), lit(b), opacity]);
+    }
+
+    // 2. Hardware-instanced 3D STEP models with static cached instance buffers.
+    if (this.modelGroups.length === 0) return;
+    const version = this.back.version();
+    let instStarted = false;
+    for (const group of this.modelGroups) {
+      this.ensurePackedGroup(group, version);
+      for (const patch of group.patches) {
+        if (patch.clear !== clear) continue;
+        if (!instStarted) {
+          this.instanced.use();
+          gl.uniformMatrix4fv(this.instanced.at("matrix"), false, matrix);
+          gl.uniform3f(this.instanced.at("right"), ...camera.right);
+          gl.uniform3f(this.instanced.at("up"), ...camera.up);
+          gl.uniform3f(this.instanced.at("toward"), ...camera.toward);
+          instStarted = true;
+        }
+        gl.bindVertexArray(patch.vao);
+        gl.drawArraysInstanced(gl.TRIANGLES, patch.first, patch.count, patch.instanceCount);
+      }
+    }
   }
 
   private startSolids(matrix: Float32Array, { right, up, toward }: Camera) {
@@ -425,32 +831,6 @@ export class Stage {
     gl.uniform3f(solids.at("up"), ...up);
     gl.uniform3f(solids.at("toward"), ...toward);
     gl.uniformMatrix4fv(solids.at("place"), false, HERE);
-    gl.bindVertexArray(this.board.vertices);
-  }
-
-  /** Draws what can be seen through of a part, or the rest of it. */
-  private drawPart(part: Part, models: Models, clear: boolean) {
-    const [r, g, b, opacity] = part.color;
-    const lit = (c: number) => (this.back.isSelected(part.object) ? c * 0.4 + 0.6 : c);
-    const color = ([r, g, b]: Vector, opacity: number): Parameters<Stage["drawSection"]>[1] => {
-      return [lit(r), lit(g), lit(b), opacity];
-    };
-    const model = this.modelOf(part, models);
-    if (!model || !part.model) {
-      if (opacity < 1 === clear) this.drawSection(part, color([r, g, b], opacity));
-      return;
-    }
-    const patches = model.patches.filter((patch) => patch.opacity * opacity < 1 === clear);
-    if (patches.length === 0) return;
-    const { gl } = this.back;
-    const [x, y, z, middle] = part.model.frame;
-    const place = new Float32Array([...x, 0, ...y, 0, ...z, 0, ...middle, 1]);
-    gl.bindVertexArray(this.loadModel(model).vertices);
-    gl.uniformMatrix4fv(this.solids.at("place"), false, place);
-    for (const patch of patches) {
-      this.drawSection(patch, color(patch.color ?? [r, g, b], patch.opacity * opacity));
-    }
-    gl.uniformMatrix4fv(this.solids.at("place"), false, HERE);
     gl.bindVertexArray(this.board.vertices);
   }
 

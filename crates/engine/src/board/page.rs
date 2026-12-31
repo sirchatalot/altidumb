@@ -471,6 +471,8 @@ impl Work<'_> {
             objects,
             nets: members,
             content: Box::new(Blank),
+            hit_index: Arc::new(OnceLock::new()),
+            children: Arc::new(OnceLock::new()),
         };
         let mut board = Board {
             layout: OnceLock::new(),

@@ -243,6 +243,8 @@ impl Sheet {
                 context: context.clone(),
                 connections,
             }),
+            hit_index: std::sync::Arc::new(std::sync::OnceLock::new()),
+            children: std::sync::Arc::new(std::sync::OnceLock::new()),
         }
     }
 }
@@ -1124,6 +1126,8 @@ pub(crate) fn symbol_page(
             component,
             items: numbers.items,
         }),
+        hit_index: std::sync::Arc::new(std::sync::OnceLock::new()),
+        children: std::sync::Arc::new(std::sync::OnceLock::new()),
     }
 }
 

@@ -2,7 +2,7 @@
 
 use crate::board::pour::{Fill, Settings};
 use crate::net_color::NetColor;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -103,6 +103,8 @@ pub struct Page {
     pub objects: Vec<Object>,
     pub nets: Vec<Net>,
     pub(crate) content: Box<dyn PageContent>,
+    pub(crate) hit_index: std::sync::Arc<std::sync::OnceLock<scene::HitIndex>>,
+    pub(crate) children: std::sync::Arc<std::sync::OnceLock<HashMap<u32, Vec<u32>>>>,
 }
 
 /// The space a component takes up, relative to the scene's origin.
@@ -948,7 +950,10 @@ impl Page {
                 found.push(object);
             }
         };
-        let mut hits = self.scene.hit(at, reach, visible);
+        let mut hits = self
+            .hit_index
+            .get_or_init(|| scene::HitIndex::build(&self.scene))
+            .hit(&self.scene, at, reach, visible);
         // What is drawn in front comes first. That is the current layer, not the one on top.
         hits.sort_by_key(|hit| std::cmp::Reverse(place(hit.layer)));
         for hit in &hits {
@@ -1040,34 +1045,27 @@ impl Page {
     /// The same for several objects, going through the drawing only once.
     pub fn boxes_of(&self, objects: &[u32]) -> Vec<Option<[f32; 4]>> {
         const TEXTS: [&str; 4] = ["Parameter", "Designator", "Comment", "Text"];
-        let places: HashMap<u32, usize> =
-            objects.iter().enumerate().map(|(i, o)| (*o, i)).collect();
-        // The box that each object of the page is in, and the one of what it is part of.
-        let mut own = vec![None; self.objects.len()];
-        for (i, object) in self.objects.iter().enumerate() {
-            let whole = object.owner.filter(|_| !TEXTS.contains(&object.kind));
-            let find = |o: u32| places.get(&o).copied();
-            let both = (find(i as u32), whole.and_then(find));
-            own[i] = Some(both).filter(|(a, b)| a.is_some() || b.is_some());
-        }
-        let mut boxes: Vec<Option<[f32; 4]>> = vec![None; objects.len()];
-        let mut add = |object: u32, bounds: &dyn Fn() -> [f32; 4]| {
-            let Some(Some((itself, whole))) = own.get(object as usize) else {
-                return;
-            };
-            for i in [itself, whole].into_iter().flatten() {
-                let now = bounds();
-                boxes[*i] = Some(boxes[*i].map_or(now, |b| scene::join(b, now)));
-            }
-        };
-        for shape in self.scene.layers.iter().flat_map(|l| &l.shapes) {
-            add(shape.object, &|| shape.bounds());
-        }
-        for picture in &self.scene.pictures {
-            add(picture.object, &|| picture.bounds);
-        }
-        // An object that is asked for twice has its box in one place only.
-        objects.iter().map(|o| boxes[places[o]]).collect()
+        let index = self
+            .hit_index
+            .get_or_init(|| scene::HitIndex::build(&self.scene));
+        let children = self.children_map();
+        objects
+            .iter()
+            .map(|&object| {
+                let mut bounds = index.object_bounds(object);
+                if let Some(parts) = children.get(&object) {
+                    for &part in parts {
+                        if let Some(obj) = self.objects.get(part as usize)
+                            && !TEXTS.contains(&obj.kind)
+                            && let Some(b) = index.object_bounds(part)
+                        {
+                            bounds = Some(bounds.map_or(b, |a| scene::join(a, b)));
+                        }
+                    }
+                }
+                bounds
+            })
+            .collect()
     }
 
     /// The components of a board that a variant leaves out. For sheets, see [`crate::left_out`], which knows
@@ -1218,12 +1216,26 @@ impl Page {
     }
 
     /// The same for several objects: first those themselves, and then all parts of them.
+    fn children_map(&self) -> &HashMap<u32, Vec<u32>> {
+        self.children.get_or_init(|| {
+            let mut map: HashMap<u32, Vec<u32>> = HashMap::new();
+            for (i, object) in self.objects.iter().enumerate() {
+                if let Some(owner) = object.owner {
+                    map.entry(owner).or_default().push(i as u32);
+                }
+            }
+            map
+        })
+    }
+
     pub fn members_of(&self, objects: &[u32]) -> Vec<u32> {
-        let wanted: HashSet<u32> = objects.iter().copied().collect();
-        let all = self.objects.iter().zip(0u32..);
-        let parts = all.filter(|(o, _)| o.owner.is_some_and(|owner| wanted.contains(&owner)));
+        let children = self.children_map();
         let mut members = objects.to_vec();
-        members.extend(parts.map(|(_, i)| i));
+        for owner in objects {
+            if let Some(parts) = children.get(owner) {
+                members.extend_from_slice(parts);
+            }
+        }
         members
     }
 

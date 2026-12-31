@@ -396,3 +396,47 @@ fn boxes_go_around_objects_and_their_parts() {
     }
     assert!(compared > 500, "{compared}");
 }
+
+/// Spatial hit index matches linear scene hit-testing on Titan and speeds up hit queries.
+#[test]
+fn hit_index_matches_linear_scan_on_titan() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/more/titan/003-00004.PcbDoc");
+    if !path.is_file() {
+        return;
+    }
+    let (_, editor) = common::open(&path);
+    let page = editor.pages()[0].clone();
+    let [left, bottom, right, top] = page.area;
+    let index = scene::HitIndex::build(&page.scene);
+    let mut points = Vec::new();
+    for i in 0..80 {
+        let fx = ((i * 37) % 100) as f32 / 100.0;
+        let fy = ((i * 53) % 100) as f32 / 100.0;
+        points.push([left + (right - left) * fx, bottom + (top - bottom) * fy]);
+    }
+    let mut checked = 0;
+    let t_linear = std::time::Instant::now();
+    let mut expected = Vec::with_capacity(points.len());
+    for &at in &points {
+        expected.push(page.scene.hit(at, 12.0, |_| true));
+    }
+    let linear_ms = t_linear.elapsed().as_secs_f64() * 1000.0;
+
+    let t_indexed = std::time::Instant::now();
+    for (&at, want) in points.iter().zip(&expected) {
+        let got = index.hit(&page.scene, at, 12.0, |_| true);
+        assert_eq!(&got, want, "mismatch at {at:?}");
+        checked += 1;
+    }
+    let indexed_ms = t_indexed.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(checked, points.len());
+    println!(
+        "Titan hit-test (80 queries): linear={linear_ms:.2}ms indexed={indexed_ms:.2}ms ({:.1}x)",
+        linear_ms / indexed_ms.max(0.001)
+    );
+    assert!(
+        indexed_ms < linear_ms,
+        "indexed ({indexed_ms:.2}ms) should beat linear ({linear_ms:.2}ms)"
+    );
+}

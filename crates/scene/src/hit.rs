@@ -10,6 +10,214 @@ pub struct Hit {
     pub layer: usize,
 }
 
+/// Uniform spatial grid and precomputed per-object bounds for fast hit-testing and selection queries.
+#[derive(Debug)]
+pub struct HitIndex {
+    layers: Vec<LayerGrid>,
+    object_bounds: Vec<Option<[f32; 4]>>,
+}
+
+#[derive(Debug)]
+struct LayerGrid {
+    bounds: Vec<[f32; 4]>,
+    min_x: f32,
+    min_y: f32,
+    inv_w: f32,
+    inv_h: f32,
+    cols: usize,
+    rows: usize,
+    cells: Vec<Vec<usize>>,
+    large: Vec<usize>,
+}
+
+impl LayerGrid {
+    const MIN_SHAPES: usize = 128;
+    const GRID_SIDE: usize = 64;
+    const MAX_CELLS_PER_SHAPE: usize = 16;
+
+    fn build(shapes: &[Shape]) -> Self {
+        let mut bounds = Vec::with_capacity(shapes.len());
+        let mut overall: Option<[f32; 4]> = None;
+        for shape in shapes {
+            let b = shape.bounds();
+            bounds.push(b);
+            overall = Some(overall.map_or(b, |a| join(a, b)));
+        }
+        if shapes.len() < Self::MIN_SHAPES {
+            return Self {
+                bounds,
+                min_x: 0.0,
+                min_y: 0.0,
+                inv_w: 0.0,
+                inv_h: 0.0,
+                cols: 0,
+                rows: 0,
+                cells: Vec::new(),
+                large: Vec::new(),
+            };
+        }
+        let [min_x, min_y, max_x, max_y] = overall.unwrap_or([0.0; 4]);
+        let width = (max_x - min_x).max(1.0);
+        let height = (max_y - min_y).max(1.0);
+        let cols = Self::GRID_SIDE;
+        let rows = Self::GRID_SIDE;
+        let inv_w = cols as f32 / width;
+        let inv_h = rows as f32 / height;
+        let mut cells = vec![Vec::new(); cols * rows];
+        let mut large = Vec::new();
+        for (i, b) in bounds.iter().enumerate() {
+            let x0 =
+                (((b[0] - min_x) * inv_w).floor() as isize).clamp(0, cols as isize - 1) as usize;
+            let x1 =
+                (((b[2] - min_x) * inv_w).floor() as isize).clamp(0, cols as isize - 1) as usize;
+            let y0 =
+                (((b[1] - min_y) * inv_h).floor() as isize).clamp(0, rows as isize - 1) as usize;
+            let y1 =
+                (((b[3] - min_y) * inv_h).floor() as isize).clamp(0, rows as isize - 1) as usize;
+            if (x1 - x0 + 1) * (y1 - y0 + 1) > Self::MAX_CELLS_PER_SHAPE {
+                large.push(i);
+            } else {
+                for y in y0..=y1 {
+                    let row = y * cols;
+                    for x in x0..=x1 {
+                        cells[row + x].push(i);
+                    }
+                }
+            }
+        }
+        Self {
+            bounds,
+            min_x,
+            min_y,
+            inv_w,
+            inv_h,
+            cols,
+            rows,
+            cells,
+            large,
+        }
+    }
+
+    fn candidates(&self, at: Point, reach: f32, out: &mut Vec<usize>) {
+        out.clear();
+        if self.cols == 0 {
+            out.extend((0..self.bounds.len()).rev());
+            return;
+        }
+        let x0 = (((at[0] - reach - self.min_x) * self.inv_w).floor() as isize)
+            .clamp(0, self.cols as isize - 1) as usize;
+        let x1 = (((at[0] + reach - self.min_x) * self.inv_w).floor() as isize)
+            .clamp(0, self.cols as isize - 1) as usize;
+        let y0 = (((at[1] - reach - self.min_y) * self.inv_h).floor() as isize)
+            .clamp(0, self.rows as isize - 1) as usize;
+        let y1 = (((at[1] + reach - self.min_y) * self.inv_h).floor() as isize)
+            .clamp(0, self.rows as isize - 1) as usize;
+        for y in y0..=y1 {
+            let row = y * self.cols;
+            for x in x0..=x1 {
+                out.extend_from_slice(&self.cells[row + x]);
+            }
+        }
+        out.extend_from_slice(&self.large);
+        out.sort_unstable_by(|a, b| b.cmp(a));
+        out.dedup();
+    }
+}
+
+impl HitIndex {
+    /// Builds a spatial hit grid and per-object bounding boxes for `scene` in a single pass.
+    pub fn build(scene: &Scene) -> Self {
+        let mut max_object: Option<u32> = None;
+        for layer in &scene.layers {
+            for shape in &layer.shapes {
+                if shape.object != NO_OBJECT {
+                    max_object = Some(max_object.map_or(shape.object, |m| m.max(shape.object)));
+                }
+            }
+        }
+        for picture in &scene.pictures {
+            if picture.object != NO_OBJECT {
+                max_object = Some(max_object.map_or(picture.object, |m| m.max(picture.object)));
+            }
+        }
+        let mut object_bounds = vec![None; max_object.map_or(0, |m| m as usize + 1)];
+        let mut layers = Vec::with_capacity(scene.layers.len());
+        for layer in &scene.layers {
+            let grid = LayerGrid::build(&layer.shapes);
+            for (shape, &b) in layer.shapes.iter().zip(&grid.bounds) {
+                if shape.object != NO_OBJECT {
+                    let slot = &mut object_bounds[shape.object as usize];
+                    *slot = Some(slot.map_or(b, |a| join(a, b)));
+                }
+            }
+            layers.push(grid);
+        }
+        for picture in &scene.pictures {
+            if picture.object != NO_OBJECT {
+                let slot = &mut object_bounds[picture.object as usize];
+                *slot = Some(slot.map_or(picture.bounds, |a| join(a, picture.bounds)));
+            }
+        }
+        Self {
+            layers,
+            object_bounds,
+        }
+    }
+
+    /// Precomputed bounding box for a single object id, if it has any drawn shapes or pictures.
+    pub fn object_bounds(&self, object: u32) -> Option<[f32; 4]> {
+        self.object_bounds.get(object as usize).copied().flatten()
+    }
+
+    /// Indexed equivalent of [`Scene::hit`], returning the exact same objects in topmost-first order.
+    pub fn hit(
+        &self,
+        scene: &Scene,
+        at: Point,
+        reach: f32,
+        visible: impl Fn(usize) -> bool,
+    ) -> Vec<Hit> {
+        let mut found: Vec<Hit> = Vec::new();
+        let mut add = |object: u32, layer: usize| {
+            if object != NO_OBJECT && !found.iter().any(|h| h.object == object) {
+                found.push(Hit { object, layer });
+            }
+        };
+        let near = |b: [f32; 4]| {
+            at[0] >= b[0] - reach
+                && at[0] <= b[2] + reach
+                && at[1] >= b[1] - reach
+                && at[1] <= b[3] + reach
+        };
+        for picture in scene
+            .pictures
+            .iter()
+            .filter(|p| p.before == scene.layers.len())
+        {
+            if near(picture.bounds) {
+                add(picture.object, scene.layers.len().saturating_sub(1));
+            }
+        }
+        let mut candidates = Vec::new();
+        for (index, (layer, grid)) in scene.layers.iter().zip(&self.layers).enumerate().rev() {
+            if visible(index) {
+                grid.candidates(at, reach, &mut candidates);
+                for &i in &candidates {
+                    if near(grid.bounds[i]) && layer.shapes[i].distance(at) <= reach {
+                        add(layer.shapes[i].object, index);
+                    }
+                }
+            }
+            for picture in scene.pictures.iter().filter(|p| p.before == index) {
+                if near(picture.bounds) {
+                    add(picture.object, index);
+                }
+            }
+        }
+        found
+    }
+}
+
 impl Scene {
     /// Objects within `reach` of `at`, topmost first and each listed once. Only layers that
     /// `visible` accepts take part. The point is relative to the origin.
@@ -330,5 +538,37 @@ mod tests {
             .collect();
         assert_eq!(inside(&twice), [1]);
         assert!(inside(&circle[..2]).is_empty());
+    }
+
+    #[test]
+    fn hit_index_matches_linear_scan_on_large_layers() {
+        let mut shapes = Vec::new();
+        for i in 0..400u32 {
+            let x = (i % 20) as f32 * 50.0;
+            let y = (i / 20) as f32 * 50.0;
+            shapes.push(Shape::line([x, y], [x + 30.0, y + 10.0], 8.0, [255; 4], i));
+        }
+        // Also include a board-spanning track that goes into the large overflow list.
+        shapes.push(Shape::line(
+            [0.0, 0.0],
+            [1000.0, 1000.0],
+            12.0,
+            [255; 4],
+            999,
+        ));
+        let scene = Scene {
+            layers: vec![Layer { id: 1, shapes }],
+            ..Scene::default()
+        };
+        let index = crate::HitIndex::build(&scene);
+        for k in 0..50 {
+            let at = [(k * 37 % 980) as f32, (k * 53 % 980) as f32];
+            assert_eq!(
+                index.hit(&scene, at, 15.0, |_| true),
+                scene.hit(at, 15.0, |_| true),
+                "mismatch at {at:?}"
+            );
+        }
+        assert_eq!(index.object_bounds(999), scene.bounds_of(|o| o == 999));
     }
 }

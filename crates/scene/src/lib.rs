@@ -18,7 +18,7 @@ mod svg;
 
 pub use altium::render::text::face_metrics;
 pub use glyphs::{Font, text_triangles, text_width};
-pub use hit::Hit;
+pub use hit::{Hit, HitIndex};
 pub use painter::{Painter, arc_steps, triangles};
 pub use pdf::{Bookmark, Colors, Paper, Sheet, write_pdf};
 pub use raster::render_png;

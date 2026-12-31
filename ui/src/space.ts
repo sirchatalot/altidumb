@@ -216,6 +216,8 @@ export class Space {
   private fitted = false;
   private renderer: Renderer | null = null;
   private drawQueued = false;
+  /** Coalesced pointer position during active pan so high-rate mouse moves don't thrash HUD DOM. */
+  private pendingPointer: Point | null = null;
   private selected: number[] = [];
   private lastClick: Point | null = null;
   private pick: Pick | null = null;
@@ -393,6 +395,10 @@ export class Space {
     this.drawQueued = true;
     requestAnimationFrame(() => {
       this.drawQueued = false;
+      if (this.pendingPointer) {
+        this.pointer.value = this.pendingPointer;
+        this.pendingPointer = null;
+      }
       this.drawNow();
     });
   }
@@ -1463,7 +1469,12 @@ export class Space {
       if (this.routing.value) return;
       const [px, py] = pos(event);
       const at = this.toScene(px, py);
-      this.pointer.value = at;
+      if (down && down.button === 2 && !down.pivot) {
+        this.pendingPointer = at;
+      } else {
+        this.pendingPointer = null;
+        this.pointer.value = at;
+      }
       const before = last;
       last = [px, py];
       // While the board turns, the sphere stays as it was when that began.
@@ -1524,6 +1535,10 @@ export class Space {
     const onUp = (event: PointerEvent) => {
       const start = down;
       down = null;
+      if (this.pendingPointer) {
+        this.pointer.value = this.pendingPointer;
+        this.pendingPointer = null;
+      }
       if (!start) return;
       if (start.button === 1 && !start.moved) {
         const action = actionFor(settings.value, heldIn(event), this.editor, true);
