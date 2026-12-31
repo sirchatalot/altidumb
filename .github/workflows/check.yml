@@ -60,6 +60,7 @@ jobs:
           cache: npm
       - name: Rust
         run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: taiki-e/install-action@nextest
       - uses: actions/cache/restore@v6
         id: built
         with:
@@ -77,7 +78,14 @@ jobs:
       - run: scripts/fetch-corpus.sh
       # The app needs the interface to be built before it compiles.
       - run: npm run build
-      - run: scripts/check.sh
+      # macOS runs the fast suite (format, types, UI, clippy --all-targets, altidumb and core engine tests);
+      # Linux and Windows run the full pure-Rust corpus suite.
+      - run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            scripts/check.sh quick
+          else
+            scripts/check.sh
+          fi
       # Also after a failure, so that the next try doesn't build everything again.
       - uses: actions/cache/save@v6
         if: ${{ !cancelled() && steps.built.outputs.cache-hit != 'true' }}

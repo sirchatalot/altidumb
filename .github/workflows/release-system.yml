@@ -45,6 +45,7 @@ jobs:
           echo "Checked before: $passed"
           echo "passed=$passed" >> "$GITHUB_OUTPUT"
 
+  # Runs in parallel with `build` on Linux and Windows; `publish` waits for both.
   # Not for Macs. GitHub often has none to spare, so a Mac that we do get builds and checks in one go: see below.
   check:
     needs: before
@@ -55,11 +56,9 @@ jobs:
       ref: ${{ inputs.tag }}
 
   build:
-    needs: [before, check]
-    # Only if the checks passed, now or before. On a Mac they are steps of this job.
-    if: >-
-      ${{ !cancelled() && needs.before.result == 'success' && (needs.check.result == 'success'
-      || needs.before.outputs.passed == 'true' || startsWith(inputs.os, 'macos')) }}
+    needs: before
+    # Starts right away in parallel with `check` on Linux and Windows. On a Mac, checks run inside this job.
+    if: ${{ !cancelled() && needs.before.result == 'success' }}
     runs-on: ${{ inputs.os }}
     timeout-minutes: 180
     env:
@@ -130,7 +129,10 @@ jobs:
       - name: Make room
         if: env.CHECKS_HERE == 'true'
         run: rm -rf target
+      - uses: taiki-e/install-action@nextest
+        if: env.CHECKS_HERE == 'true'
       - uses: actions/cache/restore@v6
+        id: built
         if: env.CHECKS_HERE == 'true'
         with:
           path: |
@@ -150,7 +152,15 @@ jobs:
           rustup component add clippy rustfmt
           scripts/fetch-corpus.sh
           npm run build
-          scripts/check.sh
+          scripts/check.sh quick
+      - uses: actions/cache/save@v6
+        if: ${{ env.CHECKS_HERE == 'true' && !cancelled() && steps.built.outcome == 'success' && steps.built.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.os }}
@@ -158,8 +168,11 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: [before, check, build]
+    # Publish only if both build and checks passed (either in `check`, earlier in `before`, or inside Mac `build`).
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success'
+      && (needs.check.result == 'success' || needs.before.outputs.passed == 'true' || startsWith(inputs.os, 'macos')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

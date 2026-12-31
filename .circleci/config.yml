@@ -62,7 +62,7 @@ jobs:
             rm -rf target
             scripts/fetch-corpus.sh
             npm run build
-            scripts/check.sh
+            scripts/check.sh quick
       - store_artifacts:
           path: out
 

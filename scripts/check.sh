@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks the project the way CI does.
 #
-#   scripts/check.sh         everything, about four minutes once built
+#   scripts/check.sh         everything (uses cargo-nextest when installed)
 #   scripts/check.sh quick   format, lint, types and the fast tests
 #   scripts/check.sh fmt     formats our own crates, and nothing else
 set -eu
@@ -9,10 +9,22 @@ cd "$(dirname "$0")/.."
 
 # Not the vendored crates/altium, which keeps the format of its authors.
 own="-p engine -p altium-io -p scene -p altidumb"
+use_nextest=0
+if command -v cargo-nextest >/dev/null 2>&1; then
+    use_nextest=1
+fi
 
 step() {
     printf '\n== %s\n' "$*"
     "$@"
+}
+
+run_tests() {
+    if [ "$use_nextest" = 1 ]; then
+        step cargo nextest run --cargo-quiet --status-level fail --no-fail-fast "$@"
+    else
+        step cargo test -q --no-fail-fast "$@"
+    fi
 }
 
 if [ "${1:-}" = fmt ]; then
@@ -31,16 +43,32 @@ step npx tsc --noEmit
 step npm test --silent
 # The vendored crate has warnings of its own, which are not ours to fix.
 step cargo clippy -q $own --no-deps --all-targets -- -D warnings
-# Building first, so that the time for that doesn't look like a slow test.
-step cargo test -q --workspace --no-run
+
 if [ "${1:-}" = quick ]; then
-    step cargo test -q -p altium-io -p scene
-    step cargo test -q -p engine --lib --test samples --test nets --test check \
+    run_tests -p altium-io -p scene -p altidumb
+    run_tests -p engine --lib --test samples --test nets --test check \
         --test cross_probe --test copper --test drc --test pour --test sync
+    echo
+    echo "Quick checks passed."
     exit
 fi
-step cargo test -q -p altium --all-features
+
+# In CI, or whenever the vendored altium crate changed, test all of its optional features too.
+if [ -n "${CI:-}" ] || ! git diff --quiet origin/main -- crates/altium crates/altium-derive 2>/dev/null; then
+    run_tests -p altium --all-features
+    if [ "$use_nextest" = 1 ]; then
+        step cargo test -q --doc -p altium --all-features
+    fi
+fi
+
+# Build first with plain cargo test so build time doesn't look like a slow test; nextest already separates them.
+if [ "$use_nextest" = 0 ]; then
+    step cargo test -q --workspace --no-run
+fi
 # All of them, so that one run shows everything that is wrong.
-step cargo test -q --workspace --no-fail-fast
+run_tests --workspace
+if [ "$use_nextest" = 1 ]; then
+    step cargo test -q --doc --workspace
+fi
 echo
 echo "All checks passed."

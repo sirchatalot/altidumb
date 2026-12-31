@@ -24,8 +24,11 @@ What there is to do on GitHub, and how it has been done so far. For the code, st
 
 ## Checks on GitHub
 
-Each push to `main` and each pull request starts `check.yml` on macOS, Windows and Linux. That takes from 30 minutes
-to an hour and a half, mostly on the Mac. Push finished work rather than each commit.
+Each push to `main` and each pull request starts `check.yml` on macOS, Windows and Linux, using
+`cargo-nextest` to run Rust tests in parallel. Linux and Windows run the full `scripts/check.sh`
+suite; macOS runs `scripts/check.sh quick` (format, types, UI tests, `clippy --all-targets`,
+`altidumb` tests and core engine tests) so scarce Intel Mac runners don't repeat the long
+platform-independent corpus suite. Push finished work rather than each commit.
 
 ```sh
 gh run list -L 5
@@ -73,9 +76,13 @@ Only when the owner says so.
    yet, and the downloads. Say plainly if a mistake could have damaged somebody's file.
 4. Look at both as a whole, run `scripts/check.sh`, and push to `main`.
 5. `git tag -a vX.Y.Z -m "Altidumb X.Y.Z"` and `git push origin vX.Y.Z`. `release.yml` then builds
-   everything, and publishes it with those notes as a prerelease. It runs all tests again on each system that `check.yml`
-   hasn't passed on for the same commit, so let that finish first: `gh workflow run check.yml`. Each system goes on its own. If
-   something fails for one, nothing is published for that one, and the page says which systems are still missing.
+   everything, and publishes it with those notes as a prerelease. On Linux and Windows, `build` and
+   `check` run in parallel (when `check.yml` hasn't already passed on the same commit) and `publish`
+   waits for both. On macOS, a single runner builds the universal binary from a clean checkout,
+   smoke-tests it, and then runs `scripts/check.sh quick` using a separate cached `target/` before
+   publishing. Letting `check.yml` finish on `main` before pushing the tag avoids running checks
+   twice. Each system goes on its own. If something fails for one, nothing is published for that
+   one, and the page says which systems are still missing.
 6. Look at what was published:
    - All files are there, and `shasum -a 256 -c SHA256SUMS.txt` passes.
    - The disk image opens, its program starts and stays open, `lipo -archs` names both kinds of processor, and the

@@ -3,11 +3,15 @@
 ## The commands
 
 ```sh
-scripts/check.sh quick   # format, lint, types, fast tests: about a minute
-scripts/check.sh         # everything: about four minutes once built, eight or more from nothing
+scripts/check.sh quick   # format, lint, types, altidumb and fast engine tests
+scripts/check.sh         # everything (uses cargo-nextest when installed, else cargo test)
 npm test                 # the interface's menus, keys and geometry
 cargo test -p engine --test route -- --nocapture   # one file, with its measurements
 ```
+
+Installing [`cargo-nextest`](https://nexte.st/) speeds up `scripts/check.sh` significantly by running
+integration tests across binaries in parallel; the script detects it automatically and runs doctests
+separately.
 
 `cargo test --lib NAME --test FILE` runs nothing in FILE unless NAME fits there too: NAME filters both.
 
