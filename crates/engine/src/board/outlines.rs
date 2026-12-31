@@ -161,17 +161,32 @@ pub(super) fn edges(outline: &[Point], parts: &Parts) -> Vec<Vec<[f64; 2]>> {
 }
 
 /// Where new tracks can start or end, for attracting the pointer.
-pub(super) fn connections(parts: &Parts) -> Vec<(Vec<[f64; 2]>, bool)> {
+pub(super) fn connections(parts: &Parts) -> Vec<crate::document::Connection> {
     let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
     let is_copper = |layer: i32| (layers::TOP..=layers::BOTTOM).contains(&layer);
-    let pads = parts.pads.iter().map(|p| (vec![at(p.location)], false));
-    let vias = parts.vias.iter().map(|v| (vec![at(v.location)], false));
+    let pads = parts.pads.iter().map(|p| crate::document::Connection {
+        points: vec![at(p.location)],
+        line: false,
+        layers: (p.layer != layers::MULTI).then_some((p.layer, p.layer)),
+    });
+    let vias = parts.vias.iter().map(|v| crate::document::Connection {
+        points: vec![at(v.location)],
+        line: false,
+        layers: Some((
+            v.start_layer.min(v.end_layer),
+            v.start_layer.max(v.end_layer),
+        )),
+    });
     let is_drawn = |i: &usize| parts.polygon_of(&Item::Track(*i)).is_none();
     let tracks = (0..parts.tracks.len())
         .filter(is_drawn)
         .map(|i| &parts.tracks[i]);
     let tracks = tracks.filter(|t| is_copper(t.layer));
-    let tracks = tracks.map(|t| (vec![at(t.start), at(t.end)], true));
+    let tracks = tracks.map(|t| crate::document::Connection {
+        points: vec![at(t.start), at(t.end)],
+        line: true,
+        layers: Some((t.layer, t.layer)),
+    });
     pads.chain(vias).chain(tracks).collect()
 }
 

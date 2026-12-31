@@ -380,7 +380,7 @@ struct Board {
     /// The outline of the board and of holes in it.
     edges: Vec<Vec<[f64; 2]>>,
     /// Where tracks can connect, once somebody asked: the middle of pads and vias, and along tracks.
-    connections: OnceLock<Vec<(Vec<[f64; 2]>, bool)>>,
+    connections: OnceLock<Vec<crate::document::Connection>>,
     /// All copper that is the board's own, for finding out what is connected.
     copper: Vec<Copper>,
     parts: Parts,
@@ -651,7 +651,7 @@ impl PageContent for Board {
         Some(drc::Check::new(self, page).sizes_for(net, layer))
     }
 
-    fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
+    fn connections(&self) -> &[crate::document::Connection] {
         self.connections
             .get_or_init(|| outlines::connections(&self.parts))
     }

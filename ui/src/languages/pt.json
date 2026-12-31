@@ -2040,5 +2040,8 @@
  "Large Cursor 90": "Cursor grande, 90",
  "Small Cursor 45": "Cursor pequeno, 45",
  "Tiny Cursor 45": "Cursor minúsculo, 45",
- "Connected Tracks": "Trilhas conectadas"
+ "Connected Tracks": "Trilhas conectadas",
+ "Snap: All Layers": "Encaixe: Todas as camadas",
+ "Snap: Current Layer": "Encaixe: Camada atual",
+ "Snap: Off": "Encaixe: Desativado"
 }

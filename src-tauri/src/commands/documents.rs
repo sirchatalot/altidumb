@@ -179,18 +179,19 @@ pub fn copy(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Res
     Ok(())
 }
 
-/// The place nearest to a point that a wire can connect to, relative to the scene's origin.
+/// The place nearest to a point that a wire or track can connect to, relative to the scene's origin.
 #[tauri::command]
 pub fn connection(
     workspace: State<Workspace>,
     place: Place,
     at: [f64; 2],
     reach: f64,
+    layer: Option<i32>,
 ) -> Result<Option<[f64; 2]>> {
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
     let [x, y] = page.scene.origin;
-    let found = page.connection_near([at[0] + x, at[1] + y], reach);
+    let found = page.connection_near([at[0] + x, at[1] + y], reach, layer);
     Ok(found.map(|p| [p[0] - x, p[1] - y]))
 }
 

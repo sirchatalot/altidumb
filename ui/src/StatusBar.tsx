@@ -1,9 +1,15 @@
 import { active } from "./app";
 import { openAt } from "./menu";
 import { popups } from "./menus";
-import type { Space } from "./space";
+import type { ObjectSnap, Space } from "./space";
 import { length } from "./units";
 import { plural, t } from "./language";
+
+const OBJECT_SNAP_LABELS: Record<ObjectSnap, string> = {
+  all: t("Snap: All Layers"),
+  current: t("Snap: Current Layer"),
+  off: t("Snap: Off"),
+};
 
 export function StatusBar() {
   const space = active.use();
@@ -29,6 +35,7 @@ function Status({ space }: { space: Space }) {
   const selection = space.selection.use();
   const snap = space.snapPitch.use();
   const snaps = space.snapOn.use();
+  const objectSnap = space.objectSnap.use();
   space.version.use();
   const names = selection?.objects.slice(0, 1).map((o) => `${t(o.kind)} ${o.name}`) ?? [];
   const selected = space.selectedObjects.length;
@@ -38,6 +45,7 @@ function Status({ space }: { space: Space }) {
         X:{length(x, units)} Y:{length(y, units)}
       </span>
       {space.editable && <span>{t("Grid:{size}", { size: snaps ? length(snap, units) : t("Off") })}</span>}
+      {space.editable && space.editor === "pcb" && <span>{OBJECT_SNAP_LABELS[objectSnap]}</span>}
       {space.singleLayer !== "off" && <span>{t("Single Layer")}</span>}
       {space.mirrored && <span>{t("Flipped")}</span>}
       <span className="prompt">{prompt ?? t("Idle state - ready for command")}</span>

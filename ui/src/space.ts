@@ -44,6 +44,11 @@ import { t } from "./language.ts";
 
 export type SingleLayer = "off" | "gray" | "mono" | "hide";
 
+/** Object/hotspot snapping on boards, cycled with Shift+E: all layers, active layer only, or off. */
+export type ObjectSnap = "all" | "current" | "off";
+
+const OBJECT_SNAPS: readonly ObjectSnap[] = ["all", "current", "off"];
+
 /** The silkscreen on both sides. */
 const OVERLAYS = new Set([33, 34]);
 
@@ -174,6 +179,8 @@ export class Space {
   readonly snapPitch: Signal<number>;
   /** Whether points go to the snap grid. */
   readonly snapOn = new Signal(true);
+  /** Object/hotspot snap mode on boards, cycled with Shift+E. */
+  readonly objectSnap = new Signal<ObjectSnap>("all");
   /** Position of the pointer relative to the scene's origin. */
   readonly pointer = new Signal<Point>([0, 0]);
   /** Where the pointer was last clicked, for the distances in the heads-up display. */
@@ -230,6 +237,8 @@ export class Space {
   private lit = new Map<string, Promise<number[]>>();
   /** Whether Shift is held. */
   private isShift = false;
+  /** Whether Ctrl is held (temporarily inhibits all snapping while picking, and tracks wheel pinch). */
+  private isCtrl = false;
   /** Whether the pointer is outside the drawing. */
   private isAway = true;
   /** Whether something is being looked for: what to connect to, and what is under the pointer. */
@@ -586,7 +595,7 @@ export class Space {
       const cross = isSheet ? [90, 90, 90, 255] : WHITE;
       const cursor = isSheet ? settings.value.sheetCursor : settings.value.cursor;
       for (const [from, to] of cursorLines(cursor, at, pixel)) lines.line(from, to, pixel, cross);
-      if (this.hot) {
+      if (this.hot && !this.isCtrl) {
         const size = 6 * pixel;
         lines.line([at[0] - size, at[1] - size], [at[0] + size, at[1] + size], 2 * pixel, RED);
         lines.line([at[0] - size, at[1] + size], [at[0] + size, at[1] - size], 2 * pixel, RED);
@@ -899,23 +908,64 @@ export class Space {
     this.redraw();
   }
 
+  /** Cycles object/hotspot snapping on boards: All Layers -> Current Layer -> Off (Shift+E). */
+  cycleObjectSnap() {
+    if (this.editor !== "pcb") return;
+    const at = OBJECT_SNAPS.indexOf(this.objectSnap.value);
+    this.objectSnap.value = OBJECT_SNAPS[(at + 1) % OBJECT_SNAPS.length];
+    this.hot = null;
+    this.lookedAt = null;
+    if (this.pick?.electrical && this.objectSnap.value !== "off" && !this.isCtrl) {
+      void this.lookForConnection(this.pointer.value);
+    }
+    this.redraw();
+  }
+
+  /** Sets whether Ctrl is currently held to temporarily inhibit snapping. */
+  setCtrl(held: boolean) {
+    if (this.isCtrl === held) return;
+    this.isCtrl = held;
+    if (!held && this.pick?.electrical && this.electricalSnapActive()) {
+      void this.lookForConnection(this.pointer.value);
+    }
+    if (this.pick) this.redraw();
+  }
+
+  private electricalSnapActive(): boolean {
+    return !this.isCtrl && (this.editor !== "pcb" || this.objectSnap.value !== "off");
+  }
+
+  private connectionLayer(): number | null {
+    return this.editor === "pcb" && this.objectSnap.value === "current" ? this.currentLayer : null;
+  }
+
   /** Where a click at a point would go for the tool in use. */
   private aimed(at: Point): Point {
-    const { hot } = this;
-    // The pointer may have left it already, although nothing else was found yet.
-    if (this.pick?.electrical && hot && distance(hot, at) <= ELECTRICAL_GRID) return hot;
     const [x, y] = this.pick?.hold ?? [0, 0];
     const held: Point = [at[0] + x, at[1] + y];
+    // Holding Ctrl temporarily inhibits all snapping (both hotspots and the snap grid).
+    if (this.isCtrl) return held;
+    const { hot } = this;
+    // The pointer may have left it already, although nothing else was found yet.
+    if (this.pick?.electrical && this.electricalSnapActive() && hot && distance(hot, at) <= ELECTRICAL_GRID) {
+      return hot;
+    }
     return this.pick?.pull?.(held) ?? (this.pick?.snap ? this.snapped(held) : held);
   }
 
   /** Looks for something to connect to near the pointer. */
   private async lookForConnection(at: Point) {
+    if (!this.electricalSnapActive()) {
+      this.hot = null;
+      this.lookedAt = null;
+      return;
+    }
     if (this.hovering) return;
     this.hovering = true;
+    const layer = this.connectionLayer();
     try {
-      const found = await api.connection(this.place, at, ELECTRICAL_GRID);
-      if (this.pick?.electrical) {
+      const found = await api.connection(this.place, at, ELECTRICAL_GRID, layer);
+      if (this.pick?.electrical && this.electricalSnapActive() && layer === this.connectionLayer()) {
         this.hot = found;
         this.lookedAt = at;
       }
@@ -924,7 +974,7 @@ export class Space {
     }
     this.redraw();
     // The pointer may have moved on in the meantime.
-    if (this.pick?.electrical && this.pointer.value !== at) {
+    if (this.pick?.electrical && this.electricalSnapActive() && this.pointer.value !== at) {
       void this.lookForConnection(this.pointer.value);
     }
   }
@@ -968,6 +1018,11 @@ export class Space {
     if (!layer) return;
     layer.shown = true;
     this.currentLayer = id;
+    if (this.objectSnap.value === "current") {
+      this.hot = null;
+      this.lookedAt = null;
+      if (this.pick?.electrical && !this.isCtrl) void this.lookForConnection(this.pointer.value);
+    }
     this.pick?.layerChanged?.();
     this.redraw();
     this.bump();
@@ -1228,6 +1283,10 @@ export class Space {
       return true;
     }
     if (this.routing.value && key !== "Tab") return true;
+    if (key === "Shift+E" && this.editor === "pcb" && this.pick) {
+      this.cycleObjectSnap();
+      return true;
+    }
     const action = this.pick?.keys?.[key];
     if (!action) return false;
     action();
@@ -1251,7 +1310,10 @@ export class Space {
     const aimed = at && this.aimed(at);
     // After a quick movement nobody has looked yet for what is here.
     const looked = this.lookedAt;
-    const isKnown = !pick.electrical || !at || (looked && distance(looked, at) * this.view.scale < 1);
+    const needsElectrical = Boolean(pick.electrical && this.electricalSnapActive());
+    const isKnown = !needsElectrical || !at || (looked && distance(looked, at) * this.view.scale < 1);
+    const layer = this.connectionLayer();
+    const unsnapped = this.isCtrl;
     this.pick = null;
     this.hot = null;
     this.lookedAt = null;
@@ -1269,10 +1331,10 @@ export class Space {
     if (isKnown || !at) finish(aimed);
     else {
       // Clicks that come meanwhile wait: see `early`.
-      const found = api.connection(this.place, at, ELECTRICAL_GRID);
+      const found = api.connection(this.place, at, ELECTRICAL_GRID, layer);
       const [x, y] = pick.hold ?? [0, 0];
       const held: Point = [at[0] + x, at[1] + y];
-      const usual = pick.snap ? this.snapped(held) : held;
+      const usual = !unsnapped && pick.snap ? this.snapped(held) : held;
       found.then((hot) => finish(hot ?? usual), () => finish(usual));
     }
   }
@@ -1355,6 +1417,7 @@ export class Space {
       if (!down?.pivot) aim(event.shiftKey);
       this.isAway = false;
       shift(event.shiftKey);
+      this.setCtrl(event.ctrlKey);
       if (!down) {
         if (this.pick?.electrical) void this.lookForConnection(at);
         if (this.pick) this.redraw();
@@ -1416,6 +1479,7 @@ export class Space {
         this.redraw();
         void this.selectIn(rect(from, to), touching, event.shiftKey);
       } else if (this.pick && start.button === 0) {
+        this.setCtrl(event.ctrlKey);
         this.finishPick(at);
       } else if (this.working && start.button === 0) {
         this.early.push({ at, event, moved: start.moved });
@@ -1452,16 +1516,17 @@ export class Space {
       window.addEventListener(name, watch, { signal: stop.signal, capture: true });
     }
     // Keys that are let go in another program aren't heard of.
-    window.addEventListener("blur", () => shift(false), { signal: stop.signal });
+    window.addEventListener("blur", () => {
+      shift(false);
+      this.setCtrl(false);
+    }, { signal: stop.signal });
     on("dblclick", (event) => {
       if (!this.pick) this.onOpen(event.ctrlKey || event.metaKey);
     });
     // macOS sends this for Ctrl and click as well, which Altium uses for nets.
     on("contextmenu", (event) => event.preventDefault());
-    /** Whether Ctrl is really held down. A pinch says so, too. */
-    let isControl = false;
     for (const name of ["keydown", "keyup"] as const) {
-      const watch = (event: KeyboardEvent) => (isControl = event.ctrlKey);
+      const watch = (event: KeyboardEvent) => this.setCtrl(event.ctrlKey);
       window.addEventListener(name, watch, { signal: stop.signal, capture: true });
     }
     const trackpad = new Trackpad();
@@ -1469,7 +1534,7 @@ export class Space {
     on("wheel", (event) => {
       event.preventDefault();
       const at = this.toScene(event.offsetX, event.offsetY);
-      const pinched = pinchedBy(event, isControl, settings.value);
+      const pinched = pinchedBy(event, this.isCtrl, settings.value);
       if (pinched !== null) {
         this.zoom(pinched, at);
         return;

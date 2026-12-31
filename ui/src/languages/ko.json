@@ -2040,5 +2040,8 @@
  "Large Cursor 90": "큰 커서 90",
  "Small Cursor 45": "작은 커서 45",
  "Tiny Cursor 45": "아주 작은 커서 45",
- "Connected Tracks": "연결된 트랙"
+ "Connected Tracks": "연결된 트랙",
+ "Snap: All Layers": "스냅: 모든 레이어",
+ "Snap: Current Layer": "스냅: 현재 레이어",
+ "Snap: Off": "스냅: 끔"
 }

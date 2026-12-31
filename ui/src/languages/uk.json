@@ -2040,5 +2040,8 @@
  "Large Cursor 90": "Великий курсор 90",
  "Small Cursor 45": "Малий курсор 45",
  "Tiny Cursor 45": "Крихітний курсор 45",
- "Connected Tracks": "Під’єднані доріжки"
+ "Connected Tracks": "Під’єднані доріжки",
+ "Snap: All Layers": "Прив’язка: усі шари",
+ "Snap: Current Layer": "Прив’язка: поточний шар",
+ "Snap: Off": "Прив’язка: вимк."
 }

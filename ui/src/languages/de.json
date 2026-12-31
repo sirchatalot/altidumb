@@ -2040,5 +2040,8 @@
  "Large Cursor 90": "Großer Cursor 90",
  "Small Cursor 45": "Kleiner Cursor 45",
  "Tiny Cursor 45": "Winziger Cursor 45",
- "Connected Tracks": "Verbundene Leiterbahnen"
+ "Connected Tracks": "Verbundene Leiterbahnen",
+ "Snap: All Layers": "Fang: Alle Lagen",
+ "Snap: Current Layer": "Fang: Aktuelle Lage",
+ "Snap: Off": "Fang: Aus"
 }

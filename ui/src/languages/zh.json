@@ -2040,5 +2040,8 @@
  "Large Cursor 90": "大光标 90",
  "Small Cursor 45": "小光标 45",
  "Tiny Cursor 45": "极小光标 45",
- "Connected Tracks": "已连接的走线"
+ "Connected Tracks": "已连接的走线",
+ "Snap: All Layers": "捕捉：所有层",
+ "Snap: Current Layer": "捕捉：当前层",
+ "Snap: Off": "捕捉：关"
 }

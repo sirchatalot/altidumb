@@ -757,6 +757,7 @@ export const commands: Record<string, Command> = {
     run: (space) => show(space, { hiddenPins: !shownOf()?.hiddenPins }),
   },
   "view.snap": { checked: (space) => space?.snapOn.value ?? false, run: (space) => space.toggleSnap() },
+  "view.objectSnap": { run: (space) => space.cycleObjectSnap() },
   "view.grid": { checked: (space) => space?.gridShown ?? false, run: (space) => space.toggleGrid() },
   "file.exportStep": {
     edits: "board",

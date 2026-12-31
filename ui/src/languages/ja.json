@@ -2040,5 +2040,8 @@
  "Large Cursor 90": "大カーソル 90",
  "Small Cursor 45": "小カーソル 45",
  "Tiny Cursor 45": "極小カーソル 45",
- "Connected Tracks": "接続されたトラック"
+ "Connected Tracks": "接続されたトラック",
+ "Snap: All Layers": "スナップ: 全レイヤー",
+ "Snap: Current Layer": "スナップ: 現在のレイヤー",
+ "Snap: Off": "スナップ: オフ"
 }

@@ -121,7 +121,7 @@ pub struct Sheet {
     pub(crate) document: Document,
     pub(crate) items: Vec<SchItem>,
     pub(crate) context: Context,
-    connections: Vec<(Vec<[f64; 2]>, bool)>,
+    connections: Vec<crate::document::Connection>,
 }
 
 impl Sheet {
@@ -192,7 +192,11 @@ impl Sheet {
         let mils = |v: i32| f64::from(v) / 10_000.0;
         let connections = contacts.iter().map(|c| {
             let points = c.points.iter().map(|p| [mils(p.0), mils(p.1)]);
-            (points.collect(), c.line)
+            crate::document::Connection {
+                points: points.collect(),
+                line: c.line,
+                layers: None,
+            }
         });
         let connections = connections.collect();
         let nets = nets::connect(&contacts, &mut objects);
@@ -583,7 +587,7 @@ impl PageContent for Sheet {
         Some(self)
     }
 
-    fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
+    fn connections(&self) -> &[crate::document::Connection] {
         &self.connections
     }
 

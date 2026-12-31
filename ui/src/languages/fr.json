@@ -2040,5 +2040,8 @@
  "Large Cursor 90": "Grand curseur 90",
  "Small Cursor 45": "Petit curseur 45",
  "Tiny Cursor 45": "Très petit curseur 45",
- "Connected Tracks": "Pistes connectées"
+ "Connected Tracks": "Pistes connectées",
+ "Snap: All Layers": "Accrochage : Toutes les couches",
+ "Snap: Current Layer": "Accrochage : Couche active",
+ "Snap: Off": "Accrochage : Désactivé"
 }

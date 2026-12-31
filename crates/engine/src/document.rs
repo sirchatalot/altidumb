@@ -127,6 +127,59 @@ pub enum OutputKind {
 }
 
 /// Answers questions that need the file's own data.
+/// A point or line where a wire or track can snap, in mils.
+#[derive(Debug, Clone)]
+pub(crate) struct Connection {
+    pub points: Vec<[f64; 2]>,
+    pub line: bool,
+    /// Board layer range `(low, high)` if limited to specific layers, or `None` for all layers
+    /// (schematics and multi-layer pads).
+    pub layers: Option<(i32, i32)>,
+}
+
+impl Connection {
+    pub(crate) fn on_layer(&self, layer: i32) -> bool {
+        self.layers
+            .is_none_or(|(low, high)| layer >= low && layer <= high)
+    }
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::Connection;
+
+    #[test]
+    fn layer_filter_distinguishes_single_layer_multi_layer_and_via_spans() {
+        let top_smd = Connection {
+            points: vec![[10.0, 10.0]],
+            line: false,
+            layers: Some((1, 1)),
+        };
+        let bottom_smd = Connection {
+            points: vec![[10.0, 10.0]],
+            line: false,
+            layers: Some((32, 32)),
+        };
+        let through_hole = Connection {
+            points: vec![[10.0, 10.0]],
+            line: false,
+            layers: None,
+        };
+        let blind_via = Connection {
+            points: vec![[10.0, 10.0]],
+            line: false,
+            layers: Some((1, 4)),
+        };
+        assert!(top_smd.on_layer(1));
+        assert!(!top_smd.on_layer(32));
+        assert!(!bottom_smd.on_layer(1));
+        assert!(bottom_smd.on_layer(32));
+        assert!(through_hole.on_layer(1) && through_hole.on_layer(32));
+        assert!(blind_via.on_layer(1) && blind_via.on_layer(2) && !blind_via.on_layer(32));
+    }
+}
+
+/// What the Properties panel shows when nothing is selected.
 pub(crate) trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
 
@@ -307,8 +360,8 @@ pub(crate) trait PageContent: Send + Sync {
         None
     }
 
-    /// Where wires can connect, in mils: points, and lines that take a wire anywhere.
-    fn connections(&self) -> &[(Vec<[f64; 2]>, bool)] {
+    /// Where wires or tracks can connect, in mils: points, and lines that take a connection anywhere.
+    fn connections(&self) -> &[Connection] {
         &[]
     }
 
@@ -498,34 +551,43 @@ impl Page {
         self.with_choices(properties::combine(all))
     }
 
-    /// The place nearest to a point, within `reach`, that a wire can connect to. Ends of things
-    /// come before the middle of wires. In mils.
-    pub fn connection_near(&self, at: [f64; 2], reach: f64) -> Option<[f64; 2]> {
+    /// The place nearest to a point, within `reach`, that a wire or track can connect to. Ends of
+    /// things come before the middle of wires. When `layer` is `Some`, only connections present on
+    /// that layer (including multi-layer pads and spanning vias) are considered. In mils.
+    pub fn connection_near(
+        &self,
+        at: [f64; 2],
+        reach: f64,
+        layer: Option<i32>,
+    ) -> Option<[f64; 2]> {
         let away = |p: [f64; 2]| (p[0] - at[0]).hypot(p[1] - at[1]);
         let near = |p: &[f64; 2]| away(*p) <= reach;
+        let matching = |c: &&Connection| layer.is_none_or(|l| c.on_layer(l));
         let ends = self
             .content
             .connections()
             .iter()
-            .flat_map(|(points, _)| points);
+            .filter(matching)
+            .flat_map(|c| &c.points);
         let end = ends
             .copied()
             .filter(near)
             .min_by(|a, b| away(*a).total_cmp(&away(*b)));
-        let lines = self.content.connections().iter().filter(|(_, line)| *line);
-        let middle = lines
-            .flat_map(|(points, _)| points.windows(2))
-            .filter_map(|line| {
-                // Only lines straight up or across, where the nearest place is on the same grid.
-                let [a, b] = [line[0], line[1]];
-                let along = usize::from(a[0] == b[0]);
-                let level = 1 - along;
-                let inside =
-                    at[along] > a[along].min(b[along]) && at[along] < a[along].max(b[along]);
-                let mut on = at;
-                on[level] = a[level];
-                (a[level] == b[level] && inside).then_some(on)
-            });
+        let lines = self
+            .content
+            .connections()
+            .iter()
+            .filter(|c| c.line && matching(c));
+        let middle = lines.flat_map(|c| c.points.windows(2)).filter_map(|line| {
+            // Only lines straight up or across, where the nearest place is on the same grid.
+            let [a, b] = [line[0], line[1]];
+            let along = usize::from(a[0] == b[0]);
+            let level = 1 - along;
+            let inside = at[along] > a[along].min(b[along]) && at[along] < a[along].max(b[along]);
+            let mut on = at;
+            on[level] = a[level];
+            (a[level] == b[level] && inside).then_some(on)
+        });
         end.or_else(|| {
             middle
                 .filter(near)

@@ -2040,5 +2040,8 @@
  "Large Cursor 90": "Large Cursor 90",
  "Small Cursor 45": "Small Cursor 45",
  "Tiny Cursor 45": "Tiny Cursor 45",
- "Connected Tracks": "Connected Tracks"
+ "Connected Tracks": "Connected Tracks",
+ "Snap: All Layers": "Snap: All Layers",
+ "Snap: Current Layer": "Snap: Current Layer",
+ "Snap: Off": "Snap: Off"
 }

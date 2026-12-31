@@ -237,3 +237,60 @@ test("Shift+C keeps dimensions on Cancel and clears them only on confirmation", 
   await clear();
   assert.equal(dialog.value, null);
 });
+
+test("Shift+E cycles object snap modes during routing and Ctrl inhibits all snapping", async () => {
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const space = board(false);
+  space.setSnap(50);
+  space.setLayer(1);
+  const queried: (number | null)[] = [];
+  const originalConnection = api.connection;
+  api.connection = async (_place: unknown, _at: unknown, _reach: unknown, layer: number | null) => {
+    queried.push(layer);
+    // Simulate a pad hotspot at [13, 17] on Bottom Layer (32), none on Top Layer (1).
+    return layer === null || layer === 32 ? [13, 17] : null;
+  };
+  try {
+    // Start a pick with electrical + grid snap active (as Interactive Routing does).
+    space.pointer.value = [14, 18];
+    const first = space.choose("Route", { snap: true, electrical: true });
+    await space.lookForConnection([14, 18]);
+    assert.equal(queried.at(-1), null);
+    // All Layers mode snaps to the hotspot [13, 17].
+    assert.deepEqual(space.aimed([14, 18]), [13, 17]);
+
+    // Holding Ctrl temporarily inhibits both hotspot and grid snapping.
+    space.setCtrl(true);
+    assert.deepEqual(space.aimed([14.25, 18.75]), [14.25, 18.75]);
+    space.setCtrl(false);
+    await space.lookForConnection([14, 18]);
+    assert.deepEqual(space.aimed([14, 18]), [13, 17]);
+
+    // Shift+E during routing cycles All Layers -> Current Layer -> Off -> All Layers.
+    assert.equal(space.objectSnap.value, "all");
+    assert.equal(space.toolKey("Shift+E"), true);
+    assert.equal(space.objectSnap.value, "current");
+    await space.lookForConnection([14, 18]);
+    assert.equal(queried.at(-1), 1);
+    // On Top Layer (1), the Bottom Layer pad is ignored, so it falls back to grid snap.
+    assert.deepEqual(space.aimed([14, 18]), space.snapped([14, 18]));
+
+    assert.equal(space.toolKey("Shift+E"), true);
+    assert.equal(space.objectSnap.value, "off");
+    const countBeforeOff = queried.length;
+    await space.lookForConnection([14, 18]);
+    assert.equal(queried.length, countBeforeOff);
+    assert.deepEqual(space.aimed([14, 18]), space.snapped([14, 18]));
+
+    // Holding Ctrl in Off mode also inhibits grid snapping on click confirmation.
+    space.setCtrl(true);
+    space.finishPick([14.25, 18.75]);
+    assert.deepEqual(await first, [14.25, 18.75]);
+
+    // Shift+E wraps back to All Layers.
+    space.cycleObjectSnap();
+    assert.equal(space.objectSnap.value, "all");
+  } finally {
+    api.connection = originalConnection;
+  }
+});
