@@ -17,6 +17,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         .manage(Workspace::default())
         .invoke_handler(tauri::generate_handler![
             commands::projects::open_project,
+            commands::projects::close_project,
             commands::projects::project_settings,
             commands::projects::project_variants,
             commands::projects::set_project_variants,

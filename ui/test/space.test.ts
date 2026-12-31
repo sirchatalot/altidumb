@@ -73,6 +73,11 @@ test("Shift+Tab uses the layers still visible at the last click", async () => {
 
 test("Close Project respects Cancel and leaves unrelated tabs open", async () => {
   const app = await vite.ssrLoadModule("/ui/src/app.ts");
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const original = api.closeProject;
+  after(() => (api.closeProject = original));
+  let told = 0;
+  api.closeProject = async () => void told++;
   const { variant, variants } = await vite.ssrLoadModule("/ui/src/variants.ts");
   const tab = (path: string, modified: boolean) => ({
     path, name: path, info: { state: { modified } }, id: path, view: { contentComponent: "document" },
@@ -98,11 +103,13 @@ test("Close Project respects Cancel and leaves unrelated tabs open", async () =>
   await app.closeProject();
   assert.equal(app.project.value, opened);
   assert.equal(app.documents.value.length, 3);
+  assert.equal(told, 0);
   app.setAskToSave(async (name: string) => { asked.push(name); return false; });
   await app.closeProject();
   assert.deepEqual(asked, [child.path, child.path]);
   assert.deepEqual(app.documents.value, [loose]);
   assert.equal(app.project.value, null);
+  assert.equal(told, 1);
   assert.equal(app.hierarchy.value.size, 0);
   assert.equal(variant.value, null);
   assert.deepEqual(variants.value, []);
@@ -113,6 +120,37 @@ test("Close Project respects Cancel and leaves unrelated tabs open", async () =>
   assert.equal(app.project.value, null);
   assert.deepEqual(app.documents.value, [loose]);
   assert.equal(asked.length, 2);
+});
+
+test("opening a project shows its open documents again, because they show its parameters", async () => {
+  const app = await vite.ssrLoadModule("/ui/src/app.ts");
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const original = { ...api };
+  const open = Space.open;
+  Object.defineProperty(globalThis, "localStorage", {
+    value: { getItem: () => null }, configurable: true,
+  });
+  const reloaded: unknown[] = [];
+  Space.open = async (place: { path: string }) => ({
+    place, selectedObjects: [7],
+    reload: async (objects: number[]) => void reloaded.push([place.path, objects]),
+  });
+  const board = { name: "Board.PcbDoc", path: "Board.PcbDoc", exists: true, kind: "board" };
+  api.openProject = async (path: string) => ({ path, documents: [board], parameters: [] });
+  api.projectVariants = async () => [];
+  api.hierarchy = async () => [];
+  try {
+    for (const path of [board.path, "Other.PcbDoc"]) {
+      await app.spaceFor({ path, page: 0 }, { kind: "board", state: null });
+    }
+    await app.openPath("Test.PrjPcb");
+    assert.deepEqual(reloaded, [[board.path, [7]]]);
+  } finally {
+    Object.assign(api, original);
+    Space.open = open;
+    app.project.value = null;
+    Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });
 
 test("child sheets use project paths or the parent folder and ignore non-sheet links", async () => {

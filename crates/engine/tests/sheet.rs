@@ -4,10 +4,11 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use altium_io::{Layout, Params, Records};
 use common::{Streams, bounds, changed, objects, open, place, streams};
-use engine::{Clipboard, Edit, Editor, ItemKind, Motion, Page, Value};
+use engine::{Clipboard, Edit, Editor, ItemKind, Motion, NewItem, Page, Value};
 
 fn sheets() -> Vec<PathBuf> {
     common::libraries("SchDoc")
@@ -516,6 +517,181 @@ fn dragged_parts_stay_connected() {
         }
         Ok(())
     });
+}
+
+const MARKS: [&str; 3] = ["Net Label", "No ERC", "Parameter Set"];
+
+/// Net labels and markers can be moved along a wire or off it. That used to leave a wire to their old place, which
+/// connected two nets if there was another one at the new place.
+#[test]
+fn labels_and_markers_leave_wires_alone() {
+    let tried = [const { AtomicUsize::new(0) }; 3];
+    for_each(|path| {
+        let (bytes, mut editor) = open(path);
+        let original = streams(bytes);
+        let page = editor.pages()[0].clone();
+        let main = records(&original);
+        for (kind, tried) in MARKS.iter().zip(&tried) {
+            let all = objects(&page, kind);
+            for &object in all.iter().step_by(1 + all.len() / 5) {
+                for by in [[50.0, 0.0], [0.0, -100.0]] {
+                    let edit = transform(vec![object], Motion::Move { by }, true);
+                    editor
+                        .apply(0, &edit, &Clipboard::default())
+                        .map_err(|e| e.to_string())?;
+                    let now = records(&streams(editor.to_bytes().unwrap()));
+                    let name = &page.objects[object as usize].name;
+                    if now.len() != main.len() {
+                        let added = now.len() as i64 - main.len() as i64;
+                        return Err(format!("{kind} {name} by {by:?} added {added} records"));
+                    }
+                    // The parameters of a parameter set come along. Nothing else does.
+                    let changed = main.iter().zip(&now).enumerate();
+                    let changed: Vec<_> = changed
+                        .filter(|(_, (a, b))| a.to_bytes() != b.to_bytes())
+                        .collect();
+                    let is_own = |(i, (record, _)): &(usize, (&Params, &Params))| {
+                        let first = changed[0].0;
+                        *i == first || owner(record).is_some_and(|o| o + 1 == first)
+                    };
+                    if changed.is_empty() || !changed.iter().all(is_own) {
+                        return Err(format!("{kind} {name} by {by:?} changed {}", changed.len()));
+                    }
+                    tried.fetch_add(1, Ordering::Relaxed);
+                    editor.undo().unwrap();
+                }
+            }
+        }
+        match streams(editor.to_bytes().unwrap()) == original {
+            true => Ok(()),
+            false => Err("undo left something".into()),
+        }
+    });
+    let tried = tried.map(AtomicUsize::into_inner);
+    println!("{MARKS:?}: {tried:?} drags");
+    assert!(tried[0] > 200 && tried[1] > 60 && tried[2] > 60);
+}
+
+/// A sheet with nothing but what these edits put there.
+fn sheet_of(edits: impl IntoIterator<Item = Edit>) -> Editor {
+    let sample = sheets().into_iter().find(|p| p.ends_with("USB2CAN.SchDoc"));
+    let (_, mut editor) = open(&sample.unwrap());
+    let objects = everything(&editor.pages()[0]);
+    for edit in std::iter::once(Edit::Delete { objects }).chain(edits) {
+        editor.apply(0, &edit, &Clipboard::default()).unwrap();
+    }
+    editor
+}
+
+fn port(name: &str, points: [[f64; 2]; 2]) -> Edit {
+    named(ItemKind::Port, "Name", name, &points)
+}
+
+fn named(kind: ItemKind, field: &str, name: &str, points: &[[f64; 2]]) -> Edit {
+    Edit::Place {
+        item: NewItem {
+            kind,
+            points: points.to_vec(),
+            motions: Vec::new(),
+            fields: vec![(field.to_owned(), Value::Text(name.to_owned()))],
+        },
+    }
+}
+
+/// The names of the ports on each net.
+fn ports_by_net(page: &Page) -> BTreeSet<Vec<String>> {
+    let mut nets: BTreeMap<_, Vec<String>> = BTreeMap::new();
+    for port in objects(page, "Port") {
+        let port = &page.objects[port as usize];
+        nets.entry(port.net).or_default().push(port.name.clone());
+    }
+    nets.into_values().collect()
+}
+
+/// A label or marker that is dropped on another net changes what that is called, but connects nothing.
+#[test]
+fn labels_dropped_on_another_net_connect_nothing() {
+    // Two wires with a port at both ends, and a port on its own.
+    let mut editor = sheet_of([
+        port("ALONE", [[500.0, 5000.0], [1000.0, 5000.0]]),
+        port("A1", [[500.0, 1000.0], [1000.0, 1000.0]]),
+        port("A2", [[3000.0, 1000.0], [3500.0, 1000.0]]),
+        place(ItemKind::Wire, &[[1000.0, 1000.0], [3000.0, 1000.0]]),
+        port("B1", [[500.0, 2000.0], [1000.0, 2000.0]]),
+        port("B2", [[3000.0, 2000.0], [3500.0, 2000.0]]),
+        place(ItemKind::Wire, &[[1000.0, 2000.0], [3000.0, 2000.0]]),
+        place(ItemKind::NetLabel, &[[1500.0, 1000.0]]),
+        place(ItemKind::NoErc, &[[2000.0, 1000.0]]),
+    ]);
+    let none = Clipboard::default();
+    let page = editor.pages()[0].clone();
+    let first = |kind: &str| objects(&page, kind)[0];
+    let (label, marker, alone) = (first("Net Label"), first("No ERC"), first("Port"));
+    assert_eq!(page.objects[alone as usize].name, "ALONE");
+    let before = ports_by_net(&page);
+    assert_eq!(before.len(), 3, "{before:?}");
+    let original = streams(editor.to_bytes().unwrap());
+    // To the other wire, along its own, and to where nothing is.
+    for by in [[0.0, 1000.0], [300.0, 0.0], [0.0, 400.0]] {
+        for objects in [
+            vec![label],
+            vec![marker],
+            vec![label, marker],
+            vec![label, marker, alone],
+        ] {
+            let edit = transform(objects.clone(), Motion::Move { by }, true);
+            editor.apply(0, &edit, &none).unwrap();
+            let now = ports_by_net(&editor.pages()[0]);
+            assert_eq!(now, before, "{objects:?} by {by:?}");
+            // Only with something else do they keep their wire, unless they are on one.
+            let wires = page.objects.iter().filter(|o| o.kind == "Wire").count();
+            let kept = usize::from(objects.contains(&alone) && by == [0.0, 400.0]) * 2;
+            let now = common::objects(&editor.pages()[0], "Wire").len();
+            assert_eq!(now, wires + kept, "{objects:?} by {by:?}");
+            editor.undo().unwrap();
+            assert!(streams(editor.to_bytes().unwrap()) == original);
+        }
+    }
+}
+
+/// A part that is dragged by the distance between its pins takes the wire of one to where that of the next was, and
+/// labels come along. That used to add wires to the old places of the labels, which connected the nets.
+#[test]
+fn labels_dragged_with_their_pins_stay_on_their_nets() {
+    let rows = [1000.0, 1100.0, 1200.0, 1300.0, 1400.0, 1500.0];
+    let mut editor = sheet_of(rows.iter().enumerate().flat_map(|(i, &y)| {
+        [
+            port(&format!("PIN{i}"), [[500.0, y], [1000.0, y]]),
+            port(&format!("FAR{i}"), [[3000.0, y], [3500.0, y]]),
+            place(ItemKind::Wire, &[[1000.0, y], [3000.0, y]]),
+            named(ItemKind::NetLabel, "Text", &format!("N{i}"), &[[1100.0, y]]),
+        ]
+    }));
+    let page = editor.pages()[0].clone();
+    let before = ports_by_net(&page);
+    assert!(before.len() == 6 && before.iter().all(|ports| ports.len() == 2));
+    let pins_and_labels = |page: &Page| {
+        let mut pins = objects(page, "Port");
+        pins.retain(|pin| page.objects[*pin as usize].name.starts_with("PIN"));
+        [pins, objects(page, "Net Label")]
+    };
+    let dragged = pins_and_labels(&page).concat();
+    assert_eq!(dragged.len(), 12);
+    for across in [-100.0, 0.0, 100.0, 300.0] {
+        for along in [-200.0, -100.0, 100.0, 200.0, 300.0] {
+            let by = [across, along];
+            let edit = transform(dragged.clone(), Motion::Move { by }, true);
+            editor.apply(0, &edit, &Clipboard::default()).unwrap();
+            let now = editor.pages()[0].clone();
+            assert_eq!(ports_by_net(&now), before, "by {by:?}");
+            let nets = pins_and_labels(&now).map(|objects| -> Vec<_> {
+                let nets = objects.iter().map(|o| now.objects[*o as usize].net);
+                nets.collect()
+            });
+            assert_eq!(nets[0], nets[1], "by {by:?}");
+            editor.undo().unwrap();
+        }
+    }
 }
 
 /// Whether a pin of a part would be on something else after moving, or was on the way of it.

@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use engine::{
-    Clipboard, Document, Edit, Editor, ItemKind, NewItem, OutputKind, Page, Project, Value,
-    bill_of_materials, compile, parts_of, special, wanted,
+    Change, Clipboard, Document, Edit, Editor, FootprintLibraries, ItemKind, Motion, NewItem,
+    OutputKind, Page, Project, Value, Wanted, bill_of_materials, compile, parts_of, special,
+    wanted,
 };
 
 fn temp_folder(tag: &str) -> PathBuf {
@@ -302,6 +303,51 @@ fn custom_project_parameters_update_sheet_and_pcb_silkscreen() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The picture of what is dragged on a sheet is kept for the next drag. It shows the project that is open now, not the
+/// one that was open when it was made.
+#[test]
+fn dragged_texts_show_the_parameters_of_the_open_project() {
+    let dir = temp_folder("drag");
+    let path = dir.join("Main.SchDoc");
+    let none = Clipboard::default();
+    let mut sheet = Editor::create(&path).unwrap();
+    let item = NewItem {
+        kind: ItemKind::Text,
+        points: vec![[500.0, 500.0]],
+        motions: Vec::new(),
+        fields: vec![("Text".into(), Value::Text("=Rev".into()))],
+    };
+    let placed = sheet.apply(0, &Edit::Place { item }, &none).unwrap();
+    let text = placed.objects[0];
+    let drag = Edit::Transform {
+        objects: vec![text],
+        motions: vec![Motion::Move { by: [0.0, 0.0] }],
+        keep: true,
+        side: false,
+    };
+    let drawn = |scene: &scene::Scene| -> Vec<scene::Shape> {
+        let shapes = scene.layers.iter().flat_map(|l| &l.shapes);
+        shapes.filter(|s| s.object == text).copied().collect()
+    };
+    let pictures = ["OLD", "NEW"].map(|rev| {
+        let project = dir.join(format!("{rev}.PrjPcb"));
+        let lines = format!(
+            "[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=Main.SchDoc\r\n\r\n\
+             [Parameter1]\r\nName=Rev\r\nValue={rev}\r\n"
+        );
+        std::fs::write(&project, lines).unwrap();
+        let project = Project::open(&project).unwrap();
+        let context = special::Context::from_project(&path, &project);
+        sheet.set_context(context).unwrap();
+        assert!(words(&sheet.pages()[0]).contains(&rev.to_owned()));
+        let dragged = drawn(&sheet.preview(0, &drag, &none).unwrap().scene);
+        assert!(dragged == drawn(&sheet.pages()[0].scene), "{rev}");
+        dragged
+    });
+    assert!(!pictures[0].is_empty() && pictures[0] != pictures[1]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Four sheet symbol instances of one child sheet each pass their own `C_BST` parameter, giving
 /// four different `C_BST` values in the compiled BOM, parts list, and board synchronization.
 #[test]
@@ -526,4 +572,221 @@ fn four_sheet_instances_give_four_c_bst_values_in_bom() {
     assert_eq!(synced_comments, vec!["100nF", "1uF", "220nF", "470nF"]);
 
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The texts of an object that can be changed: how they are called, what is shown, and the edit for another one.
+fn text_fields(page: &Page, object: u32) -> Vec<(String, String, impl Fn(&str) -> Edit + use<>)> {
+    let rows = page.properties(object).into_iter().flat_map(|s| s.rows);
+    let texts = rows.filter_map(|row| match (row.value, row.field) {
+        (Value::Text(text), Some(field)) => Some((row.name, text, field)),
+        _ => None,
+    });
+    let with_edit = texts.map(move |(name, text, field)| {
+        let edit = move |text: &str| Edit::Set {
+            objects: vec![object],
+            record: field.record,
+            key: field.key.clone(),
+            value: Value::Text(text.to_owned()),
+        };
+        (name, text, edit)
+    });
+    with_edit.collect()
+}
+
+/// A field shows what it changes. If it showed what an expression stands for, leaving the field would put that in
+/// the file in place of the expression.
+#[test]
+fn parameters_of_parts_keep_their_expressions() {
+    let none = Clipboard::default();
+    let mut lib = Editor::create(&PathBuf::from("Parts.SchLib")).unwrap();
+    lib.apply(0, &Edit::Rename { name: "CAP".into() }, &none)
+        .unwrap();
+    let part = lib.library_part(0).unwrap();
+    let mut sheet = Editor::create(&PathBuf::from("Sheet.SchDoc")).unwrap();
+    let place = Edit::PlacePart {
+        part: 1,
+        motions: Vec::new(),
+    };
+    let object = sheet.apply(0, &place, &part).unwrap().objects[0];
+    let parameters = [
+        ("Value", "=C_BST"),
+        ("C_BST", "220nF"),
+        ("Rating", "=C_BST + ' ' + Voltage"),
+        ("Voltage", "50V"),
+    ];
+    for (name, value) in parameters {
+        let edit = Edit::AddParameter {
+            object: Some(object),
+            name: name.into(),
+            value: value.into(),
+        };
+        sheet.apply(0, &edit, &none).unwrap();
+    }
+    let shown = |sheet: &Editor| -> Vec<(String, String)> {
+        let fields = text_fields(&sheet.pages()[0], object).into_iter();
+        let fields = fields.map(|(name, text, _)| (name, text));
+        fields
+            .filter(|(name, _)| parameters.iter().any(|(n, _)| n == name))
+            .collect()
+    };
+    let expected = parameters.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    assert_eq!(shown(&sheet), expected);
+
+    // Another value changes only its own parameter, and the others go by it.
+    let (_, _, edit) = text_fields(&sheet.pages()[0], object)
+        .into_iter()
+        .find(|(name, ..)| name == "C_BST")
+        .unwrap();
+    sheet.apply(0, &edit("470nF"), &none).unwrap();
+    let mut changed = expected;
+    changed[1].1 = "470nF".to_owned();
+    assert_eq!(shown(&sheet), changed);
+}
+
+/// Texts in footprints that say `.Designator` and `.Comment` show what their part is called and says on the board, also
+/// if Update PCB has just added it, and if it was renamed there.
+#[test]
+fn overlay_texts_say_what_their_part_is_called() {
+    let dir = temp_folder("overlay");
+    let none = Clipboard::default();
+    let path = dir.join("Parts.PcbLib");
+    let mut library = Editor::create(&path).unwrap();
+    let rename = Edit::Rename { name: "CAP".into() };
+    library.apply(0, &rename, &none).unwrap();
+    for (i, text) in [".Designator", ".Comment", "'.Designator' = '.Comment'"]
+        .into_iter()
+        .enumerate()
+    {
+        let item = NewItem {
+            kind: ItemKind::PcbText,
+            points: vec![[0.0, 100.0 * i as f64]],
+            motions: Vec::new(),
+            fields: vec![
+                ("Text".into(), Value::Text(text.into())),
+                ("Layer".into(), Value::Choice(33)), // Top Overlay
+            ],
+        };
+        library.apply(0, &Edit::Place { item }, &none).unwrap();
+    }
+    library.save(Some(&path)).unwrap();
+
+    let mut board = Editor::create(&dir.join("New.PcbDoc")).unwrap();
+    let mut footprints = FootprintLibraries::new([path]);
+    let parts = [("C1", "220nF"), ("C2", ""), ("C3", "1uF")];
+    let changes = parts.map(|(designator, comment)| Change::AddComponent {
+        wanted: Box::new(Wanted {
+            designator: designator.into(),
+            id: format!("\\{designator}"),
+            comment: comment.into(),
+            footprint: "CAP".into(),
+            ..Wanted::default()
+        }),
+    });
+    let found = parts.map(|_| Some(footprints.find("CAP", "").unwrap()));
+    let clipboard = Clipboard::with_footprints(found.into());
+    let changes = changes.into();
+    board
+        .apply(0, &Edit::Synchronize { changes }, &clipboard)
+        .unwrap();
+    // The texts of a part, by the text in its footprint.
+    let shown = |board: &Editor, part: &str| -> Vec<String> {
+        let page = &board.pages()[0];
+        let part = page.find("Component", part).unwrap();
+        let own = page.objects.iter().enumerate();
+        let own = own.filter(|(_, o)| o.kind == "Text" && o.owner == Some(part));
+        let mut texts: Vec<_> = own
+            .map(|(i, o)| (text_row(page, i as u32), o.name.clone()))
+            .collect();
+        texts.sort();
+        assert!(
+            texts
+                .iter()
+                .all(|(_, text)| words(page).contains(text) || text.is_empty())
+        );
+        texts.into_iter().map(|(_, text)| text).collect()
+    };
+    assert_eq!(shown(&board, "C1"), ["C1 = 220nF", "220nF", "C1"]);
+    assert_eq!(shown(&board, "C2"), ["C2 = ", "", "C2"]);
+    assert_eq!(shown(&board, "C3"), ["C3 = 1uF", "1uF", "C3"]);
+
+    // Other names and comments show at once, also in the files for the manufacturer.
+    let legend = |board: &Editor| {
+        let files = board.pages()[0].output(OutputKind::Gerbers).files;
+        let own = files.into_iter().find(|f| f.ending == "_Legend_Top.gbr");
+        own.unwrap().contents
+    };
+    let original = common::streams(board.to_bytes().unwrap());
+    let mut before = legend(&board);
+    for (kind, from, to) in [("Designator", "C1", "C101"), ("Comment", "220nF", "330nF")] {
+        let page = board.pages()[0].clone();
+        let object = page.find(kind, from).unwrap();
+        let (.., edit) = text_fields(&page, object)
+            .into_iter()
+            .find(|(name, ..)| name == "Text")
+            .unwrap();
+        board.apply(0, &edit(to), &none).unwrap();
+        let after = legend(&board);
+        assert!(before != after, "{kind}");
+        before = after;
+    }
+    assert_eq!(shown(&board, "C101"), ["C101 = 330nF", "330nF", "C101"]);
+    board.undo().unwrap();
+    board.undo().unwrap();
+    assert!(common::streams(board.to_bytes().unwrap()) == original);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The same in the samples: many have designators in the middle of their parts, for assembly drawings.
+#[test]
+fn designators_in_footprints_are_those_of_the_board() {
+    let counts = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
+    let count = |i: usize| counts[i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    common::for_each("PcbDoc", |path| {
+        let (bytes, mut board) = common::open(path);
+        let page = board.pages()[0].clone();
+        // The text in the footprint, and the component.
+        let texts = common::objects(&page, "Text").into_iter();
+        let is_name = |&t: &u32| text_row(&page, t).trim().trim_matches('\'') == ".Designator";
+        let texts = texts.filter(is_name);
+        let texts = texts.filter_map(|t| Some((t, page.objects[t as usize].owner?)));
+        let texts: Vec<_> = texts.collect();
+        for (text, owner) in &texts {
+            let (text, owner) = (
+                &page.objects[*text as usize],
+                &page.objects[*owner as usize],
+            );
+            if text.name != owner.name {
+                return Err(format!("{} is called {}", owner.name, text.name));
+            }
+            count(0);
+        }
+        // One of them gets another name.
+        let Some((text, owner)) = texts.first() else {
+            return Ok(());
+        };
+        let names = common::objects(&page, "Designator").into_iter();
+        let mut names = names.filter(|&n| page.objects[n as usize].owner == Some(*owner));
+        let Some(name) = names.next() else {
+            return Ok(());
+        };
+        let fields = text_fields(&page, name).into_iter();
+        let Some((.., edit)) = fields.into_iter().find(|(name, ..)| name == "Text") else {
+            return Ok(());
+        };
+        let rename = board.apply(0, &edit("NEW1"), &Clipboard::default());
+        rename.map_err(|e| e.to_string())?;
+        let now = &board.pages()[0].objects[*text as usize].name;
+        if now != "NEW1" {
+            return Err(format!("after a new name it is still {now}"));
+        }
+        count(1);
+        board.undo().unwrap();
+        match common::streams(board.to_bytes().unwrap()) == common::streams(bytes) {
+            true => Ok(()),
+            false => Err("undo left something".into()),
+        }
+    });
+    let [texts, renamed] = counts.map(|c| c.into_inner());
+    println!("{texts} texts, {renamed} boards with a new name");
+    assert!(texts > 300 && renamed > 5, "{texts} {renamed}");
 }

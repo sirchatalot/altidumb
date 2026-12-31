@@ -573,6 +573,8 @@ pub struct Editor {
     /// How many steps were done when the file was last saved. `None` if that state can't be
     /// reached any more.
     saved: Option<usize>,
+    /// The project whose parameters it shows, if it was told one. Several can list the same file.
+    project: Option<PathBuf>,
 }
 
 /// What was copied: objects of a symbol or a footprint, or a whole component.
@@ -679,6 +681,7 @@ impl Editor {
             undone,
             is_new: false,
             saved: Some(0),
+            project: None,
         }))
     }
 
@@ -767,8 +770,9 @@ impl Editor {
     }
 
     /// Updates project and file context used to resolve special strings, without altering the file
-    /// or its undo history.
+    /// or its undo history. Saving keeps to the same project.
     pub fn set_context(&mut self, context: crate::special::Context) -> Result<()> {
+        self.project.clone_from(&context.project_path);
         self.library.set_context(&self.package, context)
     }
 
@@ -1040,8 +1044,8 @@ impl Editor {
         self.path = path;
         self.is_new = false;
         self.saved = Some(self.done.len());
-        self.library
-            .set_context(&self.package, crate::special::Context::for_path(&self.path))?;
-        Ok(())
+        let project = self.project.as_deref();
+        let context = crate::special::Context::in_project(&self.path, project);
+        self.library.set_context(&self.package, context)
     }
 }

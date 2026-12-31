@@ -18,8 +18,15 @@ pub struct ProjectFile {
 }
 
 #[tauri::command(async)]
-pub fn open_project(path: PathBuf) -> Result<ProjectReply> {
+pub fn open_project(workspace: State<Workspace>, path: PathBuf) -> Result<ProjectReply> {
+    open_in(&workspace, path)
+}
+
+fn open_in(workspace: &Workspace, path: PathBuf) -> Result<ProjectReply> {
     let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    workspace
+        .set_project(Some(&project))
+        .map_err(|e| format!("Can't update open documents: {e}"))?;
     let documents = project.documents.into_iter().map(|d| ProjectFile {
         // Windows paths, so the last part is not what `Path` would say it is here.
         name: d.name.rsplit('\\').next().unwrap_or(&d.name).to_owned(),
@@ -32,6 +39,11 @@ pub fn open_project(path: PathBuf) -> Result<ProjectReply> {
         documents: documents.collect(),
         parameters: project.parameters,
     })
+}
+
+#[tauri::command]
+pub fn close_project(workspace: State<Workspace>) -> Result<()> {
+    workspace.set_project(None).map_err(text)
 }
 
 /// The options of a project, and those of a new one.
@@ -358,7 +370,8 @@ mod tests {
         assert_eq!(create_project(dir.join("lol1")).unwrap(), project);
         assert!(project.is_file());
         assert!(!dir.join("lol1").exists());
-        open_project(project.clone()).unwrap();
+        let workspace = Workspace::default();
+        open_in(&workspace, project.clone()).unwrap();
 
         // The dialog didn't ask about overwriting the file with the extension.
         std::fs::write(&project, "keep this").unwrap();
@@ -366,7 +379,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(project).unwrap(), "keep this");
         let dotted = dir.join("rev.2.prjpcb");
         assert_eq!(create_project(dotted.clone()).unwrap(), dotted);
-        open_project(dotted).unwrap();
+        open_in(&workspace, dotted).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

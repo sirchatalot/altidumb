@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use engine::{Clipboard, Document, Editor, Kind, Page, Result};
+use engine::special::Context;
+use engine::{Clipboard, Document, Editor, Kind, Page, Project, Result};
 
 /// A file that has been read.
 #[derive(Clone)]
@@ -20,6 +21,8 @@ type Sent = (u32, Arc<Page>);
 #[derive(Default)]
 pub struct Workspace {
     files: Mutex<HashMap<PathBuf, Open>>,
+    /// The project that is open. Others can list the same files, and have other parameters.
+    project: Mutex<Option<PathBuf>>,
     clipboard: Mutex<Clipboard>,
     /// The pages that the window has the drawings of, each with a number that is never used again.
     sent: Mutex<HashMap<(PathBuf, usize), Sent>>,
@@ -43,6 +46,11 @@ impl Workspace {
             Some(Kind::IntegratedLibrary) | None => None,
             Some(_) => Editor::open(path, std::fs::read(path)?)?,
         };
+        let project = lock(&self.project).clone();
+        let project = project.and_then(|p| Project::open(&p).ok());
+        if let (Some(editor), Some(project)) = (&mut editor, project.filter(|p| p.lists(path))) {
+            editor.set_context(Context::from_project(path, &project))?;
+        }
         if let Some(editor) = editor.as_mut()
             && self.wire_hops.load(Ordering::Relaxed)
         {
@@ -181,19 +189,18 @@ impl Workspace {
         lock(&self.sent).retain(|(own, _), _| own != path);
     }
 
+    /// Notes which project is open. Its documents show its parameters, also those that were open before it.
+    pub fn set_project(&self, project: Option<&Project>) -> Result<()> {
+        *lock(&self.project) = project.map(|p| p.path.clone());
+        project.map_or(Ok(()), |project| self.refresh_project(project))
+    }
+
     /// Rebuilds the pages of any open documents that belong to `project`, so updated project
     /// parameters take effect on sheets and boards without touching unsaved edits or undo history.
-    pub fn refresh_project(&self, project: &engine::Project) -> Result<()> {
-        let same = |a: &Path, b: &Path| {
-            a == b
-                || matches!(
-                    (a.canonicalize().ok(), b.canonicalize().ok()),
-                    (Some(ca), Some(cb)) if ca == cb
-                )
-        };
+    pub fn refresh_project(&self, project: &Project) -> Result<()> {
         for path in self.open_paths() {
-            if project.documents.iter().any(|d| same(&d.path, &path)) {
-                let context = engine::special::Context::from_project(&path, project);
+            if project.lists(&path) {
+                let context = Context::from_project(&path, project);
                 let _ = self.edit(&path, |editor| editor.set_context(context))?;
             }
         }
@@ -274,6 +281,79 @@ mod tests {
         assert!(workspace.has_changes());
         workspace.edit(&path, |editor| editor.undo()).unwrap();
         assert!(!workspace.has_changes());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A copy of a project next to it lists the same files. They show the parameters of the one that is open, whichever
+    /// comes first by its name, and in the files for the manufacturer, too.
+    #[test]
+    fn documents_show_the_parameters_of_the_open_project() {
+        let folder = std::env::temp_dir().join(format!("altidumb-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let (sheet, board) = (folder.join("Main.SchDoc"), folder.join("Main.PcbDoc"));
+        let texts = [
+            (
+                &sheet,
+                r#""kind":"text","fields":[["Text",{"type":"text","value":"=Rev"}]]"#,
+            ),
+            (
+                &board,
+                r#""kind":"pcbText","fields":[["Text",{"type":"text","value":".Rev"}],["Layer",{"type":"choice","value":33}]]"#,
+            ),
+        ];
+        for (path, item) in texts {
+            let edit = format!(
+                r#"{{"type":"place","item":{{"points":[[500,500]],"motions":[],{item}}}}}"#
+            );
+            let edit: Edit = serde_json::from_str(&edit).unwrap();
+            let mut editor = Editor::create(path).unwrap();
+            editor.apply(0, &edit, &Clipboard::default()).unwrap();
+            editor.save(Some(path)).unwrap();
+        }
+        let project = |name: &str, rev: &str| {
+            let path = folder.join(name);
+            let text = format!(
+                "[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=Main.SchDoc\r\n\r\n\
+                 [Document2]\r\nDocumentPath=Main.PcbDoc\r\n\r\n[Parameter1]\r\nName=Rev\r\nValue={rev}\r\n"
+            );
+            std::fs::write(&path, text).unwrap();
+            Project::open(&path).unwrap()
+        };
+        let copy = project("Main - Copy.PrjPcb", "OLD");
+        let main = project("Main.PrjPcb", "NEW");
+
+        let workspace = Workspace::default();
+        let shown = |path: &Path| -> Vec<String> {
+            let document = workspace.open(path).unwrap();
+            let words = document.pages[0].scene.words.iter().map(|w| w.text.clone());
+            // A sheet's title block has texts of its own.
+            let own = |text: &String| ["OLD", "NEW", "=Rev", ".Rev"].contains(&text.as_str());
+            words.filter(own).collect()
+        };
+        let legend = || {
+            let board = workspace.open(&board).unwrap();
+            let files = board.pages[0].output(engine::OutputKind::Gerbers).files;
+            let legend = files.into_iter().find(|f| f.ending == "_Legend_Top.gbr");
+            legend.unwrap().contents
+        };
+        // A board that is open before its project, and a sheet that is opened after it.
+        shown(&board);
+        workspace.set_project(Some(&main)).unwrap();
+        assert_eq!([shown(&board), shown(&sheet)], [["NEW"], ["NEW"]]);
+        let new = legend();
+        // Saving keeps it.
+        for path in [&board, &sheet] {
+            workspace.edit(path, |editor| editor.save(None)).unwrap();
+        }
+        assert_eq!([shown(&board), shown(&sheet)], [["NEW"], ["NEW"]]);
+        assert!(legend() == new);
+
+        // The other project, and reading a file again while it is open.
+        workspace.set_project(Some(&copy)).unwrap();
+        workspace.close(&sheet);
+        assert_eq!([shown(&board), shown(&sheet)], [["OLD"], ["OLD"]]);
+        assert!(legend() != new);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

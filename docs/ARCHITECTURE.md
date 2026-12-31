@@ -67,10 +67,11 @@ pointer movement, so it has to take milliseconds.
 ## The engine by subject
 
 **Schematics.** `schematic.rs` draws sheets and symbols. `nets.rs` traces nets on one sheet.
-`compile.rs` joins the sheets of a project into a netlist: hierarchy, repeated channels, buses,
-harnesses, net names. `check.rs` (validation), `annotate.rs` and `bom.rs` work on that. `project.rs` reads
-project files, and `project_options.rs`, `project_files.rs` and `variants.rs` change single lines
-of them.
+`compile.rs` joins the sheets of a project into a netlist: hierarchy, channels, buses,
+harnesses, net names. A sheet is in channels if one symbol repeats it, or if several symbols use it. Each use is
+a `SheetInstance` with names of its own. `check.rs` (validation), `annotate.rs` and `bom.rs` work on that.
+`project.rs` reads project files, and `project_options.rs`, `project_files.rs` and `variants.rs` change single
+lines of them.
 
 A sheet is in two streams, because harnesses have their own. `sheet::Sheet` has all records in one list,
 harnesses last. On a page, their record numbers are marked (`sheet::HARNESS`), and `Sheet::place_of` turns
@@ -165,7 +166,7 @@ have it at the same time. [FILE_FORMAT.md](FILE_FORMAT.md) describes them.
 **Board to schematic.** `back.rs` takes the same list of changes, and says what to change on which sheets
 instead: designators, comments and footprints. `swap.rs` adds pads that only exchanged their nets, which it
 explains by net labels that change places, by pins that do so on their symbol, or by another part of the
-component. A sheet that repeats is one file, so a change has to be the same in all its channels. Each
+component. A sheet with several channels is one file, so a change has to be the same in all of them. Each
 `BackChange` says which of the board's changes it settles. `differences.ts` makes one row of those, so that
 half of a swap can't go one way and half the other.
 

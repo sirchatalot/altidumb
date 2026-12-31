@@ -155,11 +155,16 @@ export const reopenProject = async () => {
   const opened = await api.openProject(project.value.path);
   project.value = opened;
   await loadVariants(opened.path);
-  const own = new Set(opened.documents.map((d) => d.path));
+  await reloadDocuments(opened);
+};
+
+/** Shows the open documents of a project again, because they show its parameters. */
+async function reloadDocuments({ documents }: Project) {
+  const own = new Set(documents.map((d) => d.path));
   for (const space of await openSpaces()) {
     if (own.has(space.place.path)) await space.reload(space.selectedObjects);
   }
-};
+}
 
 async function openProject(path: string) {
   const opened = await openOrForget(path, api.openProject);
@@ -170,6 +175,7 @@ async function openProject(path: string) {
   await loadVariants(path);
   hierarchy.value = new Map();
   showPanel("projects");
+  await reloadDocuments(opened);
   const missing = opened.documents.filter((d) => !d.exists);
   report(
     ...missing.map((d): Message => {
@@ -460,6 +466,7 @@ export async function closeProject() {
     if (own.has(path) && !(await close(path))) return;
   }
   if (opened !== project.value) return;
+  await api.closeProject();
   project.value = null;
   hierarchy.value = new Map();
   clearVariants();

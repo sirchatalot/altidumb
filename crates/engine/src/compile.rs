@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use altium::CoordPoint;
 use altium::render::SchItem;
-use altium::sch::{Document as SheetData, HarnessConnector, HarnessEntry, SheetSymbol};
+use altium::sch::{
+    Document as SheetData, HarnessConnector, HarnessEntry, Parameter, ParameterSet, SheetSymbol,
+};
 
 use crate::nets::{Groups, entry_point, key, touches};
 use crate::project::{Options, Scope};
@@ -46,20 +48,79 @@ pub struct SheetInstance {
     pub symbol: usize,
     /// Unique ids of the sheet symbols above it.
     pub ids: Vec<String>,
-    /// The channel, for a sheet symbol that repeats.
-    pub channel: Option<i32>,
+    /// Which one it is of a sheet symbol that repeats.
+    pub repeat: Option<i32>,
     /// The name of its sheet symbol, which is empty for a top sheet.
     pub room: String,
     pub parent: Option<usize>,
-    /// What the names of its parts have before and after them, if it is in a channel.
-    pub around: (String, String),
+    /// What tells it from the other uses of its sheet. A sheet below it is in the same channel.
+    pub channel: Option<Channel>,
+    /// How its parts are named if it is in a channel: the project's format with all but the part filled in, such as
+    /// `$Component_1`.
+    pub format: Option<String>,
     /// Parameters attached to this instance's sheet symbol (`RECORD=41`).
     pub symbol_parameters: Vec<(String, String)>,
 }
 
+impl SheetInstance {
+    /// The name that something with a name on the sheet gets in the project.
+    pub fn name_of(&self, own: &str) -> String {
+        let Some(format) = &self.format else {
+            return own.to_owned();
+        };
+        let prefix = own.trim_end_matches(|c: char| c.is_ascii_digit());
+        format
+            .replace("$ComponentPrefix", prefix)
+            .replace("$ComponentIndex", &own[prefix.len()..])
+            .replace("$Component", own)
+    }
+
+    /// The other way around: what has that name in the project, if anything on the sheet can.
+    pub fn own_name(&self, name: &str) -> Option<String> {
+        let format = self.format.as_deref().unwrap_or("$Component");
+        let (before, rest) = format.split_once("$Component")?;
+        let halves = rest.strip_prefix("Prefix");
+        let halves = halves.and_then(|r| r.split_once("$ComponentIndex"));
+        let (between, after) = halves.unwrap_or(("", rest));
+        let inner = name.strip_prefix(before)?.strip_suffix(after)?;
+        let places = (0..=inner.len()).filter_map(|i| Some((&inner[..i], inner.get(i..)?)));
+        let tried = places.filter_map(|(start, end)| Some([start, end.strip_prefix(between)?]));
+        let mut tried = tried.map(|halves| halves.concat());
+        tried.find(|own| !own.is_empty() && self.name_of(own) == name)
+    }
+}
+
+/// One use of a sheet that is used more than once. No other use has its number or its room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Channel {
+    /// `$ChannelIndex`
+    pub number: i32,
+    /// `$RoomName`
+    pub room: String,
+    /// `$ChannelPrefix`, the name of the sheet symbol alone.
+    pub prefix: String,
+}
+
+impl Channel {
+    /// `$ChannelAlpha`
+    fn letter(&self) -> Option<char> {
+        let place = u32::try_from(self.number).ok()?.checked_sub(1)?;
+        char::from_u32(place.checked_add(65)?)
+    }
+
+    fn fill(&self, format: &str) -> String {
+        let letter = self.letter().map(String::from);
+        format
+            .replace("$ChannelIndex", &self.number.to_string())
+            .replace("$ChannelAlpha", &letter.unwrap_or_default())
+            .replace("$ChannelPrefix", &self.prefix)
+            .replace("$RoomName", &self.room)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PartInstance {
-    /// As on a board, so with the channel for sheets that repeat.
+    /// As on a board, so with the channel for sheets that are used more than once.
     pub designator: String,
     /// The ids of the sheet symbols above it and its own, as boards store them.
     pub id: String,
@@ -189,6 +250,8 @@ pub(crate) struct Facts<'a> {
     /// Lines of a harness or bus that touch, and what is on them.
     buses: Vec<Bundle>,
     harnesses: Vec<Bundle>,
+    /// Nets that a directive makes one half of a differential pair.
+    pairs: BTreeSet<u32>,
 }
 
 #[derive(Default)]
@@ -256,7 +319,12 @@ impl<'a> Facts<'a> {
             objects: objects.map(|(i, item)| (*item, i as u32)).collect(),
             buses: Vec::new(),
             harnesses: Vec::new(),
+            pairs: BTreeSet::new(),
         };
+        let pairs = data.parameter_sets.iter();
+        let pairs = pairs.filter(|set| facts.is_for_pair(set));
+        let pairs = pairs.filter_map(|set| facts.net_at(key(set.location)));
+        facts.pairs = pairs.collect();
         let points = |v: &Vec<CoordPoint>| v.iter().map(|p| key(*p)).collect::<Vec<_>>();
         let buses = data.buses.iter().map(|b| points(&b.vertices));
         let harnesses = data.signal_harnesses.iter().map(|h| points(&h.vertices));
@@ -383,7 +451,21 @@ impl<'a> Facts<'a> {
             .map(|(_, label)| label.text.as_str())
     }
 
-    /// The net of the wire that ends at a harness connector's entry.
+    pub fn parameters_of(&self, set: &ParameterSet) -> impl Iterator<Item = &Parameter> {
+        let own = set.common.source_index;
+        let all = self.data.parameters.iter();
+        all.filter(move |p| own.is_some() && Some(p.common.owner_index) == own)
+    }
+
+    /// Whether a directive makes its net one half of a differential pair.
+    pub fn is_for_pair(&self, set: &ParameterSet) -> bool {
+        self.parameters_of(set).any(|p| {
+            p.name.eq_ignore_ascii_case("DifferentialPair")
+                && p.value.trim().eq_ignore_ascii_case("True")
+        })
+    }
+
+    /// The net of the wire at a harness connector's entry, or at a directive.
     fn net_at(&self, at: At) -> Option<u32> {
         let wires = self.data.wires.iter().enumerate().filter(|(_, w)| {
             let points: Vec<_> = w.vertices.iter().map(|v| key(*v)).collect();
@@ -506,19 +588,17 @@ impl Netlist {
                     .entry(name.trim().to_ascii_uppercase())
                     .or_insert_with(|| value.clone());
             }
-            if !sheet.room.is_empty() {
+            let room = sheet.channel.as_ref().map_or(&sheet.room, |c| &c.room);
+            if !room.is_empty() {
                 layer
                     .entry("ROOMNAME".to_owned())
-                    .or_insert_with(|| sheet.room.clone());
+                    .or_insert_with(|| room.clone());
             }
-            if let Some(ch) = sheet.channel {
+            if let Some(channel) = &sheet.channel {
                 layer
                     .entry("CHANNELINDEX".to_owned())
-                    .or_insert_with(|| ch.to_string());
-                if let Some(letter) = u32::try_from(ch - 1)
-                    .ok()
-                    .and_then(|n| char::from_u32(n + 65))
-                {
+                    .or_insert_with(|| channel.number.to_string());
+                if let Some(letter) = channel.letter() {
                     layer
                         .entry("CHANNELALPHA".to_owned())
                         .or_insert_with(|| letter.to_string());
@@ -605,6 +685,7 @@ struct Compiler<'a> {
 impl Compiler<'_> {
     fn run(mut self) -> (Vec<SheetInstance>, Vec<PartInstance>, Vec<ProjectNet>) {
         self.add_top_sheets();
+        self.number_channels();
         for instance in 0..self.sheets.len() {
             self.join_on_sheet(instance);
         }
@@ -656,7 +737,7 @@ impl Compiler<'_> {
         sheet: usize,
         (parent, symbol): (Option<usize>, usize),
         ids: Vec<String>,
-        channel: Option<i32>,
+        repeat: Option<i32>,
         room: String,
     ) {
         if ids.len() > DEEPEST {
@@ -675,15 +756,13 @@ impl Compiler<'_> {
             document: sheet,
             symbol,
             ids: ids.clone(),
-            channel,
+            repeat,
             room,
             parent,
-            around: Default::default(),
+            channel: None,
+            format: None,
             symbol_parameters,
         });
-        let around = self.in_channel(instance, "\0");
-        let around = around.split_once('\0').unwrap_or_default();
-        self.sheets[instance].around = (around.0.to_owned(), around.1.to_owned());
         let data = self.facts[sheet].1.data;
         let symbols = data.sheet_symbols.iter().enumerate();
         let symbols = symbols.flat_map(|(i, symbol)| {
@@ -693,7 +772,7 @@ impl Compiler<'_> {
         for (i, symbol, child) in symbols.collect::<Vec<_>>() {
             let id = symbol.common.unique_id.clone().unwrap_or_default();
             let name = crate::schematic::sheet_symbol_name(data, i);
-            let channels = repeat(&name).and_then(|parts| {
+            let channels = self::repeat(&name).and_then(|parts| {
                 let [name, first, last] = &parts[..] else {
                     return None;
                 };
@@ -716,6 +795,65 @@ impl Compiler<'_> {
                 }
             }
         }
+    }
+
+    /// Gives each use of a sheet that is used more than once a number and a room of its own. Several sheet symbols for
+    /// one sheet are channels just like a symbol that repeats, but they have no numbers. They are counted by name.
+    fn number_channels(&mut self) {
+        let mut uses: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (instance, sheet) in self.sheets.iter().enumerate() {
+            uses.entry(sheet.document).or_default().push(instance);
+        }
+        for mut uses in uses.into_values() {
+            let symbol = |&i: &usize| {
+                let sheet = &self.sheets[i];
+                (sheet.parent.map(|p| self.sheets[p].document), sheet.symbol)
+            };
+            let repeats = |&i: &usize| self.sheets[i].repeat.is_some();
+            let symbols: BTreeSet<_> = uses.iter().map(symbol).collect();
+            if symbols.len() < 2 && !uses.iter().any(repeats) {
+                continue;
+            }
+            uses.sort_by_cached_key(|i| (!repeats(i), self.path(*i)));
+            let (mut numbers, mut rooms) = (BTreeSet::new(), BTreeSet::new());
+            for instance in uses {
+                let sheet = &self.sheets[instance];
+                let next = numbers.last().map_or(1, |n: &i32| n.saturating_add(1));
+                let own = sheet.repeat.filter(|n| !numbers.contains(n));
+                let number = own.unwrap_or(next);
+                numbers.insert(number);
+                let repeated = sheet.repeat.map(|n| n.to_string());
+                let prefix = repeated.and_then(|n| sheet.room.strip_suffix(&n));
+                let room = match prefix {
+                    _ if rooms.insert(sheet.room.to_uppercase()) => sheet.room.clone(),
+                    Some(prefix) => format!("{prefix}{number}"),
+                    None => format!("{}_{number}", sheet.room),
+                };
+                let prefix = prefix.unwrap_or(&sheet.room).to_owned();
+                let channel = Channel {
+                    number,
+                    room,
+                    prefix,
+                };
+                self.sheets[instance].channel = Some(channel);
+            }
+        }
+        // What is above a sheet comes before it.
+        for instance in 0..self.sheets.len() {
+            let sheet = &self.sheets[instance];
+            let format = &self.options.channel_format;
+            let own = sheet.channel.as_ref().map(|c| c.fill(format));
+            let above = || self.sheets[sheet.parent?].format.clone();
+            self.sheets[instance].format = own.or_else(above);
+        }
+    }
+
+    /// The names of the sheet symbols that lead to a sheet, for sorting.
+    fn path(&self, instance: usize) -> Vec<Vec<(String, u64)>> {
+        let sheet = &self.sheets[instance];
+        let mut path = sheet.parent.map(|p| self.path(p)).unwrap_or_default();
+        path.push(natural(&sheet.room));
+        path
     }
 
     fn harness(&mut self, instance: usize, bundle: usize) -> usize {
@@ -823,7 +961,7 @@ impl Compiler<'_> {
         let SheetInstance {
             parent,
             ids,
-            channel,
+            repeat: channel,
             ..
         } = self.sheets[instance].clone();
         let (Some(parent), Some(id)) = (parent, ids.last()) else {
@@ -921,34 +1059,6 @@ impl Compiler<'_> {
         }
     }
 
-    /// The name something gets when its sheet is one of several channels.
-    fn in_channel(&self, instance: usize, name: &str) -> String {
-        let mut channel = None;
-        let mut at = Some(instance);
-        while let Some(i) = at {
-            let sheet = &self.sheets[i];
-            if let Some(number) = sheet.channel {
-                channel = channel.or(Some((number, sheet.room.clone())));
-            }
-            at = sheet.parent;
-        }
-        let Some((number, room)) = channel else {
-            return name.to_owned();
-        };
-        let letter = u32::try_from(number - 1)
-            .ok()
-            .and_then(|n| char::from_u32(n + 65));
-        self.options
-            .channel_format
-            .replace("$ChannelIndex", &number.to_string())
-            .replace(
-                "$ChannelAlpha",
-                &letter.map(String::from).unwrap_or_default(),
-            )
-            .replace("$RoomName", &room)
-            .replace("$Component", name)
-    }
-
     fn collect(mut self) -> (Vec<SheetInstance>, Vec<PartInstance>, Vec<ProjectNet>) {
         let mut found: BTreeMap<usize, Found> = BTreeMap::new();
         for instance in 0..self.sheets.len() {
@@ -963,7 +1073,7 @@ impl Compiler<'_> {
                 let own = object.unique_id.clone().unwrap_or_default();
                 let ids = self.sheets[instance].ids.iter().chain([&own]);
                 let part = PartInstance {
-                    designator: self.in_channel(instance, &object.name),
+                    designator: self.sheets[instance].name_of(&object.name),
                     id: ids.map(|id| format!("\\{id}")).collect(),
                     sheet: instance,
                     object: i as u32,
@@ -1017,9 +1127,12 @@ impl Compiler<'_> {
             }
         }
         let mut nets = Vec::new();
+        let mut entries = Vec::new();
         for Found { names, pins, parts } in found.into_values() {
             let pins: Vec<_> = pins.into_iter().collect();
-            let name = self.name(names);
+            let best = self.best(names);
+            let name = best.as_ref().map(|c| self.name_from(c, &parts));
+            entries.push(best.filter(|c| c.kind == Suggested::Entry).map(|c| c.name));
             let unnamed = name.is_none();
             let name = name.unwrap_or_else(|| self.name_from_pin(&pins));
             nets.push(ProjectNet {
@@ -1029,13 +1142,67 @@ impl Compiler<'_> {
                 pins,
             });
         }
+        self.number_entries(&mut nets, &entries);
         nets.sort_by_cached_key(|net| natural(&net.name));
         (self.sheets, self.parts, nets)
     }
 
-    /// Chooses a net's name from those its labels and ports suggest.
-    fn name(&self, mut names: Vec<Candidate>) -> Option<String> {
+    /// Several symbols for one sheet have the same entries. If nothing else names what is connected to those, different
+    /// nets have the same name, so they get the numbers of the channels that they lead to. `entries` has the name of the
+    /// entry for each net that is called by one.
+    fn number_entries(&self, nets: &mut [ProjectNet], entries: &[Option<String>]) {
+        let mut count: HashMap<String, usize> = HashMap::new();
+        for net in nets.iter() {
+            *count.entry(net.name.to_uppercase()).or_default() += 1;
+        }
+        for (net, entry) in nets.iter_mut().zip(entries) {
+            let Some(entry) = entry else { continue };
+            if count[&net.name.to_uppercase()] < 2 {
+                continue;
+            }
+            // A net that several of them share belongs to none.
+            let behind = net.parts.iter().flat_map(|part| self.behind(*part, entry));
+            let behind: BTreeSet<_> = behind.collect();
+            if let (1, Some(&only)) = (behind.len(), behind.first()) {
+                net.name = self.sheets[only].name_of(entry);
+            }
+        }
+    }
+
+    /// The sheets that entries of a name lead to, on a net of the sheet above, unless their symbols repeat.
+    fn behind(&self, (above, net): (usize, u32), entry: &str) -> Vec<usize> {
+        let facts = &self.facts[self.sheets[above].document].1;
+        let leads_there = |sheet: &SheetInstance| {
+            let entries = &facts.data.sheet_symbols[sheet.symbol].entries;
+            let mut own = entries.iter().enumerate();
+            own.any(|(j, e)| {
+                let item = SchItem::SheetEntry(sheet.symbol, j);
+                e.name.eq_ignore_ascii_case(entry) && facts.net_of(item) == Some(net)
+            })
+        };
+        let sheets = self.sheets.iter().enumerate();
+        let below = sheets.filter(|(_, s)| s.parent == Some(above) && s.repeat.is_none());
+        below
+            .filter(|(_, s)| leads_there(s))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Whether the same name in another channel means another net.
+    fn is_local(&self, name: &Candidate) -> bool {
+        match name.kind {
+            Suggested::Label => self.scope != Scope::Global,
+            Suggested::Power => self.scope == Scope::Strict,
+            Suggested::Port => !matches!(self.scope, Scope::Flat | Scope::Global),
+            Suggested::Connector | Suggested::Entry => true,
+        }
+    }
+
+    /// Chooses what names a net from what its labels and ports suggest.
+    fn best(&self, mut names: Vec<Candidate>) -> Option<Candidate> {
         let depth = |c: &Candidate| self.sheets[c.instance].ids.len();
+        let is_numbered =
+            |c: &Candidate| self.is_local(c) && self.sheets[c.instance].format.is_some();
         let rank = |c: &Candidate| match c.kind {
             Suggested::Power if self.options.power_first => 0,
             Suggested::Label => 1,
@@ -1045,23 +1212,27 @@ impl Compiler<'_> {
             Suggested::Entry | Suggested::Port => 9,
         };
         names.retain(|c| rank(c) < 9);
-        names.sort_by(|a, b| {
-            let order = |c: &Candidate| (rank(c), depth(c), c.name.clone());
-            order(a).cmp(&order(b))
-        });
-        let best = names.first()?;
-        Some(match best.kind {
-            // The same label on each channel means a net of its own.
-            Suggested::Label => {
-                let name = self.in_channel(best.instance, &best.name);
-                let numbered = self.options.number_local_nets;
-                match numbered.then_some(best.instance + 1) {
-                    Some(sheet) => format!("{name}_{sheet}"),
-                    None => name,
-                }
-            }
-            _ => best.name.clone(),
-        })
+        let order = |c: &Candidate| (rank(c), depth(c), is_numbered(c), c.name.clone());
+        names.into_iter().min_by_key(order)
+    }
+
+    fn name_from(&self, best: &Candidate, parts: &[(usize, u32)]) -> String {
+        let facts = |sheet: usize| &self.facts[self.sheets[sheet].document].1;
+        let is_in_pair = parts.iter().any(|(s, n)| facts(*s).pairs.contains(n));
+        // The halves of a differential pair are told apart by the ends of their names, so those stay at the end.
+        let end = best.name.get(best.name.len().saturating_sub(2)..);
+        let end = end.filter(|e| is_in_pair && matches!(*e, "_P" | "_N" | "_p" | "_n"));
+        let end = end.unwrap_or_default();
+        let start = &best.name[..best.name.len() - end.len()];
+        let name = match self.is_local(best) {
+            true => self.sheets[best.instance].name_of(start) + end,
+            false => best.name.clone(),
+        };
+        let has_sheet = best.kind == Suggested::Label && self.options.number_local_nets;
+        match has_sheet.then_some(best.instance + 1) {
+            Some(sheet) => format!("{name}_{sheet}"),
+            None => name,
+        }
     }
 
     fn name_from_pin(&self, pins: &[PinInstance]) -> String {

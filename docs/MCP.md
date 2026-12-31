@@ -56,6 +56,9 @@ parameter name to its string value. For example, a project might return
 the leading `=` used on a sheet or `.` used on a board. Call `open` again after saving a project
 change to read the new value.
 
+Several projects can list the same sheet or board, as a copy of a project does. The texts then show the parameters of the
+project that you used last, so open the one that you mean first.
+
 With `--write`, call `set_project_parameters` to add, update, or remove parameters without touching
 other project settings (the previous version goes to `History`):
 

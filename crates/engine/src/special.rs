@@ -47,6 +47,15 @@ impl Context {
         }
     }
 
+    /// Context for a document in a project that is known, if that lists it. Otherwise its project is looked for.
+    pub fn in_project(path: &Path, project: Option<&Path>) -> Self {
+        let project = project.and_then(|p| Project::open(p).ok());
+        match project.filter(|p| p.lists(path)) {
+            Some(project) => Self::from_project(path, &project),
+            None => Self::for_path(path),
+        }
+    }
+
     /// Context for a document that does not belong to a known project.
     pub fn standalone(path: &Path) -> Self {
         Self {
@@ -657,6 +666,8 @@ enum Token {
     Number(f64),
     String(String),
     Ident(String),
+    /// The name of a parameter in double quotes. It can have spaces, and is never a function.
+    Name(String),
     Plus,
     Minus,
     Star,
@@ -707,7 +718,11 @@ fn tokenize(input: &str) -> Option<Vec<Token>> {
                 if !closed {
                     return None;
                 }
-                tokens.push(Token::String(s));
+                // Single quotes are for text, double quotes for the name of a parameter.
+                tokens.push(match quote {
+                    b'"' => Token::Name(s),
+                    _ => Token::String(s),
+                });
             }
             b'+' => {
                 tokens.push(Token::Plus);
@@ -844,8 +859,11 @@ fn eval_expression(
     depth: usize,
 ) -> Option<Val> {
     let tokens = tokenize(expr)?;
-    if tokens.is_empty() {
-        return None;
+    match &tokens[..] {
+        [] => return None,
+        // Without such a parameter, the text stays as it is, just like a name without quotes.
+        [Token::Name(name)] if scope.lookup(name, visited).is_none() => return None,
+        _ => {}
     }
     let mut parser = Parser {
         tokens: &tokens,
@@ -996,11 +1014,8 @@ impl Parser<'_> {
                         return None;
                     }
                     eval_function(&name, args)
-                } else if let Some((layer, value)) = self.scope.lookup(&name, self.visited) {
-                    self.visited.push((layer, name.to_ascii_uppercase()));
-                    let resolved = self.scope.eval_text(&value, self.visited, self.depth + 1);
-                    self.visited.pop();
-                    Some(Val::Text(resolved, false))
+                } else if let Some(value) = self.parameter(&name) {
+                    Some(value)
                 } else if name.eq_ignore_ascii_case("TRUE") {
                     Some(Val::Bool(true))
                 } else if name.eq_ignore_ascii_case("FALSE") {
@@ -1009,8 +1024,20 @@ impl Parser<'_> {
                     Some(Val::Text(String::new(), false))
                 }
             }
+            Token::Name(name) => {
+                let value = self.parameter(&name);
+                Some(value.unwrap_or_else(|| Val::Text(String::new(), false)))
+            }
             _ => None,
         }
+    }
+
+    fn parameter(&mut self, name: &str) -> Option<Val> {
+        let (layer, value) = self.scope.lookup(name, self.visited)?;
+        self.visited.push((layer, name.trim().to_ascii_uppercase()));
+        let resolved = self.scope.eval_text(&value, self.visited, self.depth + 1);
+        self.visited.pop();
+        Some(Val::Text(resolved, false))
     }
 }
 
@@ -1167,6 +1194,24 @@ mod tests {
             "Board.PcbDoc"
         );
         assert_eq!(scope.resolve_schematic("=ModifiedDate", None), "2026-12-30");
+        // Double quotes hold the name of a parameter, single quotes hold text.
+        assert_eq!(scope.resolve_schematic("=\"Part Number\"", None), "PN-123");
+        assert_eq!(
+            scope.resolve_schematic("=ProjectRev +'/'+ \"part number\"", None),
+            "rev2/PN-123"
+        );
+        assert_eq!(scope.resolve_schematic("=\"Major\" + 1", None), "3");
+        assert_eq!(
+            scope.resolve_schematic("='Part Number'", None),
+            "Part Number"
+        );
+        // A missing one is treated like a missing name without quotes.
+        for name in ["No_Such", "\"No_Such\""] {
+            let alone = format!("={name}");
+            assert_eq!(scope.resolve_schematic(&alone, None), alone);
+            let joined = format!("=ProjectRev + '/' + {name}");
+            assert_eq!(scope.resolve_schematic(&joined, None), "rev2/");
+        }
         // Missing single reference and non-formula text stay untouched.
         assert_eq!(
             scope.resolve_schematic("=NoSuchParam", None),
@@ -1234,6 +1279,13 @@ mod tests {
         assert_eq!(
             scope.resolve_schematic("=C_BST", Some((0, "C_BST"))),
             "220nF"
+        );
+        // In quotes as well.
+        let mut quoted = Scope::new(&context());
+        quoted.push_pairs(&[("Part Number".to_owned(), "=\"Part Number\"".to_owned())]);
+        assert_eq!(
+            quoted.resolve_schematic("=\"Part Number\"", Some((0, "Part Number"))),
+            "PN-123"
         );
         // Cycles terminate cleanly without panicking.
         let _ = scope.resolve_schematic("=LoopA", Some((0, "LoopA")));

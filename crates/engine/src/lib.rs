@@ -53,7 +53,9 @@ pub use board::{
 };
 pub use bom::{BomLine, ListedPart, bill_of_materials, parts_of};
 pub use check::{Mark, Violation, check};
-pub use compile::{Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile};
+pub use compile::{
+    Channel, Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile,
+};
 pub use connected::Reach;
 pub use cross_probe::counterpart;
 pub use document::{

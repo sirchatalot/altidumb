@@ -116,14 +116,10 @@ pub fn back_changes(netlist: &Netlist, options: &Options, changes: &[Change]) ->
             match kind {
                 // The project gives parts in a channel other names than their sheet does.
                 BackKind::Designator => {
-                    let (before, after) = &instance.around;
-                    let base = |name: &str| {
-                        let rest = name.strip_prefix(&**before)?.strip_suffix(&**after)?;
-                        (!rest.is_empty()).then(|| rest.to_owned())
-                    };
-                    let is_known = base(&part.designator)
-                        .is_some_and(|b| b.eq_ignore_ascii_case(designator(component)));
-                    update.designator = base(&to).filter(|_| is_known);
+                    let is_known = instance
+                        .own_name(&part.designator)
+                        .is_some_and(|own| own.eq_ignore_ascii_case(designator(component)));
+                    update.designator = instance.own_name(&to).filter(|_| is_known);
                     if update.designator.is_none() {
                         problem = problem.or(Some(NO_BASE));
                     }

@@ -366,15 +366,27 @@ impl Server {
         self.refresh();
         let open = self.workspace.open_paths();
         self.times.retain(|p, _| open.contains(p));
+        if is_project(path) {
+            self.use_project(path)?;
+        }
         let found = compiled(&self.workspace, path);
         self.remember();
         found
     }
 
+    /// Lets files show the parameters of this project from now on, even if others list them too.
+    fn use_project(&mut self, path: &Path) -> Result<Project> {
+        let project = Project::open(path).map_err(|e| format!("Can't open the project: {e}"))?;
+        self.workspace
+            .set_project(Some(&project))
+            .map_err(|e| format!("Can't update open documents: {e}"))?;
+        self.remember_project(path);
+        Ok(project)
+    }
+
     fn overview(&mut self, path: &Path) -> Result<Value> {
         if is_project(path) {
             let (project, netlist) = self.netlist(path)?;
-            self.remember_project(&project.path);
             let documents = project
                 .documents
                 .iter()
@@ -693,12 +705,7 @@ impl Server {
         }
         Project::save_settings(&asked.path, &settings)
             .map_err(|e| format!("Can't change the project: {e}"))?;
-        let updated =
-            Project::open(&asked.path).map_err(|e| format!("Can't open the project: {e}"))?;
-        self.workspace
-            .refresh_project(&updated)
-            .map_err(|e| format!("Can't update open documents: {e}"))?;
-        self.remember_project(&asked.path);
+        let updated = self.use_project(&asked.path)?;
         let saved: BTreeMap<_, _> = updated.parameters.into_iter().collect();
         Ok(json!({"saved": asked.path, "parameters": saved}))
     }
@@ -1408,6 +1415,26 @@ mod tests {
             "{:?}",
             pairs(&board_after)
         );
+
+        // A copy of the project lists the same files. The one that was used last counts, not the first by name.
+        let copy = folder.join("Controller - Copy.PrjPcb");
+        let text = std::fs::read_to_string(&project).unwrap();
+        std::fs::write(&copy, text.replace("Value=RevC", "Value=RevD")).unwrap();
+        let texts = || call("list_objects", json!({"path": board, "kind": "Text"}));
+        let both = talk(
+            false,
+            &[
+                call("open", json!({"path": project})),
+                texts(),
+                call("open", json!({"path": copy})),
+                texts(),
+            ],
+        );
+        for (answer, revision) in [(&both[1], "RevC"), (&both[3], "RevD")] {
+            let found = pairs(answer);
+            let wanted = (".ProjectRev".into(), revision.into());
+            assert!(found.contains(&wanted), "{found:?}");
+        }
 
         std::fs::remove_dir_all(folder).unwrap();
     }

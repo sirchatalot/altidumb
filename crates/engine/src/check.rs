@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use altium::CoordPoint;
 use altium::enums::PinElectricalType;
 use altium::render::SchItem;
-use altium::sch::{Parameter, ParameterSet};
 use serde::Serialize;
 
 use crate::compile::{Bus, Facts, Netlist, ProjectNet, harness_entry_point, natural, repeat};
@@ -321,24 +320,14 @@ impl Checked<'_> {
         let d = self.facts.data;
         let mut sets = d.parameter_sets.iter().enumerate();
         let (i, _) = sets.find(|(_, set)| {
-            let is_pair = self.parameters_of(set).any(|p| {
-                p.name.eq_ignore_ascii_case("DifferentialPair")
-                    && p.value.trim().eq_ignore_ascii_case("True")
-            });
             let at = key(set.location);
-            is_pair
+            self.facts.is_for_pair(set)
                 && self.contacts.iter().any(|c| {
                     let object = self.facts.page.object(c.object);
                     object.is_some_and(|o| o.net == Some(net)) && is_on(c, at)
                 })
         })?;
         self.facts.objects.get(&SchItem::ParameterSet(i)).copied()
-    }
-
-    fn parameters_of(&self, set: &ParameterSet) -> impl Iterator<Item = &Parameter> {
-        let own = set.common.source_index;
-        let all = self.facts.data.parameters.iter();
-        all.filter(move |p| own.is_some() && Some(p.common.owner_index) == own)
     }
 
     /// Things that look like mistakes, whatever else is in the project.
@@ -423,6 +412,7 @@ impl Checked<'_> {
                 add(Kind::FloatingDirective, text, SchItem::ParameterSet(i));
             }
             for p in self
+                .facts
                 .parameters_of(set)
                 .filter(|p| p.value.trim().is_empty())
             {
