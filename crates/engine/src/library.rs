@@ -137,8 +137,8 @@ pub(crate) trait Editable: Send {
     fn set_context(&mut self, _: &Package, _: crate::special::Context) -> Result<()> {
         Ok(())
     }
-    /// The pages with the name of a variant in texts that ask for it, or `None` where texts can't ask for it.
-    fn varied(&self, _: &Package, _variant: &str) -> Result<Option<Vec<Arc<Page>>>> {
+    /// The pages with the name of a variant in texts that ask for it, or `None` if they are the same as now.
+    fn varied(&self, _: &Package, _variant: Option<&str>) -> Result<Option<Vec<Arc<Page>>>> {
         Ok(None)
     }
     /// Toggles schematic wire cross-over hops without altering file contents.

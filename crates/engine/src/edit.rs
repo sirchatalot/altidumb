@@ -760,8 +760,8 @@ impl Editor {
         Document::from_pages(&self.path, self.library.kind(), self.pages())
     }
 
-    /// The file as it is with a variant, for output. Only texts with the name of the variant differ.
-    pub fn document_of(&self, variant: &str) -> Result<Document> {
+    /// The file as it is with a variant, or without one, for output. Only texts with the name of the variant differ.
+    pub fn document_of(&self, variant: Option<&str>) -> Result<Document> {
         let pages = self.library.varied(&self.package, variant)?;
         let pages = pages.unwrap_or_else(|| self.pages());
         Ok(Document::from_pages(&self.path, self.library.kind(), pages))

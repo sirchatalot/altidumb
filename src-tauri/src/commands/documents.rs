@@ -390,6 +390,12 @@ pub fn save(
     open_document(workspace, path)
 }
 
+/// Notes which variant of the open project is chosen.
+#[tauri::command]
+pub fn set_variant(workspace: State<Workspace>, name: Option<String>) {
+    workspace.set_variant(name);
+}
+
 /// Brings what a document shows of others up to date. Says whether the window has to draw it again.
 #[tauri::command(async)]
 pub fn refresh_document(workspace: State<Workspace>, path: PathBuf) -> Result<bool> {

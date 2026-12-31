@@ -70,12 +70,20 @@ active.subscribe(() => {
   if (active.value) void attempt(active.value.readColors());
 });
 variant.subscribe(showLeftOut);
-// A sheet shows values that its sheet symbol gives it, which may have changed on the sheet above.
-active.subscribe(() => {
+/** Shows again what the document in front has from elsewhere in the project, if that is something else now. */
+async function refreshFront() {
   const space = active.value;
-  if (space?.kind !== "schematic" || !project.value) return;
+  if ((space?.kind !== "schematic" && space?.kind !== "board") || !project.value) return;
+  if (await api.refreshDocument(space.place.path)) await space.reload(space.selectedObjects);
+}
+// A sheet shows values that its sheet symbol gives it, which may have changed on the sheet above.
+active.subscribe(() => void attempt(inTurn(refreshFront)));
+// Texts can have the name of the variant.
+variant.subscribe(() => {
+  const name = variant.value;
   void attempt(inTurn(async () => {
-    if (await api.refreshDocument(space.place.path)) await space.reload(space.selectedObjects);
+    await api.setVariant(name);
+    await refreshFront();
   }));
 });
 /** A dialog on top of everything. */

@@ -16,6 +16,7 @@ lyon_tessellation = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 i_overlay = "9.5"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 tiny-skia = { workspace = true }

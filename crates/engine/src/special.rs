@@ -8,9 +8,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use altium::sch::{Component, Document as SheetDocument, Parameter};
+use chrono::{DateTime, Local};
 
 use crate::above::Above;
 use crate::{Document, Kind, Project};
@@ -59,7 +60,7 @@ pub struct Context {
     pub sheet_total: Option<usize>,
     /// Active assembly variant name, if any.
     pub variant: Option<String>,
-    /// Last modification UTC `(YYYY-MM-DD, HH:MM:SS)` of the file on disk, if known.
+    /// When the file on disk was last changed, as `(YYYY-MM-DD, HH:MM:SS)` in local time, if known.
     pub modified: Option<(String, String)>,
     /// Draw cross-over hops where schematic wires cross without connecting.
     pub wire_hops: bool,
@@ -135,10 +136,10 @@ impl Context {
         }
     }
 
-    /// The same for a variant of the project.
-    pub fn with_variant(&self, name: &str) -> Self {
+    /// The same for a variant of the project, or for the design without variations.
+    pub fn with_variant(&self, name: Option<&str>) -> Self {
         Self {
-            variant: Some(name.to_owned()),
+            variant: name.map(str::to_owned),
             ..self.clone()
         }
     }
@@ -608,8 +609,8 @@ fn expand_quoted_pcb_tokens(raw: &str, scope: &Scope) -> String {
 
 fn clock_builtin(upper_key: &str) -> Option<String> {
     match upper_key {
-        "CURRENTDATE" | "PRINT_DATE" => Some(format_utc(SystemTime::now()).0),
-        "CURRENTTIME" | "PRINT_TIME" => Some(format_utc(SystemTime::now()).1),
+        "CURRENTDATE" | "PRINT_DATE" => Some(format_time(SystemTime::now()).0),
+        "CURRENTTIME" | "PRINT_TIME" => Some(format_time(SystemTime::now()).1),
         _ => None,
     }
 }
@@ -623,39 +624,14 @@ fn file_name(path: &Path) -> String {
 
 fn file_modified(path: &Path) -> Option<(String, String)> {
     let modified = std::fs::metadata(path).ok()?.modified().ok()?;
-    Some(format_utc(modified))
+    Some(format_time(modified))
 }
 
-/// Converts a `SystemTime` to UTC `(YYYY-MM-DD, HH:MM:SS)` without external crates.
-fn format_utc(time: SystemTime) -> (String, String) {
-    let secs = time
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    let days = secs.div_euclid(86_400);
-    let sod = secs.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    let hour = sod / 3600;
-    let minute = (sod % 3600) / 60;
-    let second = sod % 60;
-    (
-        format!("{year:04}-{month:02}-{day:02}"),
-        format!("{hour:02}:{minute:02}:{second:02}"),
-    )
-}
-
-/// Howard Hinnant's civil-from-days algorithm (days since 1970-01-01).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(m <= 2);
-    (year, m as u32, d as u32)
+/// Date and time as `(YYYY-MM-DD, HH:MM:SS)`, in the time zone of the computer.
+fn format_time(time: SystemTime) -> (String, String) {
+    let time = DateTime::<Local>::from(time);
+    let of = |format: &str| time.format(format).to_string();
+    (of("%Y-%m-%d"), of("%H:%M:%S"))
 }
 
 pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
@@ -1469,5 +1445,34 @@ mod tests {
         alone.push_pairs(&own);
         assert_eq!(alone.resolve_schematic("=SheetNumber", None), "");
         assert_eq!(alone.resolve_schematic("=ProjectName", None), "");
+    }
+
+    /// The zone is set for a process of its own, because others run tests at the same time.
+    #[test]
+    #[cfg(unix)]
+    fn times_are_those_of_the_time_zone() {
+        const ASKED: &str = "ALTIDUMB_TEST_TIME";
+        if std::env::var_os(ASKED).is_some() {
+            let summer = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_782_860_400);
+            let (date, time) = format_time(summer);
+            println!("it is {date} {time}.");
+            return;
+        }
+        let name = "special::tests::times_are_those_of_the_time_zone";
+        for (zone, expected) in [
+            ("UTC0", "2026-06-30 23:00:00"),
+            ("IST-5:30", "2026-07-01 04:30:00"),
+            ("CET-1CEST,M3.5.0,M10.5.0/3", "2026-07-01 01:00:00"),
+            ("PST8PDT,M3.2.0,M11.1.0", "2026-06-30 16:00:00"),
+        ] {
+            let mut run = std::process::Command::new(std::env::current_exe().unwrap());
+            let run = run.args(["--exact", name, "--nocapture"]);
+            let done = run.env("TZ", zone).env(ASKED, "1").output().unwrap();
+            let said = String::from_utf8_lossy(&done.stdout).into_owned();
+            assert!(
+                said.contains(&format!("it is {expected}.")),
+                "{zone}: {said}"
+            );
+        }
     }
 }

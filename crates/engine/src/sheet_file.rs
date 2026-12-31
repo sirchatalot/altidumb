@@ -327,7 +327,10 @@ impl Editable for SheetFile {
         Ok(())
     }
 
-    fn varied(&self, package: &Package, variant: &str) -> Result<Option<Vec<Arc<Page>>>> {
+    fn varied(&self, package: &Package, variant: Option<&str>) -> Result<Option<Vec<Arc<Page>>>> {
+        if self.context.variant.as_deref() == variant {
+            return Ok(None);
+        }
         let context = self.context.with_variant(variant);
         Ok(Some(vec![Arc::new(page(&context, package)?)]))
     }
