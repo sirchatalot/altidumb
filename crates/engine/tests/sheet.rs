@@ -694,6 +694,64 @@ fn labels_dragged_with_their_pins_stay_on_their_nets() {
     }
 }
 
+/// On short wires there is no room for a label that is dragged as far as its pin. It stays on its wire, and the preview
+/// shows that.
+#[test]
+fn labels_on_short_wires_stay_on_them() {
+    let rows = [1000.0, 1100.0, 1200.0, 1300.0];
+    let mut editor = sheet_of(rows.iter().enumerate().flat_map(|(i, &y)| {
+        [
+            port(&format!("PIN{i}"), [[500.0, y], [1000.0, y]]),
+            port(&format!("FAR{i}"), [[1200.0, y], [1700.0, y]]),
+            place(ItemKind::Wire, &[[1000.0, y], [1200.0, y]]),
+            named(ItemKind::NetLabel, "Text", &format!("N{i}"), &[[1100.0, y]]),
+        ]
+    }));
+    let page = editor.pages()[0].clone();
+    let before = ports_by_net(&page);
+    let mut dragged = objects(&page, "Port");
+    dragged.retain(|pin| page.objects[*pin as usize].name.starts_with("PIN"));
+    dragged.extend(objects(&page, "Net Label"));
+    assert_eq!(dragged.len(), 8);
+    let mut elsewhere = 0;
+    for by in [
+        [100.0, 100.0],
+        [-100.0, 100.0],
+        [-300.0, -200.0],
+        [0.0, 300.0],
+    ] {
+        let edit = transform(dragged.clone(), Motion::Move { by }, true);
+        let preview = editor.preview(0, &edit, &Clipboard::default()).unwrap();
+        editor.apply(0, &edit, &Clipboard::default()).unwrap();
+        let now = editor.pages()[0].clone();
+        assert_eq!(ports_by_net(&now), before, "by {by:?}");
+        for i in 0..4 {
+            let name = format!("N{i}");
+            let shapes = |page: &Page| {
+                let label = page.find("Net Label", &name).unwrap();
+                let all = page.scene.layers.iter().flat_map(|layer| &layer.shapes);
+                let own = all.filter(|shape| shape.object == label);
+                own.map(|shape| shape.bounds()).collect::<Vec<_>>()
+            };
+            let near = |a: &[f32; 4], b: &[f32; 4]| (0..4).all(|k| (a[k] - b[k]).abs() < 0.1);
+            let (was, is) = (shapes(&page), shapes(&now));
+            assert!(!is.is_empty() && is.len() == was.len());
+            let layers = &preview.scene.layers;
+            let shown = |own: &[f32; 4]| {
+                let mut all = layers.iter().flat_map(|layer| &layer.shapes);
+                all.any(|shape| near(&shape.bounds(), own))
+            };
+            assert!(is.iter().all(shown), "{name} by {by:?}");
+            elsewhere += usize::from(
+                (0..2).any(|k| f64::from(is[0][k] - was[0][k] - by[k] as f32).abs() > 0.1),
+            );
+        }
+        editor.undo().unwrap();
+    }
+    println!("{elsewhere} of 16 labels went elsewhere");
+    assert!(elsewhere > 0);
+}
+
 /// Whether a pin of a part would be on something else after moving, or was on the way of it.
 fn landed(page: &Page, part: u32, by: [f64; 2]) -> bool {
     let pins = page.objects.iter().enumerate();

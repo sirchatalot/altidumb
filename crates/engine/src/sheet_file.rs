@@ -494,10 +494,18 @@ impl Editable for SheetFile {
             let cache = slot.as_ref().unwrap();
             // Fast path for pure translations: translate the cached symbol shapes in memory and
             // render only the tiny excerpt of attached wires.
-            if let Some([dx, dy]) = pure_move(motions) {
-                let (updated, bridges) = Sheet::follow_paths(cache.ties.clone(), motions);
+            let followed =
+                pure_move(motions).map(|by| (by, Sheet::follow_paths(cache.ties.clone(), motions)));
+            // Labels that go elsewhere aren't translated with the rest.
+            if let Some(([dx, dy], followed)) =
+                followed.filter(|(_, followed)| followed.marks.is_empty())
+            {
                 let mut wire_sheet = cache.wire_excerpt.clone();
-                wire_sheet.apply_wire_paths(&cache.wire_slots, &updated, &bridges);
+                wire_sheet.apply_wire_paths(
+                    &cache.wire_slots,
+                    &followed.wires,
+                    &followed.new_wires,
+                );
                 let mut streams = BTreeMap::new();
                 streams.insert(
                     sheet::STREAM.trim_start_matches('/').to_owned(),

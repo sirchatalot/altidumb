@@ -135,13 +135,8 @@ Found by a tester, and all **S**:
   name. See [TESTING.md](TESTING.md#what-the-tests-are-based-on) for what we do instead.
 - With the List panel open, an edit fetches the whole table again. On the Novena mainboard (44,109 objects)
   the list took several seconds to return in the browser preview while tests were running.
-- `CurrentDate` and `CurrentTime` in title blocks are in UTC, not in the user's time zone (`special.rs`).
-- Where wires are very short, a net label that is dragged along with its part can end up on the wire of another net
-  (`drag_end` and `choose` in `sheet/links.rs`). In trial drags of the samples, that was 462 of 8,622 labels.
-- Moving, turning or flipping a part with its wires can join two nets on crowded sheets. In 3,945 trials on the samples, some of
-  them dropping the part onto others, 787 did. Part of it comes from `choose` in `sheet/links.rs`: a corner of a new wire may
-  land on another wire, where an automatic dot then connects them. Refusing such routes gave 549, but nets that fell apart rose
-  from 22 to 41, so it needs more routes to choose from.
+- On crowded sheets, a net label that is dragged along with its part can still end up on the wire of another net if its own
+  wire has no free place (`place_for_mark` in `sheet/links.rs`). In trial drags of the samples, that was 13 of 10,420 labels.
 - The router's worst cases take 0.2 to 0.3 s, which can be felt while moving the pointer.
 - Copying and pasting with `Cmd+C` and `Cmd+V` in the macOS app hasn't been tried by hand since the menu
   bar was added. The same commands work from the Edit menu in the window.
