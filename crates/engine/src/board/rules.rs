@@ -45,6 +45,7 @@ pub(super) struct Subject {
     /// A pad's component and number, such as `U1-3`.
     pub pad: String,
     pub stitching: bool,
+    pub keepout: bool,
     /// The rooms that it touches, and whether all of it is inside.
     pub rooms: Vec<(String, bool)>,
 }
@@ -79,7 +80,7 @@ impl Classes {
 }
 
 /// Queries without a name in brackets, by their lower case spelling.
-const FLAGS: [(&str, &str); 16] = [
+const FLAGS: [(&str, &str); 18] = [
     // Asks for pairs themselves, not for what is on their nets.
     ("isdifferentialpair", "DifferentialPairItself"),
     ("indifferentialpair", "DifferentialPair"),
@@ -94,6 +95,8 @@ const FLAGS: [(&str, &str); 16] = [
     ("inpoly", "Polygon"),
     ("inpolygon", "Polygon"),
     ("isstitchingvia", "Stitching"),
+    ("iskeepout", "Keepout"),
+    ("keepout", "Keepout"),
     ("incomponent", "Component"),
     ("innet", "Net"),
     ("iscomponent", "Component"),
@@ -154,6 +157,7 @@ impl Query {
             Self::All => true,
             Self::Is("Polygon") => subject.poured,
             Self::Is("Stitching") => subject.stitching,
+            Self::Is("Keepout") => subject.keepout,
             Self::Is("Component") => !subject.component.is_empty(),
             Self::Is("Net") => !subject.net.is_empty(),
             Self::Is("DifferentialPair") => !subject.pair.is_empty(),
@@ -464,11 +468,21 @@ mod tests {
                 true,
             ),
             ("InDifferentialPairClass('DIFF100')", false, false),
+            ("Not Keepout", true, true),
+            ("IsKeepOut", false, false),
         ] {
             let query = Query::parse(text);
             assert_eq!(query.fits(&via, &classes), on_via, "{text}: {query:?}");
             assert_eq!(query.fits(&pad, &classes), on_pad, "{text}: {query:?}");
         }
+        let keepout = Subject {
+            kind: "Track",
+            keepout: true,
+            ..Subject::default()
+        };
+        assert!(Query::parse("IsKeepOut").fits(&keepout, &classes));
+        assert!(Query::parse("Keepout").fits(&keepout, &classes));
+        assert!(!Query::parse("Not Keepout").fits(&keepout, &classes));
         assert_eq!(
             Query::parse("IsVia And ("),
             Query::Unknown("IsVia And (".into())

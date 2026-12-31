@@ -460,22 +460,56 @@ impl<'a> Check<'a> {
         let polygon = parts.polygon_of(&self.board.items[number as usize]);
         let is_poured = polygon.is_some();
         let polygon = polygon.and_then(|p| super::polygon_name(&parts.polygons[p]));
-        let (layer, poured, stitching) = match self.board.items[number as usize] {
-            Item::Track(i) => (name(parts.tracks[i].layer), is_poured, false),
-            Item::Arc(i) => (name(parts.arcs[i].layer), is_poured, false),
-            Item::Pad(i) => (name(parts.pads[i].layer), false, false),
-            Item::Fill(i) => (name(parts.fills[i].layer), false, false),
-            Item::Component(i) => (name(parts.components[i].layer), false, false),
+        let (layer, poured, stitching, keepout) = match self.board.items[number as usize] {
+            Item::Track(i) => {
+                let track = &parts.tracks[i];
+                (
+                    name(track.layer),
+                    is_poured,
+                    false,
+                    track.is_keepout || track.layer == layers::KEEP_OUT,
+                )
+            }
+            Item::Arc(i) => {
+                let arc = &parts.arcs[i];
+                (
+                    name(arc.layer),
+                    is_poured,
+                    false,
+                    arc.is_keepout || arc.layer == layers::KEEP_OUT,
+                )
+            }
+            Item::Pad(i) => (
+                name(parts.pads[i].layer),
+                false,
+                false,
+                parts.pads[i].layer == layers::KEEP_OUT,
+            ),
+            Item::Fill(i) => {
+                let fill = &parts.fills[i];
+                (
+                    name(fill.layer),
+                    false,
+                    false,
+                    fill.is_keepout || fill.layer == layers::KEEP_OUT,
+                )
+            }
+            Item::Component(i) => (name(parts.components[i].layer), false, false, false),
             Item::Region(i) => {
                 let region = &parts.regions[i];
-                (name(region.layer), is_poured, false)
+                (
+                    name(region.layer),
+                    is_poured,
+                    false,
+                    region.is_keepout || region.layer == layers::KEEP_OUT,
+                )
             }
             Item::Via(i) => {
                 let union = parts.vias[i].union_index;
                 let stitching = self.board.design.stitching.contains(&union);
-                (name(layers::MULTI), false, stitching)
+                (name(layers::MULTI), false, stitching, false)
             }
-            _ => (String::new(), false, false),
+            _ => (String::new(), false, false, false),
         };
         let net = self.page.net_name(number).unwrap_or_default();
         Subject {
@@ -495,6 +529,7 @@ impl<'a> Check<'a> {
                 _ => String::new(),
             },
             stitching,
+            keepout,
             rooms: self.rooms_of(number),
         }
     }
