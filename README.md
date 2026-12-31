@@ -12,10 +12,11 @@ know. `Ctrl+W` starts Interactive Routing on a board and places a wire on a shee
 `P, T` routes and `T, G, A` repours. It is written from public documentation, without any of
 Altium's code or artwork.
 
-![Navigating the 6-layer Titan FPGA schematic, 2D PCB, and 3D board in Altidumb](docs/images/demo.webp)
+![Dragging an FPGA schematic symbol, live-highlighting nets, routing traces, and orbiting the 6-layer Titan board in 3D](docs/images/demo.webp)
 
-*Panning, zooming, and orbiting the 6-layer [Titan](https://github.com/jsloan256/titan) FPGA schematic
-and PCB in 2D and 3D (by jsloan256, CC BY 4.0).*
+*Dragging a multi-pin FPGA symbol with attached wires, live-highlighting nets, routing traces, and
+orbiting in 3D on the 6-layer [Titan](https://github.com/jsloan256/titan) board (by jsloan256,
+CC BY 4.0).*
 
 ![The ODrive v3 board open in Altidumb](docs/images/board.jpg)
 
