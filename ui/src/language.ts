@@ -15,6 +15,7 @@ export const LANGUAGES = [
   ["zh", "简体中文"],
   ["ja", "日本語"],
   ["ko", "한국어"],
+  ["tok", "toki pona"],
 ] as const;
 
 export type Language = (typeof LANGUAGES)[number][0];
@@ -97,6 +98,7 @@ export const FORMS: Record<Language, Intl.LDMLPluralRule[]> = {
   zh: ["other"],
   ja: ["other"],
   ko: ["other"],
+  tok: ["other"],
 };
 
 /** The parts of an English text with names in braces, for finding it again when they are filled in. */
@@ -178,6 +180,7 @@ const files: Record<Exclude<Language, "en">, () => Promise<{ default: Texts }>> 
   zh: () => import("./languages/zh.json"),
   ja: () => import("./languages/ja.json"),
   ko: () => import("./languages/ko.json"),
+  tok: () => import("./languages/tok.json"),
 };
 
 export async function loadLanguage(code: Language) {

@@ -109,3 +109,15 @@ test("Australian English changes the app name but leaves designs and Altium alon
     if (key.includes("Altidumb")) assert.doesNotMatch(t(key), /Altidumb/);
   }
 });
+
+test("Toki Pona is selectable and uses invariant plural forms", () => {
+  assert.equal(systemLanguage(["tok", "en"]), "tok");
+  assert.equal(wantedLanguage({ getItem: () => '{"language":"tok"}' }, ["en"]), "tok");
+  speak("tok", all.get("tok")!);
+  assert.ok(t("Preferences").length > 0 && t("Preferences") !== "Preferences");
+  const one = plural(1, "{n} object selected", "{n} objects selected");
+  const five = plural(5, "{n} object selected", "{n} objects selected");
+  assert.notEqual(one, "1 object selected");
+  assert.equal(one, five.replace("5", "1"));
+  assert.ok(menuLabel("&Place").includes("&"));
+});
