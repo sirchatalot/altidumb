@@ -371,3 +371,116 @@ test("Schematic grid follows Schematic - Grids preferences", async () => {
     });
   }
 });
+
+test("T, G, A (Repour All) prompts to restore when all polygons are shelved", async () => {
+  const { commands } = await vite.ssrLoadModule("/ui/src/commands.tsx");
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const app = await vite.ssrLoadModule("/ui/src/app.ts");
+  const space = board(false);
+
+  const originalPolygons = api.polygons;
+  const originalEdit = api.edit;
+  const edits: unknown[] = [];
+  api.edit = async (place: { path: string; page: number }, edit: unknown) => {
+    edits.push(edit);
+    return { document: { path: place.path, pages: [], state: { modified: true } }, page: place.page, objects: [] };
+  };
+  try {
+    // When all polygons are shelved, Repour All opens a Yes/No prompt instead of throwing NoPolygon.
+    const shelved = [{ index: 0, name: "GND", net: "GND", layer: 1, shelved: true, modified: false, area: 100 }];
+    api.polygons = async () => shelved;
+    const run = commands["polygons.repourAll"].run(space);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(app.dialog.value, "expected confirmation dialog when all polygons are shelved");
+    app.dialog.value.props.accept();
+    await run;
+    assert.equal(edits.length, 1);
+    assert.deepEqual(edits[0], {
+      type: "polygons",
+      polygons: [{ ...shelved[0], shelved: false }],
+    });
+
+    // When at least one polygon is unshelved, Repour All repours immediately without prompting.
+    edits.length = 0;
+    app.dialog.value = null;
+    api.polygons = async () => [{ ...shelved[0], shelved: false }];
+    await commands["polygons.repourAll"].run(space);
+    assert.equal(app.dialog.value, null);
+    assert.deepEqual(edits, [{ type: "repour", objects: null }]);
+  } finally {
+    app.dialog.value = null;
+    api.polygons = originalPolygons;
+    api.edit = originalEdit;
+  }
+});
+
+test("3D board rotates with Shift+left-drag, Shift+right-drag, and Shift+trackpad drag", async () => {
+  const { Camera } = await vite.ssrLoadModule("/ui/src/solid.ts");
+  const space = board(false);
+  const camera = new Camera();
+  space.camera = camera;
+
+  // Minimal DOM target shim to exercise Space.listen without a full browser DOM.
+  type Handler = (ev: Record<string, unknown>) => void;
+  const canvasListeners = new Map<string, Handler[]>();
+  const windowListeners = new Map<string, Handler[]>();
+  const prevAdd = window.addEventListener;
+  const emit = (map: Map<string, Handler[]>, type: string, ev: Record<string, unknown>) => {
+    for (const fn of map.get(type) ?? []) fn({ preventDefault() {}, ...ev });
+  };
+  window.addEventListener = ((type: string, fn: Handler) => {
+    windowListeners.set(type, [...(windowListeners.get(type) ?? []), fn]);
+  }) as typeof window.addEventListener;
+  const fakeCanvas = {
+    width: 800,
+    height: 600,
+    focus() {},
+    setPointerCapture() {
+      throw new Error("simulated WebKit capture rejection");
+    },
+    getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 }),
+    addEventListener(type: string, fn: Handler) {
+      canvasListeners.set(type, [...(canvasListeners.get(type) ?? []), fn]);
+    },
+  };
+  const stop = (space as unknown as { listen(c: unknown): () => void }).listen(fakeCanvas);
+  try {
+    // Shift key on window shows the 3D sphere even before clicking the canvas.
+    emit(windowListeners, "keydown", { key: "Shift", shiftKey: true, ctrlKey: false });
+    assert.ok(space.sphere.value, "Shift should show the 3D directional sphere");
+
+    // 1. Shift + Left-Drag (Mac trackpad click-drag) rotates the camera.
+    const before1 = [...camera.toward];
+    emit(canvasListeners, "pointerdown", { button: 0, pointerId: 1, clientX: 400, clientY: 300, shiftKey: true, ctrlKey: false });
+    emit(windowListeners, "pointermove", { button: 0, clientX: 460, clientY: 340, shiftKey: true, ctrlKey: false });
+    emit(windowListeners, "pointerup", { button: 0, clientX: 460, clientY: 340, shiftKey: true, ctrlKey: false });
+    assert.notDeepEqual(camera.toward, before1, "Shift+left-drag should rotate 3D board");
+
+    // 2. Shift + Right-Drag (even if setPointerCapture throws in WebKit) rotates the camera.
+    const before2 = [...camera.toward];
+    emit(canvasListeners, "pointerdown", { button: 2, pointerId: 2, clientX: 400, clientY: 300, shiftKey: true, ctrlKey: false });
+    emit(windowListeners, "pointermove", { button: 2, clientX: 350, clientY: 260, shiftKey: true, ctrlKey: false });
+    emit(windowListeners, "pointerup", { button: 2, clientX: 350, clientY: 260, shiftKey: true, ctrlKey: false });
+    assert.notDeepEqual(camera.toward, before2, "Shift+right-drag should rotate 3D board");
+
+    // 3. Shift + two-finger Mac trackpad wheel rotates the camera instead of panning.
+    const before3 = [...camera.toward];
+    emit(canvasListeners, "wheel", {
+      deltaX: 12,
+      deltaY: -18,
+      deltaMode: 0,
+      timeStamp: 1000,
+      wheelDeltaY: 54,
+      offsetX: 300,
+      offsetY: 250,
+      shiftKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+    });
+    assert.notDeepEqual(camera.toward, before3, "Shift+trackpad two-finger drag should rotate 3D board");
+  } finally {
+    stop();
+    window.addEventListener = prevAdd;
+  }
+});

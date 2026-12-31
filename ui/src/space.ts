@@ -1426,12 +1426,22 @@ export class Space {
       name: K,
       handle: (event: HTMLElementEventMap[K]) => void,
     ) => canvas.addEventListener(name, handle, { signal: stop.signal, passive: false });
+    const pos = (event: MouseEvent): Point => {
+      const box = canvas.getBoundingClientRect();
+      return [event.clientX - box.left, event.clientY - box.top];
+    };
 
     on("pointerdown", (event) => {
       if (this.routing.value) return;
+      if (event.button === 2 || (this.camera && event.shiftKey)) event.preventDefault();
       canvas.focus();
-      canvas.setPointerCapture(event.pointerId);
-      down = { button: event.button, x: event.offsetX, y: event.offsetY, moved: false };
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic or WebKit secondary-button events may reject pointer capture; window listeners still track the drag.
+      }
+      const [px, py] = pos(event);
+      down = { button: event.button, x: px, y: py, moved: false };
       this.pointer.value = this.toScene(down.x, down.y);
       last = [down.x, down.y];
       if (this.camera) {
@@ -1449,12 +1459,13 @@ export class Space {
         down.found = this.hit(this.toScene(down.x, down.y));
       }
     });
-    on("pointermove", (event) => {
+    const onMove = (event: PointerEvent) => {
       if (this.routing.value) return;
-      const at = this.toScene(event.offsetX, event.offsetY);
+      const [px, py] = pos(event);
+      const at = this.toScene(px, py);
       this.pointer.value = at;
       const before = last;
-      last = [event.offsetX, event.offsetY];
+      last = [px, py];
       // While the board turns, the sphere stays as it was when that began.
       if (!down?.pivot) aim(event.shiftKey);
       this.isAway = false;
@@ -1466,16 +1477,24 @@ export class Space {
         void this.lookUnder(at);
         return;
       }
-      const far = Math.hypot(event.offsetX - down.x, event.offsetY - down.y) > CLICK_SLACK;
+      if (this.camera && event.shiftKey && !down.pivot && (down.button === 2 || down.button === 0)) {
+        aim(true);
+        down.pivot = this.onSurface(at);
+      }
+      const far = Math.hypot(px - down.x, py - down.y) > CLICK_SLACK;
       if (!down.moved && !far) return;
       const first = !down.moved;
       down.moved = true;
-      if (down.button === 2 && this.camera && down.pivot) {
+      const canTurn = down.button === 2 || down.button === 0;
+      if (canTurn && this.camera && down.pivot) {
         turn(this.camera, down.pivot, first ? [down.x, down.y] : before);
       } else if (down.button === 2) {
-        this.pan(-event.movementX, -event.movementY);
+        const dx = first ? px - down.x : px - before[0];
+        const dy = first ? py - down.y : py - before[1];
+        this.pan(-dx, -dy);
       } else if (down.button === 1) {
-        this.zoom(Math.exp(-event.movementY / 100), this.toScene(down.x, down.y));
+        const dy = first ? py - down.y : py - before[1];
+        this.zoom(Math.exp(-dy / 100), this.toScene(down.x, down.y));
       } else if (this.camera) {
         // Nothing is moved in 3D, and no area selected.
       } else if (!this.pick) {
@@ -1501,8 +1520,8 @@ export class Space {
       } else {
         this.redraw();
       }
-    });
-    on("pointerup", (event) => {
+    };
+    const onUp = (event: PointerEvent) => {
       const start = down;
       down = null;
       if (!start) return;
@@ -1513,7 +1532,8 @@ export class Space {
       }
       if (start.pivot) this.bump();
       aim(event.shiftKey);
-      const at = this.toScene(event.offsetX, event.offsetY);
+      const [px, py] = pos(event);
+      const at = this.toScene(px, py);
       if (this.band) {
         const { from, to } = this.band;
         const touching = this.touching();
@@ -1531,17 +1551,20 @@ export class Space {
         if (this.pick) this.cancelPick();
         else this.onMenu({ x: event.clientX, y: event.clientY });
       }
+    };
+    on("pointermove", (event) => {
+      if (!down) onMove(event);
     });
+    window.addEventListener("pointermove", (event) => {
+      if (down) onMove(event);
+    }, { signal: stop.signal });
+    window.addEventListener("pointerup", (event) => {
+      if (down) onUp(event);
+    }, { signal: stop.signal });
     on("pointercancel", () => {
       down = null;
       this.band = null;
       this.redraw();
-    });
-    on("keydown", (event) => {
-      if (event.key === "Shift" && !down) aim(true);
-    });
-    on("keyup", (event) => {
-      if (event.key === "Shift" && !down) aim(false);
     });
     on("pointerleave", () => {
       if (!down) aim(false);
@@ -1554,12 +1577,16 @@ export class Space {
       if (this.editor === "pcb") void this.lightUp();
     };
     for (const name of ["keydown", "keyup"] as const) {
-      const watch = (event: KeyboardEvent) => shift(event.shiftKey);
+      const watch = (event: KeyboardEvent) => {
+        shift(event.shiftKey);
+        if (!down) aim(event.shiftKey);
+      };
       window.addEventListener(name, watch, { signal: stop.signal, capture: true });
     }
     // Keys that are let go in another program aren't heard of.
     window.addEventListener("blur", () => {
       shift(false);
+      if (!down) aim(false);
       this.setCtrl(false);
     }, { signal: stop.signal });
     on("dblclick", (event) => {
@@ -1575,7 +1602,9 @@ export class Space {
     let stepped = 0;
     on("wheel", (event) => {
       event.preventDefault();
-      const at = this.toScene(event.offsetX, event.offsetY);
+      const [px, py] = pos(event);
+      last = [px, py];
+      const at = this.toScene(px, py);
       const pinched = pinchedBy(event, this.isCtrl, settings.value);
       if (pinched !== null) {
         this.zoom(pinched, at);
@@ -1583,7 +1612,12 @@ export class Space {
       }
       const held = heldIn(event);
       if (settings.value.trackpad && trackpad.sees(event) && (held === "" || held === "shift")) {
-        this.pan(event.deltaX, event.deltaY);
+        if (this.camera && held === "shift") {
+          this.camera.rotate(-event.deltaY * 0.4, -event.deltaX * 0.4, 0, this.onSurface(at));
+          this.redraw();
+        } else {
+          this.pan(event.deltaX, event.deltaY);
+        }
         return;
       }
       // macOS turns Shift and a wheel sideways.

@@ -2088,5 +2088,6 @@
   "Grid Color": "그리드 색상",
   "Grid Sizes": "그리드 크기",
   "Line Grid": "선 그리드",
-  "Dot Grid": "점 그리드"
+  "Dot Grid": "점 그리드",
+  "All polygons on this board are shelved. Restore and repour them?": "이 보드의 모든 폴리곤이 보류되어 있습니다. 복원하고 다시 채울까요?"
 }

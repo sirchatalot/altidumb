@@ -18,6 +18,7 @@ mod pair;
 mod place;
 mod planes;
 mod polygon;
+pub(crate) use polygon::SPLIT_PLANE;
 mod regions;
 mod room;
 mod rule;

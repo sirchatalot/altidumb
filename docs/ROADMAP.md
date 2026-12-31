@@ -38,6 +38,11 @@ the issue in the row. If a request belongs to a task further down, move that tas
 The drag that briefly jumped back on release ([#8](https://github.com/sirchatalot/altidumb/issues/8)) was fixed in 0.6.0.
 See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
+## Ready for 0.8.1
+
+- Fix 3D PCB rotation on macOS: support `Shift` + left-drag, `Shift` + two-finger trackpad drag, and resilient window-level tracking for `Shift` + right-drag in WebKit/WKWebView, and show the 3D directional sphere on `Shift` without requiring prior canvas focus.
+- Fix `T, G, A` (*Repour All*) when all polygons are shelved so it no longer throws `"select a polygon first"`, instead offering to restore and repour shelved polygons (and making `Edit::Repour { objects: None }` a clean no-op when no unshelved polygons exist).
+
 ## Good first tasks
 
 | Task | Size | Where | Done when |

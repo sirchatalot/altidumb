@@ -2088,5 +2088,6 @@
   "Grid Color": "Color de cuadrícula",
   "Grid Sizes": "Tamaños de cuadrícula",
   "Line Grid": "Cuadrícula de líneas",
-  "Dot Grid": "Cuadrícula de puntos"
+  "Dot Grid": "Cuadrícula de puntos",
+  "All polygons on this board are shelved. Restore and repour them?": "Todos los polígonos de esta placa están ocultos. ¿Restaurarlos y rellenarlos de nuevo?"
 }

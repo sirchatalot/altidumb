@@ -94,8 +94,8 @@ export class Trackpad {
     if (!isGoingOn) {
       const isWhole = Number.isInteger(deltaX) && Number.isInteger(deltaY);
       const isNotch = wheelDeltaY !== 0 && wheelDeltaY % 120 === 0;
-      // Shift turns a wheel sideways on macOS.
-      const isSlanted = deltaX !== 0 && !shiftKey;
+      // Shift turns a mouse wheel sideways on macOS, whereas a trackpad can still move diagonally.
+      const isSlanted = deltaX !== 0 && (!shiftKey || deltaY !== 0);
       isTrackpad = deltaMode === 0 && (isSlanted || (isWhole && !isNotch));
     }
     this.before = { at: timeStamp, isTrackpad };

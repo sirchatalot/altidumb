@@ -280,11 +280,29 @@ fn shelved_polygons_stay_away_until_they_are_restored() {
     assert!(own_regions < copper / 2, "{own_regions} of {copper}");
     assert!(away.polygons().iter().all(|p| p.shelved && !p.modified));
     assert!(!away.objects.iter().any(|o| o.kind == "Polygon"));
-    // Repouring everything leaves them alone.
+    // Repouring everything leaves shelved polygons alone without failing, while Repour Selected
+    // with nothing selected still asks for a polygon.
     let none = Clipboard::default();
+    editor
+        .apply(0, &Edit::Repour { objects: None }, &none)
+        .unwrap();
+    let still_away = editor.pages()[0].clone();
+    assert_eq!(poured(&still_away).len(), own_regions);
+    assert!(
+        still_away
+            .polygons()
+            .iter()
+            .all(|p| p.shelved && !p.modified)
+    );
     assert!(
         editor
-            .apply(0, &Edit::Repour { objects: None }, &none)
+            .apply(
+                0,
+                &Edit::Repour {
+                    objects: Some(Vec::new())
+                },
+                &none
+            )
             .is_err()
     );
     let all = page.polygons().len();

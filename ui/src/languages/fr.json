@@ -2088,5 +2088,6 @@
   "Grid Color": "Couleur de la grille",
   "Grid Sizes": "Pas de grille",
   "Line Grid": "Grille de lignes",
-  "Dot Grid": "Grille de points"
+  "Dot Grid": "Grille de points",
+  "All polygons on this board are shelved. Restore and repour them?": "Tous les polygones de cette carte sont mis en attente. Les restaurer et les remplir à nouveau ?"
 }

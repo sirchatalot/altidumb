@@ -290,7 +290,11 @@ impl BoardFile {
                             let value = p.get("SHELVED");
                             value.is_some_and(|v| v.trim().eq_ignore_ascii_case("TRUE"))
                         };
-                        all.filter(|(_, p)| !is_shelved(p))
+                        let is_split_plane = |p: &altium_io::Params| {
+                            p.get("POLYGONTYPE")
+                                .is_some_and(|v| v.trim() == crate::pcb::SPLIT_PLANE)
+                        };
+                        all.filter(|(_, p)| !is_shelved(p) && !is_split_plane(p))
                             .map(|(i, _)| i)
                             .collect()
                     }
@@ -304,6 +308,9 @@ impl BoardFile {
                     }
                 };
                 if polygons.is_empty() {
+                    if objects.is_none() {
+                        return Ok(Vec::new());
+                    }
                     return Err(Fault::NoPolygon);
                 }
                 self.pour(board, &polygons, &polygons)?

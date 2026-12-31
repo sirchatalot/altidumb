@@ -2088,5 +2088,6 @@
   "Grid Color": "Rasterfarbe",
   "Grid Sizes": "Rastergrößen",
   "Line Grid": "Linienraster",
-  "Dot Grid": "Punktraster"
+  "Dot Grid": "Punktraster",
+  "All polygons on this board are shelved. Restore and repour them?": "Alle Polygone auf dieser Leiterplatte sind zurückgestellt. Wiederherstellen und neu füllen?"
 }

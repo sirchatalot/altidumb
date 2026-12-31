@@ -2088,5 +2088,6 @@
   "Grid Color": "グリッド色",
   "Grid Sizes": "グリッドサイズ",
   "Line Grid": "ライングリッド",
-  "Dot Grid": "ドットグリッド"
+  "Dot Grid": "ドットグリッド",
+  "All polygons on this board are shelved. Restore and repour them?": "この基板のすべてのポリゴンが棚上げされています。復元して再ベタ塗りしますか？"
 }

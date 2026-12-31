@@ -2088,5 +2088,6 @@
   "Grid Color": "Cor da grade",
   "Grid Sizes": "Tamanhos da grade",
   "Line Grid": "Grade de linhas",
-  "Dot Grid": "Grade de pontos"
+  "Dot Grid": "Grade de pontos",
+  "All polygons on this board are shelved. Restore and repour them?": "Todos os polígonos desta placa estão suspensos. Restaurar e preencher novamente?"
 }

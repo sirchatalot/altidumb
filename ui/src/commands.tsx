@@ -1054,7 +1054,7 @@ export const commands: Record<string, Command> = {
   },
   "polygons.repourAll": {
     edits: "board",
-    run: (space) => change(space, () => ({ type: "repour", objects: null }), false),
+    run: repourAll,
   },
   "polygons.repourViolating": { edits: "board", run: repourViolating },
   "polygons.repourModified": { edits: "board", run: repourModified },
@@ -1323,6 +1323,25 @@ async function shelve(space: Space, shelved: boolean, selected = false) {
   if (polygons.length === 0) return;
   const changed = polygons.map((p) => ({ ...p, shelved }));
   await change(space, () => ({ type: "polygons", polygons: changed }), false);
+}
+
+async function repourAll(space: Space) {
+  const polygons = await api.polygons(space.place);
+  if (polygons.length === 0) {
+    await tell(t("Repour All"), t("This board has no polygons."));
+    return;
+  }
+  if (polygons.every((p) => p.shelved)) {
+    const restore = await askYesNo(
+      t("Repour All"),
+      t("All polygons on this board are shelved. Restore and repour them?"),
+    );
+    if (!restore) return;
+    const restored = polygons.map((p) => ({ ...p, shelved: false }));
+    await change(space, () => ({ type: "polygons", polygons: restored }), false);
+    return;
+  }
+  await change(space, () => ({ type: "repour", objects: null }), false);
 }
 
 async function repourViolating(space: Space) {
