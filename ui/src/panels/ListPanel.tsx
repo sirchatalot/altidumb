@@ -3,7 +3,7 @@ import { api, type Listed, type Listing, type Row, type Value } from "../api";
 import { active, attempt, change, dialog, nameListPanel } from "../app";
 import { Dialog } from "../dialogs";
 import { menuLabel, plural, t, told } from "../language";
-import { openAt } from "../menu";
+import { isTyping, openAt } from "../menu";
 import {
   KIND, allRows, available, cell, dragRows, editCell, editTargets, forEditing, moveInList,
   pageOf, selectRows, sortedRows, visible, type Display, type Drag, type Layout,
@@ -216,7 +216,18 @@ function List({ space }: { space: Space }) {
   };
   const library = space.kind === "symbolLibrary" || space.kind === "footprintLibrary";
   return (
-    <div className="panel objects">
+    <div
+      className="panel objects"
+      // With this, a click anywhere in the panel gives it the keys.
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        const isAll = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey;
+        if (!isAll || event.key.toLowerCase() !== "a" || isTyping(event.nativeEvent)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        selectAll();
+      }}
+    >
       <p className="sentence">
         <select value={mode} aria-label={t("Mode")} onChange={(e) => setMode(e.target.value)}>
           <option value="Edit">{t("Edit")}</option>

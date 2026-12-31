@@ -31,7 +31,10 @@ window.addEventListener("change", ({ target }) => {
   const isField =
     target instanceof HTMLSelectElement ||
     (target instanceof HTMLInputElement && target.type === "checkbox");
-  if (byMouse && isField && !target.closest("dialog")) target.blur();
+  if (!byMouse || !isField || target.closest("dialog")) return;
+  target.blur();
+  // Ctrl+A still means the rows of the list whose filter was just chosen.
+  target.closest<HTMLElement>(".panel.objects")?.focus({ preventScroll: true });
 });
 // On macOS the Edit menu can take these keys. The page then gets events instead.
 for (const name of ["cut", "copy", "paste"] as const) {
