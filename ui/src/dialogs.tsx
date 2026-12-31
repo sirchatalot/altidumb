@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, type Found, type Point } from "./api";
 import { active, attempt, dialog, fileName, goTo, searchablePaths } from "./app";
+import { clampDialogPosition, clampDialogSize } from "./dialogGeometry";
 import type { Space } from "./space";
 import { length, parseLength } from "./units";
 import { t } from "./language";
@@ -13,7 +14,10 @@ interface DialogProps {
   title: string;
   /** For dialogs with a table. */
   wide?: boolean;
-  movable?: boolean;
+  /** Drag the title bar to move the dialog. A string key remembers its placement per dialog kind. */
+  movable?: boolean | string;
+  /** Drag the bottom-right corner handle to resize the dialog. */
+  resizable?: boolean;
   /** What Enter and OK do. Without it there is only a button to close. */
   accept?: () => void;
   onClose?: () => void;
@@ -24,35 +28,78 @@ interface DialogProps {
   children: ReactNode;
 }
 
-// Remember where the user moved the results, so the next one stays out of the way.
-let measurePosition: Point | null = null;
+const MIN_DIALOG_WIDTH = 420;
+const MIN_DIALOG_HEIGHT = 240;
 
-function moveResult(dialog: HTMLDialogElement, x: number, y: number) {
-  const left = Math.max(0, Math.min(x, window.innerWidth - dialog.offsetWidth));
-  const top = Math.max(0, Math.min(y, window.innerHeight - dialog.offsetHeight));
-  measurePosition = [left, top];
-  Object.assign(dialog.style, { margin: "0", inset: `${top}px auto auto ${left}px` });
+// Remember where the user moved or resized dialogs, keyed per dialog kind.
+const savedGeometry = new Map<string, { at?: Point; size?: Point }>();
+
+const geometryKey = (movable?: boolean | string, resizable?: boolean): string | null =>
+  typeof movable === "string" ? movable : movable || resizable ? "default" : null;
+
+function applyPosition(box: HTMLDialogElement, x: number, y: number, key: string | null) {
+  const [left, top] = clampDialogPosition(
+    x,
+    y,
+    box.offsetWidth,
+    box.offsetHeight,
+    window.innerWidth,
+    window.innerHeight,
+  );
+  if (key) savedGeometry.set(key, { ...savedGeometry.get(key), at: [left, top] });
+  Object.assign(box.style, { margin: "0", inset: `${top}px auto auto ${left}px` });
+}
+
+function applySize(box: HTMLDialogElement, width: number, height: number, key: string | null) {
+  const rect = box.getBoundingClientRect();
+  const [w, h] = clampDialogSize(
+    width,
+    height,
+    rect.left,
+    rect.top,
+    MIN_DIALOG_WIDTH,
+    MIN_DIALOG_HEIGHT,
+    window.innerWidth,
+    window.innerHeight,
+  );
+  if (key) savedGeometry.set(key, { ...savedGeometry.get(key), size: [w, h] });
+  Object.assign(box.style, { width: `${w}px`, height: `${h}px` });
 }
 
 export function Dialog(props: DialogProps) {
-  const { title, wide, accept, onClose = close, buttons = [t("OK")], cancel = t("Cancel"), children } = props;
+  const {
+    title,
+    wide,
+    movable,
+    resizable,
+    accept,
+    onClose = close,
+    buttons = [t("OK")],
+    cancel = t("Cancel"),
+    children,
+  } = props;
   const element = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const drag = useRef<Point | null>(null);
+  const resize = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const key = geometryKey(movable, resizable);
   useEffect(() => {
     const box = element.current!;
     box.showModal();
-    if (props.movable && measurePosition) moveResult(box, ...measurePosition);
-  }, [props.movable]);
+    const saved = key ? savedGeometry.get(key) : undefined;
+    if (resizable && saved?.size) applySize(box, ...saved.size, key);
+    if (movable && saved?.at) applyPosition(box, ...saved.at, key);
+  }, [key, movable, resizable]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (accept) accept();
     else onClose();
   };
+  const classes = [wide && "wide", resizable && "resizable"].filter(Boolean).join(" ") || undefined;
   return (
     <dialog
       ref={element}
-      className={wide ? "wide" : undefined}
+      className={classes}
       onCancel={onClose}
       onKeyDown={(event) => {
         // Fields and buttons do this themselves. After a click beside them, the form wouldn't hear Enter.
@@ -62,16 +109,16 @@ export function Dialog(props: DialogProps) {
     >
       <form ref={form} onSubmit={submit}>
         <h2
-          className={props.movable ? "movable" : undefined}
+          className={movable ? "movable" : undefined}
           onPointerDown={(e) => {
-            if (!props.movable || e.button !== 0) return;
+            if (!movable || e.button !== 0) return;
             const box = element.current!.getBoundingClientRect();
             drag.current = [e.clientX - box.left, e.clientY - box.top];
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
           onPointerMove={(e) => {
             if (!drag.current) return;
-            moveResult(element.current!, e.clientX - drag.current[0], e.clientY - drag.current[1]);
+            applyPosition(element.current!, e.clientX - drag.current[0], e.clientY - drag.current[1], key);
           }}
           onLostPointerCapture={() => (drag.current = null)}
         >{title}</h2>
@@ -87,6 +134,27 @@ export function Dialog(props: DialogProps) {
             </button>
           )}
         </footer>
+        {resizable && (
+          <div
+            className="resize-handle"
+            aria-hidden="true"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              const box = element.current!;
+              const rect = box.getBoundingClientRect();
+              // Anchor top-left before resizing so the dialog grows from the dragged corner.
+              applyPosition(box, rect.left, rect.top, key);
+              resize.current = { x: e.clientX, y: e.clientY, width: rect.width, height: rect.height };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!resize.current) return;
+              const { x, y, width, height } = resize.current;
+              applySize(element.current!, width + (e.clientX - x), height + (e.clientY - y), key);
+            }}
+            onLostPointerCapture={() => (resize.current = null)}
+          />
+        )}
       </form>
     </dialog>
   );
@@ -264,7 +332,7 @@ export function MeasureDialog(props: { from: Point; to: Point; close: () => void
   const [dx, dy] = [props.to[0] - props.from[0], props.to[1] - props.from[1]];
   const both = (mils: number) => `${length(mils, "mil")} (${length(mils, "mm")})`;
   return (
-    <Dialog movable title={t("Measure Distance")} onClose={props.close}>
+    <Dialog movable="measure" title={t("Measure Distance")} onClose={props.close}>
       <table>
         <tbody>
           <tr>

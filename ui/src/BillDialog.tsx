@@ -22,7 +22,13 @@ export function BillDialog(props: { path: string; variant: string | null; lines:
     </button>
   );
   return (
-    <Dialog title={variant ? t("Bill of Materials ({variant})", { variant }) : t("Bill of Materials")} wide buttons={[t("OK"), others]}>
+    <Dialog
+      title={variant ? t("Bill of Materials ({variant})", { variant }) : t("Bill of Materials")}
+      wide
+      movable="bom"
+      resizable
+      buttons={[t("OK"), others]}
+    >
       <div className="table">
         <table>
           <thead>

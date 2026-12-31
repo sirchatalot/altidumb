@@ -1479,6 +1479,44 @@ dialog h2.movable {
   touch-action: none;
   user-select: none;
 }
+dialog.resizable[open] {
+  display: flex;
+  flex-direction: column;
+  min-width: 420px;
+  min-height: 240px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+}
+dialog.resizable form {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+dialog.resizable .table {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+dialog .resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(
+    135deg,
+    transparent 45%,
+    #777 45%,
+    #777 56%,
+    transparent 56%,
+    transparent 70%,
+    #777 70%,
+    #777 81%,
+    transparent 81%
+  );
+}
 .measurements {
   position: absolute;
   inset: 0;

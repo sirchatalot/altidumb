@@ -44,6 +44,7 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 - Drag heavily wired schematic symbols smoothly with cached drag ties, spatial wire indexing, in-memory symbol translation, and wire-only preview rendering ([#29](https://github.com/sirchatalot/altidumb/issues/29)).
 - Add Toki Pona (`tok`) translation across all UI and engine messages.
 - Add an optional, infrequent ~1-second Nyan Cat flyby across the window with a `Nyan Cat` checkbox in *System – General* preferences (enabled by default).
+- Make the Bill of Materials window movable by its title bar and resizable from its bottom-right corner, remembering its position and size.
 
 ## Good first tasks
 

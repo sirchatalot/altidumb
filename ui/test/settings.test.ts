@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Listing } from "../src/api.ts";
 import { cursorLines } from "../src/cursor.ts";
+import { clampDialogPosition, clampDialogSize } from "../src/dialogGeometry.ts";
 import { nextNyanDelay, nextNyanTop, NYAN_DURATION_MS, NYAN_MAX_DELAY_MS, NYAN_MIN_DELAY_MS } from "../src/nyan.ts";
 import { DEFAULTS, read, write } from "../src/settings.ts";
 import { nearestPad, sheetKeepWires, shouldDragComponent } from "../src/tools/snap.ts";
@@ -131,4 +132,20 @@ test("Nyan Cat is enabled by default and schedules infrequent ~1s flybys", () =>
   assert.ok(mid > NYAN_MIN_DELAY_MS && mid < NYAN_MAX_DELAY_MS);
   assert.equal(nextNyanTop(() => 0), 12);
   assert.equal(nextNyanTop(() => 1), 82);
+});
+
+test("Bill of Materials dialog is movable and resizable within the viewport", () => {
+  assert.deepEqual(clampDialogPosition(-40, 20, 600, 400, 1200, 800), [0, 20]);
+  assert.deepEqual(clampDialogPosition(900, 600, 600, 400, 1200, 800), [600, 400]);
+  assert.deepEqual(clampDialogSize(200, 100, 100, 50, 420, 240, 1200, 800), [420, 240]);
+  assert.deepEqual(clampDialogSize(1400, 900, 100, 50, 420, 240, 1200, 800), [1100, 750]);
+
+  const bill = readFileSync(new URL("../src/BillDialog.tsx", import.meta.url), "utf8");
+  assert.match(bill, /movable="bom"/);
+  assert.match(bill, /\bresizable\b/);
+
+  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  assert.match(css, /dialog\.resizable\[open\]\s*\{[^}]*display:\s*flex;/);
+  assert.match(css, /dialog\.resizable\s+\.table\s*\{[^}]*flex:\s*1 1 auto;/);
+  assert.match(css, /dialog\s+\.resize-handle\s*\{[^}]*cursor:\s*nwse-resize;/);
 });
