@@ -25,8 +25,6 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
 | Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
 | Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Where the underlying feature does not exist yet (such as Display Cross-Overs, Repour All Dependent Polygons After Editing, or remaining display/editing/routing options), implement that functionality too |
-| Add Toki Pona translation (`tok`) | 0.8.0 | S | `ui/src/language.ts`, `ui/src/languages/tok.json`, `ui/test/languages.test.ts` | Register `["tok", "toki pona"]` and invariant plural form in `language.ts`, translate all UI and engine strings (`node scripts/texts.mjs`), keep Altium menu hotkeys and file/net/layer names intact, and cover it in `languages.test.ts` |
-| Random Nyan Cat flyby with General preference | 0.8.0 | S | `ui/src/settings.ts`, `ui/src/PreferencesDialog.tsx`, UI overlay | Original code-drawn pixel/SVG animation that infrequently crosses the window from left to right in ~1 second on a random schedule without intercepting pointer input; add a `Nyan Cat` checkbox in `System - General` (enabled by default) that disables it when unchecked |
 
 ### Other user reports
 
@@ -39,6 +37,13 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 The drag that briefly jumped back on release ([#8](https://github.com/sirchatalot/altidumb/issues/8)) was fixed in 0.6.0.
 See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
+
+## Ready for 0.8.0
+
+- Cycle PCB object/hotspot snap modes with `Shift+E` (*All Layers*, *Current Layer*, *Off*) during interactive routing and while idle, show the active mode on the Status bar, and temporarily inhibit all snapping while holding `Ctrl` ([#30](https://github.com/sirchatalot/altidumb/issues/30)).
+- Drag heavily wired schematic symbols smoothly with cached drag ties, spatial wire indexing, in-memory symbol translation, and wire-only preview rendering ([#29](https://github.com/sirchatalot/altidumb/issues/29)).
+- Add Toki Pona (`tok`) translation across all UI and engine messages.
+- Add an optional, infrequent ~1-second Nyan Cat flyby across the window with a `Nyan Cat` checkbox in *System – General* preferences (enabled by default).
 
 ## Good first tasks
 
