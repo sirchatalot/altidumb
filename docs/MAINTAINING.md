@@ -76,7 +76,7 @@ Only when the owner says so.
    yet, and the downloads. Say plainly if a mistake could have damaged somebody's file.
 4. Look at both as a whole, run `scripts/check.sh`, and push to `main`.
 5. `git tag -a vX.Y.Z -m "Altidumb X.Y.Z"` and `git push origin vX.Y.Z`. `release.yml` then builds
-   everything, and publishes it with those notes as a prerelease. On Linux and Windows, `build` and
+   everything, and publishes it with those notes. On Linux and Windows, `build` and
    `check` run in parallel (when `check.yml` hasn't already passed on the same commit) and `publish`
    waits for both. On macOS, a single runner builds the universal binary from a clean checkout,
    smoke-tests it, and then runs `scripts/check.sh quick` using a separate cached `target/` before

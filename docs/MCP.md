@@ -85,26 +85,9 @@ The AI reads the dimensions, and Altidumb draws the pads where they say. We trie
 random and not known to the AI. All 32 pads and holes were exactly right. **An AI can still misread a number, above all in
 a small or blurred picture. Always check against the datasheet before you order boards.**
 
-A screenshot of a table of pins becomes a symbol in the same way.
-
-**In version 0.2.2,** the AI has only the `edit` tool, whose description doesn't say how pads are placed. Make an empty PCB
-library first (File, New, Library, PCB Library), save it and close it. Then give your AI this with the screenshot:
-
-```text
-Use the tool "edit" of altidumb. All lengths are in mils: divide millimeters by 0.0254. Y points up.
-First edit: {"type":"addComponent","name":"VENDOR-12"}
-Then, with "page":"VENDOR-12", one of these for each pad, at its center:
-{"type":"place","item":{"kind":"pad","points":[[X,Y]],"motions":[],"fields":[
- ["Designator",{"type":"text","value":"1"}],["Layer",{"type":"choice","value":1}],
- ["SizeX",{"type":"length","value":W}],["SizeY",{"type":"length","value":H}],
- ["Shape",{"type":"choice","value":2}],["HoleSize",{"type":"length","value":0}]]}}
-Shape 1 is round, and 2 is a rectangle. For a pad with a hole, leave out "Layer" and set "HoleSize".
-For a hole without copper, add ["Plated",{"type":"flag","value":false}].
-Draw the page afterwards, and compare it with the screenshot.
-```
-
-From 0.3.0 on, the tools `add_footprint` and `add_symbol` take millimeters, make the library if there is none, and send
-back a picture and measurements to compare. You don't have to explain anything.
+A screenshot of a table of pins becomes a symbol in the same way. The `add_footprint` and
+`add_symbol` tools accept millimeters directly, create the library if it does not exist yet, and
+return a rendered image and measurements to check against the datasheet.
 
 ## What it can do
 
@@ -118,8 +101,8 @@ back a picture and measurements to compare. You don't have to explain anything.
 | `compare` | What differs between a board and its schematic |
 | `draw` | A picture of a page or a part of it |
 | `personal_information` | Names, folders, servers and times that are in a file, also where nobody sees them |
-| `add_footprint` | Adds a footprint from the dimensions of a drawing. Only with `--write`, from 0.3.0 on |
-| `add_symbol` | Adds a symbol from a table of pins. Only with `--write`, from 0.3.0 on |
+| `add_footprint` | Adds a footprint from the dimensions of a drawing. Only with `--write` |
+| `add_symbol` | Adds a symbol from a table of pins. Only with `--write` |
 | `set_project_parameters` | Adds, updates, or removes custom project parameters in a `.PrjPcb`. Only with `--write` |
 | `edit` | Changes a page. Only with `--write` |
 

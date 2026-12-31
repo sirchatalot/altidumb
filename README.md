@@ -20,7 +20,9 @@ Altium's code or artwork.
 licensed.*
 
 Built with Rust and Tauri. **[Download it](https://github.com/sirchatalot/altidumb/releases)** for macOS,
-Windows and Linux. The Windows and Linux versions are new, and nobody has worked with them by hand yet.
+Windows and Linux. Available in English and 10 translations (German, Australian English, Spanish, French,
+Japanese, Korean, Portuguese, Toki Pona, Ukrainian and Chinese). The Windows version has had limited
+hands-on testing compared to macOS and Linux.
 
 > [!WARNING]
 > **Altidumb is young. Keep backups.** It is developed without Altium's software, so nobody has
@@ -38,7 +40,7 @@ dimensions, and Altidumb draws the pads. An AI can misread a number, so compare 
 
 | | |
 |---|---|
-| **Viewing** | Projects, sheets, boards and libraries. Boards and footprints in 3D (`3`), with the STEP models of their parts. Net highlighting, cross-probing, measuring, layers |
+| **Viewing** | Projects, sheets, boards and libraries. Boards and footprints in 3D (`3`, rotate with `Shift` + drag or trackpad drag on macOS), with the STEP models of their parts. Net highlighting, cross-probing, measuring, layers, Cartesian Grid Editor (`Ctrl+G`) and `G` grid menu, object snap cycling (`Shift+E`) |
 | **Libraries** | Symbols and footprints: draw, edit, copy between libraries. Wizards for footprints by IPC-7351 and for symbols from a table of pins. STEP models. Libraries from the parts of a project |
 | **Schematics** | Parts, wires, buses, labels, ports, sheet symbols, harnesses, off-sheet connectors and directives. Dragging keeps wires attached. Compiling with hierarchy and repeated channels, project options, variants, validation, annotation, bill of materials. Smart Paste |
 | **Boards** | Placing, moving, flipping, copying, and turning by any angle. Linear dimensions. Updating from the schematic, and the schematic from the board, with a direction for each difference and an Engineering Change Order. Rooms and object classes. Interactive routing that walks around or pushes and replaces old routes, also of differential pairs, length tuning, dragging tracks, vias and components with their tracks, polygon pours, solid or hatched, the shape of the board and cutouts in it, panels of several boards, keepouts, teardrops, internal planes that can be split, the layer stack, and design rules that are checked while editing |
@@ -53,12 +55,15 @@ the project in the Projects panel to close its documents. Other tabs stay open.
 
 ### Route and measure
 
-On a board, press `Ctrl+W` and click a starting point. Press `Tab` to pause Interactive Routing.
+On a board, press `Ctrl+W` and click a starting point. Press `Ctrl+W` again while routing to toggle
+live clearance boundaries, `Shift+E` to cycle object snapping (*All Layers*, *Current Layer*, *Off*),
+or hold `Ctrl` to temporarily inhibit snapping. Press `Tab` to pause Interactive Routing.
 In Properties, set the track width, via diameter, hole size and conflict resolution mode. The
 board’s rules supply the size limits. Choose **Resume Routing** to continue from the same point
 or **Cancel** to continue with the previous settings.
 
-Press `Ctrl+M` and click two points to measure the distance. Drag the results by the title
+Press `Ctrl+M` and click two points to measure the distance (snapping to pads, vias, track
+endpoints and the active snap grid). Drag the results by the title
 to uncover the board. Click **OK** to measure again or press `Esc` after **OK** to finish.
 The lines stay on screen until you confirm **Clear all measurements** with `Shift+C` or close
 the document. These temporary measurements are never saved to the file.

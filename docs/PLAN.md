@@ -4,11 +4,12 @@ Altidumb is an open source schematic and PCB editor that works directly on Altiu
 Designer files and behaves like Altium Designer. Rust and Tauri, macOS first, Linux and
 Windows later.
 
-This file has the goals, the decisions, and what came of each milestone. For open tasks, see
-[ROADMAP.md](ROADMAP.md). For how the code works, see [ARCHITECTURE.md](ARCHITECTURE.md).
+This file is a historical record of the initial goals, design decisions, and early milestones.
+For what works today, see [README.md](../README.md) and the [release notes](releases/).
+For open tasks, see [ROADMAP.md](ROADMAP.md). For how the code works, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
-Status on 2026-12-27: milestones 0 to 3 are done apart from what the roadmap lists. Milestone 4,
-boards, is well under way.
+Historical snapshot (2026-12-27): milestones 0 to 3 were done apart from what the roadmap listed,
+and milestone 4 (boards) was well under way.
 
 ## Ground rules
 

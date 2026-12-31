@@ -39,7 +39,8 @@ Windows and Mac.
 GitHub runs all tests on it, and makes a `.deb` and an `.rpm` for releases. It builds on Ubuntu 22.04, because
 programs also run on newer systems than they were built on, but not on older ones. Before a release, both are
 installed and started in containers (`scripts/try-package.sh`): on Debian 12, Ubuntu 22.04 and the latest
-one, and on Fedora. **Nobody has worked with it by hand yet.**
+one, and on Fedora. Interactive 2D and 3D viewing has been exercised on X11/Mesa, though Wayland and
+other desktop/driver combinations still benefit from hands-on reports.
 
 - These two packages are meant to be enough for most people. We don't make special ones for each distribution.
 - The webview is WebKitGTK, from the system. Boards are drawn with WebGL2, also without a graphics card.

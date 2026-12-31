@@ -12,7 +12,7 @@ notes=docs/releases/$tag.md
 
 # Another system may be faster, and then it is there.
 gh release view "$tag" > /dev/null 2>&1 ||
-    gh release create "$tag" --verify-tag --prerelease --title "Altidumb ${tag#v}" --notes-file "$notes" ||
+    gh release create "$tag" --verify-tag --title "Altidumb ${tag#v}" --notes-file "$notes" ||
     gh release view "$tag" > /dev/null
 gh release upload "$tag" "$@" --clobber
 
