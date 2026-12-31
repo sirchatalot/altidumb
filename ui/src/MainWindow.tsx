@@ -12,6 +12,7 @@ import { askToSave } from "./dialogs";
 import { DocumentView } from "./DocumentView";
 import { Guard } from "./Guard";
 import { MenuBar, MenuLayer } from "./MenuBar";
+import { NyanCat } from "./NyanCat";
 import { LayersPanel } from "./panels/LayersPanel";
 import { LibraryPanel } from "./panels/LibraryPanel";
 import { ListPanel } from "./panels/ListPanel";
@@ -88,6 +89,7 @@ export function MainWindow({ onReady }: { onReady: () => void }) {
       />
       <StatusBar />
       <MenuLayer />
+      <NyanCat />
       {open}
     </div>
   );

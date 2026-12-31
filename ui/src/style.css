@@ -1503,3 +1503,36 @@ dialog h2.movable {
   font: bold 12px monospace;
   stroke: none;
 }
+
+.nyan-cat {
+  position: fixed;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+  animation: nyan-fly 1s linear forwards;
+}
+.nyan-cat svg {
+  display: block;
+  animation: nyan-bob 160ms steps(2) infinite;
+}
+@keyframes nyan-fly {
+  from {
+    transform: translateX(-200px);
+  }
+  to {
+    transform: translateX(calc(100vw + 200px));
+  }
+}
+@keyframes nyan-bob {
+  0% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}

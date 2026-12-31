@@ -127,7 +127,7 @@ function LayerDrawingOrder({ now, change }: Pick<Form, "now" | "change">) {
 const PAGES: PageOf[] = [
   {
     name: t("System - General"),
-    keys: ["language", "leftRightSelection", "clickClears", "units", "sounds"],
+    keys: ["language", "leftRightSelection", "clickClears", "units", "sounds", "nyanCat"],
     show: ({ now, flag, choice }) => (
       <>
         {choice("language", t("Language"), [["", t("Same as the system")], ...LANGUAGES.map(([code, name]): [Language, string] => [code, name])])}
@@ -139,6 +139,7 @@ const PAGES: PageOf[] = [
         {choice("units", t("Units of documents"), UNITS)}
         {/* Not in Altium. */}
         {flag("sounds", t("Sound effects while routing"))}
+        {flag("nyanCat", t("Nyan Cat"))}
       </>
     ),
   },

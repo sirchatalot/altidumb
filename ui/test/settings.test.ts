@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Listing } from "../src/api.ts";
 import { cursorLines } from "../src/cursor.ts";
+import { nextNyanDelay, nextNyanTop, NYAN_DURATION_MS, NYAN_MAX_DELAY_MS, NYAN_MIN_DELAY_MS } from "../src/nyan.ts";
 import { DEFAULTS, read, write } from "../src/settings.ts";
 import { nearestPad, sheetKeepWires, shouldDragComponent } from "../src/tools/snap.ts";
 
@@ -117,4 +118,17 @@ test("Comp Drag and Always Drag decide whether connected wiring stays attached",
   assert.equal(sheetKeepWires(true, true), false);
   assert.equal(sheetKeepWires(false, false), false);
   assert.equal(sheetKeepWires(false, true), true);
+});
+
+test("Nyan Cat is enabled by default and schedules infrequent ~1s flybys", () => {
+  assert.equal(DEFAULTS.nyanCat, true);
+  assert.equal(read('{"nyanCat":false}').nyanCat, false);
+  assert.equal(read('{"nyanCat":"yes"}').nyanCat, true);
+  assert.equal(NYAN_DURATION_MS, 1000);
+  assert.equal(nextNyanDelay(() => 0), NYAN_MIN_DELAY_MS);
+  assert.equal(nextNyanDelay(() => 1), NYAN_MAX_DELAY_MS);
+  const mid = nextNyanDelay(() => 0.5);
+  assert.ok(mid > NYAN_MIN_DELAY_MS && mid < NYAN_MAX_DELAY_MS);
+  assert.equal(nextNyanTop(() => 0), 12);
+  assert.equal(nextNyanTop(() => 1), 82);
 });

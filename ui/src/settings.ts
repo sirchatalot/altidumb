@@ -26,6 +26,8 @@ export interface Settings {
   leftRightSelection: boolean;
   /** Whether routing makes sounds. */
   sounds: boolean;
+  /** Whether Nyan Cat occasionally flies across the window. */
+  nyanCat: boolean;
   /** Whether a click on nothing deselects everything. */
   clickClears: boolean;
   /** How routes get past what is in their way. Shift+R changes it, too. */
@@ -120,6 +122,7 @@ export const DEFAULTS: Readonly<Settings> = {
   onlineCheck: true,
   leftRightSelection: true,
   sounds: false,
+  nyanCat: true,
   clickClears: true,
   conflicts: "walkAround",
   removeLoops: true,
