@@ -15,8 +15,8 @@ Altium's code or artwork.
 ![Dragging an FPGA schematic symbol, live-highlighting nets, routing traces, and orbiting the 6-layer Titan board in 3D](docs/images/demo.webp)
 
 *Dragging a multi-pin FPGA symbol with attached wires, live-highlighting nets, routing traces, and
-orbiting in 3D on the 6-layer [Titan](https://github.com/jsloan256/titan) board (by jsloan256,
-CC BY 4.0).*
+orbiting in 3D on the 6-layer [Titan](https://github.com/jsloan256/titan) board — recorded on an
+M2 MacBook Air with 8 GB of RAM. Board by jsloan256, CC BY 4.0.*
 
 ![The ODrive v3 board open in Altidumb](docs/images/board.jpg)
 
