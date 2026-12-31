@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use engine::{
-    Clipboard, Document, Edit, Editor, ItemKind, NewItem, OutputKind, Page, Project, Value,
-    bill_of_materials, compile, parts_of, special, wanted,
+    Change, Clipboard, Document, Edit, Editor, FootprintLibraries, ItemKind, NewItem, OutputKind,
+    Page, Project, Value, Wanted, bill_of_materials, compile, parts_of, special, wanted,
 };
 
 fn temp_folder(tag: &str) -> PathBuf {
@@ -595,4 +595,152 @@ fn parameters_of_parts_keep_their_expressions() {
     let mut changed = expected;
     changed[1].1 = "470nF".to_owned();
     assert_eq!(shown(&sheet), changed);
+}
+
+/// Texts in footprints that say `.Designator` and `.Comment` show what their part is called and says on the board, also
+/// if Update PCB has just added it, and if it was renamed there.
+#[test]
+fn overlay_texts_say_what_their_part_is_called() {
+    let dir = temp_folder("overlay");
+    let none = Clipboard::default();
+    let path = dir.join("Parts.PcbLib");
+    let mut library = Editor::create(&path).unwrap();
+    let rename = Edit::Rename { name: "CAP".into() };
+    library.apply(0, &rename, &none).unwrap();
+    for (i, text) in [".Designator", ".Comment", "'.Designator' = '.Comment'"]
+        .into_iter()
+        .enumerate()
+    {
+        let item = NewItem {
+            kind: ItemKind::PcbText,
+            points: vec![[0.0, 100.0 * i as f64]],
+            motions: Vec::new(),
+            fields: vec![
+                ("Text".into(), Value::Text(text.into())),
+                ("Layer".into(), Value::Choice(33)), // Top Overlay
+            ],
+        };
+        library.apply(0, &Edit::Place { item }, &none).unwrap();
+    }
+    library.save(Some(&path)).unwrap();
+
+    let mut board = Editor::create(&dir.join("New.PcbDoc")).unwrap();
+    let mut footprints = FootprintLibraries::new([path]);
+    let parts = [("C1", "220nF"), ("C2", ""), ("C3", "1uF")];
+    let changes = parts.map(|(designator, comment)| Change::AddComponent {
+        wanted: Box::new(Wanted {
+            designator: designator.into(),
+            id: format!("\\{designator}"),
+            comment: comment.into(),
+            footprint: "CAP".into(),
+            ..Wanted::default()
+        }),
+    });
+    let found = parts.map(|_| Some(footprints.find("CAP", "").unwrap()));
+    let clipboard = Clipboard::with_footprints(found.into());
+    let changes = changes.into();
+    board
+        .apply(0, &Edit::Synchronize { changes }, &clipboard)
+        .unwrap();
+    // The texts of a part, by the text in its footprint.
+    let shown = |board: &Editor, part: &str| -> Vec<String> {
+        let page = &board.pages()[0];
+        let part = page.find("Component", part).unwrap();
+        let own = page.objects.iter().enumerate();
+        let own = own.filter(|(_, o)| o.kind == "Text" && o.owner == Some(part));
+        let mut texts: Vec<_> = own
+            .map(|(i, o)| (text_row(page, i as u32), o.name.clone()))
+            .collect();
+        texts.sort();
+        assert!(
+            texts
+                .iter()
+                .all(|(_, text)| words(page).contains(text) || text.is_empty())
+        );
+        texts.into_iter().map(|(_, text)| text).collect()
+    };
+    assert_eq!(shown(&board, "C1"), ["C1 = 220nF", "220nF", "C1"]);
+    assert_eq!(shown(&board, "C2"), ["C2 = ", "", "C2"]);
+    assert_eq!(shown(&board, "C3"), ["C3 = 1uF", "1uF", "C3"]);
+
+    // Other names and comments show at once, also in the files for the manufacturer.
+    let legend = |board: &Editor| {
+        let files = board.pages()[0].output(OutputKind::Gerbers).files;
+        let own = files.into_iter().find(|f| f.ending == "_Legend_Top.gbr");
+        own.unwrap().contents
+    };
+    let original = common::streams(board.to_bytes().unwrap());
+    let mut before = legend(&board);
+    for (kind, from, to) in [("Designator", "C1", "C101"), ("Comment", "220nF", "330nF")] {
+        let page = board.pages()[0].clone();
+        let object = page.find(kind, from).unwrap();
+        let (.., edit) = text_fields(&page, object)
+            .into_iter()
+            .find(|(name, ..)| name == "Text")
+            .unwrap();
+        board.apply(0, &edit(to), &none).unwrap();
+        let after = legend(&board);
+        assert!(before != after, "{kind}");
+        before = after;
+    }
+    assert_eq!(shown(&board, "C101"), ["C101 = 330nF", "330nF", "C101"]);
+    board.undo().unwrap();
+    board.undo().unwrap();
+    assert!(common::streams(board.to_bytes().unwrap()) == original);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The same in the samples: many have designators in the middle of their parts, for assembly drawings.
+#[test]
+fn designators_in_footprints_are_those_of_the_board() {
+    let counts = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
+    let count = |i: usize| counts[i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    common::for_each("PcbDoc", |path| {
+        let (bytes, mut board) = common::open(path);
+        let page = board.pages()[0].clone();
+        // The text in the footprint, and the component.
+        let texts = common::objects(&page, "Text").into_iter();
+        let is_name = |&t: &u32| text_row(&page, t).trim().trim_matches('\'') == ".Designator";
+        let texts = texts.filter(is_name);
+        let texts = texts.filter_map(|t| Some((t, page.objects[t as usize].owner?)));
+        let texts: Vec<_> = texts.collect();
+        for (text, owner) in &texts {
+            let (text, owner) = (
+                &page.objects[*text as usize],
+                &page.objects[*owner as usize],
+            );
+            if text.name != owner.name {
+                return Err(format!("{} is called {}", owner.name, text.name));
+            }
+            count(0);
+        }
+        // One of them gets another name.
+        let Some((text, owner)) = texts.first() else {
+            return Ok(());
+        };
+        let names = common::objects(&page, "Designator").into_iter();
+        let mut names = names.filter(|&n| page.objects[n as usize].owner == Some(*owner));
+        let Some(name) = names.next() else {
+            return Ok(());
+        };
+        let fields = text_fields(&page, name).into_iter();
+        let Some((.., edit)) = fields.into_iter().find(|(name, ..)| name == "Text") else {
+            return Ok(());
+        };
+        let rename = board.apply(0, &edit("NEW1"), &Clipboard::default());
+        rename.map_err(|e| e.to_string())?;
+        let now = &board.pages()[0].objects[*text as usize].name;
+        if now != "NEW1" {
+            return Err(format!("after a new name it is still {now}"));
+        }
+        count(1);
+        board.undo().unwrap();
+        match common::streams(board.to_bytes().unwrap()) == common::streams(bytes) {
+            true => Ok(()),
+            false => Err("undo left something".into()),
+        }
+    });
+    let [texts, renamed] = counts.map(|c| c.into_inner());
+    println!("{texts} texts, {renamed} boards with a new name");
+    assert!(texts > 300 && renamed > 5, "{texts} {renamed}");
 }

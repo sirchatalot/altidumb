@@ -375,10 +375,15 @@ impl<'a> Pen<'a> {
 
     pub fn texts(&mut self) {
         let common = self.common;
+        // Those of components that Update PCB has added are nowhere else.
+        let comments = common.parts.texts.iter();
+        let comments = comments.filter(|t| t.is_comment && !t.text.starts_with('.'));
+        let comments: HashMap<_, _> = comments.map(|t| (t.component_index, &*t.text)).collect();
         for (i, text) in common.parts.texts.iter().enumerate() {
             let component = usize::try_from(text.component_index).ok();
             let component = component.and_then(|c| common.parts.components.get(c));
-            let content = content(text, component, common);
+            let comment = comments.get(&text.component_index).copied();
+            let content = content(text, component, comment, common);
             let kind = if text.is_designator {
                 "Designator"
             } else if text.is_comment {
@@ -930,8 +935,14 @@ pub(super) fn region_kind(region: &Region) -> &'static str {
     }
 }
 
-/// What a text says, with PCB special strings and custom project parameters filled in.
-fn content(text: &Text, component: Option<&Component>, common: &Common<'_>) -> String {
+/// What a text says, with PCB special strings and custom project parameters filled in. Its component is called as it
+/// is on the board, which can differ from the schematic.
+fn content(
+    text: &Text,
+    component: Option<&Component>,
+    comment: Option<&str>,
+    common: &Common<'_>,
+) -> String {
     let raw = if !text.text.is_empty() {
         text.text.as_str()
     } else {
@@ -940,10 +951,12 @@ fn content(text: &Text, component: Option<&Component>, common: &Common<'_>) -> S
     let layer_name = common
         .info
         .name(layers::of_object(text.layer, text.layer_v7));
+    let name = common.owner(text.component_index);
+    let name = name.map(|owner| &*common.names[owner as usize]);
     let info = crate::special::BoardInfo {
         layer_name: &layer_name,
-        designator: component.and_then(|c| c.source_designator.as_deref()),
-        comment: component.and_then(|c| c.comment.as_deref()),
+        designator: name.filter(|n| !n.is_empty()),
+        comment: comment.or(component.and_then(|c| c.comment.as_deref())),
         pattern: component.and_then(|c| c.pattern.as_deref()),
         layer_count: common.layer_count,
         component_count: common.parts.components.len(),
