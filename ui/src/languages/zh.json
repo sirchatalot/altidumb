@@ -1325,6 +1325,7 @@
   "Confirm": "确认",
   "{what}. Do you want to continue?": "{what}。是否继续？",
   "Drag: Space rotates": "拖动：Space 旋转",
+  "Drag: Space rotates, X and Y flip": "拖动：Space 旋转，X 和 Y 翻转",
   "Drag Track: {mode} (Shift+R changes the mode)": "拖动走线：{mode}（Shift+R 切换模式）",
   "Reshape": "调整形状",
   "Break Track: Choose a Track": "打断走线：选择走线",

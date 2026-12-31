@@ -1325,6 +1325,7 @@
   "Confirm": "Bestätigen",
   "{what}. Do you want to continue?": "{what}. Möchten Sie fortfahren?",
   "Drag: Space rotates": "Ziehen: Space dreht",
+  "Drag: Space rotates, X and Y flip": "Ziehen: Space dreht, X und Y spiegeln",
   "Drag Track: {mode} (Shift+R changes the mode)": "Leiterbahn ziehen: {mode} (Shift+R wechselt den Modus)",
   "Reshape": "Umformen",
   "Break Track: Choose a Track": "Leiterbahn teilen: Leiterbahn wählen",
