@@ -4,7 +4,7 @@ import { api } from "./api";
 import { FINISHES, MASK_COLORS } from "./looks";
 import { useState, type ReactNode } from "react";
 import { active, attempt, dialog, openSpaces } from "./app";
-import { Dialog } from "./dialogs";
+import { Dialog, tell } from "./dialogs";
 import { LAYER_KINDS, moved, type LayerKind } from "./layerorder";
 import {
   COMP_DRAGS,
@@ -20,7 +20,7 @@ import { CONFLICTS } from "./tools";
 import { length, parseLength, type Units } from "./units";
 import { watch } from "./violations";
 import { clashes, has, KEYS, toggled, WHEEL } from "./wheel";
-import { LANGUAGES, t, type Language } from "./language";
+import { language, languageNeedsRestart, LANGUAGES, t, type Language } from "./language";
 
 type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
@@ -142,7 +142,7 @@ const PAGES: PageOf[] = [
     show: ({ now, flag, choice }) => (
       <>
         {choice("language", t("Language"), [["", t("Same as the system")], ...LANGUAGES.map(([code, name]): [Language, string] => [code, name])])}
-        {now.language !== settings.value.language && (
+        {languageNeedsRestart(now.language, language(), navigator.languages) && (
           <p className="hint">{t("The language changes when Altidumb is started again.")}</p>
         )}
         {flag("leftRightSelection", t("Use Left/Right Selection"))}
@@ -428,6 +428,12 @@ export function PreferencesDialog() {
     ] as const;
     if (looks.some((key) => before[key] !== now[key])) {
       attempt(openSpaces().then((spaces) => spaces.forEach((space) => space.redraw())));
+    }
+    if (
+      before.language !== now.language &&
+      languageNeedsRestart(now.language, language(), navigator.languages)
+    ) {
+      void tell(t("Language"), t("The language changes when Altidumb is started again."));
     }
   };
   const page = PAGES[at];

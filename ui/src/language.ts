@@ -57,6 +57,15 @@ export function wantedLanguage(storage: Pick<Storage, "getItem">, system: readon
 
 export const language = () => current;
 
+/** Whether choosing `chosen` (or `""` for the system language) differs from the running language. */
+export function languageNeedsRestart(
+  chosen: Language | "",
+  running: Language,
+  system: readonly string[],
+): boolean {
+  return (chosen === "" ? systemLanguage(system) : chosen) !== running;
+}
+
 /** Changes the language for all that is asked for afterwards. */
 export function speak(code: Language, translations: Texts) {
   current = code;

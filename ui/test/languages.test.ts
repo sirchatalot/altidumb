@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { languages, texts, untranslated } from "../../scripts/texts.mjs";
-import { FORMS, LANGUAGES, menuLabel, plural, speak, systemLanguage, t, told, wantedLanguage, type Language, type Texts } from "../src/language.ts";
+import { FORMS, languageNeedsRestart, LANGUAGES, menuLabel, plural, speak, systemLanguage, t, told, wantedLanguage, type Language, type Texts } from "../src/language.ts";
 
 const wanted: Map<string, string> = texts();
 const all: Map<Language, Texts> = languages();
@@ -120,4 +120,15 @@ test("Toki Pona is selectable and uses invariant plural forms", () => {
   assert.notEqual(one, "1 object selected");
   assert.equal(one, five.replace("5", "1"));
   assert.ok(menuLabel("&Place").includes("&"));
+});
+
+test("changing language detects when a restart is required", () => {
+  assert.equal(languageNeedsRestart("de", "en", ["en-US"]), true);
+  assert.equal(languageNeedsRestart("en", "en", ["en-US"]), false);
+  assert.equal(languageNeedsRestart("", "en", ["en-US"]), false);
+  assert.equal(languageNeedsRestart("", "de", ["en-US"]), true);
+  assert.equal(languageNeedsRestart("", "tok", ["nl"]), true);
+  assert.equal(languageNeedsRestart("", "en", ["nl"]), false);
+  assert.equal(languageNeedsRestart("en-AU", "en", ["en-AU"]), true);
+  assert.equal(languageNeedsRestart("", "en-AU", ["en-AU"]), false);
 });
