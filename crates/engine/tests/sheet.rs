@@ -751,6 +751,15 @@ fn parts_of_integrated_libraries_can_be_placed() {
     assert!(count > 10, "{count}");
 }
 
+/// Whether a text is a time, such as that of day in many title blocks. It goes on while a test runs.
+fn is_time(text: &str) -> bool {
+    let is_digit = |(i, c): (usize, char)| match i {
+        2 | 5 => c == ':',
+        _ => c.is_ascii_digit(),
+    };
+    text.len() == 8 && text.chars().enumerate().all(is_digit)
+}
+
 /// What there is, with what each thing belongs to and is connected with, whatever its number.
 fn relations(page: &Page) -> Vec<String> {
     let name = |o: u32| &page.objects[o as usize].name;
@@ -759,12 +768,8 @@ fn relations(page: &Page) -> Vec<String> {
         .iter()
         .map(|o| {
             let net = o.net.map(|n| &page.nets[n as usize].name);
-            format!(
-                "{} {} of {:?} on {net:?}",
-                o.kind,
-                o.name,
-                o.owner.map(name)
-            )
+            let own = if is_time(&o.name) { "now" } else { &o.name };
+            format!("{} {own} of {:?} on {net:?}", o.kind, o.owner.map(name))
         })
         .collect();
     all.sort_unstable();
@@ -1158,4 +1163,53 @@ fn dragging_a_heavily_wired_symbol_previews_fast_and_matches_apply() {
         per_frame_ms < 250.0,
         "drag preview too slow: {per_frame_ms:.2} ms/frame"
     );
+}
+
+/// Two pins that touch get a wire when one is dragged away. The preview has to show it, also on a sheet with automatic
+/// dots, which come after everything else.
+#[test]
+fn previews_of_turned_parts_show_new_wires() {
+    let none = Clipboard::default();
+    let mut sheet = Editor::create(Path::new("Dots.SchDoc")).unwrap();
+    let mut place = |kind, points: &[[f64; 2]]| {
+        let item = NewItem {
+            kind,
+            points: points.to_vec(),
+            motions: Vec::new(),
+            fields: Vec::new(),
+        };
+        let done = sheet.apply(0, &Edit::Place { item }, &none).unwrap();
+        done.objects[0]
+    };
+    place(ItemKind::Wire, &[[1000.0, 1000.0], [2000.0, 1000.0]]);
+    place(ItemKind::Wire, &[[1500.0, 1000.0], [1500.0, 2000.0]]);
+    place(ItemKind::PowerPort, &[[4000.0, 4000.0]]);
+    let port = place(ItemKind::PowerPort, &[[4000.0, 4000.0]]);
+    let page = sheet.pages()[0].clone();
+    assert_eq!(objects(&page, "Junction").len(), 1);
+
+    let shapes = |motions: Vec<Motion>| {
+        let edit = Edit::Transform {
+            objects: vec![port],
+            motions,
+            side: false,
+            keep: true,
+        };
+        let layers = sheet.preview(0, &edit, &none).unwrap().scene.layers;
+        layers.iter().map(|l| l.shapes.len()).sum::<usize>()
+    };
+    let by = Motion::Move { by: [500.0, 300.0] };
+    let around = [4000.0, 4000.0];
+    let alone = shapes(Vec::new());
+    let moved = shapes(vec![by]);
+    assert!(moved > alone, "{moved} {alone}");
+    for turn in [
+        Motion::Turn {
+            quarters: 1,
+            around,
+        },
+        Motion::FlipX { around },
+    ] {
+        assert_eq!(shapes(vec![turn, by]), moved);
+    }
 }

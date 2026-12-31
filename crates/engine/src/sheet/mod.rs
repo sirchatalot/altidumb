@@ -310,11 +310,9 @@ impl Sheet {
         let mut added = Vec::new();
         for mut group in groups {
             let harness = group.first().is_some_and(is_harness);
-            let dots = self.items[..self.own].iter().rev();
-            let dots = dots.take_while(|i| is_automatic_junction(i)).count();
             let at = match harness {
                 true => self.items.len(),
-                false => self.own - dots,
+                false => self.next_place(),
             };
             let next = self.next_index();
             for (i, item) in group.iter_mut().enumerate() {
@@ -693,6 +691,12 @@ impl Sheet {
     pub(crate) fn has_pictures(&self) -> bool {
         const IMAGE: i32 = 30;
         self.items.iter().any(|i| i.kind() == IMAGE)
+    }
+
+    /// Where the next record goes that isn't a harness: before the automatic dots, which are always last.
+    pub(crate) fn next_place(&self) -> usize {
+        let last = self.items[..self.own].iter().rev();
+        self.own - last.take_while(|i| is_automatic_junction(i)).count()
     }
 
     pub(crate) fn own_count(&self) -> usize {

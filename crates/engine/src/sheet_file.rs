@@ -518,11 +518,12 @@ impl Editable for SheetFile {
             let tied_wires = cache.tied_wires.clone();
             drop(slot);
             let mut sheet = base.clone();
-            let before_own = sheet.own_count();
+            let (before, at) = (sheet.own_count(), sheet.next_place());
             sheet.transform_with_ties(&records, motions, ties);
             let mut select: Vec<usize> = records.iter().map(|&r| sheet.on_page(r)).collect();
             select.extend(tied_wires.iter().map(|&r| sheet.on_page(r)));
-            select.extend((before_own..sheet.own_count()).map(|r| sheet.on_page(r)));
+            let new = sheet.own_count() - before;
+            select.extend((at..at + new).map(|r| sheet.on_page(r)));
             (sheet, select)
         } else {
             self.changed(package, edit, clipboard)?
