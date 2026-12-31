@@ -562,3 +562,42 @@ fn a_board_that_altium_updated_has_few_differences() {
         assert!(text.contains("\"J1\"") || text.contains("\"J3\""), "{text}");
     }
 }
+
+/// The comments of these parts are expressions with names in double quotes, such as `="Part Number"`. The boards were
+/// updated by Altium Designer, so they have the values that it finds.
+#[test]
+fn quoted_parameter_names_give_the_comments_of_the_boards() {
+    for (project, name, parts, others) in [
+        (
+            "foxbms-interface/Sources/foxbms2-interface-ltc6820.PrjPcb",
+            "foxbms2-interface-ltc6820.PcbDoc",
+            95,
+            2,
+        ),
+        (
+            "foxbms-slave/Sources/slave-18-ltc6813-1.PrjPcb",
+            "slave.PcbDoc",
+            591,
+            0,
+        ),
+    ] {
+        let project = Path::new("more").join(project);
+        if !corpus().join(&project).exists() {
+            println!("The server that it comes from was down");
+            continue;
+        }
+        let (_, wanted) = schematic(project.to_str().unwrap());
+        let board = board(project.with_file_name(name).to_str().unwrap());
+        let changes = board.compare_with(&wanted).unwrap();
+        // Two parts just have the text "Comment" on the board.
+        let comments: Vec<_> = changes
+            .iter()
+            .filter_map(|change| match change {
+                Change::Comment { from, .. } => Some(from.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(comments, vec!["Comment"; others], "{name}");
+        assert_eq!(wanted.len(), parts);
+    }
+}
