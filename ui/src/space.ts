@@ -431,7 +431,15 @@ export class Space {
     const area = this.kind === "schematic" ? this.info.area : null;
     if (this.editor === "sch") {
       const above = this.kind === "schematic" ? 0 : null;
-      return { above, area, offset: [0, 0], pitch: 100, color: [0.55, 0.55, 0.6, 0.35] };
+      const { sheetVisibleGrid, sheetGridStyle, sheetGridColor } = settings.value;
+      return {
+        above,
+        area,
+        offset: [0, 0],
+        pitch: sheetVisibleGrid,
+        fine: sheetGridStyle,
+        color: hexToRgba(sheetGridColor, 0.35),
+      };
     }
     const offset: Point = [
       this.info.datum[0] - this.info.origin[0],

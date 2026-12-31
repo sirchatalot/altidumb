@@ -137,6 +137,10 @@ pub(crate) trait Editable: Send {
     fn set_context(&mut self, _: &Package, _: crate::special::Context) -> Result<()> {
         Ok(())
     }
+    /// Toggles schematic wire cross-over hops without altering file contents.
+    fn set_wire_hops(&mut self, _: &Package, _: bool) -> Result<()> {
+        Ok(())
+    }
     fn pages(&self) -> Vec<Arc<Page>>;
     /// What a page shows.
     fn place(&self, page: usize) -> Option<Place>;

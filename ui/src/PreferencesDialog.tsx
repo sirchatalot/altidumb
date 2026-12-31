@@ -1,11 +1,21 @@
 // Tools, Preferences. The pages and names are Altium's, as far as we have what they are about.
 
+import { api } from "./api";
 import { FINISHES, MASK_COLORS } from "./looks";
 import { useState, type ReactNode } from "react";
 import { active, attempt, dialog, openSpaces } from "./app";
 import { Dialog } from "./dialogs";
 import { LAYER_KINDS, moved, type LayerKind } from "./layerorder";
-import { COMP_DRAGS, CURSORS, DEFAULTS, set, settings, SHEET_CURSORS, type Settings } from "./settings";
+import {
+  COMP_DRAGS,
+  CURSORS,
+  DEFAULTS,
+  set,
+  settings,
+  SHEET_CURSORS,
+  SHEET_GRID_STYLES,
+  type Settings,
+} from "./settings";
 import { CONFLICTS } from "./tools";
 import { length, parseLength, type Units } from "./units";
 import { watch } from "./violations";
@@ -14,8 +24,8 @@ import { LANGUAGES, t, type Language } from "./language";
 
 type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
-/** Lengths, and an angle. */
-type Size = "sheetSnap" | "boardSnap" | "rotationStep";
+/** Lengths, an angle, and integer counts. */
+type Size = "sheetSnap" | "sheetVisibleGrid" | "boardSnap" | "rotationStep" | "autoIncrement";
 
 interface Form {
   flag: (key: Flag, label: string) => ReactNode;
@@ -26,6 +36,7 @@ interface Form {
       | "units"
       | "cursor"
       | "sheetCursor"
+      | "sheetGridStyle"
       | "compDrag"
       | "maskColor"
       | "finish",
@@ -166,6 +177,18 @@ const PAGES: PageOf[] = [
     ),
   },
   {
+    name: t("Schematic - General"),
+    keys: ["displayCrossOvers", "autoIncrement"],
+    show: ({ flag, size }) => (
+      <>
+        <h4>{t("Options")}</h4>
+        {flag("displayCrossOvers", t("Display Cross-Overs"))}
+        <h4>{t("Auto-Increment During Placement")}</h4>
+        {size("autoIncrement", t("Primary"))}
+      </>
+    ),
+  },
+  {
     name: t("Schematic - Graphical Editing"),
     keys: ["alwaysDrag", "sheetNetColors", "sheetCursor"],
     show: ({ flag, choice }) => (
@@ -180,8 +203,24 @@ const PAGES: PageOf[] = [
   },
   {
     name: t("Schematic - Grids"),
-    keys: ["sheetSnap"],
-    show: ({ size }) => size("sheetSnap", t("Snap Grid")),
+    keys: ["sheetGridStyle", "sheetGridColor", "sheetSnap", "sheetVisibleGrid"],
+    show: ({ now, change, choice, size }) => (
+      <>
+        <h4>{t("Grid Options")}</h4>
+        {choice("sheetGridStyle", t("Grid"), SHEET_GRID_STYLES)}
+        <label>
+          {t("Grid Color")}
+          <input
+            type="color"
+            value={now.sheetGridColor}
+            onChange={(event) => change({ sheetGridColor: event.target.value })}
+          />
+        </label>
+        <h4>{t("Grid Sizes")}</h4>
+        {size("sheetSnap", t("Snap Grid"))}
+        {size("sheetVisibleGrid", t("Visible Grid"))}
+      </>
+    ),
   },
   {
     name: t("PCB Editor - General"),
@@ -294,8 +333,12 @@ export function PreferencesDialog() {
   };
   const wrong = Object.keys(typed).length > 0;
 
-  /** What was typed for a length or an angle, or null if it makes no sense. */
+  /** What was typed for a length, an angle, or an integer step, or null if it makes no sense. */
   const read = (key: Size, text: string): number | null => {
+    if (key === "autoIncrement") {
+      const step = Number(text);
+      return Number.isInteger(step) && step >= 1 && step <= 100 ? step : null;
+    }
     if (key !== "rotationStep") {
       const mils = parseLength(text, units);
       return mils !== null && mils > 0 ? mils : null;
@@ -337,7 +380,10 @@ export function PreferencesDialog() {
       <label>
         {label}
         <input
-          value={typed[key] ?? (key === "rotationStep" ? String(now[key]) : length(now[key], units))}
+          value={
+            typed[key] ??
+            (key === "rotationStep" || key === "autoIncrement" ? String(now[key]) : length(now[key], units))
+          }
           aria-invalid={typed[key] !== undefined}
           onChange={(event) => {
             const value = read(key, event.target.value);
@@ -359,7 +405,27 @@ export function PreferencesDialog() {
     set(now);
     dialog.value = null;
     if (before.onlineCheck !== now.onlineCheck) attempt(startOrStopChecks(now.onlineCheck));
-    const looks = ["layerOrder", "maskColor", "finish", "perspective"] as const;
+    if (before.displayCrossOvers !== now.displayCrossOvers) {
+      attempt(
+        api.setSchematicDisplay(now.displayCrossOvers).then(async () => {
+          const spaces = await openSpaces();
+          await Promise.all(
+            spaces
+              .filter((space) => space.kind === "schematic")
+              .map((space) => space.reload(space.selectedObjects)),
+          );
+        }),
+      );
+    }
+    const looks = [
+      "layerOrder",
+      "maskColor",
+      "finish",
+      "perspective",
+      "sheetGridStyle",
+      "sheetGridColor",
+      "sheetVisibleGrid",
+    ] as const;
     if (looks.some((key) => before[key] !== now[key])) {
       attempt(openSpaces().then((spaces) => spaces.forEach((space) => space.redraw())));
     }

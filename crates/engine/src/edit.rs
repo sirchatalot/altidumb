@@ -772,6 +772,11 @@ impl Editor {
         self.library.set_context(&self.package, context)
     }
 
+    /// Toggles schematic wire cross-over hops without altering the file or undo history.
+    pub fn set_wire_hops(&mut self, wire_hops: bool) -> Result<()> {
+        self.library.set_wire_hops(&self.package, wire_hops)
+    }
+
     pub fn is_modified(&self) -> bool {
         self.saved != Some(self.done.len())
     }

@@ -317,10 +317,20 @@ impl Editable for SheetFile {
         Ok(())
     }
 
-    fn set_context(&mut self, package: &Package, context: Context) -> Result<()> {
+    fn set_context(&mut self, package: &Package, mut context: Context) -> Result<()> {
+        context.wire_hops = self.context.wire_hops;
         if self.context != context {
             self.context = context;
             self.page = Arc::new(page(&self.context, package)?);
+        }
+        Ok(())
+    }
+
+    fn set_wire_hops(&mut self, package: &Package, wire_hops: bool) -> Result<()> {
+        if self.context.wire_hops != wire_hops {
+            self.context.wire_hops = wire_hops;
+            self.page = Arc::new(page(&self.context, package)?);
+            *self.drag.lock().unwrap() = None;
         }
         Ok(())
     }

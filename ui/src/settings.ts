@@ -17,6 +17,9 @@ export type SheetCursor = "small90" | "large90" | "small45" | "tiny45";
 /** How dragging a component on a board treats connected tracks. */
 export type CompDrag = "none" | "connectedTracks";
 
+/** Visible grid drawing style on schematics. */
+export type SheetGridStyle = "lines" | "dots";
+
 export interface Settings {
   /** The language of the program, or an empty text for that of the system. Counts from the next start. */
   language: Language | "";
@@ -50,6 +53,10 @@ export interface Settings {
   sheetCursor: SheetCursor;
   /** Whether dragging objects on a schematic keeps attached wires connected. */
   alwaysDrag: boolean;
+  /** Whether unconnected schematic wires draw cross-over hops where they cross. */
+  displayCrossOvers: boolean;
+  /** Primary step used to auto-increment designators, pins, and net labels during placement. */
+  autoIncrement: number;
   /** Whether dragging a component on a board keeps connected tracks attached. */
   compDrag: CompDrag;
   /** How far Space turns things on boards and in footprints, in degrees. */
@@ -75,6 +82,12 @@ export interface Settings {
   boardNetColors: boolean;
   /** The snap grids of documents that are opened, in mils. */
   sheetSnap: number;
+  /** Visible grid spacing on schematics, in mils. */
+  sheetVisibleGrid: number;
+  /** Visible grid style on schematics (Line Grid or Dot Grid). */
+  sheetGridStyle: SheetGridStyle;
+  /** Visible grid color on schematics as `#rrggbb`. */
+  sheetGridColor: string;
   boardSnap: number;
   /** The units of documents that are opened, or their own. */
   units: Units | "document";
@@ -117,6 +130,12 @@ export const COMP_DRAGS: [CompDrag, string][] = [
   ["connectedTracks", t("Connected Tracks")],
 ];
 
+/** Schematic grid display styles, with Altium's names. */
+export const SHEET_GRID_STYLES: [SheetGridStyle, string][] = [
+  ["lines", t("Line Grid")],
+  ["dots", t("Dot Grid")],
+];
+
 export const DEFAULTS: Readonly<Settings> = {
   language: "",
   onlineCheck: true,
@@ -134,6 +153,8 @@ export const DEFAULTS: Readonly<Settings> = {
   cursor: "small90",
   sheetCursor: "small90",
   alwaysDrag: true,
+  displayCrossOvers: false,
+  autoIncrement: 1,
   compDrag: "none",
   rotationStep: 90,
   layerOrder: DEFAULT_ORDER,
@@ -148,6 +169,9 @@ export const DEFAULTS: Readonly<Settings> = {
   sheetNetColors: true,
   boardNetColors: true,
   sheetSnap: 100,
+  sheetVisibleGrid: 100,
+  sheetGridStyle: "lines",
+  sheetGridColor: "#8c8c99",
   boardSnap: 5,
   units: "document",
   wheelZoom: "",
@@ -180,6 +204,9 @@ export function read(text: string | null): Settings {
       (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
       (key !== "sheetCursor" || SHEET_CURSORS.some(([cursor]) => cursor === value)) &&
       (key !== "compDrag" || COMP_DRAGS.some(([drag]) => drag === value)) &&
+      (key !== "sheetGridStyle" || SHEET_GRID_STYLES.some(([style]) => style === value)) &&
+      (key !== "sheetGridColor" || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value))) &&
+      (key !== "autoIncrement" || (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 100)) &&
       (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
       (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
       (key !== "liveOutline" || [1, 2, 3, 4, 5].includes(value as number)) &&

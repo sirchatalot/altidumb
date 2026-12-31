@@ -480,6 +480,7 @@ impl Netlist {
             sheet_total: Some(self.sheets.len()),
             variant: variant.map(|v| v.name.clone()),
             modified: None,
+            wire_hops: false,
         };
         let mut scope = crate::special::Scope::new(&context);
 

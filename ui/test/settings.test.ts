@@ -149,3 +149,39 @@ test("Bill of Materials dialog is movable and resizable within the viewport", ()
   assert.match(css, /dialog\.resizable\s+\.table\s*\{[^}]*flex:\s*1 1 auto;/);
   assert.match(css, /dialog\s+\.resize-handle\s*\{[^}]*cursor:\s*nwse-resize;/);
 });
+
+test("Schematic General and Grids preferences validate and round-trip", () => {
+  assert.equal(DEFAULTS.displayCrossOvers, false);
+  assert.equal(DEFAULTS.autoIncrement, 1);
+  assert.equal(DEFAULTS.sheetGridStyle, "lines");
+  assert.equal(DEFAULTS.sheetGridColor, "#8c8c99");
+  assert.equal(DEFAULTS.sheetVisibleGrid, 100);
+
+  const loaded = read(
+    JSON.stringify({
+      displayCrossOvers: true,
+      autoIncrement: 2,
+      sheetGridStyle: "dots",
+      sheetGridColor: "#336699",
+      sheetVisibleGrid: 50,
+    }),
+  );
+  assert.equal(loaded.displayCrossOvers, true);
+  assert.equal(loaded.autoIncrement, 2);
+  assert.equal(loaded.sheetGridStyle, "dots");
+  assert.equal(loaded.sheetGridColor, "#336699");
+  assert.equal(loaded.sheetVisibleGrid, 50);
+
+  const bad = read(
+    JSON.stringify({
+      autoIncrement: 0,
+      sheetGridStyle: "triangles",
+      sheetGridColor: "blue",
+      sheetVisibleGrid: -10,
+    }),
+  );
+  assert.equal(bad.autoIncrement, 1);
+  assert.equal(bad.sheetGridStyle, "lines");
+  assert.equal(bad.sheetGridColor, "#8c8c99");
+  assert.equal(bad.sheetVisibleGrid, 100);
+});

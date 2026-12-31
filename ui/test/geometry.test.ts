@@ -6,7 +6,9 @@ test("designators count up", () => {
   assert.equal(increment("9"), "10");
   assert.equal(increment("A09"), "A10");
   assert.equal(increment("D7"), "D8");
-  assert.equal(increment("VCC"), "VCC");
+  assert.equal(increment("D7", 2), "D9");
+  assert.equal(increment("A09", 5), "A14");
+  assert.equal(increment("VCC", 3), "VCC");
 });
 
 test("lines turn corners as chosen", () => {

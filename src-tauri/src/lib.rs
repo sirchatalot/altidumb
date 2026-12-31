@@ -104,6 +104,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::boards::board_solid,
             commands::documents::design_footprint,
             commands::documents::design_symbol,
+            commands::documents::set_schematic_display,
             commands::boards::board_models,
             commands::pages::hit,
             commands::pages::select_area,

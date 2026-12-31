@@ -4,9 +4,12 @@ import type { Point } from "./api";
 
 export type Line = [Point, Point];
 
-/** `A9` becomes `A10`. Text without a number at the end stays the same. */
-export function increment(text: string): string {
-  return text.replace(/\d+$/, (digits) => String(Number(digits) + 1).padStart(digits.length, "0"));
+/** `A9` becomes `A10` (or advances by `step`). Text without a number at the end stays the same. */
+export function increment(text: string, step = 1): string {
+  const by = Number.isFinite(step) ? Math.trunc(step) : 1;
+  return text.replace(/\d+$/, (digits) =>
+    String(Math.max(0, Number(digits) + by)).padStart(digits.length, "0"),
+  );
 }
 
 /** How lines turn corners, in the order Shift+Space goes through. */

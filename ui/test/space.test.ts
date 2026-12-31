@@ -351,3 +351,23 @@ test("WebGL grid fragment shader does not shadow GLSL built-in step()", async ()
   assert.ok(match, "GRID_FRAGMENT shader source not found");
   assert.doesNotMatch(match[1], /\buniform\s+\w+\s+step\s*;/);
 });
+
+test("Schematic grid follows Schematic - Grids preferences", async () => {
+  const { set, DEFAULTS } = await vite.ssrLoadModule("/ui/src/settings.ts");
+  const info = { layers: [], metric: false, datum: [0, 0], origin: [0, 0], area: [0, 0, 1000, 1000] };
+  const space = new Space({ path: "Test.SchDoc", page: 0 }, "schematic", info, {}, true);
+  try {
+    set({ sheetGridStyle: "dots", sheetGridColor: "#ff0000", sheetVisibleGrid: 50 });
+    const g = space.grid();
+    assert.equal(g.pitch, 50);
+    assert.equal(g.fine, "dots");
+    assert.equal(g.color[0], 1);
+    assert.equal(g.color[1], 0);
+  } finally {
+    set({
+      sheetGridStyle: DEFAULTS.sheetGridStyle,
+      sheetGridColor: DEFAULTS.sheetGridColor,
+      sheetVisibleGrid: DEFAULTS.sheetVisibleGrid,
+    });
+  }
+});

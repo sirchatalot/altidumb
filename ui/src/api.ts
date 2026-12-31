@@ -1124,6 +1124,7 @@ export const api = {
   listObjects: (place: Place, objects: number[] | null) =>
     invoke<Listing>("list_objects", { place, objects }),
   show: (place: Place, shown: Shown) => invoke<Changed>("show", { place, shown }),
+  setSchematicDisplay: (wireHops: boolean) => invoke<void>("set_schematic_display", { wireHops }),
   copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
   /** Makes a library from the parts of sheets or of a board, and returns its name. */
   makeLibrary: (documents: string[], name: string) => invoke<string>("make_library", { documents, name }),

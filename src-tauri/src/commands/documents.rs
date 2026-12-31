@@ -448,3 +448,9 @@ pub fn design_footprint(package: Package) -> Result<Designed> {
 pub fn design_symbol(plan: SymbolPlan) -> Result<Designed> {
     designed("Wizard.SchLib", plan.design()?, None)
 }
+
+/// Applies schematic display preferences (such as Display Cross-Overs) to open and future sheets.
+#[tauri::command(async)]
+pub fn set_schematic_display(workspace: State<Workspace>, wire_hops: bool) -> Result<()> {
+    workspace.set_wire_hops(wire_hops).map_err(text)
+}

@@ -34,6 +34,8 @@ pub struct Context {
     pub variant: Option<String>,
     /// Last modification UTC `(YYYY-MM-DD, HH:MM:SS)` of the file on disk, if known.
     pub modified: Option<(String, String)>,
+    /// Draw cross-over hops where schematic wires cross without connecting.
+    pub wire_hops: bool,
 }
 
 impl Context {
@@ -56,6 +58,7 @@ impl Context {
             sheet_total: None,
             variant: None,
             modified: file_modified(path),
+            wire_hops: false,
         }
     }
 
@@ -81,6 +84,7 @@ impl Context {
             sheet_total,
             variant: None,
             modified: file_modified(path),
+            wire_hops: false,
         }
     }
 

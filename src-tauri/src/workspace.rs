@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use engine::{Clipboard, Document, Editor, Kind, Page, Result};
@@ -24,6 +24,8 @@ pub struct Workspace {
     /// The pages that the window has the drawings of, each with a number that is never used again.
     sent: Mutex<HashMap<(PathBuf, usize), Sent>>,
     drawings: AtomicU32,
+    /// Whether schematic sheets draw cross-over hops where unconnected wires cross.
+    wire_hops: AtomicBool,
 }
 
 /// Editors take back a change that fails, so a panic can't leave one half changed.
@@ -37,10 +39,15 @@ impl Workspace {
             return Ok(file.clone());
         }
         // Not locked while reading, so that other documents stay usable.
-        let editor = match Kind::of(path) {
+        let mut editor = match Kind::of(path) {
             Some(Kind::IntegratedLibrary) | None => None,
             Some(_) => Editor::open(path, std::fs::read(path)?)?,
         };
+        if let Some(editor) = editor.as_mut()
+            && self.wire_hops.load(Ordering::Relaxed)
+        {
+            editor.set_wire_hops(true)?;
+        }
         let file = match editor {
             Some(editor) => Open {
                 document: Arc::new(editor.document()),
@@ -73,7 +80,10 @@ impl Workspace {
         let names = names.into_iter().map(PathBuf::from);
         let path = names.into_iter().find(|p| !files.contains_key(p));
         let path = path.unwrap_or_default();
-        let editor = make(&path)?;
+        let mut editor = make(&path)?;
+        if self.wire_hops.load(Ordering::Relaxed) {
+            editor.set_wire_hops(true)?;
+        }
         let file = Open {
             document: Arc::new(editor.document()),
             editor: Some(Arc::new(Mutex::new(editor))),
@@ -189,12 +199,57 @@ impl Workspace {
         }
         Ok(())
     }
+
+    /// Updates schematic wire cross-over display across all open sheets without altering files.
+    pub fn set_wire_hops(&self, wire_hops: bool) -> Result<()> {
+        self.wire_hops.store(wire_hops, Ordering::Relaxed);
+        for path in self.open_paths() {
+            if Kind::of(&path) == Some(Kind::Schematic) {
+                let _ = self.edit(&path, |editor| editor.set_wire_hops(wire_hops))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use engine::Edit;
+
+    #[test]
+    fn toggling_wire_hops_adds_crossover_shapes_on_open_sheets() {
+        let workspace = Workspace::default();
+        let path = workspace.create("Cross", "SchDoc").unwrap();
+        let clipboard = Clipboard::default();
+        for wire in [
+            r#"{"type":"place","item":{"kind":"wire","points":[[0,500],[1000,500]],"motions":[],"fields":[]}}"#,
+            r#"{"type":"place","item":{"kind":"wire","points":[[500,0],[500,1000]],"motions":[],"fields":[]}}"#,
+        ] {
+            let edit: Edit = serde_json::from_str(wire).unwrap();
+            workspace
+                .edit(&path, |editor| editor.apply(0, &edit, &clipboard))
+                .unwrap();
+        }
+        let shape_count = || {
+            let doc = workspace.open(&path).unwrap();
+            doc.pages[0]
+                .scene
+                .layers
+                .iter()
+                .map(|l| l.shapes.len())
+                .sum::<usize>()
+        };
+        let without = shape_count();
+        workspace.set_wire_hops(true).unwrap();
+        let with = shape_count();
+        assert!(
+            with > without,
+            "expected wire hop shapes: {with} <= {without}"
+        );
+        workspace.set_wire_hops(false).unwrap();
+        assert_eq!(shape_count(), without);
+    }
 
     #[test]
     fn knows_whether_anything_is_unsaved() {

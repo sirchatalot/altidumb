@@ -9,6 +9,7 @@ import { benchmark } from "./bench";
 import { isEnabled, run } from "./commands";
 import { MainWindow } from "./MainWindow";
 import { handleKey, isTyping } from "./menu";
+import { settings } from "./settings";
 import "dockview-react/dist/styles/dockview.css";
 import "./style.css";
 
@@ -69,6 +70,7 @@ if (isTauri()) {
 }
 
 async function start() {
+  if (settings.value.displayCrossOvers) await api.setSchematicDisplay(true);
   const { paths, benchmark: measure } = await api.startup(isTauri() ? language() : undefined);
   // In a browser during development, files can be given in the address instead.
   const given = import.meta.env.DEV

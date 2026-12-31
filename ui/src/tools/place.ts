@@ -12,6 +12,7 @@ import {
 } from "../api";
 import { attempt, change, showPanel } from "../app";
 import { increment } from "../geometry";
+import { settings } from "../settings";
 import { type Space } from "../space";
 import { placePath } from "./draw";
 import {
@@ -46,7 +47,7 @@ export async function placePin(space: Space) {
     const placed = await float(space, { prompt: t("Place Pin"), from, edit, kind: "pin", turns });
     if (!placed) break;
     for (const key of ["Designator", "Name"]) {
-      fields.set(key, { type: "text", value: increment(textOf(fields.get(key))) });
+      fields.set(key, { type: "text", value: increment(textOf(fields.get(key)), settings.value.autoIncrement) });
     }
     await change(space, () => placed, false);
   }
@@ -91,7 +92,7 @@ export function placePad(space: Space) {
   const numbers = space.info.pins.map(Number).filter(Number.isFinite);
   fields.set("Designator", { type: "text", value: String(Math.max(0, ...numbers) + 1) });
   return placeSingle(space, "pad", () => {
-    const value = increment(textOf(fields.get("Designator")));
+    const value = increment(textOf(fields.get("Designator")), settings.value.autoIncrement);
     fields.set("Designator", { type: "text", value });
   });
 }
@@ -103,7 +104,7 @@ export function placeNetLabel(space: Space) {
   const fields = fieldsOf(space, "netLabel");
   if (!fields.has("Text")) fields.set("Text", { type: "text", value: "NetLabel1" });
   return placeSingle(space, "netLabel", () => {
-    fields.set("Text", { type: "text", value: increment(textOf(fields.get("Text"))) });
+    fields.set("Text", { type: "text", value: increment(textOf(fields.get("Text")), settings.value.autoIncrement) });
   });
 }
 
@@ -133,7 +134,7 @@ export const placeEntry = (kind: "sheetEntry" | "harnessEntry") => async (space:
     // Names that end in a number count up.
     const fields = fieldsOf(space, kind);
     const name = textOf(fields.get("Name"));
-    if (isPlaced && name) fields.set("Name", { type: "text", value: increment(name) });
+    if (isPlaced && name) fields.set("Name", { type: "text", value: increment(name, settings.value.autoIncrement) });
   }
   if (going()) space.stopTool();
 };
@@ -177,7 +178,7 @@ export async function placeComponent(
     const placed = await float(space, { prompt, from, edit, turns, sides: true, solid: true });
     if (!placed) break;
     await change(space, () => placed, false);
-    next = increment(now);
+    next = increment(now, settings.value.autoIncrement);
     // What was turned over once isn't turned over again.
     turns.length = 0;
   }

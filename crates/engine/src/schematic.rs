@@ -154,6 +154,7 @@ impl Sheet {
         let mut numbers = Numbers::default();
         let mut painter = Painter::numbered(|item| numbers.number(item));
         let mut style = SchStyle::for_document(&document);
+        style.wire_hops = context.wire_hops;
         style
             .parameters
             .insert("DOCUMENTNAME".to_owned(), context.document_name.clone());
@@ -170,6 +171,7 @@ impl Sheet {
         let mut numbers = Numbers::default();
         let mut painter = Painter::numbered(|item| numbers.number(item));
         let mut style = SchStyle::for_document(&document);
+        style.wire_hops = context.wire_hops;
         let mut base = Scope::new(context);
         base.push_sheet(&document);
         let resolver_scope = base.clone();
