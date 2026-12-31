@@ -138,6 +138,10 @@ Found by a tester, and all **S**:
 - `CurrentDate` and `CurrentTime` in title blocks are in UTC, not in the user's time zone (`special.rs`).
 - Where wires are very short, a net label that is dragged along with its part can end up on the wire of another net
   (`drag_end` and `choose` in `sheet/links.rs`). In trial drags of the samples, that was 462 of 8,622 labels.
+- Moving, turning or flipping a part with its wires can join two nets on crowded sheets. In 3,945 trials on the samples, some of
+  them dropping the part onto others, 787 did. Part of it comes from `choose` in `sheet/links.rs`: a corner of a new wire may
+  land on another wire, where an automatic dot then connects them. Refusing such routes gave 549, but nets that fell apart rose
+  from 22 to 41, so it needs more routes to choose from.
 - The router's worst cases take 0.2 to 0.3 s, which can be felt while moving the pointer.
 - Copying and pasting with `Cmd+C` and `Cmd+V` in the macOS app hasn't been tried by hand since the menu
   bar was added. The same commands work from the Edit menu in the window.
