@@ -1167,6 +1167,8 @@ export const api = {
   chooseFootprint: (library: string, name: string) =>
     invoke<void>("choose_footprint", { library, name }),
   save: (path: string, to: string | null) => invoke<DocumentInfo>("save", { path, to }),
+  /** Brings what a document shows of others in the project up to date. Says whether it looks different now. */
+  refreshDocument: (path: string) => invoke<boolean>("refresh_document", { path }),
   pageInfo: (place: Place) => invoke<PageInfo>("page_info", { place }),
   /** The drawing of a page. Only what changed since the older one is sent, if that is the last one that was. */
   pageScene: async (place: Place, older: Scene | null) =>

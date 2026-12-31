@@ -7,11 +7,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use altium::sch::{Component, Document as SheetDocument, Parameter};
 
-use crate::{Kind, Project};
+use crate::above::Above;
+use crate::{Document, Kind, Project};
 
 /// Recursion limit for chained parameter indirection (`Comment = =Value`, `Value = =C_BST`).
 const MAX_DEPTH: usize = 16;
@@ -50,6 +52,8 @@ pub struct Context {
     pub project_path: Option<PathBuf>,
     /// Project parameters, as saved in `[Parameter1]`, `[Parameter2]`, ...
     pub parameters: Vec<(String, String)>,
+    /// What a sheet gets from its sheet symbols and the sheets that they are on.
+    pub above: Above,
     /// 1-based sheet index and total schematic count in the project, when known.
     pub sheet_number: Option<usize>,
     pub sheet_total: Option<usize>,
@@ -86,6 +90,7 @@ impl Context {
             document_name: file_name(path),
             project_path: None,
             parameters: Vec::new(),
+            above: Above::default(),
             sheet_number: None,
             sheet_total: None,
             variant: None,
@@ -96,6 +101,15 @@ impl Context {
 
     /// Context for a document inside an open project.
     pub fn from_project(path: &Path, project: &Project) -> Self {
+        Self::among(path, project, &|_| None)
+    }
+
+    /// The same where other documents of the project are open, and can have changes that aren't saved.
+    pub fn among(
+        path: &Path,
+        project: &Project,
+        open: &dyn Fn(&Path) -> Option<Arc<Document>>,
+    ) -> Self {
         let sheets: Vec<&Path> = project
             .documents
             .iter()
@@ -112,6 +126,7 @@ impl Context {
             document_name: file_name(path),
             project_path: Some(project.path.clone()),
             parameters: project.parameters.clone(),
+            above: Above::of(path, project, open),
             sheet_number,
             sheet_total,
             variant: None,
@@ -203,6 +218,20 @@ impl Scope {
             scope.push_pairs(&context.parameters);
         }
         scope.fill_schematic_builtins(context);
+        scope
+    }
+
+    /// What texts on a sheet can use. The sheet's own parameters come before those of the sheets above it, and what its
+    /// sheet symbol says comes before both, as in [`Netlist::scope_for`](crate::Netlist::scope_for).
+    pub fn of_sheet(context: &Context, doc: &SheetDocument) -> Self {
+        let mut scope = Self::new(context);
+        for layer in &context.above.sheets {
+            scope.push_pairs(layer);
+        }
+        scope.push_sheet(doc);
+        for layer in &context.above.symbols {
+            scope.push_pairs(layer);
+        }
         scope
     }
 
@@ -418,8 +447,8 @@ impl Scope {
             if let Some(value) = map.get(&key) {
                 // Altium saves the parameters that it works out itself without a value or with `*`.
                 if matches!(value.trim(), "" | "*") && is_worked_out(&key) {
-                    unset.get_or_insert(layer);
-                    continue;
+                    unset = Some(layer);
+                    break;
                 }
                 return Some((layer, value.clone()));
             }
@@ -442,7 +471,7 @@ impl Scope {
 }
 
 /// Whether Altium works a parameter out itself, by its name in capitals.
-fn is_worked_out(key: &str) -> bool {
+pub(crate) fn is_worked_out(key: &str) -> bool {
     matches!(
         key,
         "SHEETNUMBER"
@@ -494,7 +523,7 @@ pub fn sheet_symbol_parameters(doc: &SheetDocument, symbol_index: usize) -> Vec<
         .collect()
 }
 
-/// Resolves a schematic text string or parameter on a standalone sheet (without hierarchy).
+/// Resolves a schematic text string or parameter on a sheet.
 pub fn resolve_on_sheet(
     context: &Context,
     doc: &SheetDocument,
@@ -505,8 +534,7 @@ pub fn resolve_on_sheet(
     if !raw.starts_with('=') {
         return raw.to_owned();
     }
-    let mut scope = Scope::new(context);
-    scope.push_sheet(doc);
+    let mut scope = Scope::of_sheet(context, doc);
     if let Some(component) = component {
         scope.push_component(component);
     }
@@ -1212,6 +1240,7 @@ mod tests {
             ],
             sheet_number: Some(2),
             sheet_total: Some(5),
+            above: Above::default(),
             variant: None,
             modified: Some(("2026-12-30".to_owned(), "12:00:00".to_owned())),
             wire_hops: false,

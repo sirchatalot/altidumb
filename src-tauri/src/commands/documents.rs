@@ -385,7 +385,15 @@ pub fn save(
     saved
         .map_err(|e| format!("Can't save: {e}"))?
         .ok_or(READ_ONLY)?;
-    open_document(workspace, to.unwrap_or(path))
+    let path = to.unwrap_or(path);
+    workspace.refresh(&path).map_err(text)?;
+    open_document(workspace, path)
+}
+
+/// Brings what a document shows of others up to date. Says whether the window has to draw it again.
+#[tauri::command(async)]
+pub fn refresh_document(workspace: State<Workspace>, path: PathBuf) -> Result<bool> {
+    workspace.refresh(&path).map_err(text)
 }
 
 #[tauri::command]

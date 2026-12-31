@@ -74,7 +74,7 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
 | Task | Size | Where | Hints |
 |---|---|---|---|
-| **Channels of a sheet:** showing a sheet that repeats as each of its channels, and going through them with the wheel | M | `compile.rs`, `space.ts` | `wheelChannel` in Preferences does nothing yet |
+| **Channels of a sheet:** showing a sheet that repeats as each of its channels, and going through them with the wheel | M | `compile.rs`, `space.ts` | `wheelChannel` in Preferences does nothing yet. A sheet that is used several times shows only the values that all its sheet symbols agree on: see `above.rs` |
 | **List panel, the rest:** all components of a library and editing parameters held in separate records together | M | `ListPanel.tsx`, `objectList.ts`, `Page::table` | All objects on the active page can be listed. Only cells with the same editable field and value type can be changed together |
 | **Harnesses and directives, the rest:** turning harness connectors, harness definition files (`.Harness`), dragging a connector with its harness, setting the harness type of ports by itself, taking differential pairs and classes from directives over to the board | M | `sheet/mod.rs`, `sheet/new.rs`, `compile.rs` | Harnesses are in a stream of their own, `/Additional`. `Sheet` has them after its other records |
 | **Pictures, the rest:** choosing another file for a picture, pictures in symbols, pictures that are only linked, keeping them smaller | S | `sheet/pictures.rs`, `pictures.ts` | They are placed on sheets, as bitmaps, which is what Altium's files have |
@@ -135,6 +135,9 @@ Found by a tester, and all **S**:
   name. See [TESTING.md](TESTING.md#what-the-tests-are-based-on) for what we do instead.
 - With the List panel open, an edit fetches the whole table again. On the Novena mainboard (44,109 objects)
   the list took several seconds to return in the browser preview while tests were running.
+- `CurrentDate` and `CurrentTime` in title blocks are in UTC, not in the user's time zone (`special.rs`).
+- Where wires are very short, a net label that is dragged along with its part can end up on the wire of another net
+  (`drag_end` and `choose` in `sheet/links.rs`). In trial drags of the samples, that was 462 of 8,622 labels.
 - The router's worst cases take 0.2 to 0.3 s, which can be felt while moving the pointer.
 - Copying and pasting with `Cmd+C` and `Cmd+V` in the macOS app hasn't been tried by hand since the menu
   bar was added. The same commands work from the Edit menu in the window.

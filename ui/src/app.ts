@@ -70,6 +70,14 @@ active.subscribe(() => {
   if (active.value) void attempt(active.value.readColors());
 });
 variant.subscribe(showLeftOut);
+// A sheet shows values that its sheet symbol gives it, which may have changed on the sheet above.
+active.subscribe(() => {
+  const space = active.value;
+  if (space?.kind !== "schematic" || !project.value) return;
+  void attempt(inTurn(async () => {
+    if (await api.refreshDocument(space.place.path)) await space.reload(space.selectedObjects);
+  }));
+});
 /** A dialog on top of everything. */
 export const dialog = new Signal<ReactNode>(null);
 

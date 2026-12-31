@@ -790,3 +790,177 @@ fn designators_in_footprints_are_those_of_the_board() {
     println!("{texts} texts, {renamed} boards with a new name");
     assert!(texts > 300 && renamed > 5, "{texts} {renamed}");
 }
+
+/// A drawing of a sheet shows what its sheet symbol says, as the bill of materials does. If the sheet is used several
+/// times, it shows only what all uses have in common.
+#[test]
+fn sheets_show_the_values_of_their_sheet_symbols() {
+    let dir = temp_folder("above");
+    let none = Clipboard::default();
+    // Parameters of the sheet itself, which the program can't add yet.
+    let give = |file: &str, values: &[(&str, &str)]| {
+        let path = dir.join(file);
+        let mut package = altium_io::Package::open(std::fs::read(&path).unwrap()).unwrap();
+        let mut stream = package.contents().streams["/FileHeader"].clone();
+        for (name, value) in values {
+            let record = format!("|RECORD=41|OwnerPartId=-1|IsHidden=T|Text={value}|Name={name}\0");
+            stream.extend((record.len() as u32).to_le_bytes());
+            stream.extend(record.as_bytes());
+        }
+        package.put("/FileHeader", Some(stream));
+        std::fs::write(&path, package.save().unwrap()).unwrap();
+    };
+    // The sheet at the bottom shows all of them. Its own parameters lose against those of its symbol.
+    let names = ["Rail", "Gain", "Customer", "Own", "RoomName", "SheetNumber"];
+    let mut below = Editor::create(&dir.join("Below.SchDoc")).unwrap();
+    let text = names.map(|name| format!("{name} + ';'")).join(" + ");
+    let item = NewItem {
+        kind: ItemKind::Text,
+        points: vec![[500.0, 500.0]],
+        motions: Vec::new(),
+        fields: vec![("Text".into(), Value::Text(format!("={text}")))],
+    };
+    below.apply(0, &Edit::Place { item }, &none).unwrap();
+    below.save(Some(&dir.join("Below.SchDoc"))).unwrap();
+    give(
+        "Below.SchDoc",
+        &[("Gain", "1"), ("Own", "mine"), ("SheetNumber", "*")],
+    );
+
+    // Each sheet symbol has a file, a name, and parameters.
+    type Symbol<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+    let sheet = |file: &str, own: &[(&str, &str)], symbols: &[Symbol]| {
+        let mut sheet = Editor::create(&dir.join(file)).unwrap();
+        for (i, (file, name, values)) in symbols.iter().enumerate() {
+            let edit = Edit::PlaceSheetSymbol {
+                file: (*file).into(),
+                name: (*name).into(),
+                ports: Vec::new(),
+                motions: vec![Motion::Move {
+                    by: [1000.0 + 1500.0 * i as f64, 3000.0],
+                }],
+            };
+            sheet.apply(0, &edit, &none).unwrap();
+            for (name, value) in *values {
+                // The newest symbol. Object numbers change with each edit.
+                let page = &sheet.pages()[0];
+                let is_symbol = |o: &&engine::Object| o.kind == "Sheet Symbol";
+                let last = page.objects.iter().filter(is_symbol).count() - 1;
+                let all = page.objects.iter().zip(0..);
+                let mut all = all.filter(|(o, _)| is_symbol(o));
+                let (_, symbol) = all.nth(last).unwrap();
+                let edit = Edit::AddParameter {
+                    object: Some(symbol),
+                    name: (*name).into(),
+                    value: (*value).into(),
+                };
+                sheet.apply(0, &edit, &none).unwrap();
+            }
+        }
+        sheet.save(Some(&dir.join(file))).unwrap();
+        give(file, own);
+    };
+    let project = |name: &str, sheets: &[&str]| {
+        let mut text = "[Design]\r\nVersion=1.0\r\nHierarchyMode=2\r\n\r\n".to_owned();
+        for (i, sheet) in sheets.iter().enumerate() {
+            text += &format!("[Document{}]\r\nDocumentPath={sheet}\r\n\r\n", i + 1);
+        }
+        text += "[Parameter1]\r\nName=Customer\r\nValue=Nobody\r\n";
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        Project::open(&path).unwrap()
+    };
+    let shown = |project: &Project| {
+        let path = dir.join("Below.SchDoc");
+        let mut editor = Editor::open(&path, std::fs::read(&path).unwrap())
+            .unwrap()
+            .unwrap();
+        let context = special::Context::from_project(&path, project);
+        editor.set_context(context).unwrap();
+        let words = words(&editor.pages()[0]);
+        let found = words.iter().find(|w| w.contains(';'));
+        found.unwrap_or_else(|| panic!("{words:?}")).clone()
+    };
+    // What the compiled project has for the same text.
+    let compiled = |project: &Project| {
+        let netlist = compile(project, |p| Document::open(p).ok().map(Arc::new));
+        let below =
+            |s: &engine::SheetInstance| netlist.documents[s.document].0.ends_with("Below.SchDoc");
+        let uses = (0..netlist.sheets.len()).filter(|i| below(&netlist.sheets[*i]));
+        let texts = uses.map(|i| {
+            let scope = netlist.scope_for(i, None);
+            scope.resolve_schematic(&format!("={text}"), None)
+        });
+        texts.collect::<Vec<_>>()
+    };
+
+    // Through a sheet in between. Formulas can use what comes from further up.
+    let gain: Symbol = (
+        "Below.SchDoc",
+        "Amp",
+        &[("Gain", "=Factor + 1"), ("Rail", "=Rail")],
+    );
+    sheet(
+        "Middle.SchDoc",
+        &[("Customer", "Somebody"), ("SheetNumber", "7")],
+        &[gain],
+    );
+    let middle: Symbol = ("Middle.SchDoc", "Mid", &[("Factor", "4"), ("Rail", "3V3")]);
+    sheet("Top.SchDoc", &[], &[middle]);
+    let one = project(
+        "One.PrjPcb",
+        &["Top.SchDoc", "Middle.SchDoc", "Below.SchDoc"],
+    );
+    assert_eq!(shown(&one), "3V3;5;Somebody;mine;Amp;3;");
+    assert_eq!(compiled(&one), [shown(&one)]);
+
+    // Used twice, with something that differs and something that doesn't.
+    let left: Symbol = ("Below.SchDoc", "Left", &[("Rail", "5V"), ("Gain", "2")]);
+    let right: Symbol = ("below.schdoc", "Right", &[("Rail", "5V"), ("Gain", "3")]);
+    sheet("Twice.SchDoc", &[], &[left, right]);
+    let twice = project("Twice.PrjPcb", &["Twice.SchDoc", "Below.SchDoc"]);
+    assert_eq!(shown(&twice), "5V;1;Nobody;mine;;2;");
+    assert_eq!(compiled(&twice).len(), 2);
+
+    // Channels differ in what depends on their number.
+    let repeated: &[(&str, &str)] = &[("Rail", "12V"), ("Gain", "=ChannelIndex")];
+    sheet(
+        "Repeat.SchDoc",
+        &[],
+        &[("Below.SchDoc", "Repeat(CH,1,3)", repeated)],
+    );
+    let repeat = project("Repeat.PrjPcb", &["Repeat.SchDoc", "Below.SchDoc"]);
+    assert_eq!(shown(&repeat), "12V;1;Nobody;mine;;2;");
+    assert_eq!(compiled(&repeat).len(), 3);
+
+    // A sheet that contains itself has no top, and each of these stands for the next one often.
+    sheet(
+        "Own.SchDoc",
+        &[],
+        &[("Own.SchDoc", "Own", &[("Rail", "1V")]), left],
+    );
+    let own = project("Own.PrjPcb", &["Own.SchDoc", "Below.SchDoc"]);
+    assert_eq!(shown(&own), ";1;Nobody;mine;;2;");
+    let mut files = Vec::new();
+    for i in 0..12 {
+        let next = if i == 11 {
+            "Below.SchDoc".into()
+        } else {
+            format!("Deep{}.SchDoc", i + 1)
+        };
+        let name = format!("Deep{i}.SchDoc");
+        sheet(
+            &name,
+            &[],
+            &[(&[next.as_str(); 8].join(";"), "Deep", &[("Rail", "1V")])],
+        );
+        files.push(name);
+    }
+    files.push("Below.SchDoc".into());
+    let deep = project(
+        "Deep.PrjPcb",
+        &files.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    assert_eq!(shown(&deep), ";1;Nobody;mine;;13;");
+    std::fs::remove_dir_all(dir).unwrap();
+}

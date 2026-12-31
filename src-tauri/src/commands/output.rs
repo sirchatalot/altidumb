@@ -214,6 +214,7 @@ fn pdf_of(
     let mut documents = Vec::new();
     for path in paths {
         let own = variant.filter(|_| project.is_some());
+        workspace.refresh(path).map_err(text)?;
         documents.push((path, workspace.open_as(path, own).map_err(text)?));
     }
     // What a variant leaves out has a cross.

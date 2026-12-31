@@ -1,5 +1,6 @@
 //! Projects, documents and what can be done with them, without a user interface.
 
+mod above;
 mod align;
 mod annotate;
 mod back;

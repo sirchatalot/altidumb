@@ -20,7 +20,7 @@ use crate::schematic::{Sheet, sheet_file};
 use crate::{Document, Page, Project};
 
 /// Sheets inside sheets inside sheets stop here, in case one contains itself.
-const DEEPEST: usize = 32;
+pub(crate) const DEEPEST: usize = 32;
 
 type At = (i32, i32);
 
@@ -558,6 +558,7 @@ impl Netlist {
             document_name: doc_name,
             project_path: self.project_path.clone(),
             parameters: self.project_parameters.clone(),
+            above: Default::default(),
             sheet_number: Some(sheet_instance + 1),
             sheet_total: Some(self.sheets.len()),
             variant: variant.map(|v| v.name.clone()),
