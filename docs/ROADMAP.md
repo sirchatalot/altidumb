@@ -32,20 +32,10 @@ the issue in the row. If a request belongs to a task further down, move that tas
 |---|---|---|---|---|
 | Check Ctrl-double-click on Windows | [#16](https://github.com/sirchatalot/altidumb/issues/16) | S | `DocumentView.tsx` | Cmd-double-click opened the child sheet on the Titan project in the Mac preview |
 | Check pinch zoom on a Windows touchpad | [#7](https://github.com/sirchatalot/altidumb/issues/7) | S | [PORTING.md](PORTING.md#windows) | Synthetic gestures worked. Check real hardware in 2D and 3D |
-| Compare zoom and pan on the Titan board | [#23](https://github.com/sirchatalot/altidumb/issues/23) | S | `bench.ts` | Keep the board, zoom and viewport fixed. The report is a benchmark |
 | Check Ctrl+W in Windows WebView2 | [#9](https://github.com/sirchatalot/altidumb/issues/9) | S | `keymap.ts` | The shortcut was missing in 0.6.0. See [PORTING.md](PORTING.md#windows) |
 
 The drag that briefly jumped back on release ([#8](https://github.com/sirchatalot/altidumb/issues/8)) was fixed in 0.6.0.
 See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
-
-## Ready for 0.8.1
-
-- Fix 3D PCB rotation on macOS: support `Shift` + left-drag, `Shift` + two-finger trackpad drag, and resilient window-level tracking for `Shift` + right-drag in WebKit/WKWebView, and show the 3D directional sphere on `Shift` without requiring prior canvas focus.
-- Fix `T, G, A` (*Repour All*) when all polygons are shelved so it no longer throws `"select a polygon first"`, instead offering to restore and repour shelved polygons (and making `Edit::Repour { objects: None }` a clean no-op when no unshelved polygons exist).
-- Make a standalone region's **Kind** editable in the Properties panel (`Copper`, `Polygon Pour Cutout`, `Board Cutout`, `Cavity`), keeping both `Regions6` and `ShapeBasedRegions6` streams in sync.
-- Toggle live **Clearance Boundaries** with `Ctrl+W` during interactive single-track and differential-pair routing, drawn from the board's clearance rules.
-- Decode legacy Korean (`EUC-KR`) text in older files when the language is Korean.
-- Localize the macOS native menu bar items (`About`, `Hide`, `Hide Others`, `Quit`, `Edit`, `Cut`, `Copy`, `Paste`) from the active UI language, and preserve native text copying when text is selected in read-only panels.
 
 ## Good first tasks
 
