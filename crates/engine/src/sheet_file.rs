@@ -322,6 +322,7 @@ impl Editable for SheetFile {
         if self.context != context {
             self.context = context;
             self.page = Arc::new(page(&self.context, package)?);
+            *self.drag.lock().unwrap() = None;
         }
         Ok(())
     }

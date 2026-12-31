@@ -47,6 +47,15 @@ impl Context {
         }
     }
 
+    /// Context for a document in a project that is known, if that lists it. Otherwise its project is looked for.
+    pub fn in_project(path: &Path, project: Option<&Path>) -> Self {
+        let project = project.and_then(|p| Project::open(p).ok());
+        match project.filter(|p| p.lists(path)) {
+            Some(project) => Self::from_project(path, &project),
+            None => Self::for_path(path),
+        }
+    }
+
     /// Context for a document that does not belong to a known project.
     pub fn standalone(path: &Path) -> Self {
         Self {

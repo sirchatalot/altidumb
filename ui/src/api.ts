@@ -1050,6 +1050,7 @@ async function invoke<T>(command: string, args: Record<string, unknown> = {}): P
 
 export const api = {
   openProject: (path: string) => invoke<Project>("open_project", { path }),
+  closeProject: () => invoke<void>("close_project"),
   /** The options of a project, and those of a new one. */
   projectSettings: (path: string) =>
     invoke<[ProjectSettings, ProjectSettings]>("project_settings", { path }),

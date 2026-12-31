@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use engine::{
-    Change, Clipboard, Document, Edit, Editor, FootprintLibraries, ItemKind, NewItem, OutputKind,
-    Page, Project, Value, Wanted, bill_of_materials, compile, parts_of, special, wanted,
+    Change, Clipboard, Document, Edit, Editor, FootprintLibraries, ItemKind, Motion, NewItem,
+    OutputKind, Page, Project, Value, Wanted, bill_of_materials, compile, parts_of, special,
+    wanted,
 };
 
 fn temp_folder(tag: &str) -> PathBuf {
@@ -299,6 +300,51 @@ fn custom_project_parameters_update_sheet_and_pcb_silkscreen() {
         "PowerMux Rev2027 (HW-99)".into()
     )));
 
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The picture of what is dragged on a sheet is kept for the next drag. It shows the project that is open now, not the
+/// one that was open when it was made.
+#[test]
+fn dragged_texts_show_the_parameters_of_the_open_project() {
+    let dir = temp_folder("drag");
+    let path = dir.join("Main.SchDoc");
+    let none = Clipboard::default();
+    let mut sheet = Editor::create(&path).unwrap();
+    let item = NewItem {
+        kind: ItemKind::Text,
+        points: vec![[500.0, 500.0]],
+        motions: Vec::new(),
+        fields: vec![("Text".into(), Value::Text("=Rev".into()))],
+    };
+    let placed = sheet.apply(0, &Edit::Place { item }, &none).unwrap();
+    let text = placed.objects[0];
+    let drag = Edit::Transform {
+        objects: vec![text],
+        motions: vec![Motion::Move { by: [0.0, 0.0] }],
+        keep: true,
+        side: false,
+    };
+    let drawn = |scene: &scene::Scene| -> Vec<scene::Shape> {
+        let shapes = scene.layers.iter().flat_map(|l| &l.shapes);
+        shapes.filter(|s| s.object == text).copied().collect()
+    };
+    let pictures = ["OLD", "NEW"].map(|rev| {
+        let project = dir.join(format!("{rev}.PrjPcb"));
+        let lines = format!(
+            "[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=Main.SchDoc\r\n\r\n\
+             [Parameter1]\r\nName=Rev\r\nValue={rev}\r\n"
+        );
+        std::fs::write(&project, lines).unwrap();
+        let project = Project::open(&project).unwrap();
+        let context = special::Context::from_project(&path, &project);
+        sheet.set_context(context).unwrap();
+        assert!(words(&sheet.pages()[0]).contains(&rev.to_owned()));
+        let dragged = drawn(&sheet.preview(0, &drag, &none).unwrap().scene);
+        assert!(dragged == drawn(&sheet.pages()[0].scene), "{rev}");
+        dragged
+    });
+    assert!(!pictures[0].is_empty() && pictures[0] != pictures[1]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
