@@ -1125,6 +1125,7 @@ mod tests {
             sheet_total: Some(5),
             variant: None,
             modified: Some(("2026-12-30".to_owned(), "12:00:00".to_owned())),
+            wire_hops: false,
         }
     }
 

@@ -38,17 +38,6 @@ the issue in the row. If a request belongs to a task further down, move that tas
 The drag that briefly jumped back on release ([#8](https://github.com/sirchatalot/altidumb/issues/8)) was fixed in 0.6.0.
 See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
-## Ready for 0.8.0
-
-- Cycle PCB object/hotspot snap modes with `Shift+E` (*All Layers*, *Current Layer*, *Off*) during interactive routing and while idle, show the active mode on the Status bar, and temporarily inhibit all snapping while holding `Ctrl` ([#30](https://github.com/sirchatalot/altidumb/issues/30)).
-- Drag heavily wired schematic symbols smoothly with cached drag ties, spatial wire indexing, in-memory symbol translation, and wire-only preview rendering ([#29](https://github.com/sirchatalot/altidumb/issues/29)).
-- Add Toki Pona (`tok`) translation across all UI and engine messages.
-- Add an optional, infrequent ~1-second Nyan Cat flyby across the window with a `Nyan Cat` checkbox in *System – General* preferences (enabled by default).
-- Make the Bill of Materials window movable by its title bar and resizable from its bottom-right corner, remembering its position and size.
-- Snap `Ctrl+M` (*Measure Distance*) points to pads, vias, track endpoints, and the active snap grid while honoring `Ctrl` snap inhibition ([#31](https://github.com/sirchatalot/altidumb/issues/31)).
-- Add the PCB Cartesian Grid Editor (`Ctrl+G` / `O, G`), independent X/Y snap grid steps with link toggle, fine/coarse Dots/Lines/Do Not Draw styles, coarse multiplier (`2x`/`5x`/`10x`), color controls (`Lighter`/`Darker`/`Reset to Default`), and expanded imperial/metric `G` popup grid menu.
-- Add *Schematic – General* preferences (*Display Cross-Overs* rendering wire cross-over hops live on open sheets, and *Auto-Increment During Placement* primary step) and expand *Schematic – Grids* with *Line Grid* / *Dot Grid*, *Grid Color*, and *Visible Grid*.
-
 ## Good first tasks
 
 | Task | Size | Where | Done when |
