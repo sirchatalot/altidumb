@@ -35,7 +35,7 @@ export function defaultBoardGrid(step: number): BoardGrid {
     linked: true,
     fine: "dots",
     coarse: "lines",
-    multiplier: 5,
+    multiplier: 10,
     fineColor: DEFAULT_FINE_COLOR,
     coarseColor: DEFAULT_COARSE_COLOR,
   };

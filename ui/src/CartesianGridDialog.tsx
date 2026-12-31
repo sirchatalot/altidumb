@@ -17,19 +17,21 @@ import { t } from "./language";
 import type { Space } from "./space";
 import { length, parseLength } from "./units";
 
-const STYLES: [GridStyle, string][] = [
-  ["dots", t("Dots")],
-  ["lines", t("Lines")],
-  ["none", t("Do Not Draw")],
+const STYLE_LABELS: [GridStyle, () => string][] = [
+  ["dots", () => t("Dots")],
+  ["lines", () => t("Lines")],
+  ["none", () => t("Do Not Draw")],
 ];
 
-const MULTIPLIERS: [GridMultiplier, string][] = [
-  [2, t("2x Grid Step")],
-  [5, t("5x Grid Step")],
-  [10, t("10x Grid Step")],
+const MULTIPLIER_LABELS: [GridMultiplier, () => string][] = [
+  [2, () => t("2x Grid Step")],
+  [5, () => t("5x Grid Step")],
+  [10, () => t("10x Grid Step")],
 ];
 
 export function CartesianGridDialog({ space }: { space: Space }) {
+  const styles = STYLE_LABELS.map(([value, label]) => [value, label()] as const);
+  const multipliers = MULTIPLIER_LABELS.map(([value, label]) => [value, label()] as const);
   const units = space.units.value;
   const initial = space.boardGrid.value;
   const [grid, setGrid] = useState<BoardGrid>({ ...initial });
@@ -85,7 +87,7 @@ export function CartesianGridDialog({ space }: { space: Space }) {
       ...prev,
       fine: "dots",
       coarse: "lines",
-      multiplier: 5,
+      multiplier: 10,
       fineColor: DEFAULT_FINE_COLOR,
       coarseColor: DEFAULT_COARSE_COLOR,
     }));
@@ -174,7 +176,7 @@ export function CartesianGridDialog({ space }: { space: Space }) {
                 value={grid.fine}
                 onChange={(e) => setGrid({ ...grid, fine: e.target.value as GridStyle })}
               >
-                {STYLES.map(([value, text]) => (
+                {styles.map(([value, text]) => (
                   <option key={value} value={value}>
                     {text}
                   </option>
@@ -198,7 +200,7 @@ export function CartesianGridDialog({ space }: { space: Space }) {
                 value={grid.coarse}
                 onChange={(e) => setGrid({ ...grid, coarse: e.target.value as GridStyle })}
               >
-                {STYLES.map(([value, text]) => (
+                {styles.map(([value, text]) => (
                   <option key={value} value={value}>
                     {text}
                   </option>
@@ -226,7 +228,7 @@ export function CartesianGridDialog({ space }: { space: Space }) {
               value={grid.multiplier}
               onChange={(e) => setGrid({ ...grid, multiplier: Number(e.target.value) as GridMultiplier })}
             >
-              {MULTIPLIERS.map(([value, text]) => (
+              {multipliers.map(([value, text]) => (
                 <option key={value} value={value}>
                   {text}
                 </option>

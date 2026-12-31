@@ -338,7 +338,7 @@ export class Space {
     const initialSnap = this.editor === "sch" ? sheetSnap : snap;
     this.snapPitch = new Signal(initialSnap);
     this.snapPitchY = new Signal(initialSnap);
-    this.boardGrid = new Signal(defaultBoardGrid(info.metric ? 1 / 0.0254 : 50));
+    this.boardGrid = new Signal(defaultBoardGrid(initialSnap));
   }
 
   /** Reads which nets have colors, after others were chosen. */

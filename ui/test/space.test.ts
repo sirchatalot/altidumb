@@ -26,7 +26,10 @@ test("Q changes the units without moving the visible or snap grid", () => {
   for (const metric of [true, false]) {
     const space = board(metric);
     const before = space.grid();
-    assert.equal(before.pitch, metric ? 1 / 0.0254 : 50);
+    const expectedSnap = metric ? 0.1 / 0.0254 : 5;
+    assert.equal(before.pitch, expectedSnap);
+    assert.equal(before.multiplier, 10);
+    assert.equal(space.boardGrid.value.stepX, space.snapPitch.value);
     assert.deepEqual(before.offset, [17, 35]);
     const snap = space.snapped([14, 29]);
     const units = space.units.value;
@@ -339,4 +342,12 @@ test("Cartesian Grid Editor supports asymmetric Step X/Y, display styles, and co
   assert.equal(drawn.multiplier, 2);
   assert.equal(adjustHex("#808080", 24), "#989898");
   assert.equal(adjustHex("#101010", -40), "#000000");
+});
+
+test("WebGL grid fragment shader does not shadow GLSL built-in step()", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../src/renderer.ts", import.meta.url), "utf8");
+  const match = src.match(/const GRID_FRAGMENT = `([\s\S]*?)`;/);
+  assert.ok(match, "GRID_FRAGMENT shader source not found");
+  assert.doesNotMatch(match[1], /\buniform\s+\w+\s+step\s*;/);
 });

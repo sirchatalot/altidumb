@@ -159,7 +159,7 @@ precision highp float;
 in vec2 uv;
 uniform vec4 bounds;
 uniform vec2 offset; // of the grid's lines from the scene's origin
-uniform vec2 step;
+uniform vec2 gridStep;
 uniform float multiplier;
 uniform float scale;
 uniform int fineStyle;   // 0 none, 1 lines, 2 dots
@@ -179,8 +179,8 @@ float gridLevel(vec2 at, vec2 pitch, int style) {
 }
 void main() {
   vec2 at = mix(bounds.xy, bounds.zw, uv) - offset;
-  float fa = gridLevel(at, step, fineStyle) * color.a;
-  float ca = gridLevel(at, step * multiplier, coarseStyle) * coarseColor.a;
+  float fa = gridLevel(at, gridStep, fineStyle) * color.a;
+  float ca = gridLevel(at, gridStep * multiplier, coarseStyle) * coarseColor.a;
   if (fa <= 0.0 && ca <= 0.0) discard;
   vec3 rgb = mix(color.rgb * fa, coarseColor.rgb * ca, step(fa, ca));
   float alpha = max(fa, ca);
@@ -502,15 +502,16 @@ export class Renderer {
       Math.min(area[3], screen[3]),
     ];
     if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) return;
-    const styleId = (style: Grid["fine"]) => (style === "none" ? 0 : style === "dots" ? 2 : 1);
+    const styleId = (style: Grid["fine"], fallback: number) =>
+      style === undefined ? fallback : style === "none" ? 0 : style === "dots" ? 2 : 1;
     gridProgram.use();
     this.setView(gridProgram, view);
     gl.uniform4f(gridProgram.at("bounds"), ...bounds);
     gl.uniform2f(gridProgram.at("offset"), ...grid.offset);
-    gl.uniform2f(gridProgram.at("step"), grid.pitch, grid.pitchY ?? grid.pitch);
+    gl.uniform2f(gridProgram.at("gridStep"), grid.pitch, grid.pitchY ?? grid.pitch);
     gl.uniform1f(gridProgram.at("multiplier"), grid.multiplier ?? 10);
-    gl.uniform1i(gridProgram.at("fineStyle"), styleId(grid.fine));
-    gl.uniform1i(gridProgram.at("coarseStyle"), styleId(grid.coarse));
+    gl.uniform1i(gridProgram.at("fineStyle"), styleId(grid.fine, 1));
+    gl.uniform1i(gridProgram.at("coarseStyle"), styleId(grid.coarse, 0));
     gl.uniform4f(gridProgram.at("color"), ...grid.color);
     gl.uniform4f(gridProgram.at("coarseColor"), ...(grid.coarseColor ?? grid.color));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
