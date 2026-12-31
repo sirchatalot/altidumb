@@ -105,6 +105,15 @@ impl Workspace {
         Ok(self.file(path)?.document)
     }
 
+    /// The document for output of a variant, with changes that aren't saved.
+    pub fn open_as(&self, path: &Path, variant: Option<&str>) -> Result<Arc<Document>> {
+        let file = self.file(path)?;
+        Ok(match (file.editor, variant) {
+            (Some(editor), Some(variant)) => Arc::new(lock(&editor).document_of(variant)?),
+            _ => file.document,
+        })
+    }
+
     /// Uses a file's editor, and shows what it changed. `None` if the file can't be changed.
     pub fn edit<T>(
         &self,

@@ -327,6 +327,11 @@ impl Editable for SheetFile {
         Ok(())
     }
 
+    fn varied(&self, package: &Package, variant: &str) -> Result<Option<Vec<Arc<Page>>>> {
+        let context = self.context.with_variant(variant);
+        Ok(Some(vec![Arc::new(page(&context, package)?)]))
+    }
+
     fn set_wire_hops(&mut self, package: &Package, wire_hops: bool) -> Result<()> {
         if self.context.wire_hops != wire_hops {
             self.context.wire_hops = wire_hops;

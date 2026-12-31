@@ -120,6 +120,14 @@ impl Context {
         }
     }
 
+    /// The same for a variant of the project.
+    pub fn with_variant(&self, name: &str) -> Self {
+        Self {
+            variant: Some(name.to_owned()),
+            ..self.clone()
+        }
+    }
+
     /// Looks up a custom project parameter by name, ignoring ASCII case.
     pub fn parameter(&self, name: &str) -> Option<&str> {
         self.parameters
@@ -296,7 +304,7 @@ impl Scope {
         );
         b.insert(
             "APPLICATION_BUILDNUMBER".to_owned(),
-            format!("Altidumb {}", env!("CARGO_PKG_VERSION")),
+            format!("Altidumb {}", crate::VERSION),
         );
     }
 

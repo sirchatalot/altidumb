@@ -70,8 +70,8 @@ Only when the owner says so.
    0.3.0), and a version that only fixes things raises the patch (0.3.0, then 0.3.1). While the major version is 0,
    something that breaks what people rely on, such as an option of the command line or a tool of the MCP server, raises
    the minor version too. The release notes say so.
-2. Set the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. `Cargo.lock`
-   follows with the next build.
+2. Set the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `crates/engine/Cargo.toml` and
+   `src-tauri/tauri.conf.json`. `Cargo.lock` follows with the next build.
 3. Write `docs/releases/vX.Y.Z.md`: what is new, changed and fixed for somebody who uses the program, what isn't there
    yet, and the downloads. Say plainly if a mistake could have damaged somebody's file.
 4. Look at both as a whole, run `scripts/check.sh`, and push to `main`.

@@ -413,7 +413,7 @@ impl Plotter<'_> {
         let mut text = format!(
             "M48\n; GenerationSoftware,Altidumb,{}\n; #@! TF.FileFunction,{function}\n\
              FMAT,2\nMETRIC,TZ\n",
-            env!("CARGO_PKG_VERSION")
+            crate::VERSION
         );
         for (i, size) in tools.keys().enumerate() {
             let size = size.trim_start_matches('0');
