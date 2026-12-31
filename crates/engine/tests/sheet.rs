@@ -694,6 +694,64 @@ fn labels_dragged_with_their_pins_stay_on_their_nets() {
     }
 }
 
+/// On short wires there is no room for a label that is dragged as far as its pin. It stays on its wire, and the preview
+/// shows that.
+#[test]
+fn labels_on_short_wires_stay_on_them() {
+    let rows = [1000.0, 1100.0, 1200.0, 1300.0];
+    let mut editor = sheet_of(rows.iter().enumerate().flat_map(|(i, &y)| {
+        [
+            port(&format!("PIN{i}"), [[500.0, y], [1000.0, y]]),
+            port(&format!("FAR{i}"), [[1200.0, y], [1700.0, y]]),
+            place(ItemKind::Wire, &[[1000.0, y], [1200.0, y]]),
+            named(ItemKind::NetLabel, "Text", &format!("N{i}"), &[[1100.0, y]]),
+        ]
+    }));
+    let page = editor.pages()[0].clone();
+    let before = ports_by_net(&page);
+    let mut dragged = objects(&page, "Port");
+    dragged.retain(|pin| page.objects[*pin as usize].name.starts_with("PIN"));
+    dragged.extend(objects(&page, "Net Label"));
+    assert_eq!(dragged.len(), 8);
+    let mut elsewhere = 0;
+    for by in [
+        [100.0, 100.0],
+        [-100.0, 100.0],
+        [-300.0, -200.0],
+        [0.0, 300.0],
+    ] {
+        let edit = transform(dragged.clone(), Motion::Move { by }, true);
+        let preview = editor.preview(0, &edit, &Clipboard::default()).unwrap();
+        editor.apply(0, &edit, &Clipboard::default()).unwrap();
+        let now = editor.pages()[0].clone();
+        assert_eq!(ports_by_net(&now), before, "by {by:?}");
+        for i in 0..4 {
+            let name = format!("N{i}");
+            let shapes = |page: &Page| {
+                let label = page.find("Net Label", &name).unwrap();
+                let all = page.scene.layers.iter().flat_map(|layer| &layer.shapes);
+                let own = all.filter(|shape| shape.object == label);
+                own.map(|shape| shape.bounds()).collect::<Vec<_>>()
+            };
+            let near = |a: &[f32; 4], b: &[f32; 4]| (0..4).all(|k| (a[k] - b[k]).abs() < 0.1);
+            let (was, is) = (shapes(&page), shapes(&now));
+            assert!(!is.is_empty() && is.len() == was.len());
+            let layers = &preview.scene.layers;
+            let shown = |own: &[f32; 4]| {
+                let mut all = layers.iter().flat_map(|layer| &layer.shapes);
+                all.any(|shape| near(&shape.bounds(), own))
+            };
+            assert!(is.iter().all(shown), "{name} by {by:?}");
+            elsewhere += usize::from(
+                (0..2).any(|k| f64::from(is[0][k] - was[0][k] - by[k] as f32).abs() > 0.1),
+            );
+        }
+        editor.undo().unwrap();
+    }
+    println!("{elsewhere} of 16 labels went elsewhere");
+    assert!(elsewhere > 0);
+}
+
 /// Whether a pin of a part would be on something else after moving, or was on the way of it.
 fn landed(page: &Page, part: u32, by: [f64; 2]) -> bool {
     let pins = page.objects.iter().enumerate();
@@ -751,6 +809,15 @@ fn parts_of_integrated_libraries_can_be_placed() {
     assert!(count > 10, "{count}");
 }
 
+/// Whether a text is a time, such as that of day in many title blocks. It goes on while a test runs.
+fn is_time(text: &str) -> bool {
+    let is_digit = |(i, c): (usize, char)| match i {
+        2 | 5 => c == ':',
+        _ => c.is_ascii_digit(),
+    };
+    text.len() == 8 && text.chars().enumerate().all(is_digit)
+}
+
 /// What there is, with what each thing belongs to and is connected with, whatever its number.
 fn relations(page: &Page) -> Vec<String> {
     let name = |o: u32| &page.objects[o as usize].name;
@@ -759,12 +826,8 @@ fn relations(page: &Page) -> Vec<String> {
         .iter()
         .map(|o| {
             let net = o.net.map(|n| &page.nets[n as usize].name);
-            format!(
-                "{} {} of {:?} on {net:?}",
-                o.kind,
-                o.name,
-                o.owner.map(name)
-            )
+            let own = if is_time(&o.name) { "now" } else { &o.name };
+            format!("{} {own} of {:?} on {net:?}", o.kind, o.owner.map(name))
         })
         .collect();
     all.sort_unstable();
@@ -1158,4 +1221,53 @@ fn dragging_a_heavily_wired_symbol_previews_fast_and_matches_apply() {
         per_frame_ms < 250.0,
         "drag preview too slow: {per_frame_ms:.2} ms/frame"
     );
+}
+
+/// Two pins that touch get a wire when one is dragged away. The preview has to show it, also on a sheet with automatic
+/// dots, which come after everything else.
+#[test]
+fn previews_of_turned_parts_show_new_wires() {
+    let none = Clipboard::default();
+    let mut sheet = Editor::create(Path::new("Dots.SchDoc")).unwrap();
+    let mut place = |kind, points: &[[f64; 2]]| {
+        let item = NewItem {
+            kind,
+            points: points.to_vec(),
+            motions: Vec::new(),
+            fields: Vec::new(),
+        };
+        let done = sheet.apply(0, &Edit::Place { item }, &none).unwrap();
+        done.objects[0]
+    };
+    place(ItemKind::Wire, &[[1000.0, 1000.0], [2000.0, 1000.0]]);
+    place(ItemKind::Wire, &[[1500.0, 1000.0], [1500.0, 2000.0]]);
+    place(ItemKind::PowerPort, &[[4000.0, 4000.0]]);
+    let port = place(ItemKind::PowerPort, &[[4000.0, 4000.0]]);
+    let page = sheet.pages()[0].clone();
+    assert_eq!(objects(&page, "Junction").len(), 1);
+
+    let shapes = |motions: Vec<Motion>| {
+        let edit = Edit::Transform {
+            objects: vec![port],
+            motions,
+            side: false,
+            keep: true,
+        };
+        let layers = sheet.preview(0, &edit, &none).unwrap().scene.layers;
+        layers.iter().map(|l| l.shapes.len()).sum::<usize>()
+    };
+    let by = Motion::Move { by: [500.0, 300.0] };
+    let around = [4000.0, 4000.0];
+    let alone = shapes(Vec::new());
+    let moved = shapes(vec![by]);
+    assert!(moved > alone, "{moved} {alone}");
+    for turn in [
+        Motion::Turn {
+            quarters: 1,
+            around,
+        },
+        Motion::FlipX { around },
+    ] {
+        assert_eq!(shapes(vec![turn, by]), moved);
+    }
 }

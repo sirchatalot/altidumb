@@ -7,14 +7,40 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::SystemTime;
 
 use altium::sch::{Component, Document as SheetDocument, Parameter};
+use chrono::{DateTime, Local};
 
-use crate::{Kind, Project};
+use crate::above::Above;
+use crate::{Document, Kind, Project};
 
 /// Recursion limit for chained parameter indirection (`Comment = =Value`, `Value = =C_BST`).
 const MAX_DEPTH: usize = 16;
+/// How deep the parentheses, functions and signs of an expression can be nested, with those of the parameters in it.
+const MAX_NESTING: usize = 64;
+/// How many parameters, and how many bytes of their values, one text can be made of. Parameters that each use the
+/// next one several times would otherwise take forever.
+const MAX_PARAMETERS: usize = 2_000;
+const MAX_BYTES: usize = 256 * 1024;
+
+/// How far the evaluation of one text has come.
+#[derive(Default)]
+struct Progress {
+    /// The parameters that are being resolved, with the number of their layer.
+    visited: Vec<(usize, String)>,
+    nesting: usize,
+    parameters: usize,
+    bytes: usize,
+}
+
+impl Progress {
+    /// Whether the text is too much work, and stays as it is.
+    fn is_too_much(&self) -> bool {
+        self.parameters > MAX_PARAMETERS || self.bytes > MAX_BYTES
+    }
+}
 
 /// Project and file context used to resolve special strings on a sheet or board.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,12 +53,14 @@ pub struct Context {
     pub project_path: Option<PathBuf>,
     /// Project parameters, as saved in `[Parameter1]`, `[Parameter2]`, ...
     pub parameters: Vec<(String, String)>,
+    /// What a sheet gets from its sheet symbols and the sheets that they are on.
+    pub above: Above,
     /// 1-based sheet index and total schematic count in the project, when known.
     pub sheet_number: Option<usize>,
     pub sheet_total: Option<usize>,
     /// Active assembly variant name, if any.
     pub variant: Option<String>,
-    /// Last modification UTC `(YYYY-MM-DD, HH:MM:SS)` of the file on disk, if known.
+    /// When the file on disk was last changed, as `(YYYY-MM-DD, HH:MM:SS)` in local time, if known.
     pub modified: Option<(String, String)>,
     /// Draw cross-over hops where schematic wires cross without connecting.
     pub wire_hops: bool,
@@ -63,6 +91,7 @@ impl Context {
             document_name: file_name(path),
             project_path: None,
             parameters: Vec::new(),
+            above: Above::default(),
             sheet_number: None,
             sheet_total: None,
             variant: None,
@@ -73,6 +102,15 @@ impl Context {
 
     /// Context for a document inside an open project.
     pub fn from_project(path: &Path, project: &Project) -> Self {
+        Self::among(path, project, &|_| None)
+    }
+
+    /// The same where other documents of the project are open, and can have changes that aren't saved.
+    pub fn among(
+        path: &Path,
+        project: &Project,
+        open: &dyn Fn(&Path) -> Option<Arc<Document>>,
+    ) -> Self {
         let sheets: Vec<&Path> = project
             .documents
             .iter()
@@ -89,11 +127,20 @@ impl Context {
             document_name: file_name(path),
             project_path: Some(project.path.clone()),
             parameters: project.parameters.clone(),
+            above: Above::of(path, project, open),
             sheet_number,
             sheet_total,
             variant: None,
             modified: file_modified(path),
             wire_hops: false,
+        }
+    }
+
+    /// The same for a variant of the project, or for the design without variations.
+    pub fn with_variant(&self, name: Option<&str>) -> Self {
+        Self {
+            variant: name.map(str::to_owned),
+            ..self.clone()
         }
     }
 
@@ -172,6 +219,20 @@ impl Scope {
             scope.push_pairs(&context.parameters);
         }
         scope.fill_schematic_builtins(context);
+        scope
+    }
+
+    /// What texts on a sheet can use. The sheet's own parameters come before those of the sheets above it, and what its
+    /// sheet symbol says comes before both, as in [`Netlist::scope_for`](crate::Netlist::scope_for).
+    pub fn of_sheet(context: &Context, doc: &SheetDocument) -> Self {
+        let mut scope = Self::new(context);
+        for layer in &context.above.sheets {
+            scope.push_pairs(layer);
+        }
+        scope.push_sheet(doc);
+        for layer in &context.above.symbols {
+            scope.push_pairs(layer);
+        }
         scope
     }
 
@@ -273,7 +334,7 @@ impl Scope {
         );
         b.insert(
             "APPLICATION_BUILDNUMBER".to_owned(),
-            format!("Altidumb {}", env!("CARGO_PKG_VERSION")),
+            format!("Altidumb {}", crate::VERSION),
         );
     }
 
@@ -325,14 +386,30 @@ impl Scope {
     /// When resolving the value of a parameter `own_name` defined in layer `own_layer`,
     /// a self-reference like `C_BST = =C_BST` skips `own_layer` and inherits from outer scopes.
     pub fn resolve_schematic(&self, raw: &str, skip: Option<(usize, &str)>) -> String {
-        let mut visited = Vec::new();
+        let mut progress = Progress::default();
         if let Some((layer, name)) = skip {
-            visited.push((layer, name.trim().to_ascii_uppercase()));
+            let name = name.trim().to_ascii_uppercase();
+            progress.visited.push((layer, name));
         }
-        self.eval_text(raw, &mut visited, 0)
+        self.eval_text(raw, &mut progress, 0)
     }
 
-    fn eval_text(&self, raw: &str, visited: &mut Vec<(usize, String)>, depth: usize) -> String {
+    /// The value of a parameter, with what is in it resolved.
+    fn eval_parameter(&self, name: &str, progress: &mut Progress, depth: usize) -> Option<String> {
+        let (layer, value) = self.lookup(name, &progress.visited)?;
+        progress.parameters += 1;
+        progress.bytes += value.len();
+        if progress.is_too_much() {
+            return None;
+        }
+        let name = name.trim().to_ascii_uppercase();
+        progress.visited.push((layer, name));
+        let resolved = self.eval_text(&value, progress, depth + 1);
+        progress.visited.pop();
+        Some(resolved)
+    }
+
+    fn eval_text(&self, raw: &str, progress: &mut Progress, depth: usize) -> String {
         let Some(rest) = raw.strip_prefix('=') else {
             return raw.to_owned();
         };
@@ -344,17 +421,14 @@ impl Scope {
             return raw.to_owned();
         }
         // Direct parameter name lookup first (handles names with spaces or hyphens like `Part Number`).
-        if let Some((layer, value)) = self.lookup(expr, visited) {
-            visited.push((layer, expr.to_ascii_uppercase()));
-            let out = self.eval_text(&value, visited, depth + 1);
-            visited.pop();
-            return out;
+        if let Some(value) = self.eval_parameter(expr, progress, depth) {
+            return value;
         }
         // Otherwise parse as a formula / concatenation expression.
         if !looks_like_expression(expr) {
             return raw.to_owned();
         }
-        match eval_expression(expr, self, visited, depth) {
+        match eval_expression(expr, self, progress, depth) {
             Some(value) => value.into_string(),
             None => raw.to_owned(),
         }
@@ -366,27 +440,16 @@ impl Scope {
         if key.is_empty() {
             return None;
         }
+        let mut unset = None;
         for (layer, map) in self.layers.iter().enumerate() {
             if visited.iter().any(|(l, k)| *l == layer && *k == key) {
                 continue;
             }
             if let Some(value) = map.get(&key) {
-                // In Altium, built-in dynamic sheet parameters such as SheetNumber or SheetTotal
-                // are often stored as empty sheet parameters; let computed defaults fill empty ones.
-                let is_dynamic = matches!(
-                    key.as_str(),
-                    "SHEETNUMBER"
-                        | "SHEETTOTAL"
-                        | "DOCUMENTNAME"
-                        | "DOCUMENTFULLPATHANDNAME"
-                        | "PROJECTNAME"
-                        | "CURRENTDATE"
-                        | "CURRENTTIME"
-                        | "MODIFIEDDATE"
-                        | "MODIFIEDTIME"
-                );
-                if value.is_empty() && is_dynamic {
-                    continue;
+                // Altium saves the parameters that it works out itself without a value or with `*`.
+                if matches!(value.trim(), "" | "*") && is_worked_out(&key) {
+                    unset = Some(layer);
+                    break;
                 }
                 return Some((layer, value.clone()));
             }
@@ -403,8 +466,28 @@ impl Scope {
                 return Some((builtin_layer, value));
             }
         }
-        None
+        // Nobody knows the number of a sheet without a project, for example.
+        unset.map(|layer| (layer, String::new()))
     }
+}
+
+/// Whether Altium works a parameter out itself, by its name in capitals.
+pub(crate) fn is_worked_out(key: &str) -> bool {
+    matches!(
+        key,
+        "SHEETNUMBER"
+            | "SHEETTOTAL"
+            | "DOCUMENTNAME"
+            | "DOCUMENTFULLPATHANDNAME"
+            | "PROJECTNAME"
+            | "PROJECTFULLPATHANDNAME"
+            | "VARIANTNAME"
+            | "APPLICATION_BUILDNUMBER"
+            | "CURRENTDATE"
+            | "CURRENTTIME"
+            | "MODIFIEDDATE"
+            | "MODIFIEDTIME"
+    )
 }
 
 /// Sheet-level parameters (`RECORD=41` owned by the sheet record 0, not by sheet symbols, ports,
@@ -441,7 +524,7 @@ pub fn sheet_symbol_parameters(doc: &SheetDocument, symbol_index: usize) -> Vec<
         .collect()
 }
 
-/// Resolves a schematic text string or parameter on a standalone sheet (without hierarchy).
+/// Resolves a schematic text string or parameter on a sheet.
 pub fn resolve_on_sheet(
     context: &Context,
     doc: &SheetDocument,
@@ -452,8 +535,7 @@ pub fn resolve_on_sheet(
     if !raw.starts_with('=') {
         return raw.to_owned();
     }
-    let mut scope = Scope::new(context);
-    scope.push_sheet(doc);
+    let mut scope = Scope::of_sheet(context, doc);
     if let Some(component) = component {
         scope.push_component(component);
     }
@@ -474,7 +556,7 @@ pub fn resolve_pcb(context: &Context, board: &BoardInfo<'_>, raw: &str) -> Strin
     if let Some(name) = trimmed.strip_prefix('.')
         && !name.is_empty()
         && !name.contains(['\'', '"', ' ', '\t', '\r', '\n'])
-        && let Some(value) = resolve_pcb_token(&scope, name)
+        && let Some(value) = resolve_pcb_token(&scope, name, &mut Progress::default())
     {
         return value;
     }
@@ -492,16 +574,15 @@ pub fn resolve_pcb(context: &Context, board: &BoardInfo<'_>, raw: &str) -> Strin
     raw.to_owned()
 }
 
-fn resolve_pcb_token(scope: &Scope, name: &str) -> Option<String> {
-    let mut visited = Vec::new();
-    let (layer, value) = scope.lookup(name, &visited)?;
-    visited.push((layer, name.trim().to_ascii_uppercase()));
-    Some(scope.eval_text(&value, &mut visited, 1))
+fn resolve_pcb_token(scope: &Scope, name: &str, progress: &mut Progress) -> Option<String> {
+    let value = scope.eval_parameter(name, progress, 0)?;
+    (!progress.is_too_much()).then_some(value)
 }
 
 fn expand_quoted_pcb_tokens(raw: &str, scope: &Scope) -> String {
     let bytes = raw.as_bytes();
     let mut out = String::with_capacity(raw.len());
+    let mut progress = Progress::default();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'\''
@@ -512,7 +593,7 @@ fn expand_quoted_pcb_tokens(raw: &str, scope: &Scope) -> String {
             let name = &raw[i + 2..i + 2 + end_rel];
             if !name.is_empty()
                 && !name.contains(['\r', '\n'])
-                && let Some(value) = resolve_pcb_token(scope, name)
+                && let Some(value) = resolve_pcb_token(scope, name, &mut progress)
             {
                 out.push_str(&value);
                 i += 2 + end_rel + 1;
@@ -528,8 +609,8 @@ fn expand_quoted_pcb_tokens(raw: &str, scope: &Scope) -> String {
 
 fn clock_builtin(upper_key: &str) -> Option<String> {
     match upper_key {
-        "CURRENTDATE" | "PRINT_DATE" => Some(format_utc(SystemTime::now()).0),
-        "CURRENTTIME" | "PRINT_TIME" => Some(format_utc(SystemTime::now()).1),
+        "CURRENTDATE" | "PRINT_DATE" => Some(format_time(SystemTime::now()).0),
+        "CURRENTTIME" | "PRINT_TIME" => Some(format_time(SystemTime::now()).1),
         _ => None,
     }
 }
@@ -543,39 +624,14 @@ fn file_name(path: &Path) -> String {
 
 fn file_modified(path: &Path) -> Option<(String, String)> {
     let modified = std::fs::metadata(path).ok()?.modified().ok()?;
-    Some(format_utc(modified))
+    Some(format_time(modified))
 }
 
-/// Converts a `SystemTime` to UTC `(YYYY-MM-DD, HH:MM:SS)` without external crates.
-fn format_utc(time: SystemTime) -> (String, String) {
-    let secs = time
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    let days = secs.div_euclid(86_400);
-    let sod = secs.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    let hour = sod / 3600;
-    let minute = (sod % 3600) / 60;
-    let second = sod % 60;
-    (
-        format!("{year:04}-{month:02}-{day:02}"),
-        format!("{hour:02}:{minute:02}:{second:02}"),
-    )
-}
-
-/// Howard Hinnant's civil-from-days algorithm (days since 1970-01-01).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(m <= 2);
-    (year, m as u32, d as u32)
+/// Date and time as `(YYYY-MM-DD, HH:MM:SS)`, in the time zone of the computer.
+fn format_time(time: SystemTime) -> (String, String) {
+    let time = DateTime::<Local>::from(time);
+    let of = |format: &str| time.format(format).to_string();
+    (of("%Y-%m-%d"), of("%H:%M:%S"))
 }
 
 pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
@@ -848,28 +904,28 @@ struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
     scope: &'a Scope,
-    visited: &'a mut Vec<(usize, String)>,
+    progress: &'a mut Progress,
     depth: usize,
 }
 
 fn eval_expression(
     expr: &str,
     scope: &Scope,
-    visited: &mut Vec<(usize, String)>,
+    progress: &mut Progress,
     depth: usize,
 ) -> Option<Val> {
     let tokens = tokenize(expr)?;
     match &tokens[..] {
         [] => return None,
         // Without such a parameter, the text stays as it is, just like a name without quotes.
-        [Token::Name(name)] if scope.lookup(name, visited).is_none() => return None,
+        [Token::Name(name)] if scope.lookup(name, &progress.visited).is_none() => return None,
         _ => {}
     }
     let mut parser = Parser {
         tokens: &tokens,
         pos: 0,
         scope,
-        visited,
+        progress,
         depth,
     };
     let val = parser.parse_comparison()?;
@@ -969,7 +1025,18 @@ impl Parser<'_> {
         Some(left)
     }
 
+    /// Everything that can be inside itself comes through here.
     fn parse_unary(&mut self) -> Option<Val> {
+        if self.progress.nesting >= MAX_NESTING {
+            return None;
+        }
+        self.progress.nesting += 1;
+        let value = self.parse_signed();
+        self.progress.nesting -= 1;
+        value
+    }
+
+    fn parse_signed(&mut self) -> Option<Val> {
         match self.peek() {
             Some(Token::Plus) => {
                 self.next();
@@ -1014,7 +1081,7 @@ impl Parser<'_> {
                         return None;
                     }
                     eval_function(&name, args)
-                } else if let Some(value) = self.parameter(&name) {
+                } else if let Some(value) = self.parameter(&name)? {
                     Some(value)
                 } else if name.eq_ignore_ascii_case("TRUE") {
                     Some(Val::Bool(true))
@@ -1025,19 +1092,17 @@ impl Parser<'_> {
                 }
             }
             Token::Name(name) => {
-                let value = self.parameter(&name);
+                let value = self.parameter(&name)?;
                 Some(value.unwrap_or_else(|| Val::Text(String::new(), false)))
             }
             _ => None,
         }
     }
 
-    fn parameter(&mut self, name: &str) -> Option<Val> {
-        let (layer, value) = self.scope.lookup(name, self.visited)?;
-        self.visited.push((layer, name.trim().to_ascii_uppercase()));
-        let resolved = self.scope.eval_text(&value, self.visited, self.depth + 1);
-        self.visited.pop();
-        Some(Val::Text(resolved, false))
+    /// The value of a parameter if there is one. The outer `None` ends the evaluation, because it is too much work.
+    fn parameter(&mut self, name: &str) -> Option<Option<Val>> {
+        let value = self.scope.eval_parameter(name, self.progress, self.depth);
+        (!self.progress.is_too_much()).then(|| value.map(|v| Val::Text(v, false)))
     }
 }
 
@@ -1055,7 +1120,8 @@ fn eval_function(name: &str, args: Vec<Val>) -> Option<Val> {
             let [s] = <[Val; 1]>::try_from(args).ok()?;
             Some(Val::Text(s.into_string().trim().to_owned(), true))
         }
-        "LEN" => {
+        // Altium's documentation calls it Length.
+        "LEN" | "LENGTH" => {
             let [s] = <[Val; 1]>::try_from(args).ok()?;
             Some(Val::Number(s.into_string().chars().count() as f64))
         }
@@ -1150,6 +1216,7 @@ mod tests {
             ],
             sheet_number: Some(2),
             sheet_total: Some(5),
+            above: Above::default(),
             variant: None,
             modified: Some(("2026-12-30".to_owned(), "12:00:00".to_owned())),
             wire_hops: false,
@@ -1289,5 +1356,123 @@ mod tests {
         );
         // Cycles terminate cleanly without panicking.
         let _ = scope.resolve_schematic("=LoopA", Some((0, "LoopA")));
+    }
+
+    /// Such texts come from a crafted file. They used to end the program, or keep it busy for hours.
+    #[test]
+    fn expressions_that_are_too_much_work_stay_as_they_are() {
+        let scope = Scope::new(&context());
+        let nested = |depth: usize| format!("={}Major{}", "(".repeat(depth), ")".repeat(depth));
+        assert_eq!(scope.resolve_schematic(&nested(30), None), "2");
+        for raw in [
+            nested(100_000),
+            format!("={}1", "-".repeat(100_000)),
+            format!("={}'a'{}", "UPPER(".repeat(100_000), ")".repeat(100_000)),
+        ] {
+            assert!(scope.resolve_schematic(&raw, None) == raw);
+        }
+        // Long but not nested.
+        let sum = format!("=1{}", "+1".repeat(5_000));
+        assert_eq!(scope.resolve_schematic(&sum, None), "5001");
+
+        // Each parameter uses the next one ten times, and then nests as far as it can.
+        for value in ["+P", ")+(P"] {
+            let mut doubling = Scope::new(&context());
+            let pairs = (0..20).map(|i| {
+                let next = format!("{value}{}", i + 1).repeat(10);
+                let (open, close) = if value.starts_with(')') {
+                    ("(1", ")")
+                } else {
+                    ("1", "")
+                };
+                (format!("P{i}"), format!("={open}{next}{close}"))
+            });
+            doubling.push_pairs(&pairs.collect::<Vec<_>>());
+            assert_eq!(doubling.resolve_schematic("=P0 + 1", None), "=P0 + 1");
+        }
+        // Long values that are repeated would fill the memory.
+        let long = ("Long".to_owned(), "x".repeat(100_000));
+        let mut scope = Scope::new(&context());
+        scope.push_pairs(&[long]);
+        assert_eq!(scope.resolve_schematic("=Long", None).len(), 100_000);
+        let raw = format!("=Long{}", "+Long".repeat(100));
+        assert_eq!(scope.resolve_schematic(&raw, None), raw);
+
+        let mut context = context();
+        let long = "x".repeat(100_000);
+        context.parameters.push(("Long".to_owned(), long.clone()));
+        let shown = resolve_pcb(&context, &BoardInfo::default(), &"'.Long'".repeat(100));
+        assert_eq!(shown.matches(&long).count(), 2);
+    }
+
+    #[test]
+    fn length_is_known_by_the_name_in_altiums_documentation() {
+        let scope = Scope::new(&context());
+        for raw in [
+            "=Copy(DocumentName,1,length(DocumentName)-7)",
+            "=Copy(DocumentName,1,Len(DocumentName)-7)",
+        ] {
+            assert_eq!(scope.resolve_schematic(raw, None), "Board");
+        }
+    }
+
+    /// Altium saves the parameters that it works out itself with a star.
+    #[test]
+    fn a_star_stands_for_what_is_worked_out() {
+        let star = |name: &str| (name.to_owned(), "*".to_owned());
+        let own = [
+            "DocumentName",
+            "ProjectName",
+            "CurrentDate",
+            "SheetNumber",
+            "Title",
+        ]
+        .map(star);
+        let mut scope = Scope::new(&context());
+        scope.push_pairs(&own);
+        for (raw, shown) in [
+            ("=DocumentName", "Board.PcbDoc"),
+            ("=ProjectName", "Controller.PrjPcb"),
+            ("=SheetNumber", "2"),
+            // Nobody can work this out, so it was left empty by the user.
+            ("=Title", "*"),
+        ] {
+            assert_eq!(scope.resolve_schematic(raw, None), shown);
+        }
+        assert_eq!(scope.resolve_schematic("=CurrentDate", None).len(), 10);
+        // On its own, a sheet has no number and no project.
+        let mut alone = Scope::new(&Context::default());
+        alone.push_pairs(&own);
+        assert_eq!(alone.resolve_schematic("=SheetNumber", None), "");
+        assert_eq!(alone.resolve_schematic("=ProjectName", None), "");
+    }
+
+    /// The zone is set for a process of its own, because others run tests at the same time.
+    #[test]
+    #[cfg(unix)]
+    fn times_are_those_of_the_time_zone() {
+        const ASKED: &str = "ALTIDUMB_TEST_TIME";
+        if std::env::var_os(ASKED).is_some() {
+            let summer = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_782_860_400);
+            let (date, time) = format_time(summer);
+            println!("it is {date} {time}.");
+            return;
+        }
+        let name = "special::tests::times_are_those_of_the_time_zone";
+        for (zone, expected) in [
+            ("UTC0", "2026-06-30 23:00:00"),
+            ("IST-5:30", "2026-07-01 04:30:00"),
+            ("CET-1CEST,M3.5.0,M10.5.0/3", "2026-07-01 01:00:00"),
+            ("PST8PDT,M3.2.0,M11.1.0", "2026-06-30 16:00:00"),
+        ] {
+            let mut run = std::process::Command::new(std::env::current_exe().unwrap());
+            let run = run.args(["--exact", name, "--nocapture"]);
+            let done = run.env("TZ", zone).env(ASKED, "1").output().unwrap();
+            let said = String::from_utf8_lossy(&done.stdout).into_owned();
+            assert!(
+                said.contains(&format!("it is {expected}.")),
+                "{zone}: {said}"
+            );
+        }
     }
 }

@@ -72,6 +72,8 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::output::export_bill,
             commands::pages::similar,
             commands::documents::open_document,
+            commands::documents::refresh_document,
+            commands::documents::set_variant,
             commands::documents::close_document,
             commands::documents::edit,
             commands::documents::step,

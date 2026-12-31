@@ -18,7 +18,7 @@ import {
   weightOf,
   WEIGHTS,
 } from "./stack";
-import { length, parseLength } from "./units";
+import { length, parseLength, parseNumber } from "./units";
 import { t } from "./language";
 
 const KINDS: Record<StackLayer["kind"], string> = {
@@ -35,19 +35,19 @@ const BETWEEN = ["dielectric", "core", "prepreg"] as const;
 
 /** A field that takes over what was typed when the user leaves it or presses Enter. */
 function Cell(props: { label: string; value: string; read: (text: string) => boolean }) {
-  const [text, setText] = useState(props.value);
-  useEffect(() => setText(props.value), [props.value]);
+  // While something is typed, the field doesn't follow the value: `0,` would become `0mm`, and get no further.
+  const [typed, setTyped] = useState<string | null>(null);
   return (
     <input
       aria-label={props.label}
-      value={text}
+      value={typed ?? props.value}
       onChange={(event) => {
-        setText(event.target.value);
+        setTyped(event.target.value);
         // Taken over at once, because Enter closes the dialog without leaving the field.
         const works = props.read(event.target.value);
         event.target.setCustomValidity(works ? "" : t("This has to be a number that isn't negative"));
       }}
-      onBlur={(event) => event.target.validity.valid && setText(props.value)}
+      onBlur={(event) => event.target.validity.valid && setTyped(null)}
     />
   );
 }
@@ -84,8 +84,8 @@ export function StackDialog({ space, stack: before }: { space: Space; stack: Sta
   const set = (at: number, changed: Partial<StackLayer>) =>
     setStack(changeLayer(stack, at, changed, mirrors));
   const number = (at: number, key: "constant" | "loss", text: string) => {
-    const value = Number(text);
-    const works = text.trim() !== "" && value >= 0 && Number.isFinite(value);
+    const value = parseNumber(text);
+    const works = value >= 0;
     if (works) set(at, { [key]: value });
     return works;
   };

@@ -102,7 +102,7 @@ pub(super) fn write(marks: &[Mark], function: &Function, datum: At) -> String {
     format!(
         "%TF.GenerationSoftware,Altidumb,Altidumb,{}*%\n%TF.FileFunction,{}*%\n\
          %TF.FilePolarity,{polarity}*%\n%FSLAX46Y46*%\n%MOMM*%\n{}G01*\nG75*\n%LPD*%\n{}M02*\n",
-        env!("CARGO_PKG_VERSION"),
+        crate::VERSION,
         function.file,
         writer.definitions,
         writer.body

@@ -1325,6 +1325,7 @@
   "Confirm": "Confirmar",
   "{what}. Do you want to continue?": "{what}. Deseja continuar?",
   "Drag: Space rotates": "Arrastar: Space gira",
+  "Drag: Space rotates, X and Y flip": "Arrastar: Space gira, X e Y viram",
   "Drag Track: {mode} (Shift+R changes the mode)": "Arrastar trilha: {mode} (Shift+R altera o modo)",
   "Reshape": "Alterar forma",
   "Break Track: Choose a Track": "Dividir trilha: escolha uma trilha",

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routingLengths } from "../src/routing.ts";
+import { chosenSizes, routingLengths } from "../src/routing.ts";
 
 import type { RouteSizes } from "../src/api";
 
@@ -22,4 +22,13 @@ test("interactive routing checks width, diameter, drill and the copper around it
   assert.equal(read("5", "18", "18").hole, null);
   assert.equal(read("5", "18", "19").hole, null);
   assert.equal(read("oops", "18", "10").width, null);
+});
+
+test("only sizes that were changed stay the same on other layers", () => {
+  const shown = { width: 8, via: { diameter: 24, hole: 10 } };
+  const chosen = (width: number, diameter: number, hole: number) =>
+    chosenSizes(shown, { width, via: { diameter, hole }, conflicts: "push" });
+  assert.deepEqual(chosen(8, 24, 10), { width: null, via: null });
+  assert.deepEqual(chosen(9, 24, 10), { width: 9, via: null });
+  assert.deepEqual(chosen(8, 24, 12), { width: null, via: { diameter: 24, hole: 12 } });
 });

@@ -153,15 +153,22 @@ async function dragObjects(space: Space, objects: number[], found: Description, 
   };
   const wires = api.followers(space.place, objects);
   const { members } = found;
-  const turn = (way: 1 | -1) => () => {
-    turns.push((around) => spaceTurn(space, way, around));
+  const add = (turn: Turn) => () => {
+    turns.push(turn);
     changed = true;
   };
+  const turn = (way: 1 | -1) => add((around) => spaceTurn(space, way, around));
+  // Components on a board can't be mirrored.
+  const flips = space.kind === "schematic" && {
+    X: add((around) => ({ type: "flipX", around })),
+    Y: add((around) => ({ type: "flipY", around })),
+  };
+  const prompt = flips ? t("Drag: Space rotates, X and Y flip") : t("Drag: Space rotates");
   let changed = false;
-  const to = await live(space, t("Drag: Space rotates"), from, edit, {
+  const to = await live(space, prompt, from, edit, {
     hide: [...members, ...(await wires)],
     hold: heldFrom(at, from),
-    keys: { Space: turn(1), "Shift+Space": turn(-1) },
+    keys: { Space: turn(1), "Shift+Space": turn(-1), ...flips },
     changed: () => {
       const now = changed;
       changed = false;

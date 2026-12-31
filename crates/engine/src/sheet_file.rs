@@ -327,6 +327,14 @@ impl Editable for SheetFile {
         Ok(())
     }
 
+    fn varied(&self, package: &Package, variant: Option<&str>) -> Result<Option<Vec<Arc<Page>>>> {
+        if self.context.variant.as_deref() == variant {
+            return Ok(None);
+        }
+        let context = self.context.with_variant(variant);
+        Ok(Some(vec![Arc::new(page(&context, package)?)]))
+    }
+
     fn set_wire_hops(&mut self, package: &Package, wire_hops: bool) -> Result<()> {
         if self.context.wire_hops != wire_hops {
             self.context.wire_hops = wire_hops;
@@ -489,10 +497,18 @@ impl Editable for SheetFile {
             let cache = slot.as_ref().unwrap();
             // Fast path for pure translations: translate the cached symbol shapes in memory and
             // render only the tiny excerpt of attached wires.
-            if let Some([dx, dy]) = pure_move(motions) {
-                let (updated, bridges) = Sheet::follow_paths(cache.ties.clone(), motions);
+            let followed =
+                pure_move(motions).map(|by| (by, Sheet::follow_paths(cache.ties.clone(), motions)));
+            // Labels that go elsewhere aren't translated with the rest.
+            if let Some(([dx, dy], followed)) =
+                followed.filter(|(_, followed)| followed.marks.is_empty())
+            {
                 let mut wire_sheet = cache.wire_excerpt.clone();
-                wire_sheet.apply_wire_paths(&cache.wire_slots, &updated, &bridges);
+                wire_sheet.apply_wire_paths(
+                    &cache.wire_slots,
+                    &followed.wires,
+                    &followed.new_wires,
+                );
                 let mut streams = BTreeMap::new();
                 streams.insert(
                     sheet::STREAM.trim_start_matches('/').to_owned(),
@@ -513,11 +529,12 @@ impl Editable for SheetFile {
             let tied_wires = cache.tied_wires.clone();
             drop(slot);
             let mut sheet = base.clone();
-            let before_own = sheet.own_count();
+            let (before, at) = (sheet.own_count(), sheet.next_place());
             sheet.transform_with_ties(&records, motions, ties);
             let mut select: Vec<usize> = records.iter().map(|&r| sheet.on_page(r)).collect();
             select.extend(tied_wires.iter().map(|&r| sheet.on_page(r)));
-            select.extend((before_own..sheet.own_count()).map(|r| sheet.on_page(r)));
+            let new = sheet.own_count() - before;
+            select.extend((at..at + new).map(|r| sheet.on_page(r)));
             (sheet, select)
         } else {
             self.changed(package, edit, clipboard)?

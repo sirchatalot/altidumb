@@ -245,6 +245,8 @@ export class Space {
   private isShift = false;
   /** Whether Ctrl is held (temporarily inhibits all snapping while picking, and tracks wheel pinch). */
   private isCtrl = false;
+  /** Whether Ctrl has been held since a drag on a sheet began. It chose what happens to the wires then. */
+  private isCtrlForDrag = false;
   /** Whether the pointer is outside the drawing. */
   private isAway = true;
   /** Whether something is being looked for: what to connect to, and what is under the pointer. */
@@ -956,7 +958,9 @@ export class Space {
   }
 
   /** Sets whether Ctrl is currently held to temporarily inhibit snapping. */
-  setCtrl(held: boolean) {
+  setCtrl(isDown: boolean) {
+    this.isCtrlForDrag &&= isDown;
+    const held = isDown && !this.isCtrlForDrag;
     if (this.isCtrl === held) return;
     this.isCtrl = held;
     if (!held && this.pick?.electrical && this.electricalSnapActive()) {
@@ -1514,6 +1518,10 @@ export class Space {
         // On schematics, Always Drag keeps wires attached unless Ctrl toggles it; otherwise Ctrl drags wires along.
         const ctrl = event.ctrlKey || event.metaKey;
         const keepWires = this.kind === "schematic" ? sheetKeepWires(settings.value.alwaysDrag, ctrl) : ctrl;
+        if (first && down.found && this.kind === "schematic") {
+          this.isCtrlForDrag = event.ctrlKey;
+          this.setCtrl(event.ctrlKey);
+        }
         if (first && down.found) {
           void down.found.then((found) => {
             if (down !== start || this.pick) return;
@@ -1558,6 +1566,7 @@ export class Space {
       } else if (this.pick && start.button === 0) {
         this.setCtrl(event.ctrlKey);
         this.finishPick(at);
+        this.isCtrlForDrag = false;
       } else if (this.working && start.button === 0) {
         this.early.push({ at, event, moved: start.moved });
       } else if (!start.moved && start.button === 0) {

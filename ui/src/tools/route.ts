@@ -19,7 +19,8 @@ import { isPlane } from "../planes";
 import { set as setPreferences, settings } from "../settings";
 import { play } from "../sounds";
 import { type Space } from "../space";
-import { length, parseLength } from "../units";
+import { chosenSizes } from "../routing";
+import { length, parseLength, parseNumber } from "../units";
 import { chooseKeepoutLayer, fieldsOf, nameOf, placing, showPending } from "./items";
 import { live } from "./live";
 import { t } from "../language";
@@ -191,8 +192,10 @@ async function routeFrom(
               resume: (options) => {
                 space.routing.value = null;
                 if (!options) return;
-                picked = width = options.width;
-                customVia = options.via;
+                const chosen = chosenSizes({ width, via: customVia ?? sizes.via }, options);
+                width = options.width;
+                picked = chosen.width ?? picked;
+                customVia = chosen.via ?? customVia;
                 setPreferences({ conflicts: options.conflicts });
                 changed = true;
                 space.prompt.value = prompt();
@@ -363,7 +366,7 @@ export async function tuneLength(space: Space) {
       ]);
       if (!texts) return;
       const [wanted, amplitude, gap] = texts.map((text) => parseLength(text, units));
-      const miter = Number(texts[3]);
+      const miter = parseNumber(texts[3]);
       target = wanted;
       if (amplitude && amplitude > 0) bends.amplitude = amplitude;
       if (gap && gap > 0) bends.space = gap;

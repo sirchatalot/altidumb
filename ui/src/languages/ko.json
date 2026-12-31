@@ -1325,6 +1325,7 @@
   "Confirm": "확인",
   "{what}. Do you want to continue?": "{what}. 계속하시겠습니까?",
   "Drag: Space rotates": "드래그: Space로 회전",
+  "Drag: Space rotates, X and Y flip": "드래그: Space로 회전, X와 Y로 뒤집기",
   "Drag Track: {mode} (Shift+R changes the mode)": "트랙 드래그: {mode}(Shift+R로 모드 변경)",
   "Reshape": "형상 변경",
   "Break Track: Choose a Track": "트랙 끊기: 트랙을 선택하세요",

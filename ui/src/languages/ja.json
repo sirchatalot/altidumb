@@ -1325,6 +1325,7 @@
   "Confirm": "確認",
   "{what}. Do you want to continue?": "{what}。続けますか？",
   "Drag: Space rotates": "ドラッグ: Space で回転",
+  "Drag: Space rotates, X and Y flip": "ドラッグ: Space で回転、X と Y で反転",
   "Drag Track: {mode} (Shift+R changes the mode)": "トラックをドラッグ: {mode}（Shift+R でモード変更）",
   "Reshape": "形状変更",
   "Break Track: Choose a Track": "トラックを分割: トラックを選択",

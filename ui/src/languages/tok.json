@@ -1378,6 +1378,7 @@
   "Confirm": "pona ala pona",
   "{what}. Do you want to continue?": "{what}. sina wile ala wile awen pali?",
   "Drag: Space rotates": "tawa linja: Space li sike",
+  "Drag: Space rotates, X and Y flip": "tawa linja: Space li sike, X en Y li ante sinpin",
   "Drag Track: {mode} (Shift+R changes the mode)": "tawa linja e linja kiwen: {mode} (Shift+R li ante e nasin)",
   "Reshape": "ante selo",
   "Break Track: Choose a Track": "kipisi e linja kiwen: o wile e linja kiwen",

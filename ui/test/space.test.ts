@@ -570,3 +570,22 @@ test("Ctrl+W toggles clearance boundaries during interactive routing", async () 
     Object.assign(api, original);
   }
 });
+
+test("Ctrl that began a drag on a sheet still leaves it on the grid", () => {
+  const info = { layers: [], metric: false, datum: [0, 0], origin: [0, 0] };
+  const space = new Space({ path: "Test.SchDoc", page: 0 }, "schematic", info, {}, true);
+  space.redraw = () => {};
+  const at = [103, 58];
+  const snapped = space.snapped(at);
+  assert.notDeepEqual(snapped, at);
+  void space.choose("", { snap: true });
+  space.setCtrl(true);
+  assert.deepEqual(space.aimed(at), at);
+  space.isCtrlForDrag = true;
+  space.setCtrl(true);
+  assert.deepEqual(space.aimed(at), snapped);
+  // Pressed again, it holds back the grid as always.
+  space.setCtrl(false);
+  space.setCtrl(true);
+  assert.deepEqual(space.aimed(at), at);
+});

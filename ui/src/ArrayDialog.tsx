@@ -7,7 +7,7 @@ import { attempt, change, dialog, fileName, project, reason } from "./app";
 import { arrayCorners } from "./arrays";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
-import { length, parseLength } from "./units";
+import { length, parseLength, parseNumber } from "./units";
 import { t } from "./language";
 
 /** What was chosen last. */
@@ -44,7 +44,7 @@ export function ArrayDialog({ space }: { space: Space }) {
     !path ||
     counts.some((n) => !Number.isInteger(n) || n < 1 || n > 100) ||
     margins.includes(null) ||
-    !Number.isFinite(Number(rotation || NaN));
+    Number.isNaN(parseNumber(rotation));
   const browse = async () => {
     const filters = [{ name: t("PCB Documents"), extensions: ["PcbDoc"] }];
     const chosen = await open({ filters });
@@ -56,7 +56,7 @@ export function ArrayDialog({ space }: { space: Space }) {
       const board = await api.boardFile(space.place.path, path);
       last = { count, margin: margins as number[], rotation };
       dialog.value = null;
-      void attempt(place(space, board, counts as Point, margins as Point, Number(rotation)));
+      void attempt(place(space, board, counts as Point, margins as Point, parseNumber(rotation)));
     } catch (error) {
       setError(reason(error));
     }

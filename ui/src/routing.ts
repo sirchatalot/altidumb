@@ -13,6 +13,18 @@ export interface PausedRoute extends RoutingOptions {
   resume: (options?: RoutingOptions) => void;
 }
 
+/**
+ * What was changed of the sizes on show. Only that stays the same on other layers. For the rest, each layer has what its
+ * own rule prefers.
+ */
+export const chosenSizes = (
+  shown: { width: number; via: ViaSize },
+  options: RoutingOptions,
+): { width: number | null; via: ViaSize | null } => ({
+  width: options.width === shown.width ? null : options.width,
+  via: options.via.diameter === shown.via.diameter && options.via.hole === shown.via.hole ? null : options.via,
+});
+
 export function routingLengths(
   input: { width: string; diameter: string; hole: string },
   units: Units,

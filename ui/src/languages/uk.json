@@ -1325,6 +1325,7 @@
   "Confirm": "Підтвердження",
   "{what}. Do you want to continue?": "{what}. Продовжити?",
   "Drag: Space rotates": "Перетягнути: Space повертає",
+  "Drag: Space rotates, X and Y flip": "Перетягнути: Space повертає, X і Y віддзеркалюють",
   "Drag Track: {mode} (Shift+R changes the mode)": "Перетягнути доріжку: {mode} (Shift+R змінює режим)",
   "Reshape": "Змінити форму",
   "Break Track: Choose a Track": "Розірвати доріжку: виберіть доріжку",

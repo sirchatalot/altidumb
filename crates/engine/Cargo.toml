@@ -1,6 +1,6 @@
 [package]
 name = "engine"
-version = "0.1.0"
+version = "0.8.1"
 edition.workspace = true
 license.workspace = true
 description = "Projects, documents and what can be done with them, without a user interface"
@@ -16,6 +16,7 @@ lyon_tessellation = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 i_overlay = "9.5"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 tiny-skia = { workspace = true }

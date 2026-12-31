@@ -27,6 +27,8 @@ pub struct Workspace {
     /// The pages that the window has the drawings of, each with a number that is never used again.
     sent: Mutex<HashMap<(PathBuf, usize), Sent>>,
     drawings: AtomicU32,
+    /// The variant that is chosen in that project. Texts can show its name.
+    variant: Mutex<Option<String>>,
     /// Whether schematic sheets draw cross-over hops where unconnected wires cross.
     wire_hops: AtomicBool,
 }
@@ -46,10 +48,10 @@ impl Workspace {
             Some(Kind::IntegratedLibrary) | None => None,
             Some(_) => Editor::open(path, std::fs::read(path)?)?,
         };
-        let project = lock(&self.project).clone();
-        let project = project.and_then(|p| Project::open(&p).ok());
+        let current = lock(&self.project).clone();
+        let project = current.as_ref().and_then(|p| Project::open(p).ok());
         if let (Some(editor), Some(project)) = (&mut editor, project.filter(|p| p.lists(path))) {
-            editor.set_context(Context::from_project(path, &project))?;
+            editor.set_context(self.context(path, &project))?;
         }
         if let Some(editor) = editor.as_mut()
             && self.wire_hops.load(Ordering::Relaxed)
@@ -66,10 +68,47 @@ impl Workspace {
                 editor: None,
             },
         };
-        Ok(lock(&self.files)
+        let file = lock(&self.files)
             .entry(path.to_owned())
             .or_insert(file)
-            .clone())
+            .clone();
+        if *lock(&self.project) == current {
+            return Ok(file);
+        }
+        // Another project was opened while this was read.
+        self.refresh(path)?;
+        let file = lock(&self.files).get(path).cloned();
+        file.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound).into())
+    }
+
+    /// What texts of a document can use, with changes in others that aren't saved.
+    fn context(&self, path: &Path, project: &Project) -> Context {
+        let open = |other: &Path| Some(lock(&self.files).get(other)?.document.clone());
+        let variant = lock(&self.variant).clone();
+        Context::among(path, project, &open).with_variant(variant.as_deref())
+    }
+
+    /// Notes which variant is chosen. What is open shows it once it is refreshed.
+    pub fn set_variant(&self, name: Option<String>) {
+        *lock(&self.variant) = name;
+    }
+
+    /// Shows what a document gets from others in the project that is open: a sheet has the values that its sheet symbol
+    /// gives it. Says whether the drawing is another one now.
+    pub fn refresh(&self, path: &Path) -> Result<bool> {
+        let project = lock(&self.project).clone();
+        let project = project.and_then(|p| Project::open(&p).ok());
+        let Some(project) = project.filter(|p| p.lists(path)) else {
+            return Ok(false);
+        };
+        let context = self.context(path, &project);
+        let changed = self.edit(path, |editor| {
+            let before = editor.pages();
+            editor.set_context(context)?;
+            let now = editor.pages();
+            Ok(!before.iter().zip(&now).all(|(a, b)| Arc::ptr_eq(a, b)))
+        })?;
+        Ok(changed.unwrap_or(false))
     }
 
     /// Starts a new document, and returns the name it has until it is saved.
@@ -103,6 +142,15 @@ impl Workspace {
     /// Reads a file, or returns it if it was read before.
     pub fn open(&self, path: &Path) -> Result<Arc<Document>> {
         Ok(self.file(path)?.document)
+    }
+
+    /// The document for output of a variant, or without one, with changes that aren't saved.
+    pub fn open_as(&self, path: &Path, variant: Option<&str>) -> Result<Arc<Document>> {
+        let file = self.file(path)?;
+        Ok(match file.editor {
+            Some(editor) => Arc::new(lock(&editor).document_of(variant)?),
+            None => file.document,
+        })
     }
 
     /// Uses a file's editor, and shows what it changed. `None` if the file can't be changed.
@@ -191,7 +239,11 @@ impl Workspace {
 
     /// Notes which project is open. Its documents show its parameters, also those that were open before it.
     pub fn set_project(&self, project: Option<&Project>) -> Result<()> {
-        *lock(&self.project) = project.map(|p| p.path.clone());
+        let path = project.map(|p| p.path.clone());
+        let before = std::mem::replace(&mut *lock(&self.project), path.clone());
+        if before != path {
+            self.set_variant(None);
+        }
         project.map_or(Ok(()), |project| self.refresh_project(project))
     }
 
@@ -200,7 +252,7 @@ impl Workspace {
     pub fn refresh_project(&self, project: &Project) -> Result<()> {
         for path in self.open_paths() {
             if project.lists(&path) {
-                let context = Context::from_project(&path, project);
+                let context = self.context(&path, project);
                 let _ = self.edit(&path, |editor| editor.set_context(context))?;
             }
         }
@@ -354,6 +406,123 @@ mod tests {
         workspace.close(&sheet);
         assert_eq!([shown(&board), shown(&sheet)], [["OLD"], ["OLD"]]);
         assert!(legend() != new);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// What a sheet symbol says is shown on its sheet at once, also before it is saved.
+    #[test]
+    fn sheets_follow_changes_of_the_sheet_above() {
+        let folder = std::env::temp_dir().join(format!("altidumb-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let (top, below) = (folder.join("Top.SchDoc"), folder.join("Below.SchDoc"));
+        for (path, edit) in [
+            (
+                &below,
+                r#"{"type":"place","item":{"kind":"text","points":[[500,500]],"motions":[],"fields":[["Text",{"type":"text","value":"=Rail"}]]}}"#,
+            ),
+            (
+                &top,
+                r#"{"type":"placeSheetSymbol","file":"Below.SchDoc","name":"Supply","ports":[],"motions":[]}"#,
+            ),
+        ] {
+            let edit: Edit = serde_json::from_str(edit).unwrap();
+            let mut editor = Editor::create(path).unwrap();
+            editor.apply(0, &edit, &Clipboard::default()).unwrap();
+            editor.save(Some(path)).unwrap();
+        }
+        let project = folder.join("A.PrjPcb");
+        let text = "[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=Top.SchDoc\r\n\r\n\
+                    [Document2]\r\nDocumentPath=Below.SchDoc\r\n";
+        std::fs::write(&project, text).unwrap();
+
+        let workspace = Workspace::default();
+        let project = Project::open(&project).unwrap();
+        workspace.set_project(Some(&project)).unwrap();
+        let shows = |text: &str| {
+            let document = workspace.open(&below).unwrap();
+            let mut words = document.pages[0].scene.words.iter();
+            words.any(|w| w.text == text)
+        };
+        assert!(shows("=Rail") && !workspace.refresh(&below).unwrap());
+        workspace
+            .edit(&top, |editor| {
+                let symbol = editor.pages()[0].find("Sheet Symbol", "Supply");
+                let edit = Edit::AddParameter {
+                    object: symbol,
+                    name: "Rail".into(),
+                    value: "3V3".into(),
+                };
+                editor.apply(0, &edit, &Clipboard::default())
+            })
+            .unwrap();
+        assert!(workspace.refresh(&below).unwrap() && shows("3V3"));
+        assert!(!workspace.refresh(&below).unwrap());
+        // Opened again, and after the change was taken back.
+        workspace.close(&below);
+        assert!(shows("3V3"));
+        workspace.edit(&top, |editor| editor.undo()).unwrap();
+        assert!(workspace.refresh(&below).unwrap() && shows("=Rail"));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn documents_show_the_chosen_variant() {
+        let folder = std::env::temp_dir().join(format!("altidumb-chosen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let documents = [
+            ("A.SchDoc", "text", "=VariantName"),
+            ("A.PcbDoc", "pcbText", ".VariantName"),
+        ];
+        let paths = documents.map(|(name, kind, text)| {
+            let path = folder.join(name);
+            let layer = match kind {
+                "pcbText" => r#",["Layer",{"type":"choice","value":33}]"#,
+                _ => "",
+            };
+            let edit = format!(
+                r#"{{"type":"place","item":{{"kind":"{kind}","points":[[500,500]],"motions":[],"fields":[["Text",{{"type":"text","value":"{text}"}}]{layer}]}}}}"#
+            );
+            let edit: Edit = serde_json::from_str(&edit).unwrap();
+            let mut editor = Editor::create(&path).unwrap();
+            editor.apply(0, &edit, &Clipboard::default()).unwrap();
+            editor.save(Some(&path)).unwrap();
+            path
+        });
+        let text = "[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=A.SchDoc\r\n\r\n\
+                    [Document2]\r\nDocumentPath=A.PcbDoc\r\n";
+        let [project, other] = ["A.PrjPcb", "B.PrjPcb"].map(|name| {
+            std::fs::write(folder.join(name), text).unwrap();
+            Project::open(&folder.join(name)).unwrap()
+        });
+        let shows = |document: &Document, text: &str| {
+            document.pages[0].scene.words.iter().any(|w| w.text == text)
+        };
+        for path in &paths {
+            let workspace = Workspace::default();
+            let shown = |text: &str| shows(&workspace.open(path).unwrap(), text);
+            workspace.set_project(Some(&project)).unwrap();
+            assert!(shown("No Variations"));
+            workspace.set_variant(Some("Export".into()));
+            assert!(workspace.refresh(path).unwrap() && shown("Export"));
+            assert!(!workspace.refresh(path).unwrap());
+            // Opened with it, and for output with another or without any.
+            workspace.close(path);
+            assert!(shown("Export"));
+            for (variant, name) in [
+                (None, "No Variations"),
+                (Some("Lite"), "Lite"),
+                (Some("Export"), "Export"),
+            ] {
+                assert!(shows(&workspace.open_as(path, variant).unwrap(), name));
+            }
+            // The same project again keeps it, another one doesn't have it.
+            workspace.set_project(Some(&project)).unwrap();
+            assert!(shown("Export"));
+            workspace.set_project(Some(&other)).unwrap();
+            assert!(shown("No Variations"));
+        }
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

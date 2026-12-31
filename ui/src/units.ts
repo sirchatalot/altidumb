@@ -20,7 +20,25 @@ export function position([x, y]: Point, units: Units): string {
 export const inUnits = (text: string, units: Units) =>
   units === "mil"
     ? text
-    : text.replace(/(?<![\w.-])-?\d+(\.\d+)?mil\b/g, (found) => length(parseFloat(found), units));
+    : text.replace(/(^|[^\w.-])(-?\d+(?:\.\d+)?)mil\b/g, (_, before, mils) => before + length(Number(mils), units));
+
+/** Reads a number, which can have a comma instead of the point. Gives `NaN` for anything else, also for nothing. */
+export const parseNumber = (text: string): number =>
+  /^\s*[-+]?(\d+([.,]\d*)?|[.,]\d+)\s*$/.test(text) ? Number(text.replace(",", ".")) : NaN;
+
+/**
+ * Reads a position such as `10mm, 5mm` or `1,5; 2`. The comma between the two can look like the one in a number: `12,7`
+ * is a number, not a position, and what can be read in two ways is none either.
+ */
+export function parsePosition(text: string, units: Units): Point | null {
+  if (parseLength(text, units) !== null) return null;
+  const found: Point[] = [];
+  for (const { index } of text.matchAll(text.includes(";") ? /;/g : /,/g)) {
+    const [x, y] = [text.slice(0, index), text.slice(index + 1)].map((part) => parseLength(part, units));
+    if (x !== null && y !== null) found.push([x, y]);
+  }
+  return found.length === 1 ? found[0] : null;
+}
 
 /** Reads a length such as `10mm`, `5 mil` or `12`, which is in `units`. */
 export function parseLength(text: string, units: Units): number | null {

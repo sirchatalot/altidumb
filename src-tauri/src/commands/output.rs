@@ -47,26 +47,46 @@ pub fn make_output(
     variant: Option<String>,
     kind: OutputKind,
 ) -> Result<Made> {
-    let document = workspace.open(&path).map_err(text)?;
-    let page = document.pages.first().ok_or("There is no board")?;
-    let whole = project.as_ref().filter(|_| variant.is_some());
-    let whole = whole.map(|p| Project::open(p)).transpose();
-    let whole = whole.map_err(|e| format!("Can't open the project: {e}"))?;
-    let chosen = match &whole {
-        Some(project) => variant_of(project, variant.as_deref())?,
-        None => None,
-    };
-    let output = page.output_of(kind, chosen);
+    let (output, chosen) = made_of(
+        &workspace,
+        &path,
+        project.as_deref(),
+        variant.as_deref(),
+        kind,
+    )?;
     let beside = project.as_ref().unwrap_or(&path);
     let folder = beside.with_file_name(format!("Project Outputs for {}", stem(beside)));
-    let of = chosen.filter(|_| matches!(kind, OutputKind::Positions | OutputKind::Soldering));
-    let of = of.map(|v| format!("({})", v.name.replace(['/', '\\', ':'], "_")));
+    let of = chosen
+        .as_ref()
+        .filter(|_| matches!(kind, OutputKind::Positions | OutputKind::Soldering));
+    let of = of.map(|v| format!("({})", v.replace(['/', '\\', ':'], "_")));
     write_output(
         folder,
         &(stem(&path) + &of.unwrap_or_default()),
         kind,
         output,
     )
+}
+
+/// What goes into the files of a board, and the name of the variant they are for.
+fn made_of(
+    workspace: &Workspace,
+    path: &Path,
+    project: Option<&Path>,
+    variant: Option<&str>,
+    kind: OutputKind,
+) -> Result<(engine::Output, Option<String>)> {
+    let whole = project.filter(|_| variant.is_some());
+    let whole = whole.map(Project::open).transpose();
+    let whole = whole.map_err(|e| format!("Can't open the project: {e}"))?;
+    let chosen = match &whole {
+        Some(project) => variant_of(project, variant)?,
+        None => None,
+    };
+    let name = chosen.map(|v| v.name.clone());
+    let document = workspace.open_as(path, name.as_deref()).map_err(text)?;
+    let page = document.pages.first().ok_or("There is no board")?;
+    Ok((page.output_of(kind, chosen), name))
 }
 
 fn write_output(
@@ -193,7 +213,9 @@ fn pdf_of(
 ) -> Result<Vec<u8>> {
     let mut documents = Vec::new();
     for path in paths {
-        documents.push((path, workspace.open(path).map_err(text)?));
+        let own = variant.filter(|_| project.is_some());
+        workspace.refresh(path).map_err(text)?;
+        documents.push((path, workspace.open_as(path, own).map_err(text)?));
     }
     // What a variant leaves out has a cross.
     let varied = match (project, variant) {
@@ -429,6 +451,75 @@ mod tests {
         export(&[]);
         assert_eq!(std::fs::read(saved).unwrap(), before);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Gerbers and drill files name the version of the engine.
+    #[test]
+    fn files_for_manufacturers_say_the_version_of_the_program() {
+        assert_eq!(engine::VERSION, env!("CARGO_PKG_VERSION"));
+    }
+
+    /// Texts with the name of the variant say the same as if it had been typed.
+    #[test]
+    fn outputs_of_a_variant_have_its_name() {
+        use engine::{Edit, ItemKind, NewItem, PdfColors, Value};
+        let dir = std::env::temp_dir().join(format!("altidumb-varied-{}", std::process::id()));
+        // One project for texts that ask for the name, and one for the name itself.
+        let outputs = |own: &str, sheet_text: &str, board_text: &str, variant: Option<&str>| {
+            let folder = dir.join(own);
+            std::fs::create_dir_all(&folder).unwrap();
+            let place = |name: &str, kind, text: &str| {
+                let path = folder.join(name);
+                let mut fields = vec![("Text".into(), Value::Text(text.into()))];
+                if kind == ItemKind::PcbText {
+                    fields.push(("Layer".into(), Value::Choice(33)));
+                }
+                let item = NewItem {
+                    kind,
+                    points: vec![[500.0, 2000.0]],
+                    motions: Vec::new(),
+                    fields,
+                };
+                let mut editor = engine::Editor::create(&path).unwrap();
+                let edit = Edit::Place { item };
+                editor
+                    .apply(0, &edit, &engine::Clipboard::default())
+                    .unwrap();
+                editor.save(Some(&path)).unwrap();
+                path
+            };
+            let sheet = place("A.SchDoc", ItemKind::Text, sheet_text);
+            let board = place("A.PcbDoc", ItemKind::PcbText, board_text);
+            let project = folder.join("A.PrjPcb");
+            let text = "[Design]\r\nVersion=1.0\r\n\r\n[Document1]\r\nDocumentPath=A.SchDoc\r\n\r\n\
+                        [Document2]\r\nDocumentPath=A.PcbDoc\r\n\r\n\
+                        [ProjectVariant1]\r\nDescription=Export\r\nVariationCount=0\r\n";
+            std::fs::write(&project, text).unwrap();
+            let workspace = Workspace::default();
+            let kind = OutputKind::Gerbers;
+            let (gerbers, name) =
+                made_of(&workspace, &board, Some(&project), variant, kind).unwrap();
+            assert_eq!(name.as_deref(), variant);
+            let gerbers: Vec<_> = gerbers.files.into_iter().map(|f| f.contents).collect();
+            assert!(!gerbers.is_empty());
+            let options = PdfOptions {
+                sheet_colors: PdfColors::Color,
+                board_colors: PdfColors::Color,
+                composite: true,
+                each_layer: false,
+                bookmarks: true,
+                paper: None,
+            };
+            let paths = [sheet, board];
+            let pdf = pdf_of(&workspace, &paths, Some(&project), variant, &options).unwrap();
+            (gerbers, pdf)
+        };
+        let varied = outputs("asked", "=VariantName", ".VariantName", Some("Export"));
+        assert!(varied == outputs("typed", "Export", "Export", Some("Export")));
+        let none = outputs("asked", "=VariantName", ".VariantName", None);
+        assert!(none == outputs("typed", "No Variations", "No Variations", None));
+        assert!(varied.0 != none.0 && varied.1 != none.1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

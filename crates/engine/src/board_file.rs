@@ -961,6 +961,16 @@ impl Editable for BoardFile {
         Ok(())
     }
 
+    fn varied(&self, package: &Package, variant: Option<&str>) -> Result<Option<Vec<Arc<Page>>>> {
+        if self.context.variant.as_deref() == variant {
+            return Ok(None);
+        }
+        let context = self.context.with_variant(variant);
+        let source = Source::of(&package.contents().streams);
+        let read = board::page::read(&context, &self.folder, source, None, true)?;
+        Ok(Some(vec![Arc::new(read.page)]))
+    }
+
     fn set_context(&mut self, package: &Package, context: crate::special::Context) -> Result<()> {
         if self.context == context {
             return Ok(());

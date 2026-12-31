@@ -1,5 +1,6 @@
 //! Projects, documents and what can be done with them, without a user interface.
 
+mod above;
 mod align;
 mod annotate;
 mod back;
@@ -40,6 +41,9 @@ mod symbol;
 mod symbol_library;
 mod variants;
 pub mod wizard;
+
+/// The version that files for manufacturers say they were made with. It is that of the program.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use align::{Along, Arrangement};
 pub use altium::encoding::set_prefer_korean;
