@@ -527,3 +527,72 @@ fn four_sheet_instances_give_four_c_bst_values_in_bom() {
 
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The texts of an object that can be changed: how they are called, what is shown, and the edit for another one.
+fn text_fields(page: &Page, object: u32) -> Vec<(String, String, impl Fn(&str) -> Edit + use<>)> {
+    let rows = page.properties(object).into_iter().flat_map(|s| s.rows);
+    let texts = rows.filter_map(|row| match (row.value, row.field) {
+        (Value::Text(text), Some(field)) => Some((row.name, text, field)),
+        _ => None,
+    });
+    let with_edit = texts.map(move |(name, text, field)| {
+        let edit = move |text: &str| Edit::Set {
+            objects: vec![object],
+            record: field.record,
+            key: field.key.clone(),
+            value: Value::Text(text.to_owned()),
+        };
+        (name, text, edit)
+    });
+    with_edit.collect()
+}
+
+/// A field shows what it changes. If it showed what an expression stands for, leaving the field would put that in
+/// the file in place of the expression.
+#[test]
+fn parameters_of_parts_keep_their_expressions() {
+    let none = Clipboard::default();
+    let mut lib = Editor::create(&PathBuf::from("Parts.SchLib")).unwrap();
+    lib.apply(0, &Edit::Rename { name: "CAP".into() }, &none)
+        .unwrap();
+    let part = lib.library_part(0).unwrap();
+    let mut sheet = Editor::create(&PathBuf::from("Sheet.SchDoc")).unwrap();
+    let place = Edit::PlacePart {
+        part: 1,
+        motions: Vec::new(),
+    };
+    let object = sheet.apply(0, &place, &part).unwrap().objects[0];
+    let parameters = [
+        ("Value", "=C_BST"),
+        ("C_BST", "220nF"),
+        ("Rating", "=C_BST + ' ' + Voltage"),
+        ("Voltage", "50V"),
+    ];
+    for (name, value) in parameters {
+        let edit = Edit::AddParameter {
+            object: Some(object),
+            name: name.into(),
+            value: value.into(),
+        };
+        sheet.apply(0, &edit, &none).unwrap();
+    }
+    let shown = |sheet: &Editor| -> Vec<(String, String)> {
+        let fields = text_fields(&sheet.pages()[0], object).into_iter();
+        let fields = fields.map(|(name, text, _)| (name, text));
+        fields
+            .filter(|(name, _)| parameters.iter().any(|(n, _)| n == name))
+            .collect()
+    };
+    let expected = parameters.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    assert_eq!(shown(&sheet), expected);
+
+    // Another value changes only its own parameter, and the others go by it.
+    let (_, _, edit) = text_fields(&sheet.pages()[0], object)
+        .into_iter()
+        .find(|(name, ..)| name == "C_BST")
+        .unwrap();
+    sheet.apply(0, &edit("470nF"), &none).unwrap();
+    let mut changed = expected;
+    changed[1].1 = "470nF".to_owned();
+    assert_eq!(shown(&sheet), changed);
+}

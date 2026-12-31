@@ -948,7 +948,8 @@ fn component_sections(component: &Component, sheet: Option<(&Context, &Document)
     let parameters = parameters.fold(Section::new("Parameters"), |section, p| {
         let record = position(&p.common);
         section
-            .text(&p.name, resolved(&p.name, &p.value))
+            // As it is in the file, because this is what the user changes.
+            .text(&p.name, &p.value)
             .key_of(record, "Text")
             .removable(record)
     });
