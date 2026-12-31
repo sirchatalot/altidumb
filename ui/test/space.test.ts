@@ -294,3 +294,49 @@ test("Shift+E cycles object snap modes during routing and Ctrl inhibits all snap
     api.connection = originalConnection;
   }
 });
+
+test("Ctrl+M Measure Distance enables snap grid and electrical hotspot snapping (#31)", async () => {
+  const { commands } = await vite.ssrLoadModule("/ui/src/commands.tsx");
+  const space = board(false);
+  const seen: { snap?: boolean; electrical?: boolean }[] = [];
+  space.choose = async (_prompt: string, options?: { snap?: boolean; electrical?: boolean }) => {
+    seen.push({ snap: options?.snap, electrical: options?.electrical });
+    if (seen.length === 1) return [0, 0];
+    return null;
+  };
+  await commands["reports.measure"].run(space);
+  assert.deepEqual(seen, [
+    { snap: true, electrical: true },
+    { snap: true, electrical: true },
+  ]);
+});
+
+test("Cartesian Grid Editor supports asymmetric Step X/Y, display styles, and color shading", async () => {
+  const { adjustHex, defaultBoardGrid } = await vite.ssrLoadModule("/ui/src/grid.ts");
+  const space = board(false);
+  const cfg = {
+    ...defaultBoardGrid(10),
+    stepX: 10,
+    stepY: 25,
+    linked: false,
+    fine: "lines" as const,
+    coarse: "dots" as const,
+    multiplier: 2 as const,
+    fineColor: "#406080",
+    coarseColor: "#a0b0c0",
+  };
+  space.setBoardGrid(cfg);
+  assert.equal(space.snapPitch.value, 10);
+  assert.equal(space.snapPitchY.value, 25);
+  // Datum is [20, 40], origin is [3, 5] -> user offset is [-17, -35].
+  // Point [23, 52] in scene = [6, 17] in user -> snaps to [10, 25] in user = [27, 60] in scene.
+  assert.deepEqual(space.snapped([23, 52]), [27, 60]);
+  const drawn = space.grid();
+  assert.equal(drawn.pitch, 10);
+  assert.equal(drawn.pitchY, 25);
+  assert.equal(drawn.fine, "lines");
+  assert.equal(drawn.coarse, "dots");
+  assert.equal(drawn.multiplier, 2);
+  assert.equal(adjustHex("#808080", 24), "#989898");
+  assert.equal(adjustHex("#101010", -40), "#000000");
+});

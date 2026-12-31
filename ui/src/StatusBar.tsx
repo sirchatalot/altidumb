@@ -34,17 +34,23 @@ function Status({ space }: { space: Space }) {
   const prompt = space.prompt.use();
   const selection = space.selection.use();
   const snap = space.snapPitch.use();
+  const snapY = space.snapPitchY.use();
   const snaps = space.snapOn.use();
   const objectSnap = space.objectSnap.use();
   space.version.use();
   const names = selection?.objects.slice(0, 1).map((o) => `${t(o.kind)} ${o.name}`) ?? [];
   const selected = space.selectedObjects.length;
+  const gridLabel = !snaps
+    ? t("Off")
+    : snap === snapY
+      ? length(snap, units)
+      : `${length(snap, units)} × ${length(snapY, units)}`;
   return (
     <>
       <span className="position">
         X:{length(x, units)} Y:{length(y, units)}
       </span>
-      {space.editable && <span>{t("Grid:{size}", { size: snaps ? length(snap, units) : t("Off") })}</span>}
+      {space.editable && <span>{t("Grid:{size}", { size: gridLabel })}</span>}
       {space.editable && space.editor === "pcb" && <span>{OBJECT_SNAP_LABELS[objectSnap]}</span>}
       {space.singleLayer !== "off" && <span>{t("Single Layer")}</span>}
       {space.mirrored && <span>{t("Flipped")}</span>}

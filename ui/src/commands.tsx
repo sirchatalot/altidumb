@@ -3,6 +3,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { ReactNode } from "react";
+import { CartesianGridDialog } from "./CartesianGridDialog";
 import { api, type Along, type Annotation, type Comparison, type Edit, type ItemKind, type Kind, type Point, type Reach, type Rect } from "./api";
 import {
   active,
@@ -221,9 +222,13 @@ function showMeasurement(space: Space, from: Point, to: Point) {
 /** Keeps measuring until the user cancels, as Altium does. */
 async function measure(space: Space) {
   for (;;) {
-    const from = await space.choose(t("Select Measure Start Point"));
+    const from = await space.choose(t("Select Measure Start Point"), { snap: true, electrical: true });
     if (!from) return;
-    const to = await space.choose(t("Select Measure End Point"), { preview: (at) => [[from, at]] });
+    const to = await space.choose(t("Select Measure End Point"), {
+      snap: true,
+      electrical: true,
+      preview: (at) => [[from, at]],
+    });
     if (!to) return;
     await showMeasurement(space, from, to);
   }
@@ -862,10 +867,25 @@ export const commands: Record<string, Command> = {
   "layer.previousSignal": { editor: "pcb", run: (space) => space.stepLayer(-1, true) },
   "layer.single": { editor: "pcb", run: (space) => space.nextSingleLayer() },
 
+  "grid.1": { editor: "pcb", run: (space) => space.setSnap(1) },
+  "grid.2_5": { editor: "pcb", run: (space) => space.setSnap(2.5) },
   "grid.5": { editor: "pcb", run: (space) => space.setSnap(5) },
   "grid.10": { editor: "pcb", run: (space) => space.setSnap(10) },
+  "grid.25": { editor: "pcb", run: (space) => space.setSnap(25) },
+  "grid.50": { editor: "pcb", run: (space) => space.setSnap(50) },
+  "grid.25um": { editor: "pcb", run: (space) => space.setSnap(0.025 / 0.0254) },
+  "grid.50um": { editor: "pcb", run: (space) => space.setSnap(0.05 / 0.0254) },
   "grid.100um": { editor: "pcb", run: (space) => space.setSnap(0.1 / 0.0254) },
+  "grid.250um": { editor: "pcb", run: (space) => space.setSnap(0.25 / 0.0254) },
+  "grid.500um": { editor: "pcb", run: (space) => space.setSnap(0.5 / 0.0254) },
+  "grid.1mm": { editor: "pcb", run: (space) => space.setSnap(1 / 0.0254) },
   "grid.set": { run: chooseSnap },
+  "grid.cartesian": {
+    editor: "pcb",
+    run: (space) => {
+      dialog.value = <CartesianGridDialog space={space} />;
+    },
+  },
   "view.nextSnap": { editor: "sch", run: (space) => space.nextSnap() },
 
   "edit.undo": { edits: true, run: () => step(true) },

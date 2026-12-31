@@ -1555,6 +1555,80 @@ dialog .resize-handle {
   display: block;
   animation: nyan-bob 160ms steps(2) infinite;
 }
+
+/* Cartesian Grid Editor */
+
+.cartesian-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 20px;
+  align-items: start;
+}
+.cartesian-grid h4 {
+  margin: 12px 0 6px;
+  padding-bottom: 3px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+.cartesian-grid h4:first-child {
+  margin-top: 0;
+}
+.cartesian-grid .grid-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cartesian-grid .grid-steps {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.cartesian-grid .grid-step-fields {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cartesian-grid .link-steps {
+  align-self: stretch;
+  padding: 0 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.cartesian-grid .link-steps.linked {
+  border-color: var(--accent);
+}
+.cartesian-grid .grid-display-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cartesian-grid .grid-display-row label {
+  flex: 1 1 auto;
+  grid-template-columns: 74px 1fr;
+}
+.cartesian-grid .grid-display-row input[type="color"] {
+  width: 28px;
+  height: 24px;
+  padding: 1px;
+  flex: 0 0 auto;
+}
+.cartesian-grid .shade-buttons {
+  display: flex;
+  gap: 6px;
+}
+.cartesian-grid .link-button {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  color: #6ab0ff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cartesian-grid .link-button:hover {
+  text-decoration: underline;
+}
 @keyframes nyan-fly {
   from {
     transform: translateX(-200px);

@@ -25,6 +25,7 @@ import type { Scene } from "./scene";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { cursorLines } from "./cursor";
 import { distance } from "./geometry";
+import { defaultBoardGrid, hexToRgba, type BoardGrid } from "./grid";
 import { grow, type Growth } from "./grow";
 import { Held } from "./held";
 import { inOrder } from "./layerorder";
@@ -175,8 +176,11 @@ export class Space {
   readonly hover = new Signal<Summary[]>([]);
   readonly routing = new Signal<PausedRoute | null>(null);
   readonly pending = new Signal<Pending | null>(null);
-  /** Mils between the points of the snap grid. */
+  /** Mils between the points of the snap grid (Step X, and Step Y when asymmetric). */
   readonly snapPitch: Signal<number>;
+  readonly snapPitchY: Signal<number>;
+  /** Full Cartesian grid settings on boards and footprints. */
+  readonly boardGrid: Signal<BoardGrid>;
   /** Whether points go to the snap grid. */
   readonly snapOn = new Signal(true);
   /** Object/hotspot snap mode on boards, cycled with Shift+E. */
@@ -331,7 +335,10 @@ export class Space {
     // Boards in millimeters have a grid in millimeters, unless the user wants another one.
     const isUsual = boardSnap === DEFAULTS.boardSnap;
     const snap = info.metric && isUsual ? 0.1 / 0.0254 : boardSnap;
-    this.snapPitch = new Signal(this.editor === "sch" ? sheetSnap : snap);
+    const initialSnap = this.editor === "sch" ? sheetSnap : snap;
+    this.snapPitch = new Signal(initialSnap);
+    this.snapPitchY = new Signal(initialSnap);
+    this.boardGrid = new Signal(defaultBoardGrid(info.metric ? 1 / 0.0254 : 50));
   }
 
   /** Reads which nets have colors, after others were chosen. */
@@ -431,9 +438,20 @@ export class Space {
       this.info.datum[1] - this.info.origin[1],
     ];
     // The grid belongs to the board. Q only changes how distances are written.
-    const pitch = this.info.metric ? 1 / 0.0254 : 50;
+    const cfg = this.boardGrid.value;
     const above = this.layers.some((l) => l.id === 0 && l.used) ? 0 : null;
-    return { above, area, offset, pitch, color: [0.55, 0.55, 0.6, 0.35] };
+    return {
+      above,
+      area,
+      offset,
+      pitch: cfg.stepX,
+      pitchY: cfg.stepY,
+      fine: cfg.fine,
+      coarse: cfg.coarse,
+      multiplier: cfg.multiplier,
+      color: hexToRgba(cfg.fineColor, 0.55),
+      coarseColor: hexToRgba(cfg.coarseColor, 0.45),
+    };
   }
 
   /** Every layer on show, bottom first, with the current one brought to the front. */
@@ -903,7 +921,9 @@ export class Space {
   nextSnap() {
     if (this.editor !== "sch") return;
     const at = SNAPS.indexOf(this.snapPitch.value);
-    this.snapPitch.value = SNAPS[(at + 1) % SNAPS.length];
+    const next = SNAPS[(at + 1) % SNAPS.length];
+    this.snapPitch.value = next;
+    this.snapPitchY.value = next;
     this.snapOn.value = true;
     this.redraw();
   }
@@ -981,6 +1001,19 @@ export class Space {
 
   setSnap(mils: number) {
     this.snapPitch.value = mils;
+    this.snapPitchY.value = mils;
+    if (this.editor === "pcb") {
+      this.boardGrid.value = { ...this.boardGrid.value, stepX: mils, stepY: mils, linked: true };
+    }
+    this.snapOn.value = true;
+    this.redraw();
+  }
+
+  /** Applies full Cartesian Grid Editor settings (Step X/Y, fine/coarse styles, colors, multiplier). */
+  setBoardGrid(grid: BoardGrid) {
+    this.boardGrid.value = { ...grid };
+    this.snapPitch.value = grid.stepX;
+    this.snapPitchY.value = grid.linked ? grid.stepX : grid.stepY;
     this.snapOn.value = true;
     this.redraw();
   }
@@ -995,9 +1028,10 @@ export class Space {
    * nearest whole mil.
    */
   snapped(at: Point): Point {
-    const pitch = this.snapOn.value ? this.snapPitch.value : 1;
+    const pitchX = this.snapOn.value ? this.snapPitch.value : 1;
+    const pitchY = this.snapOn.value ? this.snapPitchY.value : 1;
     const [x, y] = this.toUser(at);
-    return this.fromUser([Math.round(x / pitch) * pitch, Math.round(y / pitch) * pitch]);
+    return this.fromUser([Math.round(x / pitchX) * pitchX, Math.round(y / pitchY) * pitchY]);
   }
 
   /** A position as the user knows it: relative to the document's origin. */

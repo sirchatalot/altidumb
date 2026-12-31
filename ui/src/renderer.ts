@@ -153,26 +153,38 @@ void main() {
   result = vec4(color.rgb * color.a, color.a);
 }`;
 
-// Lines one device pixel wide, fading out as they get close together.
+// Lines or dots one device pixel wide, fading out as they get close together.
 const GRID_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform vec4 bounds;
 uniform vec2 offset; // of the grid's lines from the scene's origin
-uniform float pitch;
+uniform vec2 step;
+uniform float multiplier;
 uniform float scale;
+uniform int fineStyle;   // 0 none, 1 lines, 2 dots
+uniform int coarseStyle; // 0 none, 1 lines, 2 dots
 uniform vec4 color;
+uniform vec4 coarseColor;
 out vec4 result;
-float lines(vec2 at, float pitch) {
+float gridLevel(vec2 at, vec2 pitch, int style) {
+  if (style == 0) return 0.0;
   vec2 away = abs(fract(at / pitch + 0.5) - 0.5) * pitch * scale;
-  float visible = clamp((pitch * scale - 5.0) / 15.0, 0.0, 1.0);
+  float dense = min(pitch.x, pitch.y) * scale;
+  float visible = clamp((dense - 5.0) / 15.0, 0.0, 1.0);
+  if (style == 2) {
+    return clamp(1.2 - max(away.x, away.y), 0.0, 1.0) * visible;
+  }
   return clamp(1.0 - min(away.x, away.y), 0.0, 1.0) * visible;
 }
 void main() {
   vec2 at = mix(bounds.xy, bounds.zw, uv) - offset;
-  float alpha = max(lines(at, pitch), lines(at, pitch * 10.0)) * color.a;
-  if (alpha <= 0.0) discard;
-  result = vec4(color.rgb * alpha, alpha);
+  float fa = gridLevel(at, step, fineStyle) * color.a;
+  float ca = gridLevel(at, step * multiplier, coarseStyle) * coarseColor.a;
+  if (fa <= 0.0 && ca <= 0.0) discard;
+  vec3 rgb = mix(color.rgb * fa, coarseColor.rgb * ca, step(fa, ca));
+  float alpha = max(fa, ca);
+  result = vec4(rgb, alpha);
 }`;
 
 export interface View {
@@ -207,8 +219,15 @@ export interface Grid {
   area: Rect | null;
   offset: [number, number];
   pitch: number;
+  /** Optional vertical pitch when Step Y differs from Step X. */
+  pitchY?: number;
+  /** Fine and coarse display styles ("dots", "lines", or "none"). */
+  fine?: "dots" | "lines" | "none";
+  coarse?: "dots" | "lines" | "none";
+  multiplier?: number;
   /** Red, green, blue and opacity, from 0 to 1. */
   color: [number, number, number, number];
+  coarseColor?: [number, number, number, number];
 }
 
 export interface Look {
@@ -483,12 +502,17 @@ export class Renderer {
       Math.min(area[3], screen[3]),
     ];
     if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) return;
+    const styleId = (style: Grid["fine"]) => (style === "none" ? 0 : style === "dots" ? 2 : 1);
     gridProgram.use();
     this.setView(gridProgram, view);
     gl.uniform4f(gridProgram.at("bounds"), ...bounds);
     gl.uniform2f(gridProgram.at("offset"), ...grid.offset);
-    gl.uniform1f(gridProgram.at("pitch"), grid.pitch);
+    gl.uniform2f(gridProgram.at("step"), grid.pitch, grid.pitchY ?? grid.pitch);
+    gl.uniform1f(gridProgram.at("multiplier"), grid.multiplier ?? 10);
+    gl.uniform1i(gridProgram.at("fineStyle"), styleId(grid.fine));
+    gl.uniform1i(gridProgram.at("coarseStyle"), styleId(grid.coarse));
     gl.uniform4f(gridProgram.at("color"), ...grid.color);
+    gl.uniform4f(gridProgram.at("coarseColor"), ...(grid.coarseColor ?? grid.color));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

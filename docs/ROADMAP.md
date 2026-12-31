@@ -45,6 +45,8 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 - Add Toki Pona (`tok`) translation across all UI and engine messages.
 - Add an optional, infrequent ~1-second Nyan Cat flyby across the window with a `Nyan Cat` checkbox in *System – General* preferences (enabled by default).
 - Make the Bill of Materials window movable by its title bar and resizable from its bottom-right corner, remembering its position and size.
+- Snap `Ctrl+M` (*Measure Distance*) points to pads, vias, track endpoints, and the active snap grid while honoring `Ctrl` snap inhibition ([#31](https://github.com/sirchatalot/altidumb/issues/31)).
+- Add the PCB Cartesian Grid Editor (`Ctrl+G` / `O, G`), independent X/Y snap grid steps with link toggle, fine/coarse Dots/Lines/Do Not Draw styles, coarse multiplier (`2x`/`5x`/`10x`), color controls (`Lighter`/`Darker`/`Reset to Default`), and expanded imperial/metric `G` popup grid menu.
 
 ## Good first tasks
 
