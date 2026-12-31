@@ -18,6 +18,26 @@ Altium's code or artwork.
 pair around vias, and orbiting in 3D on the 6-layer [Titan](https://github.com/jsloan256/titan) board —
 recorded on an M2 MacBook Air with 8 GB of RAM. Board by jsloan256, CC BY 4.0.*
 
+## Speed vs. KiCad
+
+Measured on the 6-layer Titan board (215 components, 259 nets, 1,217 pads, 835 vias, 6,050 tracks)
+on an Intel UHD Graphics 600 Linux machine (4 cores, vsync off; full methodology and caveats in
+[#23](https://github.com/sirchatalot/altidumb/issues/23)):
+
+| Operation | KiCad 9.0.2 | Altidumb (pre-0.8.1) | Faster |
+|---|---|---|---|
+| Open board | ~24 s | < 10 s | **> 2×** |
+| Switch to 3D | 3.9 s | 0.9 s | **~4.3×** |
+| 3D wheel zoom | 17.4 fps (58.4 ms) | 33.3 fps (27.3 ms) | **~1.9×** |
+| 3D rotate | 22.4 fps (44.6 ms) | 38.2 fps (24.8 ms) | **~1.7×** |
+| 3D pan | 23.0 fps (43.1 ms) | 38.0 fps (26.3 ms) | **~1.65×** |
+| 2D pan (whole board) | 26.0 fps (38.5 ms) | 31.1 fps (31.5 ms) | **~1.2×** |
+| 2D pan (zoomed in) | 25.0 fps (40.0 ms) | 23.0 fps (43.1 ms) | KiCad ~8% |
+
+*In **0.8.1**, Altidumb's 2D pan got another **2.4–3.4× faster**, 3D rotate **1.2–1.5× faster**, and
+hit-testing **37× faster** on the same board (measured before/after on Apple Silicon; not yet re-run
+on the Intel Linux machine).*
+
 ![The ODrive v3 board open in Altidumb](docs/images/board.jpg)
 
 ![The same board in 3D](docs/images/board-3d.jpg)
