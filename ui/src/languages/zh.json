@@ -2089,5 +2089,9 @@
   "Grid Sizes": "网格尺寸",
   "Line Grid": "线网格",
   "Dot Grid": "点网格",
-  "All polygons on this board are shelved. Restore and repour them?": "此板上的所有铺铜均已搁置。是否恢复并重新铺铜？"
+  "All polygons on this board are shelved. Restore and repour them?": "此板上的所有铺铜均已搁置。是否恢复并重新铺铜？",
+  "Hide Altidumb": "隐藏 Altidumb",
+  "Hide Others": "隐藏其他",
+  "Quit Altidumb": "退出 Altidumb",
+  "Clearance Boundaries": "安全间距边界"
 }

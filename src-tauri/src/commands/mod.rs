@@ -89,14 +89,50 @@ pub struct Startup {
     benchmark: bool,
 }
 
+/// Translated labels for the native macOS menu bar and window title.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuLabels {
+    pub app: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub about: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub comments: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub hide: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub hide_others: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub quit: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub edit: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub cut: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub copy: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub paste: String,
+}
+
 #[tauri::command]
-pub fn startup<R: Runtime>(app: AppHandle<R>, language: Option<String>) -> Startup {
-    if language.as_deref() == Some("en-AU") {
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.set_title("Altidum");
+pub fn startup<R: Runtime>(
+    app: AppHandle<R>,
+    language: Option<String>,
+    menu: Option<MenuLabels>,
+) -> Startup {
+    engine::set_prefer_korean(language.as_deref() == Some("ko"));
+    if let Some(labels) = menu.as_ref() {
+        if labels.app != "Altidumb"
+            && let Some(window) = app.get_webview_window("main")
+        {
+            let _ = window.set_title(&labels.app);
         }
         #[cfg(target_os = "macos")]
-        let _ = crate::menu::australian(&app);
+        let _ = crate::menu::set_labels(&app, labels);
+    } else if language.as_deref() == Some("en-AU")
+        && let Some(window) = app.get_webview_window("main")
+    {
+        let _ = window.set_title("Altidum");
     }
     let paths = std::env::args_os().skip(1).map(PathBuf::from);
     Startup {

@@ -2089,5 +2089,9 @@
   "Grid Sizes": "Tamaños de cuadrícula",
   "Line Grid": "Cuadrícula de líneas",
   "Dot Grid": "Cuadrícula de puntos",
-  "All polygons on this board are shelved. Restore and repour them?": "Todos los polígonos de esta placa están ocultos. ¿Restaurarlos y rellenarlos de nuevo?"
+  "All polygons on this board are shelved. Restore and repour them?": "Todos los polígonos de esta placa están ocultos. ¿Restaurarlos y rellenarlos de nuevo?",
+  "Hide Altidumb": "Ocultar Altidumb",
+  "Hide Others": "Ocultar otros",
+  "Quit Altidumb": "Salir de Altidumb",
+  "Clearance Boundaries": "Límites de separación"
 }

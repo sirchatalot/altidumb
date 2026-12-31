@@ -1060,8 +1060,21 @@ impl Shape {
 
     fn set_in_params(&mut self, key: &str, value: &FieldValue) -> bool {
         match (self.kind(), key, value) {
-            (kind::REGION, "Kind", FieldValue::Choice(number)) => {
-                self.change_params(|p| p.set("KIND", &number.to_string()));
+            (kind::REGION, "Kind", FieldValue::Choice(number))
+                if matches!(number, 0 | 1 | 3 | 4) =>
+            {
+                self.change_params(|p| match *number {
+                    3 => {
+                        p.set("KIND", "0");
+                        p.set("ISBOARDCUTOUT", "TRUE");
+                    }
+                    other => {
+                        p.set("KIND", &other.to_string());
+                        if p.has("ISBOARDCUTOUT") {
+                            p.set("ISBOARDCUTOUT", "FALSE");
+                        }
+                    }
+                });
             }
             (kind::BODY, "STANDOFFHEIGHT" | "OVERALLHEIGHT", FieldValue::Length(mils)) => {
                 self.change_params(|p| {

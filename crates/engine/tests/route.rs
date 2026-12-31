@@ -108,6 +108,7 @@ fn routes_keep_their_distance() {
                 corners: Default::default(),
                 via: None,
                 replaces: None,
+                boundaries: false,
             };
             let start = Instant::now();
             let route = page.route(&request);
@@ -165,6 +166,7 @@ fn corners_have_the_chosen_style() {
         corners: Corners::Square,
         via: None,
         replaces: None,
+        boundaries: false,
     };
     let page = board.pages()[0].clone();
     let points = |request: &Request| page.route(request).points;
@@ -220,6 +222,7 @@ fn a_route_goes_around_a_wall() {
             corners: Default::default(),
             via: None,
             replaces: None,
+            boundaries: false,
         };
         board
             .apply(0, &Edit::Route { request }, &Clipboard::default())
@@ -240,6 +243,7 @@ fn a_route_goes_around_a_wall() {
             hole: 28.0,
         }),
         replaces: None,
+        boundaries: false,
     };
     let page = board.pages()[0].clone();
     // The wall's edge is at 995, and the rules of a new board ask for 10 mil.
@@ -370,6 +374,7 @@ fn pushed_tracks_keep_their_distance() {
                     corners: Default::default(),
                     via: None,
                     replaces: None,
+                    boundaries: false,
                 };
                 let start = Instant::now();
                 let route = page.route(&request);
@@ -507,6 +512,7 @@ fn pushing_breaks_no_rules() {
                     hole: 12.0,
                 }),
                 replaces: None,
+                boundaries: false,
             };
             if !page.route(&request).pushed.is_empty() {
                 edits.push(Edit::Route { request });
@@ -601,6 +607,7 @@ fn nothing_goes_through_a_keepout() {
         corners: Default::default(),
         via: None,
         replaces: None,
+        boundaries: false,
     };
     for (kind, points) in wall {
         for (layer, is_there) in [(1, true), (56, true), (32, false)] {
@@ -654,4 +661,59 @@ fn nothing_goes_through_a_keepout() {
     let theirs = &tracks.iter().find(like).unwrap().blocks[0].data;
     // The flags, and everything after the ends and the width.
     assert_eq!((&own[..3], &own[33..]), (&theirs[..3], &theirs[33..]));
+}
+
+/// Interactive routing preview adds clearance boundary envelopes when `boundaries` is enabled.
+#[test]
+fn route_preview_draws_clearance_boundaries_when_requested() {
+    let path = common::libraries("PcbDoc")
+        .into_iter()
+        .find(|p| p.ends_with("USB2CAN.PcbDoc"))
+        .unwrap();
+    let (_, board) = common::open(&path);
+    let page = board.pages()[0].clone();
+    let clearance = page.route_clearance("", 1);
+    assert!(clearance > 0.0, "expected a clearance rule on USB2CAN");
+    let none = Clipboard::default();
+    let mut request = Request {
+        from: [0.0, 0.0],
+        to: [200.0, 0.0],
+        layer: 1,
+        net: None,
+        width: 10.0,
+        conflicts: Conflicts::Ignore,
+        slanted_first: false,
+        corners: Default::default(),
+        via: None,
+        replaces: None,
+        boundaries: false,
+    };
+    let plain = board
+        .preview(
+            0,
+            &Edit::Route {
+                request: request.clone(),
+            },
+            &none,
+        )
+        .unwrap();
+    request.boundaries = true;
+    let bounded = board.preview(0, &Edit::Route { request }, &none).unwrap();
+
+    let count = |scene: &scene::Scene| scene.layers.iter().map(|l| l.shapes.len()).sum::<usize>();
+    assert!(count(&bounded.scene) > count(&plain.scene));
+    let halos: Vec<_> = bounded.scene.layers[0]
+        .shapes
+        .iter()
+        .filter(|s| s.object == scene::NO_OBJECT)
+        .filter_map(scene::Shape::as_line)
+        .collect();
+    assert!(!halos.is_empty(), "expected clearance boundary line shapes");
+    let expected = 10.0 + 2.0 * clearance as f32;
+    assert!(
+        halos
+            .iter()
+            .all(|(_, _, width)| (width - expected).abs() < 0.05),
+        "expected boundary width {expected}, got {halos:?}"
+    );
 }

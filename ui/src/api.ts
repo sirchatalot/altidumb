@@ -892,6 +892,8 @@ export interface RouteRequest {
   via: ViaSize | null;
   /** The corners this route has already, or null to leave the old tracks. */
   replaces: Point[] | null;
+  /** Whether the preview draws clearance boundaries around the route. */
+  boundaries?: boolean;
 }
 
 /** A differential pair: two nets that belong together. */
@@ -921,6 +923,8 @@ export interface PairRequest {
   goesOn: PairEnd | null;
   /** The corners both have already, except for their starts. */
   replaces: [Point[], Point[]] | null;
+  /** Whether the preview draws clearance boundaries around the pair. */
+  boundaries?: boolean;
 }
 
 /** How long the tracks of a net are, in mils, and what the rules ask for. */
@@ -1242,6 +1246,20 @@ classes: (path: string) => invoke<ObjectClass[]>("classes", { path }),
     invoke<number[]>("counterparts", { place, objects, to }),
   crossProbe: (place: Place, object: number, paths: string[]) =>
     invoke<{ place: Place; objects: number[] } | null>("cross_probe", { place, object, paths }),
-  startup: (language?: string) => invoke<{ paths: string[]; benchmark: boolean }>("startup", { language }),
+  startup: (
+    language?: string,
+    menu?: {
+      app: string;
+      about: string;
+      comments: string;
+      hide: string;
+      hideOthers: string;
+      quit: string;
+      edit: string;
+      cut: string;
+      copy: string;
+      paste: string;
+    },
+  ) => invoke<{ paths: string[]; benchmark: boolean }>("startup", { language, menu }),
   finishBenchmark: (report: unknown) => invoke<void>("finish_benchmark", { report }),
 };

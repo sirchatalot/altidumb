@@ -500,3 +500,81 @@ fn everything_on_a_board_can_be_locked() {
     }
     assert!(common::streams(editor.to_bytes().unwrap()) == before);
 }
+
+/// A standalone region's Kind can be changed in Properties and stays changed across save/reopen.
+#[test]
+fn region_kind_can_be_changed_in_properties() {
+    let path = common::libraries("PcbDoc")
+        .into_iter()
+        .find(|p| p.ends_with("USB2CAN.PcbDoc"))
+        .unwrap();
+    let (_, mut editor) = common::open(&path);
+    let none = Clipboard::default();
+    let created = editor
+        .apply(
+            0,
+            &Edit::Place {
+                item: NewItem {
+                    kind: ItemKind::Region,
+                    points: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+                    fields: Vec::new(),
+                    motions: Vec::new(),
+                },
+            },
+            &none,
+        )
+        .unwrap();
+    let mut object = created.objects[0];
+    let kind_row = |page: &engine::Page, object: u32| {
+        page.properties(object)
+            .into_iter()
+            .flat_map(|s| s.rows)
+            .find(|r| r.name == "Kind")
+            .unwrap()
+    };
+    let row = kind_row(&editor.pages()[0], object);
+    let field = row.field.as_ref().unwrap();
+    assert_eq!(field.key, "Kind");
+    assert_eq!(row.value, Value::Choice(0));
+    assert_eq!(field.choices.len(), 4);
+
+    for (choice, expected) in [
+        (1, "Polygon Pour Cutout"),
+        (3, "Board Cutout"),
+        (4, "Cavity"),
+        (0, "Region"),
+    ] {
+        let done = editor
+            .apply(
+                0,
+                &Edit::Set {
+                    objects: vec![object],
+                    record: None,
+                    key: "Kind".into(),
+                    value: Value::Choice(choice),
+                },
+                &none,
+            )
+            .unwrap();
+        object = done.objects[0];
+        let page = editor.pages()[0].clone();
+        assert_eq!(kind_row(&page, object).value, Value::Choice(choice));
+        assert_eq!(page.objects[object as usize].kind, expected);
+    }
+
+    // Invalid choice is refused rather than silently corrupting KIND.
+    assert!(
+        editor
+            .apply(
+                0,
+                &Edit::Set {
+                    objects: vec![object],
+                    record: None,
+                    key: "Kind".into(),
+                    value: Value::Choice(99),
+                },
+                &none,
+            )
+            .is_err()
+    );
+}

@@ -354,6 +354,21 @@ impl<'a> Check<'a> {
             .reduce(f64::max)
     }
 
+    /// How far a track of `net` on `layer` has to stay from copper of another net, from the board's rules.
+    pub fn track_clearance(&self, net: &str, layer: i32) -> f64 {
+        let own = self.subject_of(net, layer);
+        let other = Subject {
+            kind: "Track",
+            // A placeholder net name so DifferentNets rules apply even when `net` is empty.
+            net: "\0".to_owned(),
+            layer: own.layer.clone(),
+            ..Subject::default()
+        };
+        self.rule_among("Clearance", &own, &other)
+            .and_then(|r| r.clearance(&own, &other))
+            .unwrap_or(0.0)
+    }
+
     /// The sizes that rules prefer for new tracks and vias of a net.
     pub fn sizes_for(&self, net: &str, layer: i32) -> Sizes {
         let design = &self.board.design;

@@ -2089,5 +2089,9 @@
   "Grid Sizes": "suli pi leko linja",
   "Line Grid": "leko linja",
   "Dot Grid": "leko sike lili",
-  "All polygons on this board are shelved. Restore and repour them?": "ma kiwen ale pi lipu ni li awen weka. o pana sin li pali sin e ona anu seme?"
+  "All polygons on this board are shelved. Restore and repour them?": "ma kiwen ale pi lipu ni li awen weka. o pana sin li pali sin e ona anu seme?",
+  "Hide Altidumb": "o len e Altidumb",
+  "Hide Others": "o len e ilo ante",
+  "Quit Altidumb": "o pini e Altidumb",
+  "Clearance Boundaries": "selo pi weka pona"
 }

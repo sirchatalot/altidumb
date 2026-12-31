@@ -42,6 +42,10 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 
 - Fix 3D PCB rotation on macOS: support `Shift` + left-drag, `Shift` + two-finger trackpad drag, and resilient window-level tracking for `Shift` + right-drag in WebKit/WKWebView, and show the 3D directional sphere on `Shift` without requiring prior canvas focus.
 - Fix `T, G, A` (*Repour All*) when all polygons are shelved so it no longer throws `"select a polygon first"`, instead offering to restore and repour shelved polygons (and making `Edit::Repour { objects: None }` a clean no-op when no unshelved polygons exist).
+- Make a standalone region's **Kind** editable in the Properties panel (`Copper`, `Polygon Pour Cutout`, `Board Cutout`, `Cavity`), keeping both `Regions6` and `ShapeBasedRegions6` streams in sync.
+- Toggle live **Clearance Boundaries** with `Ctrl+W` during interactive single-track and differential-pair routing, drawn from the board's clearance rules.
+- Decode legacy Korean (`EUC-KR`) text in older files when the language is Korean.
+- Localize the macOS native menu bar items (`About`, `Hide`, `Hide Others`, `Quit`, `Edit`, `Cut`, `Copy`, `Paste`) from the active UI language, and preserve native text copying when text is selected in read-only panels.
 
 ## Good first tasks
 
@@ -68,7 +72,6 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 | **Differences, the rest:** the swap commands on the board (Tools, Pin/Part Swapping) with swap groups, comparing any two documents, Explore and Report Differences, making component links by hand, nets named after a renamed part in one go | M | `swap.rs`, `differences.ts` | Swaps go back to the schematic, however they were made on the board. After a designator went back, nets called after its pins differ until the next comparison |
 | **Panels, the rest:** boards on the other side (`MIRROR`), whether the layers of panel and boards fit, choosing another file or the origin link for an array, V-grooves and route tool paths | M | `pcb/array.rs`, `flatten.rs` in `crates/altium`, `ArrayDialog.tsx` | Arrays can be placed, moved, turned and changed. Their boards are always read from their file, and are where Altium has them |
 | **Board Insight, the rest:** the lens, and more about what is under the pointer | S | `insight` in `DocumentView.tsx` | `Ctrl` and a click with the wheel lists what is there |
-| **Rows in Properties:** the kind of a region can't be changed | S | `pcb/mod.rs`, `board.rs` | Found by the first agent that worked with these guides |
 | **Dimensions, the rest:** other kinds than linear, a standard dimension, holding on to vias, arcs and the edge of the board | M | `pcb/dimension.rs`, `board/dimensions.rs` | Files don't have the lines, so they are worked out. The samples have 38 linear ones and a baseline, whose boxes ours fill |
 | **Pouring by itself, the rest:** while a track is dragged | S to M | `repour_near` in `board_file.rs`, `changed` in `board/information.rs` | It looks for copper that is different after a change |
 | **Rooms, the rest:** checking that components are in their room, moving what else is inside, orthogonal and polygonal rooms around components, slicing, arranging, copying formats, making them from the schematic | M | `pcb/room.rs`, `board.rs` | Rooms are drawn, placed, reshaped, and take their components along. Two rooms in the samples say `ConfineOut`, and all others `ConfineIn` |
@@ -120,15 +123,11 @@ Gerber X2, drill, and pick and place files work.
 
 Found by a tester, and all **S**:
 
-- During routing, `Ctrl+W` does not yet toggle clearance boundaries.
 - Routes have slanted and square corners, or none. Altium also has rounded ones, for which routes would
   need arcs.
 - With `Shift+Space`, the corners of a route are square or go anywhere only where nothing is in the way.
   Ways around something always have slanted corners.
-- The Mac's own menu bar (Hide, Quit, Cut and so on, `src-tauri/src/menu.rs`), reports and the page for soldering by hand
-  are in English only.
-- Korean in old files is shown as Chinese, because the same bytes mean something in both (`crates/altium/src/local.rs`).
-  A hint would be the language of the system, or a choice in Preferences.
+- Reports and the page for soldering by hand are in English only.
 
 ## Found with the new samples
 

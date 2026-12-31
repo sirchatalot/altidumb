@@ -2089,5 +2089,9 @@
   "Grid Sizes": "Grid Sizes",
   "Line Grid": "Line Grid",
   "Dot Grid": "Dot Grid",
-  "All polygons on this board are shelved. Restore and repour them?": "All polygons on this board are shelved. Restore and repour them?"
+  "All polygons on this board are shelved. Restore and repour them?": "All polygons on this board are shelved. Restore and repour them?",
+  "Hide Altidumb": "Hide Altidum",
+  "Hide Others": "Hide Others",
+  "Quit Altidumb": "Quit Altidum",
+  "Clearance Boundaries": "Clearance Boundaries"
 }

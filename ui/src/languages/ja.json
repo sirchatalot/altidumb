@@ -2089,5 +2089,9 @@
   "Grid Sizes": "グリッドサイズ",
   "Line Grid": "ライングリッド",
   "Dot Grid": "ドットグリッド",
-  "All polygons on this board are shelved. Restore and repour them?": "この基板のすべてのポリゴンが棚上げされています。復元して再ベタ塗りしますか？"
+  "All polygons on this board are shelved. Restore and repour them?": "この基板のすべてのポリゴンが棚上げされています。復元して再ベタ塗りしますか？",
+  "Hide Altidumb": "Altidumbを隠す",
+  "Hide Others": "ほかを隠す",
+  "Quit Altidumb": "Altidumbを終了",
+  "Clearance Boundaries": "クリアランス境界"
 }

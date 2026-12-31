@@ -3,6 +3,14 @@
 use super::draw::region_kind;
 use super::*;
 
+/// Choices for a region's Kind row in Properties. `3` marks `ISBOARDCUTOUT=TRUE` with `KIND=0`.
+const REGION_KINDS: &[(i32, &str)] = &[
+    (0, "Copper"),
+    (1, "Polygon Pour Cutout"),
+    (3, "Board Cutout"),
+    (4, "Cavity"),
+];
+
 /// What a keepout keeps out, to be chosen. Records of older files have no place for that.
 pub(super) fn restriction_section(parts: &Parts, item: &Item) -> Option<Section> {
     let keeps = |layer: i32, is_keepout: bool| is_keepout || layer == KEEP_OUT;
@@ -200,10 +208,25 @@ impl Board {
                 if let Some(polygon) = polygon {
                     return self.polygon_sections(&net, polygon);
                 }
+                let kind = if region.is_teardrop {
+                    None
+                } else if region.is_board_cutout {
+                    Some(3)
+                } else {
+                    match region.kind {
+                        RegionKind::Copper => Some(0),
+                        RegionKind::PolygonCutout => Some(1),
+                        RegionKind::Cavity => Some(4),
+                        RegionKind::DashedOutline | RegionKind::Unknown(_) => None,
+                    }
+                };
                 vec![
                     general
                         .with(|s| net.row(s))
-                        .text("Kind", region_kind(region))
+                        .with(|s| match kind {
+                            Some(value) => s.choice("Kind", "Kind", value, REGION_KINDS),
+                            None => s.text("Kind", region_kind(region)),
+                        })
                         .with(|s| self.layer(s, region.layer))
                         .some_text("Name", region.name.as_deref())
                         .text("Vertices", corners)

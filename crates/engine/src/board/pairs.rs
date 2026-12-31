@@ -44,6 +44,9 @@ pub struct PairRequest {
     /// As for single tracks: see [`super::route::Request`].
     #[serde(default)]
     pub replaces: Option<[Vec<At>; 2]>,
+    /// Whether the live preview also draws the active clearance boundary around the pair.
+    #[serde(default)]
+    pub boundaries: bool,
 }
 
 /// The ends of the two tracks, the positive one first.

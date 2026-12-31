@@ -292,6 +292,7 @@ fn route_again(path: &std::path::Path) -> Counts {
                     corners: Default::default(),
                     via: None,
                     replaces: Some(own),
+                    boundaries: false,
                 },
             };
             let old: Vec<_> = tracks.iter().map(|t| t.anchors.clone()).collect();

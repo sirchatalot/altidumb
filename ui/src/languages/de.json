@@ -2089,5 +2089,9 @@
   "Grid Sizes": "Rastergrößen",
   "Line Grid": "Linienraster",
   "Dot Grid": "Punktraster",
-  "All polygons on this board are shelved. Restore and repour them?": "Alle Polygone auf dieser Leiterplatte sind zurückgestellt. Wiederherstellen und neu füllen?"
+  "All polygons on this board are shelved. Restore and repour them?": "Alle Polygone auf dieser Leiterplatte sind zurückgestellt. Wiederherstellen und neu füllen?",
+  "Hide Altidumb": "Altidumb ausblenden",
+  "Hide Others": "Andere ausblenden",
+  "Quit Altidumb": "Altidumb beenden",
+  "Clearance Boundaries": "Abstandsgrenzen"
 }

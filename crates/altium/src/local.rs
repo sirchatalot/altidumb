@@ -1,17 +1,34 @@
 //! Which 8-bit encoding a text without a mark was written in. Old files have texts in the encoding of the machine that
 //! wrote them, and don't say which one that was, so it has to be seen from the text itself.
 //!
-//! Chinese, Russian, Ukrainian and Japanese are found. What could be anything stays Windows-1252, as most files have it.
-//! Korean can't be told from Chinese here: its letters are where the common Chinese characters are.
+//! Chinese, Korean, Russian, Ukrainian and Japanese are found. What could be anything stays Windows-1252, as most files
+//! have it. Standard Korean syllables share bytes with common Chinese characters, so Korean is chosen when the active
+//! language is Korean.
 
-use encoding_rs::{Encoding, GBK, SHIFT_JIS, WINDOWS_1251, WINDOWS_1252};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use encoding_rs::{EUC_KR, Encoding, GBK, SHIFT_JIS, WINDOWS_1251, WINDOWS_1252};
+
+static PREFER_KOREAN: AtomicBool = AtomicBool::new(false);
+
+/// Prefer Korean (EUC-KR) over Chinese (GBK) for ambiguous 8-bit bytes in legacy files.
+pub fn set_prefer_korean(prefer: bool) {
+    PREFER_KOREAN.store(prefer, Ordering::Relaxed);
+}
 
 /// The encoding that a text was most likely written in.
 pub fn guess(bytes: &[u8]) -> &'static Encoding {
+    guess_with(bytes, PREFER_KOREAN.load(Ordering::Relaxed))
+}
+
+/// The same, with an explicit Korean preference for ambiguous bytes.
+pub fn guess_with(bytes: &[u8], prefer_korean: bool) -> &'static Encoding {
     let is_chinese = is_chinese(bytes);
+    let is_korean = prefer_korean && is_korean(bytes);
     match cyrillic(bytes) {
         Cyrillic::Surely => WINDOWS_1251,
-        Cyrillic::Maybe if !is_chinese => WINDOWS_1251,
+        Cyrillic::Maybe if !is_chinese && !is_korean => WINDOWS_1251,
+        _ if is_korean => EUC_KR,
         _ if is_chinese => GBK,
         _ if is_japanese(bytes) => SHIFT_JIS,
         _ => WINDOWS_1252,
@@ -34,12 +51,17 @@ impl Old {
 
 /// How a text can stand in old files, in each encoding that it is read in again.
 pub fn encode(text: &str) -> Vec<Old> {
-    let encoded = [GBK, WINDOWS_1251, SHIFT_JIS]
+    encode_with(text, PREFER_KOREAN.load(Ordering::Relaxed))
+}
+
+fn encode_with(text: &str, prefer_korean: bool) -> Vec<Old> {
+    let encoded = [GBK, EUC_KR, WINDOWS_1251, SHIFT_JIS]
         .into_iter()
         .filter_map(|encoding| {
             let (bytes, _, has_others) = encoding.encode(text);
             let bytes = bytes.into_owned();
-            (!has_others && guess(&bytes) == encoding).then_some(Old { bytes, encoding })
+            (!has_others && guess_with(&bytes, prefer_korean) == encoding)
+                .then_some(Old { bytes, encoding })
         });
     encoded.collect()
 }
@@ -171,6 +193,35 @@ fn is_japanese(bytes: &[u8]) -> bool {
     longest >= 2
 }
 
+/// Whether all bytes above ASCII form EUC-KR pairs (`0xA1..=0xFE`) with at least two Hangul syllables.
+/// Restricting both bytes to `0xA1..=0xFE` prevents ASCII sequences after Latin-1 signs (like `°C`)
+/// from being mistaken for CP949 Hangul.
+fn is_korean(bytes: &[u8]) -> bool {
+    let mut rest = bytes;
+    while let Some((&first, after)) = rest.split_first() {
+        rest = after;
+        if first.is_ascii() {
+            continue;
+        }
+        let Some((&second, after)) = rest.split_first() else {
+            return false;
+        };
+        rest = after;
+        if !matches!((first, second), (0xA1..=0xFE, 0xA1..=0xFE)) {
+            return false;
+        }
+    }
+    let (decoded, has_errors) = EUC_KR.decode_without_bom_handling(bytes);
+    if has_errors {
+        return false;
+    }
+    decoded
+        .chars()
+        .filter(|c| matches!(*c, '\u{AC00}'..='\u{D7A3}'))
+        .count()
+        >= 2
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +341,33 @@ mod tests {
         }
         // Written the same in both countries.
         assert_eq!(encode("抵抗").len(), 2);
-        assert!(encode("Größe").is_empty() && encode("저항").is_empty());
+        assert!(encode_with("Größe", false).is_empty() && encode_with("저항", false).is_empty());
+        assert_eq!(encode_with("저항", true).len(), 1);
+    }
+
+    #[test]
+    fn korean() {
+        for text in [
+            "저항",
+            "커패시터",
+            "전원",
+            "다이오드",
+            "회로도",
+            "발광다이오드",
+            "10kΩ 저항",
+            "접지",
+        ] {
+            let (bytes, _, has_others) = EUC_KR.encode(text);
+            assert!(!has_others, "{text}");
+            let guessed = guess_with(&bytes, true);
+            assert_eq!(guessed, EUC_KR, "{text}");
+            assert_eq!(guessed.decode_without_bom_handling(&bytes).0, text);
+        }
+        // Latin-1 signs followed by ASCII letters (like °C) stay Windows-1252 even in Korean mode.
+        for text in ["-55°C ~ 125°C", "±10%", "130 µA", "Größe"] {
+            let (bytes, _, has_others) = WINDOWS_1252.encode(text);
+            assert!(!has_others, "{text}");
+            assert_eq!(guess_with(&bytes, true), WINDOWS_1252, "{text}");
+        }
     }
 }

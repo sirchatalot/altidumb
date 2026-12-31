@@ -68,6 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 corners: Default::default(),
                 via: None,
                 replaces: None,
+                boundaries: false,
             }));
             routed.push(start.elapsed().as_secs_f64() * 1000.0);
             let start = Instant::now();

@@ -2,7 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createRoot } from "react-dom/client";
-import { language } from "./language";
+import { language, t } from "./language";
 import { api } from "./api";
 import { attempt, closeAll, openPath } from "./app";
 import { benchmark } from "./bench";
@@ -37,6 +37,8 @@ window.addEventListener("change", ({ target }) => {
 for (const name of ["cut", "copy", "paste"] as const) {
   window.addEventListener(name, (event) => {
     if (isTyping(event)) return;
+    // Let users copy text they highlighted in read-only panels or tables.
+    if (name === "copy" && window.getSelection()?.toString()) return;
     event.preventDefault();
     if (isEnabled(`edit.${name}`)) run(`edit.${name}`);
   });
@@ -71,7 +73,21 @@ if (isTauri()) {
 
 async function start() {
   if (settings.value.displayCrossOvers) await api.setSchematicDisplay(true);
-  const { paths, benchmark: measure } = await api.startup(isTauri() ? language() : undefined);
+  const menu = isTauri()
+    ? {
+        app: t("Altidumb"),
+        about: t("About Altidumb"),
+        comments: t("An independent project. It is not affiliated with or endorsed by Altium. Altium Designer is a trademark of its owner."),
+        hide: t("Hide Altidumb"),
+        hideOthers: t("Hide Others"),
+        quit: t("Quit Altidumb"),
+        edit: t("Edit"),
+        cut: t("Cut"),
+        copy: t("Copy"),
+        paste: t("Paste"),
+      }
+    : undefined;
+  const { paths, benchmark: measure } = await api.startup(language(), menu);
   // In a browser during development, files can be given in the address instead.
   const given = import.meta.env.DEV
     ? new URLSearchParams(location.search).getAll("open")

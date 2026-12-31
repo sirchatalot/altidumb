@@ -189,6 +189,7 @@ fn routes_only_heed_what_keeps_them_out() {
         corners: Default::default(),
         via,
         replaces: None,
+        boundaries: false,
     };
     let size = ViaSize {
         diameter: 50.0,

@@ -68,6 +68,9 @@ pub struct Request {
     /// the corners of the pieces that this route has already, except for its start.
     #[serde(default)]
     pub replaces: Option<Vec<At>>,
+    /// Whether the live preview also draws the active clearance boundary around the route.
+    #[serde(default)]
+    pub boundaries: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

@@ -68,6 +68,7 @@ fn request(net: &str, from: At, to: At, layer: i32) -> PairRequest {
         via: false,
         goes_on: None,
         replaces: Some([Vec::new(), Vec::new()]),
+        boundaries: false,
     }
 }
 

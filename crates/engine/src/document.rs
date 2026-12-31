@@ -216,6 +216,9 @@ pub(crate) trait PageContent: Send + Sync {
     fn sizes_for(&self, _: &Page, _: &str, _: i32) -> Option<crate::Sizes> {
         None
     }
+    fn route_clearance(&self, _: &Page, _: &str, _: i32) -> f64 {
+        0.0
+    }
 
     /// What a board's design rules don't allow.
     fn check_rules(&self, _: &Page, _: RuleSet) -> Vec<crate::Violation> {
@@ -763,6 +766,11 @@ impl Page {
     /// What a board's rules prefer for new tracks and vias of a net.
     pub fn sizes_for(&self, net: &str, layer: i32) -> Option<crate::Sizes> {
         self.content.sizes_for(self, net, layer)
+    }
+
+    /// Clearance required for a new track of `net` on `layer`, from the board's rules.
+    pub fn route_clearance(&self, net: &str, layer: i32) -> f64 {
+        self.content.route_clearance(self, net, layer)
     }
 
     /// Checks a board against its design rules.

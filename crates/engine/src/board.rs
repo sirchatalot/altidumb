@@ -651,6 +651,10 @@ impl PageContent for Board {
         Some(drc::Check::new(self, page).sizes_for(net, layer))
     }
 
+    fn route_clearance(&self, page: &Page, net: &str, layer: i32) -> f64 {
+        drc::Check::new(self, page).track_clearance(net, layer)
+    }
+
     fn connections(&self) -> &[crate::document::Connection] {
         self.connections
             .get_or_init(|| outlines::connections(&self.parts))

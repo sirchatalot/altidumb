@@ -115,6 +115,8 @@ export async function routeTracks(space: Space) {
 
 /** The corners of the last route, which the next one starts with. */
 let routeCorners: Corner = "45";
+/** Whether clearance boundaries are shown while routing (toggled with Ctrl+W). */
+let showBoundaries = false;
 
 /** Altium's words for them. */
 const CORNER_NAMES: Record<Corner, string> = {
@@ -163,11 +165,13 @@ async function routeFrom(
       corners: routeCorners,
       via: goesOn() ? customVia ?? sizes.via : null,
       replaces: settings.value.removeLoops ? earlier.flatMap((piece) => piece.corners) : null,
+      boundaries: showBoundaries,
     });
     const prompt = () => {
       const ending = goesOn() ? t(", ending with a via") : "";
       const keys = t("Shift+R changes the mode, * the layer");
-      space.mode.value = `${CORNER_NAMES[routeCorners]}, ${CONFLICTS[settings.value.conflicts]}`;
+      const clearance = showBoundaries ? `, ${t("Clearance Boundaries")}` : "";
+      space.mode.value = `${CORNER_NAMES[routeCorners]}, ${CONFLICTS[settings.value.conflicts]}${clearance}`;
       return t("Interactive Routing {net}: {mode}{ending}{note} ({keys})", { net: net ?? t("No Net"), mode: CONFLICTS[settings.value.conflicts], ending, note, keys });
     };
     const again = (act: () => void) => () => {
@@ -203,6 +207,7 @@ async function routeFrom(
           const { conflicts } = settings.value;
           setPreferences({ conflicts: MODES[(MODES.indexOf(conflicts) + 1) % MODES.length] });
         }),
+        "Ctrl+W": again(() => (showBoundaries = !showBoundaries)),
         "*": again(() => {
           if (space.currentLayer !== layer) space.setLayer(layer);
           else if (hasLayers) space.stepLayer(1, true);
@@ -443,11 +448,13 @@ async function routePairFrom(
             earlier.flatMap((piece) => piece.corners[1]),
           ]
         : null,
+      boundaries: showBoundaries,
     });
     const prompt = () => {
       const ending = changesLayer() ? t(", ending with vias") : "";
       const why = problem ? `: ${problem}` : "";
-      space.mode.value = CONFLICTS[mode];
+      const clearance = showBoundaries ? `, ${t("Clearance Boundaries")}` : "";
+      space.mode.value = `${CONFLICTS[mode]}${clearance}`;
       return t("Interactive Differential Pair Routing {name}: {mode}{ending}{why}", { name, mode: CONFLICTS[mode], ending, why });
     };
     const again = (act: () => void) => () => {
@@ -465,6 +472,7 @@ async function routePairFrom(
       keys: {
         Space: again(() => (slantedFirst = !slantedFirst)),
         "Shift+R": again(() => (mode = usual[(usual.indexOf(mode) + 1) % usual.length])),
+        "Ctrl+W": again(() => (showBoundaries = !showBoundaries)),
         "*": again(() => {
           if (space.currentLayer !== layer) space.setLayer(layer);
           else if (signals.length > 1) space.stepLayer(1, true);

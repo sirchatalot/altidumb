@@ -484,3 +484,51 @@ test("3D board rotates with Shift+left-drag, Shift+right-drag, and Shift+trackpa
     window.addEventListener = prevAdd;
   }
 });
+
+test("Ctrl+W toggles clearance boundaries during interactive routing", async () => {
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const { routeTracks } = await vite.ssrLoadModule("/ui/src/tools/route.ts");
+  const space = board();
+  const sizes = {
+    width: 8,
+    limits: [5, 20],
+    via: { diameter: 24, hole: 12 },
+    diameterLimits: [16, 40],
+    holeLimits: [8, 20],
+  };
+  const original = { ...api };
+  const boundariesSeen: boolean[] = [];
+  api.routeStart = async () => ({ net: null, width: null, layers: [] });
+  api.routeSizes = async () => sizes;
+  api.preview = async (_: unknown, edit: { request: import("../src/api").RouteRequest }) => {
+    boundariesSeen.push(Boolean(edit.request.boundaries));
+    return { scene: new ArrayBuffer(12), sections: [], hidden: [] };
+  };
+  const choose = space.choose.bind(space);
+  let step = 0;
+  space.choose = (prompt: string, options: object) => {
+    step++;
+    if (step === 1) return Promise.resolve([10, 20]);
+    if (step > 2) return Promise.resolve(null);
+    return choose(prompt, options);
+  };
+  try {
+    const work = routeTracks(space);
+    await new Promise((done) => setImmediate(done));
+    assert.ok(space.choosing);
+    assert.equal(boundariesSeen[0], false);
+    assert.ok(!space.mode.value.includes("Clearance Boundaries"));
+    assert.ok(space.toolKey("Ctrl+W"));
+    assert.ok(space.choosing, "Ctrl+W must not cancel active route");
+    assert.ok(space.mode.value.includes("Clearance Boundaries"));
+    space.pick?.ghost?.([10, 20]);
+    await new Promise((done) => setImmediate(done));
+    assert.equal(boundariesSeen.at(-1), true);
+    assert.ok(space.toolKey("Ctrl+W"));
+    assert.ok(!space.mode.value.includes("Clearance Boundaries"));
+    space.cancelPick();
+    await work;
+  } finally {
+    Object.assign(api, original);
+  }
+});

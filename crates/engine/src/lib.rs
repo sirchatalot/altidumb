@@ -42,6 +42,7 @@ mod variants;
 pub mod wizard;
 
 pub use align::{Along, Arrangement};
+pub use altium::encoding::set_prefer_korean;
 pub use annotate::{Annotation, annotate};
 pub use back::{BackChange, BackKind, PartUpdate, back_changes};
 pub use board::{

@@ -130,7 +130,7 @@ impl Shape {
         self.values[5]
     }
 
-    pub(crate) fn hole_radius(&self) -> f32 {
+    pub fn hole_radius(&self) -> f32 {
         self.values[6]
     }
 

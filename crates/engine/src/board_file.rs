@@ -501,6 +501,7 @@ impl BoardFile {
                         corners: Default::default(),
                         via: route.via,
                         replaces: None,
+                        boundaries: false,
                     };
                     things.extend(routed(board, &one, &request)?);
                 }
@@ -1176,6 +1177,54 @@ impl Editable for BoardFile {
                 let is_group = |id: Id| matches!(id.0, POLYGON | ROOM | ARRAY | DIMENSION);
                 object.is_some() && id.is_none_or(|id| !is_group(id) || select.contains(&id))
             });
+        }
+        let boundary = match edit {
+            Edit::Route { request } if request.boundaries => {
+                Some((request.net.as_deref().unwrap_or(""), request.layer))
+            }
+            Edit::RoutePair { request } if request.boundaries => {
+                Some((request.net.as_str(), request.layer))
+            }
+            _ => None,
+        };
+        if let Some((net, layer)) = boundary {
+            let clearance = self.page.route_clearance(net, layer) as f32;
+            if clearance > 0.0 {
+                let color: scene::Color = [255, 220, 60, 72];
+                let mut halos = Vec::new();
+                for drawn_layer in &scene.layers {
+                    for shape in &drawn_layer.shapes {
+                        if let Some((from, to, width)) = shape.as_line() {
+                            halos.push(scene::Shape::line(
+                                from,
+                                to,
+                                width + 2.0 * clearance,
+                                color,
+                                scene::NO_OBJECT,
+                            ));
+                        } else if shape.hole_radius() > 0.0 {
+                            let [left, bottom, right, top] = shape.bounds();
+                            let center = [(left + right) / 2.0, (bottom + top) / 2.0];
+                            let diameter = (right - left).max(top - bottom);
+                            halos.push(scene::Shape::disc(
+                                center,
+                                diameter + 2.0 * clearance,
+                                color,
+                                scene::NO_OBJECT,
+                            ));
+                        }
+                    }
+                }
+                if !halos.is_empty() {
+                    scene.layers.insert(
+                        0,
+                        scene::Layer {
+                            id: layer,
+                            shapes: halos,
+                        },
+                    );
+                }
+            }
         }
         Ok(Preview {
             scene,

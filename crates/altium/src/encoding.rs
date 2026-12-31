@@ -9,7 +9,7 @@
 
 use encoding_rs::WINDOWS_1252;
 
-pub use crate::local::Old;
+pub use crate::local::{Old, set_prefer_korean};
 
 /// Decode a Windows-1252 byte slice into an owned `String`. Always succeeds —
 /// the WHATWG mapping is total over all 256 byte values.

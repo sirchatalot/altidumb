@@ -2089,5 +2089,9 @@
   "Grid Sizes": "Кроки сітки",
   "Line Grid": "Лінійна сітка",
   "Dot Grid": "Точкова сітка",
-  "All polygons on this board are shelved. Restore and repour them?": "Усі полігони на цій платі відкладено. Відновити та перезалити їх?"
+  "All polygons on this board are shelved. Restore and repour them?": "Усі полігони на цій платі відкладено. Відновити та перезалити їх?",
+  "Hide Altidumb": "Сховати Altidumb",
+  "Hide Others": "Сховати інші",
+  "Quit Altidumb": "Вийти з Altidumb",
+  "Clearance Boundaries": "Межі зазорів"
 }

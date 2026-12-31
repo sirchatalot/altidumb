@@ -2089,5 +2089,9 @@
   "Grid Sizes": "Pas de grille",
   "Line Grid": "Grille de lignes",
   "Dot Grid": "Grille de points",
-  "All polygons on this board are shelved. Restore and repour them?": "Tous les polygones de cette carte sont mis en attente. Les restaurer et les remplir à nouveau ?"
+  "All polygons on this board are shelved. Restore and repour them?": "Tous les polygones de cette carte sont mis en attente. Les restaurer et les remplir à nouveau ?",
+  "Hide Altidumb": "Masquer Altidumb",
+  "Hide Others": "Masquer les autres",
+  "Quit Altidumb": "Quitter Altidumb",
+  "Clearance Boundaries": "Limites d’isolement"
 }
