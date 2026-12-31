@@ -85,6 +85,18 @@ impl Shape {
         self
     }
 
+    /// Shifts this shape by `(dx, dy)` in scene coordinates.
+    pub fn translate(&mut self, dx: f32, dy: f32) {
+        self.values[0] += dx;
+        self.values[1] += dy;
+        if self.values[6] == Self::TRIANGLE {
+            self.values[2] += dx;
+            self.values[3] += dy;
+            self.values[4] += dx;
+            self.values[5] += dy;
+        }
+    }
+
     pub fn as_triangle(&self) -> Option<[Point; 3]> {
         let [ax, ay, bx, by, cx, cy, tag] = self.values;
         (tag < 0.0).then_some([[ax, ay], [bx, by], [cx, cy]])

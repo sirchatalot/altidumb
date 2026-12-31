@@ -15,12 +15,14 @@ mod replace;
 pub(crate) mod smart;
 mod values;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use altium_io::{Layout, Package, Params, Record, Records};
 
 pub use hierarchy::{SheetPort, SheetSymbol};
+pub(crate) use links::Ties;
+use links::set_path;
 pub(crate) use new::build;
 pub(crate) use new::{new_sheet, set_field, set_parameter};
 pub(crate) use part::{LibraryPart, font_in, from_library};
@@ -526,7 +528,31 @@ impl Sheet {
         // Altium's own dots follow from what they are on.
         roots.retain(|&r| !is_automatic_junction(&self.items[r]));
         let ties = keep_wires.then(|| self.ties(&roots));
-        for &root in &roots {
+        self.apply_transform(&roots, motions, ties);
+    }
+
+    /// Precomputes wire attachments for repeated live-drag previews of the same records.
+    pub(crate) fn ties_for(&self, records: &[usize]) -> Ties {
+        let mut roots = self.roots(records);
+        roots.retain(|&r| !is_automatic_junction(&self.items[r]));
+        self.ties(&roots)
+    }
+
+    /// Applies a transform using precomputed [`Ties`], avoiding recomputing sheet-wide connectivity
+    /// on every frame of a live drag.
+    pub(crate) fn transform_with_ties(
+        &mut self,
+        records: &[usize],
+        motions: &[Motion],
+        ties: Ties,
+    ) {
+        let mut roots = self.roots(records);
+        roots.retain(|&r| !is_automatic_junction(&self.items[r]));
+        self.apply_transform(&roots, motions, Some(ties));
+    }
+
+    fn apply_transform(&mut self, roots: &BTreeSet<usize>, motions: &[Motion], ties: Option<Ties>) {
+        for &root in roots {
             match self.items[root].kind() {
                 kind::COMPONENT => self.transform_component(root, motions),
                 kind::SHEET_SYMBOL | kind::HARNESS_CONNECTOR => {
@@ -550,6 +576,127 @@ impl Sheet {
         if let Some(ties) = ties {
             self.follow(ties, motions);
         }
+    }
+
+    /// Extracts a minimal self-contained sheet containing only the sheet header, sheet-level
+    /// parameters, and the given page-numbered records (plus their owners and descendants), for
+    /// fast live preview rendering without re-rendering the entire schematic.
+    pub(crate) fn excerpt(&self, on_page_records: &[usize]) -> (Self, Vec<usize>) {
+        let places: Vec<usize> = on_page_records
+            .iter()
+            .map(|&r| self.place_of(r as u32))
+            .filter(|&r| r < self.items.len())
+            .collect();
+        let mut kept = BTreeSet::new();
+        if !self.items.is_empty() {
+            kept.insert(0);
+        }
+        // Keep sheet-level parameters so special strings on dragged parts still resolve.
+        for (i, item) in self.items.iter().enumerate().take(self.own).skip(1) {
+            if item.kind() == kind::PARAMETER && owner_of(item).is_none_or(|o| o == 0) {
+                kept.insert(i);
+            }
+        }
+        for &r in &places {
+            let mut cur = Some(r);
+            while let Some(idx) = cur {
+                kept.insert(idx);
+                cur = self.owner(idx);
+            }
+            for child in self.group(r) {
+                kept.insert(child);
+            }
+        }
+        let mut remap = HashMap::with_capacity(kept.len());
+        let mut items = Vec::with_capacity(kept.len());
+        let mut own = 0;
+        for &old in &kept {
+            if old < self.own {
+                remap.insert(old, items.len());
+                items.push(self.items[old].clone());
+                own += 1;
+            }
+        }
+        for &old in &kept {
+            if old >= self.own {
+                remap.insert(old, items.len());
+                items.push(self.items[old].clone());
+            }
+        }
+        for item in &mut items {
+            if let Some(old_owner) = owner_of(item)
+                && let Some(&new_owner) = remap.get(&old_owner)
+            {
+                set_owner(item, new_owner);
+            }
+        }
+        let sheet = Self {
+            header: self.header.clone(),
+            items,
+            own,
+            harnesses: Vec::new(),
+            harness_header: self.harness_header.clone(),
+        };
+        let remapped = places
+            .into_iter()
+            .filter_map(|old| remap.get(&old).map(|&new| sheet.on_page(new)))
+            .collect();
+        (sheet, remapped)
+    }
+
+    /// Builds a tiny sheet containing only record 0 and the given wire records, returning the
+    /// mapping from original record index to index inside the returned sheet.
+    pub(crate) fn wire_excerpt(&self, wire_records: &[usize]) -> (Self, HashMap<usize, usize>) {
+        let mut items = Vec::with_capacity(1 + wire_records.len());
+        let mut slots = HashMap::with_capacity(wire_records.len());
+        if !self.items.is_empty() {
+            items.push(self.items[0].clone());
+        }
+        for &r in wire_records {
+            if r < self.own {
+                slots.insert(r, items.len());
+                items.push(self.items[r].clone());
+            }
+        }
+        let own = items.len();
+        let sheet = Self {
+            header: self.header.clone(),
+            items,
+            own,
+            harnesses: Vec::new(),
+            harness_header: self.harness_header.clone(),
+        };
+        (sheet, slots)
+    }
+
+    /// Updates a wire record's path and adds any bridge wires inside a wire excerpt.
+    pub(crate) fn apply_wire_paths(
+        &mut self,
+        slots: &HashMap<usize, usize>,
+        updated: &[(usize, Vec<At>)],
+        bridge_paths: &[Vec<At>],
+    ) {
+        for (record, points) in updated {
+            if let Some(&slot) = slots.get(record) {
+                self.items[slot].change(|p| set_path(p, points));
+            }
+        }
+        let mut bridges = Vec::new();
+        for route in bridge_paths {
+            bridges.extend(new::wire(route));
+        }
+        if !bridges.is_empty() {
+            self.add(bridges);
+        }
+    }
+
+    pub(crate) fn has_pictures(&self) -> bool {
+        const IMAGE: i32 = 30;
+        self.items.iter().any(|i| i.kind() == IMAGE)
+    }
+
+    pub(crate) fn own_count(&self) -> usize {
+        self.own
     }
 
     /// The wires that dragging some records changes.

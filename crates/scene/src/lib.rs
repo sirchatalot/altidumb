@@ -98,6 +98,33 @@ impl Scene {
         shapes.chain(pictures).reduce(join)
     }
 
+    /// Shifts all shapes and pictures in this scene by `(dx, dy)`.
+    pub fn translate(&mut self, dx: f32, dy: f32) {
+        for layer in &mut self.layers {
+            for shape in &mut layer.shapes {
+                shape.translate(dx, dy);
+            }
+        }
+        for picture in &mut self.pictures {
+            picture.bounds[0] += dx;
+            picture.bounds[1] += dy;
+            picture.bounds[2] += dx;
+            picture.bounds[3] += dy;
+        }
+    }
+
+    /// Appends the shapes and pictures of another scene into matching layers.
+    pub fn extend_from(&mut self, other: Scene) {
+        for layer in other.layers {
+            if let Some(existing) = self.layers.iter_mut().find(|l| l.id == layer.id) {
+                existing.shapes.extend(layer.shapes);
+            } else if !layer.shapes.is_empty() {
+                self.layers.push(layer);
+            }
+        }
+        self.pictures.extend(other.pictures);
+    }
+
     /// Packs the scene for the canvas. All numbers are little-endian and 32 bits wide:
     ///
     /// - layer count, then for each layer: id, shape count, shapes ([`Shape::SIZE`] bytes each)
@@ -143,4 +170,38 @@ pub fn join(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
         a[2].max(b[2]),
         a[3].max(b[3]),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translate_shifts_boxes_triangles_and_pictures() {
+        let scene = Scene {
+            origin: [0.0, 0.0],
+            layers: vec![Layer {
+                id: 0,
+                shapes: vec![
+                    Shape::line([1.0, 2.0], [5.0, 2.0], 1.0, [0; 4], 1),
+                    Shape::triangle([[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]], [0; 4], 2),
+                ],
+            }],
+            pictures: vec![Picture {
+                before: 0,
+                object: 3,
+                bounds: [10.0, 20.0, 30.0, 40.0],
+                data: Vec::new(),
+            }],
+            words: Vec::new(),
+        };
+        let before = scene.bounds().unwrap();
+        let mut shifted = scene.clone();
+        shifted.translate(100.0, -50.0);
+        let after = shifted.bounds().unwrap();
+        assert!((after[0] - (before[0] + 100.0)).abs() < 1e-4);
+        assert!((after[1] - (before[1] - 50.0)).abs() < 1e-4);
+        assert!((after[2] - (before[2] + 100.0)).abs() < 1e-4);
+        assert!((after[3] - (before[3] - 50.0)).abs() < 1e-4);
+    }
 }

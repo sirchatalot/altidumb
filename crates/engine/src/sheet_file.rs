@@ -1,23 +1,64 @@
 //! `.SchDoc` files.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use altium_io::Package;
 
 use crate::align::{self, Arrangement, Unit};
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of, only};
-use crate::sheet::{self, Sheet};
+use crate::sheet::{self, Sheet, Ties};
 use crate::special::Context;
 use crate::symbol::{Item, ItemKind, Motion, raw};
 use crate::{Kind, Page, Result, Shown, schematic};
+
+struct DragCache {
+    objects: Vec<u32>,
+    records: Vec<usize>,
+    ties: Ties,
+    tied_wires: Vec<usize>,
+    /// Pre-filtered scene of the dragged object(s) at offset (0, 0), translated in-place on pure moves.
+    moving_scene: scene::Scene,
+    /// Tiny sheet with only the header and the tied wires, so wire-only rendering takes <1 ms.
+    wire_excerpt: Sheet,
+    wire_slots: HashMap<usize, usize>,
+}
+
+fn filter_scene(page: &Page, objects: &[u32]) -> scene::Scene {
+    let mut members = page.members_of(objects);
+    members.sort_unstable();
+    let wanted = |object: u32| members.binary_search(&object).is_ok();
+    let mut scene = page.scene.clone();
+    for layer in &mut scene.layers {
+        layer.shapes.retain(|s| wanted(s.object));
+    }
+    scene.pictures.retain(|p| wanted(p.object));
+    scene.words.clear();
+    scene
+}
+
+fn pure_move(motions: &[Motion]) -> Option<[f64; 2]> {
+    let mut total = [0.0, 0.0];
+    for motion in motions {
+        let Motion::Move { by } = *motion else {
+            return None;
+        };
+        total[0] += by[0];
+        total[1] += by[1];
+    }
+    Some(total)
+}
 
 pub(crate) struct SheetFile {
     /// File and project context for resolving special strings.
     context: Context,
     page: Arc<Page>,
+    /// Cached parsed sheet for fast live drag previews without re-parsing the OLE stream.
+    cached: OnceLock<Sheet>,
+    /// Cached wire attachments for the currently dragged records.
+    drag: Mutex<Option<DragCache>>,
 }
 
 impl SheetFile {
@@ -26,6 +67,8 @@ impl SheetFile {
         Ok(Self {
             page: Arc::new(page(&context, package)?),
             context,
+            cached: OnceLock::new(),
+            drag: Mutex::new(None),
         })
     }
 
@@ -268,6 +311,8 @@ impl Editable for SheetFile {
     fn refresh(&mut self, package: &Package, touched: &[String]) -> Result<()> {
         if !touched.is_empty() {
             self.page = Arc::new(page(&self.context, package)?);
+            self.cached = OnceLock::new();
+            *self.drag.lock().unwrap() = None;
         }
         Ok(())
     }
@@ -396,18 +441,98 @@ impl Editable for SheetFile {
         edit: &Edit,
         clipboard: &Clipboard,
     ) -> Result<Preview> {
-        let (sheet, mut select) = self.changed(package, edit, clipboard)?;
-        if let Edit::Transform { keep: true, .. } = edit {
-            let before = Sheet::load(package)?;
-            let moving: Vec<_> = select.iter().map(|r| before.place_of(*r as u32)).collect();
-            select.extend(before.tied_wires(&moving));
+        let (sheet, select) = if let Edit::Transform {
+            objects,
+            motions,
+            keep: true,
+            ..
+        } = edit
+        {
+            let base = if let Some(sheet) = self.cached.get() {
+                sheet
+            } else {
+                let loaded = Sheet::load(package)?;
+                let _ = self.cached.set(loaded);
+                self.cached.get().unwrap()
+            };
+            let records = self.records(base, objects);
+            let mut slot = self.drag.lock().unwrap();
+            let same = slot
+                .as_ref()
+                .is_some_and(|c| c.objects == *objects && c.records == records);
+            if !same {
+                let ties = base.ties_for(&records);
+                let tied_wires = ties.records();
+                let (wire_excerpt, wire_slots) = base.wire_excerpt(&tied_wires);
+                let moving_scene = filter_scene(&self.page, objects);
+                *slot = Some(DragCache {
+                    objects: objects.clone(),
+                    records: records.clone(),
+                    ties,
+                    tied_wires,
+                    moving_scene,
+                    wire_excerpt,
+                    wire_slots,
+                });
+            }
+            let cache = slot.as_ref().unwrap();
+            // Fast path for pure translations: translate the cached symbol shapes in memory and
+            // render only the tiny excerpt of attached wires.
+            if let Some([dx, dy]) = pure_move(motions) {
+                let (updated, bridges) = Sheet::follow_paths(cache.ties.clone(), motions);
+                let mut wire_sheet = cache.wire_excerpt.clone();
+                wire_sheet.apply_wire_paths(&cache.wire_slots, &updated, &bridges);
+                let mut streams = BTreeMap::new();
+                streams.insert(
+                    sheet::STREAM.trim_start_matches('/').to_owned(),
+                    wire_sheet.to_bytes(),
+                );
+                let wire_doc = altium::sch::Document::from_streams(streams)?;
+                let wire_scene = schematic::Sheet::preview_scene(&self.context, wire_doc);
+                let mut scene = cache.moving_scene.clone();
+                scene.translate(dx as f32, dy as f32);
+                scene.extend_from(wire_scene);
+                return Ok(Preview {
+                    scene,
+                    sections: Vec::new(),
+                    hidden: Vec::new(),
+                });
+            }
+            let ties = cache.ties.clone();
+            let tied_wires = cache.tied_wires.clone();
+            drop(slot);
+            let mut sheet = base.clone();
+            let before_own = sheet.own_count();
+            sheet.transform_with_ties(&records, motions, ties);
+            let mut select: Vec<usize> = records.iter().map(|&r| sheet.on_page(r)).collect();
+            select.extend(tied_wires.iter().map(|&r| sheet.on_page(r)));
+            select.extend((before_own..sheet.own_count()).map(|r| sheet.on_page(r)));
+            (sheet, select)
+        } else {
+            self.changed(package, edit, clipboard)?
+        };
+        let (excerpt, remapped) = sheet.excerpt(&select);
+        let mut streams = BTreeMap::new();
+        streams.insert(
+            sheet::STREAM.trim_start_matches('/').to_owned(),
+            excerpt.to_bytes(),
+        );
+        if let Some(harnesses) = excerpt.harnesses_to_bytes() {
+            streams.insert(
+                sheet::HARNESSES.trim_start_matches('/').to_owned(),
+                harnesses,
+            );
         }
-        let mut package = package.clone();
-        package.put(sheet::STREAM, Some(sheet.to_bytes()));
-        if let Some(harnesses) = sheet.harnesses_to_bytes() {
-            package.put(sheet::HARNESSES, Some(harnesses));
+        if excerpt.has_pictures()
+            && let Some(storage) = package.contents().streams.get(sheet::pictures::STORAGE)
+        {
+            streams.insert(
+                sheet::pictures::STORAGE.trim_start_matches('/').to_owned(),
+                storage.clone(),
+            );
         }
-        let page = page(&self.context, &package)?;
-        Ok(only(page, &select))
+        let document = altium::sch::Document::from_streams(streams)?;
+        let page = schematic::Sheet::page(&self.context, document);
+        Ok(only(page, &remapped))
     }
 }

@@ -148,6 +148,23 @@ impl Sheet {
         })
     }
 
+    /// Renders a schematic document into a [`Scene`] without building netlists, contacts, or
+    /// property descriptions — used for fast wire-drag previews.
+    pub(crate) fn preview_scene(context: &Context, document: Document) -> scene::Scene {
+        let mut numbers = Numbers::default();
+        let mut painter = Painter::numbered(|item| numbers.number(item));
+        let mut style = SchStyle::for_document(&document);
+        style
+            .parameters
+            .insert("DOCUMENTNAME".to_owned(), context.document_name.clone());
+        render_document_with_style(&mut painter, &document, &MILS, &style, false);
+        let mut scene = painter.finish();
+        for layer in &mut scene.layers {
+            layer.shapes.retain(|s| s.object != scene::NO_OBJECT);
+        }
+        scene
+    }
+
     pub(crate) fn page(context: &Context, mut document: Document) -> Page {
         attach_pictures(&mut document);
         let mut numbers = Numbers::default();

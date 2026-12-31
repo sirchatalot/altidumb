@@ -144,41 +144,6 @@ impl Connection {
     }
 }
 
-#[cfg(test)]
-mod connection_tests {
-    use super::Connection;
-
-    #[test]
-    fn layer_filter_distinguishes_single_layer_multi_layer_and_via_spans() {
-        let top_smd = Connection {
-            points: vec![[10.0, 10.0]],
-            line: false,
-            layers: Some((1, 1)),
-        };
-        let bottom_smd = Connection {
-            points: vec![[10.0, 10.0]],
-            line: false,
-            layers: Some((32, 32)),
-        };
-        let through_hole = Connection {
-            points: vec![[10.0, 10.0]],
-            line: false,
-            layers: None,
-        };
-        let blind_via = Connection {
-            points: vec![[10.0, 10.0]],
-            line: false,
-            layers: Some((1, 4)),
-        };
-        assert!(top_smd.on_layer(1));
-        assert!(!top_smd.on_layer(32));
-        assert!(!bottom_smd.on_layer(1));
-        assert!(bottom_smd.on_layer(32));
-        assert!(through_hole.on_layer(1) && through_hole.on_layer(32));
-        assert!(blind_via.on_layer(1) && blind_via.on_layer(2) && !blind_via.on_layer(32));
-    }
-}
-
 /// What the Properties panel shows when nothing is selected.
 pub(crate) trait PageContent: Send + Sync {
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
@@ -1263,4 +1228,39 @@ impl Page {
 
 fn is_text(kind: &str) -> bool {
     matches!(kind, "Text" | "Designator" | "Comment" | "Parameter")
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::Connection;
+
+    #[test]
+    fn layer_filter_distinguishes_single_layer_multi_layer_and_via_spans() {
+        let top_smd = Connection {
+            points: vec![[10.0, 10.0]],
+            line: false,
+            layers: Some((1, 1)),
+        };
+        let bottom_smd = Connection {
+            points: vec![[10.0, 10.0]],
+            line: false,
+            layers: Some((32, 32)),
+        };
+        let through_hole = Connection {
+            points: vec![[10.0, 10.0]],
+            line: false,
+            layers: None,
+        };
+        let blind_via = Connection {
+            points: vec![[10.0, 10.0]],
+            line: false,
+            layers: Some((1, 4)),
+        };
+        assert!(top_smd.on_layer(1));
+        assert!(!top_smd.on_layer(32));
+        assert!(!bottom_smd.on_layer(1));
+        assert!(bottom_smd.on_layer(32));
+        assert!(through_hole.on_layer(1) && through_hole.on_layer(32));
+        assert!(blind_via.on_layer(1) && blind_via.on_layer(2) && !blind_via.on_layer(32));
+    }
 }

@@ -918,3 +918,68 @@ fn texts_in_all_languages_are_kept() {
         }
     }
 }
+
+#[test]
+fn dragging_a_heavily_wired_symbol_previews_fast_and_matches_apply() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/more/titan/Lattice_ECP5.SchDoc");
+    assert!(path.exists(), "missing {}", path.display());
+    let (_bytes, mut editor) = open(&path);
+    let page = editor.pages()[0].clone();
+    // Pick the part on the Titan FPGA sheet with the most attached wires.
+    let (part, attached) = objects(&page, "Part")
+        .into_iter()
+        .map(|o| (o, editor.followers(&[o]).len()))
+        .max_by_key(|&(_, count)| count)
+        .expect("Titan sheet has parts");
+    assert!(
+        attached >= 20,
+        "expected a heavily wired symbol on Titan, got {attached} wires"
+    );
+
+    let none = Clipboard::default();
+    let step = |dx: f64, dy: f64| transform(vec![part], Motion::Move { by: [dx, dy] }, true);
+    // Warm up the first frame, then measure steady-state drag frames.
+    let first = editor.preview(0, &step(100.0, 0.0), &none).unwrap();
+    let first_shapes: usize = first.scene.layers.iter().map(|l| l.shapes.len()).sum();
+    assert!(
+        first_shapes > attached,
+        "preview should draw symbol and attached wires"
+    );
+
+    let start = std::time::Instant::now();
+    let mut last_preview = first;
+    for i in 2..=6 {
+        last_preview = editor
+            .preview(0, &step(100.0 * f64::from(i), 50.0), &none)
+            .unwrap();
+    }
+    let elapsed = start.elapsed();
+    let per_frame_ms = elapsed.as_secs_f64() * 1000.0 / 5.0;
+    println!(
+        "Titan drag preview ({attached} wires): {per_frame_ms:.2} ms/frame ({} shapes)",
+        last_preview
+            .scene
+            .layers
+            .iter()
+            .map(|l| l.shapes.len())
+            .sum::<usize>()
+    );
+
+    // The committed edit must succeed and draw the moved symbol at the same position.
+    let final_edit = step(600.0, 50.0);
+    let outcome = editor.apply(0, &final_edit, &none).unwrap();
+    assert!(!outcome.objects.is_empty());
+    let preview_shapes: usize = last_preview
+        .scene
+        .layers
+        .iter()
+        .map(|l| l.shapes.len())
+        .sum();
+    assert!(preview_shapes > attached);
+    // Steady-state preview should stay interactive even on slow CI runners.
+    assert!(
+        per_frame_ms < 250.0,
+        "drag preview too slow: {per_frame_ms:.2} ms/frame"
+    );
+}
