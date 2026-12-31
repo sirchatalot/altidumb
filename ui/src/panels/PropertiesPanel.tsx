@@ -4,7 +4,7 @@ import { active, attempt, change, documents, show } from "../app";
 import { RouteProperties } from "./RouteProperties";
 import { run } from "../commands";
 import type { Space } from "../space";
-import { length, parseLength, position, type Units } from "../units";
+import { length, parseLength, parseNumber, parsePosition, position, type Units } from "../units";
 import { choiceName, rowName, t } from "../language";
 
 export function PropertiesPanel() {
@@ -310,8 +310,8 @@ export function ValueEditor({ row, name, space, units, set, multiple }: EditorPr
           name={name}
           text={String(degrees(value.value))}
           accept={(text) => {
-            const angle = Number(text.replace("\u00b0", ""));
-            if (text.trim() === "" || !Number.isFinite(angle)) return false;
+            const angle = parseNumber(text.replace("\u00b0", ""));
+            if (Number.isNaN(angle)) return false;
             set({ type: "angle", value: angle });
           }}
         />
@@ -324,9 +324,9 @@ export function ValueEditor({ row, name, space, units, set, multiple }: EditorPr
           name={name}
           text={position([value.value[0] - x, value.value[1] - y], units)}
           accept={(text) => {
-            const parts = text.split(",").map((part) => parseLength(part, units));
-            if (parts.length !== 2 || parts[0] === null || parts[1] === null) return false;
-            set({ type: "point", value: [parts[0] + x, parts[1] + y] });
+            const at = parsePosition(text, units);
+            if (at === null) return false;
+            set({ type: "point", value: [at[0] + x, at[1] + y] });
           }}
         />
       );

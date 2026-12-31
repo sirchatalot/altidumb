@@ -7,7 +7,7 @@ import { attempt, dialog, reason } from "./app";
 import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import { placeBody, placeModel } from "./tools";
-import { length, parseLength } from "./units";
+import { length, parseLength, parseNumber } from "./units";
 import { t } from "./language";
 
 type Rotation = [string, string, string];
@@ -26,7 +26,7 @@ export function BodyDialog({ space }: { space: Space }) {
   const [standoff, setStandoff] = useState(length(last.standoff, units));
   const [overall, setOverall] = useState(length(last.overall, units));
   const [error, setError] = useState("");
-  const degrees = rotation.map((text) => Number(text || "NaN")) as [number, number, number];
+  const degrees = rotation.map(parseNumber) as [number, number, number];
   const [above, low, high] = [raised, standoff, overall].map((text) => parseLength(text, units));
 
   const choose = async () => {

@@ -17,7 +17,7 @@ import {
   type Settings,
 } from "./settings";
 import { CONFLICTS } from "./tools";
-import { length, parseLength, type Units } from "./units";
+import { length, parseLength, parseNumber, type Units } from "./units";
 import { watch } from "./violations";
 import { clashes, has, KEYS, toggled, WHEEL } from "./wheel";
 import { LANGUAGES, t, type Language } from "./language";
@@ -344,7 +344,7 @@ export function PreferencesDialog() {
       return mils !== null && mils > 0 ? mils : null;
     }
     // Altium's own limits.
-    const degrees = Number(text);
+    const degrees = parseNumber(text);
     return degrees >= 0.001 && degrees <= 360 ? degrees : null;
   };
 

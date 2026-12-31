@@ -7,7 +7,7 @@ import { Dialog } from "./dialogs";
 import type { Space } from "./space";
 import type { ArrayLayout } from "./arrays";
 import { paste, pasteArray } from "./tools";
-import { parseLength } from "./units";
+import { parseLength, parseNumber } from "./units";
 import { t } from "./language";
 
 type Flag = "onLayer" | "keepNets" | "sameDesignators" | "joinClasses";
@@ -26,7 +26,7 @@ let lastArray = { isCircular: false, count: "8", step: "1", rotate: true, x: "10
 export function PasteArrayDialog({ space, how }: { space: Space; how: PasteOptions }) {
   const units = space.units.use();
   const [now, setNow] = useState(lastArray);
-  const [count, step, degrees] = [now.count, now.step, now.degrees].map((text) => Number(text.trim() || "NaN"));
+  const [count, step, degrees] = [now.count, now.step, now.degrees].map(parseNumber);
   const [x, y] = [now.x, now.y].map((text) => parseLength(text, units));
   const problem = () => {
     if (!Number.isInteger(count) || count < 1 || count > 1000) return t("Item Count has to be from 1 to 1000");
