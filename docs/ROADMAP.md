@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Fix five findings of a review of 0.7.0 | luggi | `review-fixes` | 2026-12-31 | Dragged labels, expressions in parameters, `.Designator` and `.Comment` on boards, boards in two projects, sheets that are used more than once. `sheet/links.rs`, `schematic.rs`, `board/draw.rs`, `workspace.rs`, `compile.rs` |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
