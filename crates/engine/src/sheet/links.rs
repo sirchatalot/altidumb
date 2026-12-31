@@ -95,6 +95,11 @@ fn near(a: At, b: At) -> bool {
     (a.0 - b.0).abs() <= SLACK && (a.1 - b.1).abs() <= SLACK
 }
 
+/// Whether something only tells about the wire it is on, such as its name. Pins and the like are what wires are for.
+fn is_mark(kind: i32) -> bool {
+    matches!(kind, kind::NET_LABEL | kind::NO_ERC | kind::PARAMETER_SET)
+}
+
 /// Whether a point is on a line, away from its ends.
 fn inside(at: At, from: At, to: At) -> bool {
     let (dx, dy) = (f64::from(to.0 - from.0), f64::from(to.1 - from.1));
@@ -128,20 +133,33 @@ pub(super) fn path(params: &Params) -> Vec<At> {
 }
 
 /// What has to follow when something moves.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct Ties {
     /// Wires by record, and for each end whether it follows and how.
     wires: Vec<(usize, End, End)>,
     /// Wires that nothing else is on, so that they can move as a whole.
     free: BTreeSet<usize>,
-    /// Places where something that moves touches something that doesn't, without a wire end.
-    gaps: Vec<At>,
+    /// Wires that are moved themselves. Others keep away from where they go.
+    carried: BTreeSet<usize>,
+    gaps: Vec<Gap>,
     /// What was connected before, so that new routes don't connect anything else.
     nets: Nets,
 }
 
-/// What is connected on a sheet, by position alone.
+/// A place where something that moves touches something that doesn't, without a wire end that would follow it.
 #[derive(Clone)]
+struct Gap {
+    at: At,
+    /// The wires that go through it.
+    wires: Vec<usize>,
+    /// Whether a pin, a port or the like stays there.
+    is_fixed: bool,
+    /// Whether only net labels and markers move away.
+    is_marked: bool,
+}
+
+/// What is connected on a sheet, by position alone.
+#[derive(Clone, Default)]
 struct Nets {
     /// Wires by record, with their points, bounding box, and a number for their net.
     wires: Vec<(usize, Vec<At>, Box2d, usize)>,
@@ -156,6 +174,20 @@ fn on(wire: &[At], at: At) -> bool {
 
 fn ends(wire: &[At]) -> [At; 2] {
     [wire[0], wire[wire.len() - 1]]
+}
+
+fn away(a: At, b: At) -> u64 {
+    u64::from(a.0.abs_diff(b.0)) + u64::from(a.1.abs_diff(b.1))
+}
+
+/// The place on a line that is nearest to a point. On a slanted one it is an end, because others are rarely exact.
+fn nearest(line: &[At], to: At) -> At {
+    let (a, b) = (line[0], line[1]);
+    if a.0 != b.0 && a.1 != b.1 {
+        return if away(a, to) <= away(b, to) { a } else { b };
+    }
+    let within = |v: i32, a: i32, b: i32| v.clamp(a.min(b), a.max(b));
+    (within(to.0, a.0, b.0), within(to.1, a.1, b.1))
 }
 
 impl Nets {
@@ -212,6 +244,40 @@ impl Nets {
                 .collect(),
             spots: spots.map(|((at, moves), n)| (*at, *n, *moves)).collect(),
         }
+    }
+
+    /// Whether a wire of another net is at a place.
+    fn has_other(&self, net: usize, at: At) -> bool {
+        let mut others = self.wires.iter().filter(|(.., own)| *own != net);
+        others.any(|(_, wire, bbox, _)| bbox.contains(at) && on(wire, at))
+    }
+
+    /// Where a new wire can lead to, the best place first, if something that moved isn't connected any more to all it
+    /// was on: back to its old place, if that is still there, or to the nearest one on a wire that goes another way now.
+    fn goals(&self, net: usize, gap: &Gap, to: At) -> Vec<At> {
+        // Only through its own net. Through another one it would be connected by mistake.
+        let wires = self.wires.iter().filter(|(.., own)| *own == net);
+        let wires: Vec<_> = wires.map(|(r, wire, ..)| (*r, wire.clone())).collect();
+        let spots = self.spots.iter().filter(|(_, own, _)| *own == net);
+        let spots: Vec<_> = spots.map(|(at, _, moves)| (*at, *moves)).collect();
+        let now = Self::of(&wires, &spots);
+        let net_of = |wanted: At, moving: bool| {
+            let mut spots = now.spots.iter();
+            let spot = spots.find(|(at, _, moves)| *moves == moving && near(*at, wanted));
+            spot.map(|(_, net, _)| *net)
+        };
+        let own = net_of(to, true);
+        let lost = now.wires.iter();
+        let lost = lost.filter(|(r, .., net)| gap.wires.contains(r) && Some(*net) != own);
+        let lost: Vec<_> = lost.map(|(_, wire, ..)| wire).collect();
+        let lines = lost.iter().flat_map(|wire| wire.windows(2));
+        let mut goals: Vec<_> = lines.map(|line| nearest(line, to)).collect();
+        goals.sort_by_key(|goal| away(*goal, to));
+        let is_left = gap.is_fixed && net_of(gap.at, false) != own;
+        if is_left || lost.iter().any(|wire| on(wire, gap.at)) {
+            goals.insert(0, gap.at);
+        }
+        goals
     }
 
     /// The first route that touches nothing of another net. Routes that only cross others are
@@ -532,7 +598,18 @@ impl Sheet {
     /// Finds what touches the things that are about to move.
     pub(super) fn ties(&self, moving: &BTreeSet<usize>) -> Ties {
         let view = View::of(self);
-        let spots: Vec<_> = moving.iter().flat_map(|&r| view.hot_spots(r)).collect();
+        let (marks, others): (Vec<usize>, Vec<usize>) =
+            moving.iter().partition(|r| is_mark(view.kinds[**r]));
+        let spots_of = |records: &[usize]| -> Vec<At> {
+            records.iter().flat_map(|&r| view.hot_spots(r)).collect()
+        };
+        let firm = spots_of(&others);
+        if firm.is_empty() && !others.iter().any(|&r| view.kinds[r] == kind::WIRE) {
+            // By themselves, net labels and markers are moved along a wire, off it or to another one, and wires stay
+            // as they are. One back to the old place would be in the way, or connect two nets.
+            return Ties::default();
+        }
+        let spots = [firm.clone(), spots_of(&marks)].concat();
         let spot_grid = PointGrid::new(spots.iter().enumerate().map(|(i, at)| (*at, i)));
         let tied = |at: At| spot_grid.has_near(at);
         // Entries come with their symbols, and parts of a moving part move too.
@@ -542,11 +619,8 @@ impl Sheet {
         });
         let fixed: Vec<_> = staying.flat_map(|i| view.hot_spots(i)).collect();
         let fixed_grid = PointGrid::new(fixed.iter().enumerate().map(|(i, at)| (*at, i)));
-        let wires: Vec<_> = view
-            .wires()
-            .into_iter()
-            .filter(|(i, w)| !moving.contains(i) && w.len() >= 2)
-            .collect();
+        let all_wires = view.wires().into_iter().filter(|(_, w)| w.len() >= 2);
+        let (carried, wires): (Vec<_>, Vec<_>) = all_wires.partition(|(i, _)| moving.contains(i));
         let wire_boxes: Vec<Box2d> = wires.iter().map(|(_, w)| Box2d::of(w)).collect();
         // Whether a wire goes on through a point, straight or around a corner.
         let crossing = |at: At, but: usize| {
@@ -580,8 +654,8 @@ impl Sheet {
                 .chain(others)
                 .chain(crossed)
                 .filter(on_seg);
-            let away = |at: &At| (at.0 - from.0).abs() + (at.1 - from.1).abs();
-            shared.min_by_key(away).map_or(End::Moves, End::Extends)
+            let nearest = shared.min_by_key(|at| away(*at, from));
+            nearest.map_or(End::Moves, End::Extends)
         };
         let ends: Vec<_> = wires
             .iter()
@@ -633,18 +707,27 @@ impl Sheet {
         });
         let mut all: Vec<_> = spots.iter().map(|at| (*at, true)).collect();
         all.extend(fixed.iter().copied().chain(dots).map(|at| (at, false)));
-        let nets = Nets::of(&wires, &all);
-        let mut gaps = spots.clone();
-        gaps.retain(|&at| {
-            let touches = fixed_grid.has_near(at) || crossing(at, usize::MAX);
-            touches && !has_end(at)
+        let nets = Nets::of(&[&wires[..], &carried].concat(), &all);
+        let mut places = spots.clone();
+        places.retain(|&at| !has_end(at));
+        places.sort_unstable();
+        places.dedup();
+        let gaps = places.into_iter().map(|at| {
+            let through = wires.iter().zip(&wire_boxes);
+            let through = through.filter(|((_, w), bbox)| bbox.contains(at) && on(w, at));
+            Gap {
+                at,
+                wires: through.map(|((i, _), _)| *i).collect(),
+                is_fixed: fixed_grid.has_near(at),
+                is_marked: !firm.iter().any(|f| near(*f, at)),
+            }
         });
-        gaps.sort_unstable();
-        gaps.dedup();
+        let gaps = gaps.filter(|gap| gap.is_fixed || !gap.wires.is_empty());
         Ties {
             wires: ends,
             free,
-            gaps,
+            carried: carried.into_iter().map(|(i, _)| i).collect(),
+            gaps: gaps.collect(),
             nets,
         }
     }
@@ -656,12 +739,19 @@ impl Sheet {
         let Ties {
             wires,
             free,
+            carried,
             gaps,
             mut nets,
         } = ties;
         for (at, _, moves) in &mut nets.spots {
             if *moves {
                 *at = moved(*at);
+            }
+        }
+        for (record, wire, bbox, _) in &mut nets.wires {
+            if carried.contains(record) {
+                *wire = wire.iter().map(|at| moved(*at)).collect();
+                *bbox = Box2d::of(wire);
             }
         }
         let mut changing = Vec::new();
@@ -748,18 +838,34 @@ impl Sheet {
             })
             .collect();
         let mut bridge_paths = Vec::new();
-        for at in gaps {
-            let to = moved(at);
+        for gap in gaps {
+            let to = moved(gap.at);
             let spot = nets
                 .spots
                 .iter()
                 .find(|(p, _, moves)| *moves && near(*p, to));
-            let (Some((_, net, _)), false) = (spot, to == at) else {
+            let (Some((_, net, _)), false) = (spot, to == gap.at) else {
                 continue;
             };
             let net = *net;
-            let mut ways = WAYS.iter();
-            let route = ways.find_map(|way| nets.choose(net, routes(to, at, *way)));
+            let mut others = nets.spots.iter().filter(|(_, own, _)| *own != net);
+            let lands = nets.has_other(net, to) || others.any(|(p, ..)| near(*p, to));
+            // A label that lands on another net names that one from now on. It mustn't connect it to its own.
+            if gap.is_marked && lands {
+                continue;
+            }
+            // Where a wire of another net is, too, a new one would connect the two. Pins still go there if there is no
+            // other place, because they mustn't lose their net.
+            let goals = nets.goals(net, &gap, to).into_iter();
+            let (mut goals, shared): (Vec<_>, Vec<_>) =
+                goals.partition(|goal| !nets.has_other(net, *goal));
+            if !gap.is_marked {
+                goals.extend(shared);
+            }
+            let route = goals.iter().find_map(|goal| {
+                let mut ways = WAYS.iter();
+                ways.find_map(|way| nets.choose(net, routes(to, *goal, *way)))
+            });
             let Some(route) = route else { continue };
             let bbox = Box2d::of(&route);
             bridge_paths.push(route.clone());
@@ -893,5 +999,107 @@ mod tests {
         let bent = drag(wire.clone(), 0, 50);
         assert_eq!(bent, units(&[(0, 50), (0, 0), (100, 0)]));
         assert_eq!(drag(bent, 0, -50), wire);
+    }
+
+    /// A part that is dragged with everything near it takes wires and labels along, often to where others have just
+    /// been. New wires are there to keep connections, and mustn't make any.
+    #[test]
+    fn new_wires_connect_only_what_was_connected() {
+        let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+        let (mut new_wires, mut labels, mut lost) = (0, 0, 0);
+        for file in [
+            "more/titan/Lattice_ECP5.SchDoc",
+            "more/titan/MEC8_Expansion.SchDoc",
+            "more/novena-breakout/breakout.SchDoc",
+            "oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC_Connector_A.SchDoc",
+            "odrive/v2/FPGA.SchDoc",
+            "odrive/v3/Top.SchDoc",
+        ] {
+            let bytes = std::fs::read(corpus.join(file)).unwrap();
+            let sheet = Sheet::load(&altium_io::Package::open(bytes).unwrap()).unwrap();
+            let view = View::of(&sheet);
+            let is = |i: usize, kind: i32| view.kinds[i] == kind;
+            let all = 0..view.records.len();
+            let mut wires = view.wires();
+            wires.retain(|(_, wire)| wire.len() >= 2);
+            for part in all.clone().filter(|&i| is(i, kind::COMPONENT)) {
+                let mut window = Box2d::of(&view.hot_spots(part));
+                window.min_x = window.min_x.saturating_sub(3 * ENTRY_STEP);
+                window.min_y = window.min_y.saturating_sub(3 * ENTRY_STEP);
+                window.max_x = window.max_x.saturating_add(3 * ENTRY_STEP);
+                window.max_y = window.max_y.saturating_add(3 * ENTRY_STEP);
+                let is_near = |i: &usize| {
+                    let points = match is(*i, kind::WIRE) {
+                        true => path(&view.records[*i]),
+                        false => view.hot_spots(*i),
+                    };
+                    !points.is_empty() && points.iter().all(|at| window.contains(*at))
+                };
+                let others = all.clone().filter(|&i| !is(i, kind::COMPONENT));
+                let others = others.filter(|&i| view.owners[i].is_none_or(|owner| owner == 0));
+                let mut moving: BTreeSet<usize> = others.filter(is_near).collect();
+                moving.insert(part);
+                let moves = |i: usize| {
+                    moving.contains(&i) || view.owners[i].is_some_and(|o| moving.contains(&o))
+                };
+                let spots = all.clone().filter(|&i| !is(i, kind::WIRE)).flat_map(|i| {
+                    let (moves, mark) = (moves(i), is_mark(view.kinds[i]));
+                    let spots = view.hot_spots(i).into_iter();
+                    spots.map(move |at| (at, moves, mark))
+                });
+                let spots: Vec<_> = spots.collect();
+                let places: Vec<_> = spots.iter().map(|(at, moves, _)| (*at, *moves)).collect();
+                let before = Nets::of(&wires, &places);
+                for by in [[0.0, 100.0], [0.0, -100.0], [100.0, 0.0], [250.0, 130.0]] {
+                    let motion = Motion::Move { by };
+                    let moved = |at: &At| motion.point(*at);
+                    let (updated, new) = Sheet::follow_paths(sheet.ties(&moving), &[motion]);
+                    let updated: HashMap<_, _> = updated.into_iter().collect();
+                    let now = wires
+                        .iter()
+                        .map(|(record, wire)| match updated.get(record) {
+                            Some(wire) => (*record, wire.clone()),
+                            None if moving.contains(record) => {
+                                (*record, wire.iter().map(moved).collect())
+                            }
+                            None => (*record, wire.clone()),
+                        });
+                    let mut now: Vec<_> = now.collect();
+                    let places = places.iter();
+                    let places = places.map(|(at, moves)| match moves {
+                        true => (moved(at), true),
+                        false => (*at, false),
+                    });
+                    let places: Vec<_> = places.collect();
+                    // How often two nets became one. Pins may have landed on something.
+                    let joined = |wires: &[(usize, Vec<At>)]| {
+                        let after = Nets::of(wires, &places);
+                        let nets = after.wires.iter().zip(&before.wires);
+                        let nets = nets.map(|((.., now), (.., net))| (*now, *net));
+                        let spots = after.spots.iter().zip(&before.spots);
+                        let spots = spots.map(|((_, now, _), (_, net, _))| (*now, *net));
+                        let nets: BTreeSet<_> = nets.chain(spots).collect();
+                        let now: BTreeSet<_> = nets.iter().map(|(now, _)| *now).collect();
+                        nets.len() - now.len()
+                    };
+                    let landed = joined(&now);
+                    now.extend(new.iter().map(|wire| (usize::MAX, wire.clone())));
+                    assert_eq!(joined(&now), landed, "{file}: {part} by {by:?}");
+                    new_wires += new.len();
+                    let is_on = |wires: &[(usize, Vec<At>)], at: At| {
+                        wires.iter().any(|(_, wire)| on(wire, at))
+                    };
+                    let marks = spots.iter().filter(|(_, moves, mark)| *moves && *mark);
+                    for (at, ..) in marks.filter(|(at, ..)| is_on(&wires, *at)) {
+                        labels += 1;
+                        lost += usize::from(!is_on(&now, moved(at)));
+                    }
+                }
+            }
+        }
+        println!("{new_wires} new wires, {lost} of {labels} labels lost theirs");
+        assert!(new_wires > 400 && labels > 1000);
+        // There isn't always a way.
+        assert!(lost * 50 < labels);
     }
 }
