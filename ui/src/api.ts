@@ -324,6 +324,7 @@ export interface Summary {
   name: string;
   net: string | null;
   owner: string | null;
+  polygon?: boolean;
 }
 
 export type Value =
@@ -1224,13 +1225,27 @@ export const api = {
     invoke<ArrayBuffer>("board_models", { place, ids }),
   hit: (place: Place, at: Point, reach: number, shown: number[]) =>
     invoke<Summary[]>("hit", { place, at, reach, shown }),
-  selectArea: (place: Place, area: Rect, touching: boolean, shown: number[]) =>
-    invoke<number[]>("select_area", { place, area, touching, shown }),
+  selectArea: (
+    place: Place,
+    area: Rect,
+    touching: boolean,
+    shown: number[],
+    categories: string[] | null = null,
+  ) => invoke<number[]>("select_area", { place, area, touching, shown, categories }),
   /** What a line of two points touches, or what a line of more points goes around. */
-  selectByLine: (place: Place, line: Point[], among: number[] | null, shown: number[]) =>
-    invoke<number[]>("select_by_line", { place, line, among, shown }),
-  selectGroup: (place: Place, group: Group, shown: number[]) =>
-    invoke<number[]>("select_group", { place, group, shown }),
+  selectByLine: (
+    place: Place,
+    line: Point[],
+    among: number[] | null,
+    shown: number[],
+    categories: string[] | null = null,
+  ) => invoke<number[]>("select_by_line", { place, line, among, shown, categories }),
+  selectGroup: (
+    place: Place,
+    group: Group,
+    shown: number[],
+    categories: string[] | null = null,
+  ) => invoke<number[]>("select_group", { place, group, shown, categories }),
   /** What Smart Paste can choose from. */
   copied: () => invoke<Copied[]>("copied"),
   /** Shows them in the system's program for PDFs, which has the printers. */

@@ -1054,6 +1054,61 @@ impl Page {
         self.boxes_of(&[object])[0]
     }
 
+    /// Selection filter category name for an object, matching `ui/src/selectionFilter.ts` (#40, #42).
+    pub fn selection_category(&self, object: u32) -> &'static str {
+        let kind = self.object(object).map_or("", |o| o.kind);
+        if !self.layers.is_empty() {
+            if self.polygon_of(object).is_some() {
+                return "polygons";
+            }
+            return match kind {
+                "Component" => "components",
+                "Track" => "tracks",
+                "Arc" => "arcs",
+                "Pad" => "pads",
+                "Via" => "vias",
+                "Polygon" | "Polygon Pour" | "Polygon Cutout" | "Polygon Pour Cutout" => "polygons",
+                "Region" | "Board Cutout" => "regions",
+                "Fill" => "fills",
+                "Text" | "Designator" | "Comment" | "Dimension" => "texts",
+                "3D Body" => "bodies",
+                "Room" => "rooms",
+                _ => "other",
+            };
+        }
+        match kind {
+            "Part" => "components",
+            "Wire" | "Bus" | "Bus Entry" | "Signal Harness" => "wires",
+            "Port" | "Power Port" | "Off Sheet Connector" | "Sheet Entry" | "Harness Entry" => {
+                "ports"
+            }
+            "Net Label" => "netLabels",
+            "Pin" => "pins",
+            "Designator" | "Parameter" | "Text String" | "Text Frame" | "Note" | "Sheet Name"
+            | "Sheet File Name" => "texts",
+            "Sheet Symbol" | "Harness Connector" => "sheetSymbols",
+            "Line" | "Polygon" | "Rectangle" | "Round Rectangle" | "Arc" | "Full Circle"
+            | "Ellipse" | "Pie Chart" | "Bezier" | "Image" | "Blanket" => "graphics",
+            _ => "other",
+        }
+    }
+
+    /// Filters a list of objects by enabled Selection Filter categories without any count cap (#40, #41).
+    pub fn filter_by_categories(
+        &self,
+        mut objects: Vec<u32>,
+        categories: Option<&[String]>,
+    ) -> Vec<u32> {
+        let Some(allowed) = categories else {
+            return objects;
+        };
+        objects.retain(|&o| {
+            let category = self.selection_category(o);
+            allowed.iter().any(|c| c == category)
+        });
+        objects
+    }
+
     /// The same for several objects, going through the drawing only once.
     pub fn boxes_of(&self, objects: &[u32]) -> Vec<Option<[f32; 4]>> {
         const TEXTS: [&str; 4] = ["Parameter", "Designator", "Comment", "Text"];
@@ -1064,6 +1119,25 @@ impl Page {
         objects
             .iter()
             .map(|&object| {
+                // Keep schematic pin selection boxes tight around the pin body, not its text labels (#38).
+                if self.layers.is_empty()
+                    && self
+                        .objects
+                        .get(object as usize)
+                        .is_some_and(|o| o.kind == "Pin")
+                {
+                    let line_bounds = self
+                        .scene
+                        .layers
+                        .iter()
+                        .flat_map(|l| &l.shapes)
+                        .filter(|s| s.object == object && s.as_line().is_some())
+                        .map(|s| s.bounds())
+                        .reduce(scene::join);
+                    if line_bounds.is_some() {
+                        return line_bounds;
+                    }
+                }
                 let mut bounds = index.object_bounds(object);
                 if let Some(parts) = children.get(&object) {
                     for &part in parts {

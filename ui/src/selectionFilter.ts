@@ -65,6 +65,7 @@ export function categoryOfKind(kind: string): SelectionCategory {
     case "Polygon":
     case "Polygon Pour":
     case "Polygon Cutout":
+    case "Polygon Pour Cutout":
       return "polygons";
     case "Region":
     case "Board Cutout":
@@ -85,8 +86,16 @@ export function categoryOfKind(kind: string): SelectionCategory {
   }
 }
 
-export function isKindSelectable(filter: SelectionFilter, kind: string): boolean {
-  return filter[categoryOfKind(kind)];
+export function isKindSelectable(
+  filter: SelectionFilter,
+  kind: string,
+  isPolygon = false,
+): boolean {
+  return filter[isPolygon ? "polygons" : categoryOfKind(kind)];
+}
+
+export function enabledCategories(filter: SelectionFilter): SelectionCategory[] {
+  return SELECTION_CATEGORIES.filter(([key]) => filter[key]).map(([key]) => key);
 }
 
 export function isAllSelected(filter: SelectionFilter): boolean {
@@ -247,6 +256,10 @@ export function schCategoryOfKind(kind: string): SchSelectionCategory {
 
 export function isSchKindSelectable(filter: SchSelectionFilter, kind: string): boolean {
   return filter[schCategoryOfKind(kind)];
+}
+
+export function enabledSchCategories(filter: SchSelectionFilter): SchSelectionCategory[] {
+  return SCH_SELECTION_CATEGORIES.filter(([key]) => filter[key]).map(([key]) => key);
 }
 
 export function isAllSchSelected(filter: SchSelectionFilter): boolean {

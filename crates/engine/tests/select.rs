@@ -578,3 +578,43 @@ fn pcb_connection_near_filters_by_snap_target_kinds() {
     }
     assert!(checked > 0, "expected at least one board with pads");
 }
+
+/// Engine-side category filtering handles >200 objects without truncation (#40) and classifies
+/// poured polygon pieces under `"polygons"` (#42).
+#[test]
+fn selection_category_filters_more_than_200_objects_and_includes_poured_polygons() {
+    let mut big_board_checked = false;
+    let mut poured_polygon_checked = false;
+    for path in common::libraries("PcbDoc") {
+        let (_, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        let everything = all(&page);
+        let tracks_only = vec!["tracks".to_owned()];
+        let filtered_tracks = page.filter_by_categories(everything.clone(), Some(&tracks_only));
+        if filtered_tracks.len() > 200 {
+            big_board_checked = true;
+            assert!(
+                filtered_tracks
+                    .iter()
+                    .all(|&o| page.selection_category(o) == "tracks")
+            );
+        }
+        let poured: Vec<_> = (0..page.objects.len() as u32)
+            .filter(|&o| page.polygon_of(o).is_some())
+            .collect();
+        if !poured.is_empty() {
+            poured_polygon_checked = true;
+            let polygons_only = vec!["polygons".to_owned()];
+            let matched = page.filter_by_categories(poured.clone(), Some(&polygons_only));
+            assert_eq!(matched.len(), poured.len(), "{}", path.display());
+        }
+        if big_board_checked && poured_polygon_checked {
+            break;
+        }
+    }
+    assert!(big_board_checked, "expected a board with >200 tracks");
+    assert!(
+        poured_polygon_checked,
+        "expected a board with poured polygons"
+    );
+}

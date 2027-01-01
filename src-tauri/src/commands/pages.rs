@@ -177,10 +177,12 @@ pub fn select_area(
     area: [f32; 4],
     touching: bool,
     shown: Vec<i32>,
+    categories: Option<Vec<String>>,
 ) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
-    Ok(page.in_area(area, touching, visible(page, &shown)))
+    let found = page.in_area(area, touching, visible(page, &shown));
+    Ok(page.filter_by_categories(found, categories.as_deref()))
 }
 
 /// Objects that a line of two points touches, or that a line of more goes around, maybe only among some.
@@ -191,10 +193,12 @@ pub fn select_by_line(
     line: Vec<[f32; 2]>,
     among: Option<Vec<u32>>,
     shown: Vec<i32>,
+    categories: Option<Vec<String>>,
 ) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
-    Ok(page.by_line(&line, among.as_deref(), visible(page, &shown)))
+    let found = page.by_line(&line, among.as_deref(), visible(page, &shown));
+    Ok(page.filter_by_categories(found, categories.as_deref()))
 }
 
 /// Which of some objects are in an area.
@@ -230,10 +234,12 @@ pub fn select_group(
     place: Place,
     group: Group,
     shown: Vec<i32>,
+    categories: Option<Vec<String>>,
 ) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
-    Ok(page.group(&group, visible(page, &shown)))
+    let found = page.group(&group, visible(page, &shown));
+    Ok(page.filter_by_categories(found, categories.as_deref()))
 }
 
 #[derive(Serialize)]
@@ -243,6 +249,7 @@ pub struct Summary {
     name: String,
     net: Option<String>,
     owner: Option<String>,
+    polygon: bool,
 }
 
 fn summary(page: &Page, object: u32) -> Option<Summary> {
@@ -258,6 +265,7 @@ fn summary(page: &Page, object: u32) -> Option<Summary> {
         name: found.name.clone(),
         net,
         owner,
+        polygon: page.polygon_of(object).is_some(),
     })
 }
 

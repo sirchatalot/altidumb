@@ -590,9 +590,11 @@ test("Ctrl that began a drag on a sheet still leaves it on the grid", () => {
   assert.deepEqual(space.aimed(at), at);
 });
 
-test("PCB Selection Filter excludes unchecked object kinds in hit and area selection (#35)", async () => {
+test("PCB Selection Filter excludes unchecked object kinds in hit, area, and group selection (#35, #40, #41, #42)", async () => {
   const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
-  const { allSelectable, toggleAll, toggleCategory } = await vite.ssrLoadModule("/ui/src/selectionFilter.ts");
+  const { allSelectable, isKindSelectable, toggleAll, toggleCategory } = await vite.ssrLoadModule(
+    "/ui/src/selectionFilter.ts",
+  );
   const info = {
     layers: [{ id: 1, name: "Top Layer", group: "signal", shown: true, used: true, color: [200, 0, 0] }],
     metric: true,
@@ -601,16 +603,28 @@ test("PCB Selection Filter excludes unchecked object kinds in hit and area selec
   };
   const space = new Space({ path: "Board.PcbDoc", page: 0 }, "board", info, {}, true);
   space.redraw = () => {};
-  const original = { hit: api.hit, selectArea: api.selectArea, describe: api.describe };
+  const original = { hit: api.hit, selectArea: api.selectArea, selectGroup: api.selectGroup, describe: api.describe };
   const summaries = [
-    { object: 1, kind: "3D Body", name: "Body1", net: null, owner: "U1" },
-    { object: 2, kind: "Component", name: "U1", net: null, owner: null },
-    { object: 3, kind: "Track", name: "Track", net: "GND", owner: null },
+    { object: 1, kind: "3D Body", name: "Body1", net: null, owner: "U1", polygon: false },
+    { object: 2, kind: "Component", name: "U1", net: null, owner: null, polygon: false },
+    { object: 3, kind: "Track", name: "Track", net: "GND", owner: null, polygon: false },
+    { object: 4, kind: "Region", name: "GND", net: "GND", owner: null, polygon: true },
+    { object: 5, kind: "Polygon Pour Cutout", name: "", net: null, owner: null, polygon: false },
   ];
+  const seenAreaCategories: (string[] | null)[] = [];
+  const seenGroupCategories: (string[] | null)[] = [];
   api.hit = async () => summaries;
-  api.selectArea = async () => [1, 2, 3];
-  api.describe = async (_place: unknown, objects: number[]) => ({
-    objects: summaries.filter((s) => objects.includes(s.object)),
+  api.selectArea = async (_p: unknown, _a: unknown, _t: unknown, _s: unknown, categories: string[] | null = null) => {
+    seenAreaCategories.push(categories);
+    // Simulate >200 tracks returned directly by the engine with no 200-item describe cap (#40).
+    return categories?.includes("tracks") ? Array.from({ length: 250 }, (_, i) => 100 + i) : [2, 3];
+  };
+  api.selectGroup = async (_p: unknown, _g: unknown, _s: unknown, categories: string[] | null = null) => {
+    seenGroupCategories.push(categories);
+    return [3];
+  };
+  api.describe = async () => ({
+    objects: [],
     kinds: {},
     sections: [],
     bounds: null,
@@ -620,22 +634,34 @@ test("PCB Selection Filter excludes unchecked object kinds in hit and area selec
     members: [],
   });
   try {
-    // Default All Objects includes 3D Bodies.
-    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [1, 2, 3]);
+    // Default All Objects includes everything.
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [1, 2, 3, 4, 5]);
 
-    // Unchecking 3D Bodies excludes them from clicks and box selection, while raw HUD hit still sees them.
+    // Unchecking 3D Bodies excludes them from clicks, passes engine categories on area/group, and does not cap at 200 (#40, #41).
     space.setSelectionFilter(toggleCategory(allSelectable(), "bodies"));
-    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [2, 3]);
-    assert.deepEqual((await space.hit([0, 0], false)).map((o: { object: number }) => o.object), [1, 2, 3]);
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [2, 3, 4, 5]);
+    assert.deepEqual((await space.hit([0, 0], false)).map((o: { object: number }) => o.object), [1, 2, 3, 4, 5]);
     await space.selectIn([0, 0, 100, 100], true);
-    assert.deepEqual(space.selectedObjects, [2, 3]);
+    assert.equal(space.selectedObjects.length, 250);
+    assert.equal(seenAreaCategories.at(-1)?.includes("bodies"), false);
+    assert.equal(seenAreaCategories.at(-1)?.includes("tracks"), true);
+    await space.selectGroup({ type: "outside", area: [0, 0, 10, 10] });
+    assert.equal(seenGroupCategories.at(-1)?.includes("bodies"), false);
+
+    // Enabling ONLY Polygons still selects poured polygon regions and Polygon Pour Cutouts (#42).
+    const onlyPolygons = toggleCategory(toggleAll(allSelectable()), "polygons");
+    space.setSelectionFilter(onlyPolygons);
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [4, 5]);
+    assert.equal(isKindSelectable(onlyPolygons, "Region", true), true);
+    assert.equal(isKindSelectable(onlyPolygons, "Region", false), false);
+    assert.equal(isKindSelectable(onlyPolygons, "Polygon Pour Cutout", false), true);
 
     // All Objects toggle turns everything off, then back on.
     const none = toggleAll(allSelectable());
     space.setSelectionFilter(none);
     assert.deepEqual(await space.hit([0, 0]), []);
     space.setSelectionFilter(toggleAll(none));
-    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [1, 2, 3]);
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [1, 2, 3, 4, 5]);
   } finally {
     Object.assign(api, original);
   }
@@ -729,7 +755,11 @@ test("Schematic Selection Filter and Snap Options filter hits and default Electr
   ];
   const original = { hit: api.hit, selectArea: api.selectArea, describe: api.describe };
   api.hit = async () => items;
-  api.selectArea = async () => [1, 2, 3];
+  let lastAreaCats: string[] | null = null;
+  api.selectArea = async (_p: unknown, _a: unknown, _t: unknown, _s: unknown, categories: string[] | null = null) => {
+    lastAreaCats = categories;
+    return [3];
+  };
   api.describe = async (_place: unknown, objects: number[]) => ({
     objects: items.filter((i) => objects.includes(i.object)),
     kinds: {},
@@ -749,10 +779,33 @@ test("Schematic Selection Filter and Snap Options filter hits and default Electr
     assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [3]);
     await space.selectIn([0, 0, 100, 100], true);
     assert.deepEqual(space.selectedObjects, [3]);
+    assert.equal(lastAreaCats?.includes("pins"), true);
+    assert.equal(lastAreaCats?.includes("wires"), false);
     space.setSchSelectionFilter(toggleAllSch(allSchSelectable()));
     assert.deepEqual(await space.hit([0, 0]), []);
   } finally {
     Object.assign(api, original);
+  }
+});
+
+test("Single Layer Mode keeps ratsnest connections layer undimmed (#39)", () => {
+  const layers = [
+    { id: 1, shown: true, used: true, group: "signal" },
+    { id: 32, shown: true, used: true, group: "signal" },
+    { id: 85, shown: true, used: true, group: "other" },
+  ];
+  const space = new Space(
+    { path: "Board.PcbDoc", page: 0 },
+    "board",
+    { layers, metric: true, datum: [0, 0], origin: [0, 0] },
+    {},
+    true,
+  );
+  for (const mode of ["gray", "mono", "hide"] as const) {
+    space.singleLayer = mode;
+    const conn = space.styles().find((s: { id: number }) => s.id === 85);
+    assert.ok(conn, `ratsnest layer 85 must remain visible in ${mode} mode`);
+    assert.equal(conn.tint, 0, `ratsnest layer 85 must not dim in ${mode} mode`);
   }
 });
 

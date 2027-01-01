@@ -165,7 +165,10 @@ type Chooser = (space: Space) => Promise<Point[] | null>;
 
 async function selectByLine(space: Space, choose: Chooser) {
   const line = await choose(space);
-  if (line) await space.select(await api.selectByLine(space.place, line, null, space.clickable()));
+  if (line) {
+    const categories = space.allowedSelectionCategories();
+    await space.select(await api.selectByLine(space.place, line, null, space.clickable(), categories));
+  }
 }
 
 /** Takes what a line touches or goes around out of the selection. */

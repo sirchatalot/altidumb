@@ -37,6 +37,8 @@ import {
   allSchSelectable,
   allSelectable,
   defaultSnapTargets,
+  enabledCategories,
+  enabledSchCategories,
   enabledSnapTargets,
   isAllSchSelected,
   isAllSelected,
@@ -71,8 +73,8 @@ export const KEEP_OUT_LAYER = 56;
 const BOTTOM = 32;
 const BOTTOM_LABELS = 84;
 const CONNECTIONS = 85;
-/** Layers that single layer mode leaves alone. */
-const ALWAYS_SHOWN = new Set([KEEP_OUT_LAYER, MULTI_LAYER, 81, 82, 83]);
+/** Layers that single layer mode leaves alone (keep-out, multi-layer, ratsnest connections, drills/overlays). */
+const ALWAYS_SHOWN = new Set([KEEP_OUT_LAYER, MULTI_LAYER, CONNECTIONS, 81, 82, 83]);
 /** How far pins and wires attract the pointer on schematics, in mils (Altium's Electrical Grid). */
 export const ELECTRICAL_GRID = 40;
 /** Default object-hotspot capture distance on boards, in mils (Altium's PCB Snap Distance). */
@@ -1235,31 +1237,36 @@ export class Space {
 
   /** Selects what an area touches, or only what is completely in it. */
   async selectIn(area: Rect, touching: boolean, add = false) {
-    let found = await api.selectArea(this.place, area, touching, this.clickable());
-    if (found.length > 0 && this.isFilteringSelection()) {
-      const described = await api.describe(this.place, found);
-      found = described.objects
-        .filter((o) => this.isSelectableKind(o.kind))
-        .map((o) => o.object);
-    }
+    const categories = this.allowedSelectionCategories();
+    const found = await api.selectArea(this.place, area, touching, this.clickable(), categories);
     await this.select(add ? [...this.selected, ...found] : found);
   }
 
-  private isFilteringSelection(): boolean {
-    if (this.editor === "pcb") return !isAllSelected(this.selectionFilter.value);
-    if (this.kind === "schematic") return !isAllSchSelected(this.schSelectionFilter.value);
-    return false;
+  /** Enabled Selection Filter categories when filtering is active, or null when all categories are enabled (#40, #41). */
+  allowedSelectionCategories(): string[] | null {
+    if (this.editor === "pcb" && !isAllSelected(this.selectionFilter.value)) {
+      return enabledCategories(this.selectionFilter.value);
+    }
+    if (this.kind === "schematic" && !isAllSchSelected(this.schSelectionFilter.value)) {
+      return enabledSchCategories(this.schSelectionFilter.value);
+    }
+    return null;
   }
 
-  private isSelectableKind(kind: string): boolean {
-    if (this.editor === "pcb") return isKindSelectable(this.selectionFilter.value, kind);
+  private isFilteringSelection(): boolean {
+    return this.allowedSelectionCategories() !== null;
+  }
+
+  private isSelectableKind(kind: string, isPolygon = false): boolean {
+    if (this.editor === "pcb") return isKindSelectable(this.selectionFilter.value, kind, isPolygon);
     if (this.kind === "schematic") return isSchKindSelectable(this.schSelectionFilter.value, kind);
     return true;
   }
 
   /** Selects a group of objects, as far as they are on layers on show. */
   async selectGroup(group: Group) {
-    await this.select(await api.selectGroup(this.place, group, this.clickable()));
+    const categories = this.allowedSelectionCategories();
+    await this.select(await api.selectGroup(this.place, group, this.clickable(), categories));
   }
 
   /** Selects more of the selected tracks, or what was selected first again: see grow.ts. */
@@ -1875,7 +1882,7 @@ export class Space {
     let found = await api.hit(this.place, at, reach, this.clickable());
     // Ratsnest connection lines are hoverable for live highlight, never selectable objects.
     if (applyFilter) found = found.filter((o) => o.kind !== "Connection");
-    return filtering ? found.filter((o) => this.isSelectableKind(o.kind)) : found;
+    return filtering ? found.filter((o) => this.isSelectableKind(o.kind, Boolean(o.polygon))) : found;
   }
 
   private async click(at: Point, event: PointerEvent) {

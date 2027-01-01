@@ -82,7 +82,7 @@ void main() {
   float alpha = shade.a * opacity;
   vec3 color = shade.rgb;
   if (tint == 1) color = vec3(dot(color, vec3(0.3, 0.5, 0.2)) * 0.45 + 0.08);
-  if (tint == 2) color = vec3(0.22);
+  if (tint == 2) color = vec3(0.11);
   if (whiten && (state & ${SELECTED}u) != 0u) color = mix(color, vec3(1.0), 0.65);
   if (hasViolations && (state & ${VIOLATING}u) != 0u) {
     vec2 at = mod(gl_FragCoord.xy / pixels, 14.0) - 7.0;
@@ -176,7 +176,7 @@ void main() {
   if (alpha <= 0.0) discard;
   vec3 color = shade.rgb;
   if (tint == 1) color = vec3(dot(color, vec3(0.3, 0.5, 0.2)) * 0.45 + 0.08);
-  if (tint == 2) color = vec3(0.22);
+  if (tint == 2) color = vec3(0.11);
   if (whiten && (state & ${SELECTED}u) != 0u) color = mix(color, vec3(1.0), 0.65);
   if (hasViolations && (state & ${VIOLATING}u) != 0u) {
     vec2 at = mod(gl_FragCoord.xy / pixels, 14.0) - 7.0;
@@ -280,7 +280,7 @@ void main() {
   if (alpha <= 0.0) discard;
   vec3 color = shade.rgb;
   if (tint == 1) color = vec3(dot(color, vec3(0.3, 0.5, 0.2)) * 0.45 + 0.08);
-  if (tint == 2) color = vec3(0.22);
+  if (tint == 2) color = vec3(0.11);
   if (whiten && (state & ${SELECTED}u) != 0u) color = mix(color, vec3(1.0), 0.65);
   if (hasViolations && (state & ${VIOLATING}u) != 0u) {
     vec2 at = mod(gl_FragCoord.xy / pixels, 14.0) - 7.0;
@@ -719,8 +719,13 @@ export class Renderer {
       if (drawLive && style.live) {
         const subset = this.liveBatches.get(style.id);
         if (subset) {
-          this.drawRunsInPass(subset, style, look, 1, shared);
-          this.drawRunsInPass(subset, style, look, 2, shared);
+          if (style.id === 85) {
+            // Ratsnest lines highlight white at normal width instead of bloated rims (#39).
+            this.drawRunsInPass(subset, style, { ...look, rim: 0 }, 1, shared);
+          } else {
+            this.drawRunsInPass(subset, style, look, 1, shared);
+            this.drawRunsInPass(subset, style, look, 2, shared);
+          }
         }
       }
       if (look.grid?.above === style.id) {
@@ -809,6 +814,9 @@ export class Renderer {
             ? this.boxProgram
             : this.shapeProgram;
       this.bindShapeProgram(p, run.kind !== "tri", pass);
+      if (run.kind !== "tri") {
+        gl.uniform1f(p.at("rim"), (look.rim ?? 0) * devicePixelRatio);
+      }
       gl.uniform1f(p.at("opacity"), style.opacity);
       gl.uniform1i(p.at("tint"), style.tint);
       gl.uniform1f(p.at("dim"), look.dim);
