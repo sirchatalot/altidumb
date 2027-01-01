@@ -148,6 +148,10 @@ pub(crate) struct Ties {
     held: Vec<Held>,
     /// What was connected before, so that new routes don't connect anything else.
     nets: Nets,
+    /// What the spots of these nets are.
+    roles: Vec<Role>,
+    /// The same with labels that make room, for where there is no way without changing a net.
+    looser: Option<Box<Ties>>,
 }
 
 /// A net label or marker that is dragged with what it is about.
@@ -157,8 +161,32 @@ pub(super) struct Mark {
     pub at: At,
     /// The wires that it is on.
     pub wires: Vec<usize>,
-    /// Whether it isn't moved itself, but is on a wire that is.
-    pub follows: bool,
+    pub way: MarkWay,
+}
+
+/// Why a net label or marker moves in a drag.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MarkWay {
+    /// It is moved itself.
+    Moves,
+    /// It is on a wire that is moved.
+    Along,
+    /// It is on a pin that is moved, without a wire.
+    Pinned,
+    /// It is on a wire that gets another shape, and makes room for that.
+    Slides,
+}
+
+/// What something is that connects at one place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// A pin, a port and the like, or a label that stays.
+    Firm,
+    /// A label or marker that moves, which is put in its place last.
+    Mark,
+    Dot,
+    /// A dot that follows from the wires, and is worked out again after this.
+    AutomaticDot,
 }
 
 /// A place where something that moves touches something that doesn't, without a wire end that would follow it.
@@ -259,6 +287,163 @@ impl Nets {
                 .collect(),
             spots: spots.map(|((at, moves), n)| (*at, *n, *moves)).collect(),
         }
+    }
+
+    /// Lets the corners of wires go along with the lines that move, all at once, so that wires get back their shape when
+    /// a part is dragged back. One after the other, they would be in each other's way. `changing` are wires with their
+    /// place, their points, how their ends move, and whether they are done.
+    fn slide_corners(
+        &mut self,
+        changing: &mut [(usize, Vec<At>, End, End, bool)],
+        moved: &impl Fn(At) -> At,
+    ) {
+        // The place among those that change, and the shape until its route is known.
+        let mut slid = Vec::new();
+        for (i, (place, points, first, last, is_done)) in changing.iter().enumerate() {
+            if *is_done {
+                continue;
+            }
+            let how = [*first, *last];
+            let path = self.straight(*place, points, how, moved);
+            if let Some(path) = path.or_else(|| self.slid(*place, points, how, moved)) {
+                let before = self.set_path(*place, path);
+                slid.push((i, *place, before));
+            }
+        }
+        // Those that don't fit go back to where they were, which can make others fit no more.
+        loop {
+            let fits = |(_, place, _): &(usize, usize, Vec<At>)| {
+                let (_, path, _, net) = &self.wires[*place];
+                self.choose(*net, vec![path.clone()]).is_some()
+            };
+            let (fit, others): (Vec<_>, Vec<_>) = slid.into_iter().partition(fits);
+            slid = fit;
+            if others.is_empty() {
+                break;
+            }
+            for (_, place, before) in others {
+                self.set_path(place, before);
+            }
+        }
+        for (i, ..) in slid {
+            changing[i].4 = true;
+        }
+    }
+
+    fn set_path(&mut self, place: usize, path: Vec<At>) -> Vec<At> {
+        let wire = &mut self.wires[place];
+        wire.2 = Box2d::of(&path);
+        std::mem::replace(&mut wire.1, path)
+    }
+
+    /// Whether something of its own net is attached to a wire at a place where the `path` isn't any more. What moves with
+    /// the wire doesn't count.
+    fn leaves(&self, place: usize, old: &[At], path: &[At], moved: &impl Fn(At) -> At) -> bool {
+        let net = self.wires[place].3;
+        let wires = self.wires.iter().enumerate();
+        let wires = wires.filter(|(i, (.., own))| *i != place && *own == net);
+        let tips = wires.flat_map(|(_, (_, wire, ..))| wire.iter().copied());
+        let spots = self.spots.iter().filter(|(_, own, _)| *own == net);
+        let mut all = tips.chain(spots.map(|(at, ..)| *at));
+        let goes = |at: At| ends(old).iter().any(|end| near(moved(*end), at));
+        all.any(|at| on(old, at) && !on(path, at) && !goes(at))
+    }
+
+    /// A straight line instead of a wire with corners, if its ends get level with each other and weren't before. Someone
+    /// who drew a detour between two places wanted that.
+    fn straight(
+        &self,
+        place: usize,
+        points: &[At],
+        how: [End; 2],
+        moved: &impl Fn(At) -> At,
+    ) -> Option<Vec<At>> {
+        let [first, last] = ends(points);
+        let is_level = |a: At, b: At| a != b && (a.0 == b.0 || a.1 == b.1);
+        let goes = |at: At, end: End| if end == End::Stays { at } else { moved(at) };
+        let path = vec![goes(first, how[0]), goes(last, how[1])];
+        let counts = points.len() > 2 && !is_level(first, last) && is_level(path[0], path[1]);
+        (counts && !self.leaves(place, points, &path, moved)).then_some(path)
+    }
+
+    /// A wire whose moving ends take their lines along, up to the next corner. `None` if it has no such corner, or if
+    /// something is attached to what would go away.
+    fn slid(
+        &self,
+        place: usize,
+        points: &[At],
+        how: [End; 2],
+        moved: &impl Fn(At) -> At,
+    ) -> Option<Vec<At>> {
+        let mut path = points.to_vec();
+        for end in how {
+            if end != End::Stays {
+                let [from, next, after, ..] = path[..] else {
+                    return None;
+                };
+                let to = moved(from);
+                let corner = if end != End::Moves {
+                    return None;
+                } else if from.1 == next.1 && next.0 == after.0 {
+                    (next.0, to.1)
+                } else if from.0 == next.0 && next.1 == after.1 {
+                    (to.0, next.1)
+                } else {
+                    return None;
+                };
+                if self.leaves(place, &[next, after], &[corner, after], moved) {
+                    return None;
+                }
+                (path[0], path[1]) = (to, corner);
+            }
+            path.reverse();
+        }
+        let path = simplify(path);
+        (path[0] != path[path.len() - 1]).then_some(path)
+    }
+
+    /// Whether those that were on a net still are, and nothing else is, now that wires and spots have moved. A single
+    /// thing that wasn't connected, such as a free pin, may be.
+    fn are_kept(&self, roles: &[Role], carried: &BTreeSet<usize>) -> bool {
+        let wires: Vec<_> = self
+            .wires
+            .iter()
+            .map(|(r, w, ..)| (*r, w.clone()))
+            .collect();
+        let spots = self.spots.iter().zip(roles);
+        let spots = spots.filter(|(_, role)| matches!(role, Role::Firm | Role::Dot));
+        let spots: Vec<_> = spots.collect();
+        let places: Vec<_> = spots
+            .iter()
+            .map(|((at, _, moves), _)| (*at, *moves))
+            .collect();
+        let now = Self::of(&wires, &places);
+        // By the number of the net before: whether some of it moves, whether some stays, how much there is, and the
+        // nets that it is on now.
+        let mut about: HashMap<usize, (bool, bool, usize, BTreeSet<usize>)> = HashMap::new();
+        for ((record, .., net), (.., after)) in self.wires.iter().zip(&now.wires) {
+            let own = about.entry(*net).or_default();
+            own.3.insert(*after);
+            if *record != usize::MAX {
+                let moves = carried.contains(record);
+                (own.0, own.1, own.2) = (own.0 || moves, own.1 || !moves, own.2 + 1);
+            }
+        }
+        for (((_, net, moves), role), (_, after, _)) in spots.iter().zip(&now.spots) {
+            if *role == &Role::Firm {
+                let own = about.entry(*net).or_default();
+                own.3.insert(*after);
+                (own.0, own.1, own.2) = (own.0 || *moves, own.1 || !*moves, own.2 + 1);
+            }
+        }
+        let mut users: HashMap<usize, usize> = HashMap::new();
+        for (.., after) in about.values().filter(|own| own.2 > 1) {
+            for net in after {
+                *users.entry(*net).or_default() += 1;
+            }
+        }
+        let mut held = about.values().filter(|own| own.0 && own.1);
+        held.all(|(.., after)| after.len() == 1 && after.iter().all(|net| users[net] == 1))
     }
 
     /// Whether a wire of another net is at a place.
@@ -452,8 +637,10 @@ impl Ties {
     pub fn records(&self) -> Vec<usize> {
         let mut records: Vec<_> = self.wires.iter().map(|(record, ..)| *record).collect();
         records.extend(self.held.iter().flat_map(Held::records));
-        let marks = self.marks.iter().filter(|mark| mark.follows);
+        let marks = self.marks.iter();
+        let marks = marks.filter(|mark| mark.way != MarkWay::Moves);
         records.extend(marks.map(|mark| mark.record));
+        records.extend(self.looser.iter().flat_map(|ties| ties.records()));
         records.sort_unstable();
         records.dedup();
         records
@@ -644,11 +831,21 @@ fn subtract_collinear(a: At, b: At, existing: &[(At, At)]) -> Vec<(At, At)> {
 /// What a drag changes apart from what is dragged.
 #[derive(Default)]
 pub(crate) struct Followed {
+    /// Whether everything is still connected to what it was, and to nothing else.
+    pub keeps_nets: bool,
     /// Wires by record, with their new points.
     pub wires: Vec<(usize, Vec<At>)>,
     pub new_wires: Vec<Vec<At>>,
     /// Net labels and markers that can't go where the drag takes them, with their place there and a better one.
     pub marks: Vec<(usize, At, At)>,
+}
+
+impl Followed {
+    /// How many points all wires together have.
+    fn corners(&self) -> usize {
+        let wires = self.wires.iter().map(|(_, wire)| wire.len());
+        wires.chain(self.new_wires.iter().map(Vec::len)).sum()
+    }
 }
 
 impl Sheet {
@@ -768,6 +965,22 @@ impl Sheet {
     /// Finds what touches the things that are about to move.
     pub(super) fn ties(&self, moving: &BTreeSet<usize>) -> Ties {
         let view = View::of(self);
+        let dots = self.automatic_junctions();
+        let mut ties = self.ties_with(&view, moving, &dots, false);
+        let looser = self.ties_with(&view, moving, &dots, true);
+        let slides = |mark: &Mark| mark.way == MarkWay::Slides;
+        ties.looser = looser.marks.iter().any(slides).then(|| Box::new(looser));
+        ties
+    }
+
+    /// `slide` says whether labels on the wires that follow may make room.
+    fn ties_with(
+        &self,
+        view: &View,
+        moving: &BTreeSet<usize>,
+        automatic: &[At],
+        slide: bool,
+    ) -> Ties {
         let (marks, others): (Vec<usize>, Vec<usize>) =
             moving.iter().partition(|r| is_mark(view.kinds[**r]));
         let spots_of = |records: &[usize]| -> Vec<At> {
@@ -787,11 +1000,38 @@ impl Sheet {
             let owner = view.owners[*i];
             !moving.contains(i) && owner.is_none_or(|o| !moving.contains(&o))
         });
-        let fixed: Vec<_> = staying.flat_map(|i| view.hot_spots(i)).collect();
+        let fixed = staying.flat_map(|i| view.hot_spots(i).into_iter().map(move |at| (i, at)));
+        let (staying_marks, fixed): (Vec<_>, Vec<_>) =
+            fixed.partition(|(i, _)| is_mark(view.kinds[*i]));
+        let mut fixed: Vec<_> = fixed.into_iter().map(|(_, at)| at).collect();
         let fixed_grid = PointGrid::new(fixed.iter().enumerate().map(|(i, at)| (*at, i)));
         let all_wires = view.wires().into_iter().filter(|(_, w)| w.len() >= 2);
         let (carried, wires): (Vec<_>, Vec<_>) = all_wires.partition(|(i, _)| moving.contains(i));
         let wire_boxes: Vec<Box2d> = wires.iter().map(|(_, w)| Box2d::of(w)).collect();
+        let mut following = Vec::new();
+        for (record, at) in staying_marks {
+            let below = wires.iter().zip(&wire_boxes);
+            let below = below.filter(|((_, w), bbox)| bbox.contains(at) && on(w, at));
+            let below: Vec<_> = below.map(|(wire, _)| wire).collect();
+            let is_pinned = below.is_empty()
+                && firm.iter().any(|f| near(*f, at))
+                && !fixed.iter().any(|f| near(*f, at));
+            let slides = slide && below.iter().any(|(_, w)| ends(w).iter().any(|e| tied(*e)));
+            let way = match (is_pinned, slides) {
+                (true, _) => MarkWay::Pinned,
+                (_, true) => MarkWay::Slides,
+                _ => {
+                    fixed.push(at);
+                    continue;
+                }
+            };
+            following.push(Mark {
+                record,
+                at,
+                wires: below.iter().map(|(i, _)| *i).collect(),
+                way,
+            });
+        }
         // Whether a wire goes on through a point, straight or around a corner.
         let crossing = |at: At, but: usize| {
             wires
@@ -873,9 +1113,24 @@ impl Sheet {
         let manual = (0..view.records.len()).filter(|&i| view.kinds[i] == kind::JUNCTION);
         let dots = manual.map(|i| {
             let of = |key: &str| fields::length(&view.records[i], key);
-            (of("Location.X"), of("Location.Y"))
+            let at = (of("Location.X"), of("Location.Y"));
+            let is_own = is_automatic_junction(&self.items[i]);
+            let follows = is_own && automatic.iter().any(|dot| near(*dot, at));
+            let role = if follows {
+                Role::AutomaticDot
+            } else {
+                Role::Dot
+            };
+            (at, role)
         });
+        let dots: Vec<_> = dots.collect();
+        let roles = std::iter::repeat_n(Role::Firm, firm.len())
+            .chain(std::iter::repeat_n(Role::Mark, spots.len() - firm.len()))
+            .chain(std::iter::repeat_n(Role::Firm, fixed.len()))
+            .chain(dots.iter().map(|(_, role)| *role));
+        let roles = roles.collect();
         let mut all: Vec<_> = spots.iter().map(|at| (*at, true)).collect();
+        let dots = dots.into_iter().map(|(at, _)| at);
         all.extend(fixed.iter().copied().chain(dots).map(|at| (at, false)));
         let nets = Nets::of(&[&wires[..], &carried].concat(), &all);
         let mut places = spots.clone();
@@ -905,11 +1160,12 @@ impl Sheet {
                 record,
                 at,
                 wires: below.map(|(wire, ..)| *wire).collect(),
-                follows: false,
+                way: MarkWay::Moves,
             }
         });
         let mut marks: Vec<_> = labels.filter(|mark| !mark.wires.is_empty()).collect();
-        let held = held::find(&view, moving, &wires, &carried, &tied, &ends, &mut marks);
+        marks.extend(following);
+        let held = held::find(view, moving, &wires, &carried, &tied, &ends, &mut marks);
         Ties {
             marks,
             held,
@@ -918,11 +1174,27 @@ impl Sheet {
             carried: carried.into_iter().map(|(i, _)| i).collect(),
             gaps: gaps.collect(),
             nets,
+            roles,
+            looser: None,
         }
     }
 
     /// Computes updated wire paths and any bridge wires for a drag without mutating the sheet.
-    pub(crate) fn follow_paths(ties: Ties, motions: &[Motion]) -> Followed {
+    pub(crate) fn follow_paths(mut ties: Ties, motions: &[Motion]) -> Followed {
+        let looser = ties.looser.take();
+        let first = Self::follow_with(ties, motions);
+        let second = looser.map(|ties| Self::follow_with(*ties, motions));
+        // Labels make room only if that keeps a net, or makes the wires simpler.
+        let is_better = |second: &Followed| {
+            second.keeps_nets && (!first.keeps_nets || second.corners() < first.corners())
+        };
+        match second {
+            Some(second) if is_better(&second) => second,
+            _ => first,
+        }
+    }
+
+    fn follow_with(ties: Ties, motions: &[Motion]) -> Followed {
         let moved = |at: At| motions.iter().fold(at, |at, m| m.point(at));
         let only_moved = motions.iter().all(|m| matches!(m, Motion::Move { .. }));
         let Ties {
@@ -933,6 +1205,8 @@ impl Sheet {
             marks,
             held,
             mut nets,
+            roles,
+            looser: _,
         } = ties;
         for (at, _, moves) in &mut nets.spots {
             if *moves {
@@ -990,11 +1264,12 @@ impl Sheet {
             let along = |from: i32, to: i32| i64::from(from) * i64::from(to - from);
             along(from.0, to.0) + along(from.1, to.1)
         });
+        nets.slide_corners(&mut changing, &moved);
         let plan = |way: Way| {
             let mut nets = nets.clone();
             let mut stuck = 0;
-            for (place, points, first, last, whole) in &changing {
-                if *whole {
+            for (place, points, first, last, is_done) in &changing {
+                if *is_done {
                     continue;
                 }
                 let net = nets.wires[*place].3;
@@ -1072,13 +1347,25 @@ impl Sheet {
         }
         let marks = marks.into_iter().filter_map(|mark| {
             let to = moved(mark.at);
+            if mark.way == MarkWay::Pinned {
+                return (to != mark.at).then_some((mark.record, mark.at, to));
+            }
+            let goes_along = only_moved && mark.wires.iter().any(|wire| free.contains(wire));
+            let to = match mark.way {
+                MarkWay::Slides if !goes_along => mark.at,
+                _ => to,
+            };
             let net = nets.wires.iter();
             let net = net.into_iter().find(|(r, ..)| mark.wires.contains(r))?.3;
             let place = nets.place_for_mark(net, &mark.wires, to)?;
-            let from = if mark.follows { mark.at } else { to };
+            let from = match mark.way {
+                MarkWay::Moves => to,
+                _ => mark.at,
+            };
             (place != from).then_some((mark.record, from, place))
         });
         Followed {
+            keeps_nets: nets.are_kept(&roles, &carried),
             marks: marks.collect(),
             wires: updated,
             new_wires: bridge_paths,
@@ -1091,6 +1378,7 @@ impl Sheet {
             wires,
             new_wires,
             marks,
+            ..
         } = Self::follow_paths(ties, motions);
         for (record, from, to) in marks {
             let by = [to.0 - from.0, to.1 - from.1].map(|v| f64::from(v) / 10_000.0);

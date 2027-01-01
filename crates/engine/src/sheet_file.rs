@@ -573,16 +573,20 @@ impl Editable for SheetFile {
             // render only the tiny excerpt of attached wires.
             let followed =
                 pure_move(motions).map(|by| (by, Sheet::follow_paths(cache.ties.clone(), motions)));
-            // Labels that go elsewhere aren't translated with the rest.
-            if let Some(([dx, dy], followed)) =
-                followed.filter(|(_, followed)| followed.marks.is_empty())
-            {
+            // Labels that are moved themselves but go elsewhere aren't translated with the rest. Those that come along
+            // are among the wires.
+            if let Some(([dx, dy], followed)) = followed.filter(|(_, followed)| {
+                cache
+                    .wire_excerpt
+                    .has_marks(&cache.wire_slots, &followed.marks)
+            }) {
                 let mut wire_sheet = cache.wire_excerpt.clone();
                 wire_sheet.apply_wire_paths(
                     &cache.wire_slots,
                     &followed.wires,
                     &followed.new_wires,
                 );
+                wire_sheet.move_marks(&cache.wire_slots, &followed.marks);
                 let mut streams = BTreeMap::new();
                 streams.insert(
                     sheet::STREAM.trim_start_matches('/').to_owned(),

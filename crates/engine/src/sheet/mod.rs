@@ -691,6 +691,26 @@ impl Sheet {
         }
     }
 
+    /// Whether a wire excerpt has all of these labels and markers, and can draw them. Parameter sets need what they own.
+    pub(crate) fn has_marks(
+        &self,
+        slots: &HashMap<usize, usize>,
+        marks: &[(usize, At, At)],
+    ) -> bool {
+        let mut marks = marks.iter().map(|(record, ..)| slots.get(record));
+        marks.all(|slot| slot.is_some_and(|slot| self.items[*slot].kind() != kind::PARAMETER_SET))
+    }
+
+    /// Puts labels and markers inside a wire excerpt where they go.
+    pub(crate) fn move_marks(&mut self, slots: &HashMap<usize, usize>, marks: &[(usize, At, At)]) {
+        for (record, from, to) in marks {
+            if let Some(&slot) = slots.get(record) {
+                let by = [to.0 - from.0, to.1 - from.1].map(|v| f64::from(v) / 10_000.0);
+                Motion::Move { by }.apply(&mut self.items[slot]);
+            }
+        }
+    }
+
     pub(crate) fn has_pictures(&self) -> bool {
         const IMAGE: i32 = 30;
         self.items.iter().any(|i| i.kind() == IMAGE)

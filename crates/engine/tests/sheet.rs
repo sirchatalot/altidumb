@@ -281,6 +281,11 @@ fn every_change_keeps_the_rules_and_can_be_undone() {
                 if e.to_string().contains("hidden") {
                     continue;
                 }
+                // These motions go far away or off the sheet, where wires can end up on others. That is refused.
+                let moves = matches!(edit, Edit::Transform { .. });
+                if moves && e.to_string().contains("connection") {
+                    continue;
+                }
                 return Err(problem(e.to_string()));
             }
             let now = streams(editor.to_bytes().map_err(|e| problem(e.to_string()))?);
@@ -492,6 +497,8 @@ fn connections(page: &Page, part: &str) -> BTreeMap<String, BTreeSet<String>> {
 /// Dragging a part takes its wires along, without losing connections or making new ones.
 #[test]
 fn dragged_parts_stay_connected() {
+    let done = AtomicUsize::new(0);
+    let refused = [const { AtomicUsize::new(0) }; 2];
     for_each(|path| {
         let (_, mut editor) = open(path);
         let page = editor.pages()[0].clone();
@@ -503,15 +510,21 @@ fn dragged_parts_stay_connected() {
             let before = connections(&page, &id);
             for by in [[100.0, 0.0], [0.0, -100.0], [250.0, 130.0]] {
                 let edit = transform(vec![object], Motion::Move { by }, true);
-                editor
-                    .apply(0, &edit, &Clipboard::default())
-                    .map_err(|e| e.to_string())?;
+                let landed = landed(&page, object, by);
+                if let Err(error) = editor.apply(0, &edit, &Clipboard::default()) {
+                    // A net would change, which is refused.
+                    if !error.to_string().contains("connection") {
+                        return Err(error.to_string());
+                    }
+                    refused[usize::from(landed)].fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                done.fetch_add(1, Ordering::Relaxed);
                 let after = connections(&editor.pages()[0], &id);
                 editor.undo().unwrap();
                 for (pin, others) in &before {
                     let now = after.get(pin).cloned().unwrap_or_default();
                     let lost = others.difference(&now).count();
-                    let landed = landed(&page, object, by);
                     if lost > 0 {
                         return Err(format!("{pin} by {by:?} lost {lost} of {}", others.len()));
                     }
@@ -525,6 +538,11 @@ fn dragged_parts_stay_connected() {
         }
         Ok(())
     });
+    let (done, refused) = (done.into_inner(), refused.map(AtomicUsize::into_inner));
+    println!(
+        "{done} drags of parts. Refused: {} in a free place, {} on something",
+        refused[0], refused[1]
+    );
 }
 
 const MARKS: [&str; 3] = ["Net Label", "No ERC", "Parameter Set"];
@@ -1758,4 +1776,143 @@ fn labels_connect_no_crossing_wires() {
     assert!(joined[0].is_some() && joined[0] == joined[1]);
     let dot = objects(&editor.pages()[0], "Junction")[0];
     refused(&mut editor, &Edit::Delete { objects: vec![dot] });
+}
+
+/// Parts with many wires are dragged away and back on a sheet with hundreds of them (#29). Nets used to change, wires to
+/// old places of labels were added, and the wires stayed tangled.
+#[test]
+fn parts_dragged_back_have_their_wires_back() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/more/titan");
+    let (_, mut editor) = open(&corpus.join("Lattice_ECP5.SchDoc"));
+    let page = editor.pages()[0].clone();
+    let before = nets(&page);
+    // The corners of each wire.
+    let shapes = |editor: &Editor| {
+        let all = records(&streams(editor.to_bytes().unwrap()));
+        let wires = all.iter().filter(|p| number(p, "RECORD") == 27);
+        let of = |p: &Params| -> Vec<[i64; 2]> {
+            let count = number(p, "LocationCount");
+            let at = |n: i64| ["X", "Y"].map(|axis| number(p, &format!("{axis}{n}")));
+            (1..=count).map(at).collect()
+        };
+        wires.map(of).collect::<Vec<_>>()
+    };
+    let wires = shapes(&editor);
+    let none = Clipboard::default();
+    let (mut done, mut refused, mut same, mut all) = (0, 0, 0, 0);
+    for part in objects(&page, "Part") {
+        if editor.followers(&[part]).len() < 8 {
+            continue;
+        }
+        for by in [[0.0, -300.0], [0.0, 500.0], [0.0, -2000.0], [200.0, 100.0]] {
+            let back = [-by[0], -by[1]];
+            let mut steps = 0;
+            for by in [by, back] {
+                let edit = transform(vec![part], Motion::Move { by }, true);
+                if editor.apply(0, &edit, &none).is_err() {
+                    break;
+                }
+                steps += 1;
+                let now = nets(&editor.pages()[0]);
+                assert!(now == before, "{part} by {by:?} changed a net");
+                assert_eq!(shapes(&editor).len(), wires.len(), "{part} by {by:?}");
+            }
+            if steps == 2 {
+                let now = shapes(&editor);
+                let is_same = now.iter().zip(&wires).filter(|(a, b)| a == b).count();
+                println!(
+                    "{part} by {by:?}: {} of {} wires differ",
+                    wires.len() - is_same,
+                    wires.len()
+                );
+                let other = wires.len() - is_same;
+                assert!(
+                    other <= 12,
+                    "{part} by {by:?} left {other} wires in another shape"
+                );
+                same += is_same;
+                all += wires.len();
+                done += 1;
+            } else {
+                refused += 1;
+            }
+            for _ in 0..steps {
+                editor.undo().unwrap();
+            }
+        }
+    }
+    println!("{done} there and back, {refused} refused, {same} of {all} wires as before");
+    assert!(done >= 25 && refused <= 6, "{done} done, {refused} refused");
+    assert!(same * 100 >= all * 99, "{same} of {all}");
+}
+
+/// Turning a part on its spot swaps its pins, so wires have to cross. It either keeps every net or is refused.
+#[test]
+fn turned_parts_keep_their_nets_or_stay() {
+    let (done, refused) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    for_each(|path| {
+        let (_, mut editor) = open(path);
+        let page = editor.pages()[0].clone();
+        let before = nets(&page);
+        for part in objects(&page, "Part").into_iter().step_by(4) {
+            let Some(b) = page.scene.bounds_of(|o| o == part) else {
+                continue;
+            };
+            let middle = |i: usize| (f64::from(b[i] + b[i + 2]) / 200.0).round() * 100.0;
+            let around = [middle(0), middle(1)];
+            let turn = Motion::Turn {
+                quarters: 1,
+                around,
+            };
+            for motion in [turn, Motion::FlipX { around }] {
+                let edit = transform(vec![part], motion, true);
+                match editor.apply(0, &edit, &Clipboard::default()) {
+                    Ok(_) => {
+                        let now = nets(&editor.pages()[0]);
+                        let lost = before.keys().filter(|net| !now.contains_key(*net));
+                        let lost = lost.count();
+                        if lost > 0 {
+                            return Err(format!("{motion:?} of {part} changed {lost} nets"));
+                        }
+                        done.fetch_add(1, Ordering::Relaxed);
+                        editor.undo().map_err(|e| e.to_string())?;
+                    }
+                    Err(e) if e.to_string().contains("connection") => {
+                        refused.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+        }
+        Ok(())
+    });
+    let (done, refused) = (done.into_inner(), refused.into_inner());
+    println!("{done} turns, and {refused} refused");
+    assert!(done > 400 && refused * 7 < done);
+}
+
+/// A pin of a placed part can't go anywhere by itself. It takes the part and its wires along, and no net changes (#29).
+#[test]
+fn a_dragged_pin_takes_its_part_along() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/more/titan");
+    let (_, mut editor) = open(&corpus.join("Lattice_ECP5.SchDoc"));
+    let page = editor.pages()[0].clone();
+    let before = nets(&page);
+    let pin = objects(&page, "Pin")
+        .into_iter()
+        .find(|pin| {
+            let part = page.objects[*pin as usize].owner;
+            part.is_some_and(|part| editor.followers(&[part]).len() >= 8)
+        })
+        .unwrap();
+    let part = page.objects[pin as usize].owner.unwrap();
+    let mut results = Vec::new();
+    for object in [pin, part] {
+        let edit = transform(vec![object], Motion::Move { by: [0.0, -300.0] }, true);
+        editor.apply(0, &edit, &Clipboard::default()).unwrap();
+        assert!(nets(&editor.pages()[0]) == before);
+        results.push(streams(editor.to_bytes().unwrap()));
+        editor.undo().unwrap();
+    }
+    assert!(results[0] == results[1]);
 }

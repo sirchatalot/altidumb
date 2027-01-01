@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::links::{
-    Box2d, End, Mark, Nets, View, WAYS, Way, away, ends, inside, is_mark, near, nearest, on, path,
-    routes, simplify,
+    Box2d, End, Mark, MarkWay, Nets, View, WAYS, Way, away, ends, inside, is_mark, near, nearest,
+    on, path, routes, simplify,
 };
 use super::{Sheet, is_automatic_junction, kind};
 use crate::handles::At;
@@ -87,7 +87,7 @@ pub(super) fn find(
                 record,
                 at,
                 wires: below,
-                follows: true,
+                way: MarkWay::Along,
             });
         }
     }
@@ -423,12 +423,11 @@ fn spots(
 }
 
 impl Before {
-    /// `None` if no wire moves, because what moves then keeps its connections by other means.
+    /// `None` if only labels and markers move, which are put elsewhere on purpose.
     pub fn of(sheet: &Sheet, records: &[usize], dots: &[At]) -> Option<Self> {
         let mut moving = sheet.roots(records);
         moving.retain(|r| !is_automatic_junction(&sheet.items[*r]));
-        let is_wire = |r: &usize| sheet.items[*r].kind() == kind::WIRE;
-        if !moving.iter().any(is_wire) {
+        if moving.iter().all(|r| is_mark(sheet.items[*r].kind())) {
             return None;
         }
         let view = View::of(sheet);
@@ -445,7 +444,7 @@ impl Before {
         })
     }
 
-    /// Whether wires that moved are still connected to all that stayed, and to nothing else.
+    /// Whether what moved is still connected to all that stayed, and to nothing else.
     pub fn is_kept(&self, sheet: &Sheet) -> bool {
         let view = View::of(sheet);
         let found = spots(sheet, &view, &self.moving, &self.dots).into_iter();
@@ -455,7 +454,7 @@ impl Before {
 
         // The nets of each thing, before and now.
         let mut pairs = Vec::new();
-        // For the nets before: whether a wire moved, whether something stayed, and how much there was.
+        // For the nets before: whether something moved, whether something stayed, and how much there was.
         let mut about = BTreeMap::<usize, (bool, bool, usize)>::new();
         for ((record, .., net), moves) in self.nets.wires.iter().zip(&self.wires) {
             let own = about.entry(*net).or_default();
@@ -468,6 +467,7 @@ impl Before {
                 continue;
             }
             let own = about.entry(*net).or_default();
+            own.0 |= spot.role == Role::Firm && spot.moves;
             own.1 |= !spot.moves;
             own.2 += 1;
             let mut same = spots.iter().zip(&now.spots);
