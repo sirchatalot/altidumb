@@ -904,9 +904,26 @@ test("Interactive routing + and - skip non-signal layers and Num1..Num4 jump dir
     assert.equal(space.toolKey("-"), true);
     assert.equal(space.currentLayer, 32);
 
-    // Num1..Num4 jump directly to Top, Mid1, Mid2, Bottom (#50).
-    assert.equal(space.toolKey("Num2"), true);
-    assert.equal(space.currentLayer, 2);
+    // Exercise the keyboard dispatcher too. It normally treats Num2 as the 2D view key.
+    const { handleKey } = await vite.ssrLoadModule("/ui/src/menu.ts");
+    const { active } = await vite.ssrLoadModule("/ui/src/app.ts");
+    const before = active.value;
+    const globals = globalThis as Record<string, unknown>;
+    const html = globals.HTMLElement;
+    const select = globals.HTMLSelectElement;
+    try {
+      globals.HTMLElement = class {};
+      globals.HTMLSelectElement = class {};
+      active.value = space;
+      handleKey({ code: "Numpad2", key: "2", target: null, preventDefault() {} });
+      assert.equal(space.currentLayer, 2);
+    } finally {
+      active.value = before;
+      if (html === undefined) delete globals.HTMLElement;
+      else globals.HTMLElement = html;
+      if (select === undefined) delete globals.HTMLSelectElement;
+      else globals.HTMLSelectElement = select;
+    }
     assert.equal(space.toolKey("Num3"), true);
     assert.equal(space.currentLayer, 3);
     assert.equal(space.toolKey("Num4"), true);

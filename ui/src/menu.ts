@@ -165,7 +165,7 @@ const SELECTION = /^(edit\.(clear|cut|duplicate|rotate|rotateBack|(far)?(left|ri
 const LOOKING = /^(view|panel|grid|jump|connections)\./;
 
 export function handleKey(event: KeyboardEvent) {
-  // The digits of a keypad turn a board in 3D. Otherwise they are digits like others.
+  // Outside 3D and tools with their own keypad shortcuts, use ordinary digits.
   const named = keyName(event);
   const key = active.value?.camera ? named : (named?.replace(/Num(?=\d$)/, "") ?? null);
   if (isTyping(event)) {
@@ -193,7 +193,7 @@ export function handleKey(event: KeyboardEvent) {
     space.later({ key, act: () => handleKey(event), isForTool });
     return;
   }
-  if (space?.toolKey(key)) {
+  if ((named && named !== key && space?.toolKey(named)) || space?.toolKey(key)) {
     event.preventDefault();
     return;
   }
