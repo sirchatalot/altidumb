@@ -47,6 +47,13 @@ pub struct PairRequest {
     /// Whether the live preview also draws the active clearance boundary around the pair.
     #[serde(default)]
     pub boundaries: bool,
+    /// Optional width, gap, and via overrides set via Tab during interactive pair routing (#51).
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub gap: Option<f64>,
+    #[serde(default)]
+    pub via_size: Option<ViaSize>,
 }
 
 /// The ends of the two tracks, the positive one first.
@@ -481,7 +488,10 @@ fn find(check: &Check, layout: &Layout, request: &PairRequest, strict: bool) -> 
     else {
         return failed("one net of the pair isn't on the board");
     };
-    let (width, spacing, via) = sizes(check, &names[0], request.layer);
+    let (default_width, default_spacing, default_via) = sizes(check, &names[0], request.layer);
+    let width = request.width.filter(|&w| w > 0.0).unwrap_or(default_width);
+    let spacing = request.gap.filter(|&g| g > 0.0).unwrap_or(default_spacing);
+    let via = request.via_size.unwrap_or(default_via);
     let distances = |net: &String| Distances::new(check, check.subject_of(net, request.layer));
     let router = Router {
         check,

@@ -926,6 +926,10 @@ export interface PairRequest {
   replaces: [Point[], Point[]] | null;
   /** Whether the preview draws clearance boundaries around the pair. */
   boundaries?: boolean;
+  /** Optional width, gap, and via overrides edited via Tab during routing (#51). */
+  width?: number;
+  gap?: number;
+  viaSize?: ViaSize;
 }
 
 /** How long the tracks of a net are, in mils, and what the rules ask for. */

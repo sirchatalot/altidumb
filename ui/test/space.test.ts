@@ -848,3 +848,147 @@ test("pendingPartSections maps schematic part fields for Tab editing before plac
   assert.equal(mapped[1].rows[0].field?.key, "Param:Value");
   assert.equal(mapped[1].rows[0].remove, null);
 });
+
+test("Interactive routing + and - skip non-signal layers and Num1..Num4 jump directly to signal layers (#49, #50)", async () => {
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const { routeTracks } = await vite.ssrLoadModule("/ui/src/tools/route.ts");
+  const original = { ...api };
+  api.routeStart = async () => ({ net: "SIG", width: 8, layers: [1] });
+  api.netObjects = async () => [];
+  api.routeSizes = async () => ({
+    width: 8,
+    limits: [4, 50],
+    via: { diameter: 20, hole: 10 },
+    diameter_limits: [12, 100],
+    hole_limits: [6, 50],
+  });
+  api.preview = () => new Promise(() => {});
+  const layers = [
+    { id: 1, name: "Top Layer", group: "signal", shown: true, used: true },
+    { id: 2, name: "Mid-Layer 1", group: "signal", shown: true, used: true },
+    { id: 3, name: "Mid-Layer 2", group: "signal", shown: true, used: true },
+    { id: 32, name: "Bottom Layer", group: "signal", shown: true, used: true },
+    { id: 33, name: "Top Overlay", group: "other", shown: true, used: true },
+    { id: 57, name: "Mechanical 1", group: "mechanical", shown: true, used: true },
+    { id: 85, name: "Connections", group: "other", shown: true, used: true },
+  ];
+  const space = new Space(
+    { path: "FourLayer.PcbDoc", page: 0 },
+    "board",
+    { layers, metric: false, datum: [0, 0], origin: [0, 0] },
+    {},
+    true,
+  );
+  space.redraw = () => {};
+  const choose = space.choose.bind(space);
+  let step = 0;
+  space.choose = (prompt: string, options: object) => {
+    step++;
+    if (step === 1) return Promise.resolve([0, 0]);
+    return choose(prompt, options);
+  };
+  try {
+    const running = routeTracks(space);
+    await new Promise((done) => setImmediate(done));
+
+    // + and - cycle only through signal layers (never Mechanical, Overlay, or Connections) (#49).
+    assert.equal(space.currentLayer, 1);
+    assert.equal(space.toolKey("+"), true);
+    assert.equal(space.currentLayer, 2);
+    assert.equal(space.toolKey("+"), true);
+    assert.equal(space.currentLayer, 3);
+    assert.equal(space.toolKey("+"), true);
+    assert.equal(space.currentLayer, 32);
+    assert.equal(space.toolKey("+"), true);
+    assert.equal(space.currentLayer, 1);
+    assert.equal(space.toolKey("-"), true);
+    assert.equal(space.currentLayer, 32);
+
+    // Num1..Num4 jump directly to Top, Mid1, Mid2, Bottom (#50).
+    assert.equal(space.toolKey("Num2"), true);
+    assert.equal(space.currentLayer, 2);
+    assert.equal(space.toolKey("Num3"), true);
+    assert.equal(space.currentLayer, 3);
+    assert.equal(space.toolKey("Num4"), true);
+    assert.equal(space.currentLayer, 32);
+    assert.equal(space.toolKey("Num1"), true);
+    assert.equal(space.currentLayer, 1);
+
+    space.stopTool();
+    await running;
+  } finally {
+    Object.assign(api, original);
+  }
+});
+
+test("Tab pauses Interactive Differential Pair Routing and resumes with edited sizes (#51)", async () => {
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const { routePairs } = await vite.ssrLoadModule("/ui/src/tools/route.ts");
+  const original = { ...api };
+  const previews: { width?: number; gap?: number; viaSize?: { diameter: number; hole: number }; conflicts?: string }[] = [];
+  api.routeStart = async () => ({ net: "USB_P", width: 6, layers: [1] });
+  api.netObjects = async () => [];
+  api.pairs = async () => [{ name: "USB", positive: "USB_P", negative: "USB_N" }];
+  api.routeSizes = async () => ({
+    width: 6,
+    limits: [4, 40],
+    via: { diameter: 20, hole: 10 },
+    diameter_limits: [12, 80],
+    hole_limits: [6, 40],
+  });
+  api.preview = (_place: unknown, edit: { type: string; request?: typeof previews[number] }) => {
+    if (edit.type === "routePair" && edit.request) previews.push(edit.request);
+    return new Promise(() => {});
+  };
+  api.routePair = async (_place: unknown, req: typeof previews[number]) => {
+    previews.push(req);
+    return { problem: "done" };
+  };
+  const layers = [
+    { id: 1, name: "Top Layer", group: "signal", shown: true, used: true },
+    { id: 32, name: "Bottom Layer", group: "signal", shown: true, used: true },
+  ];
+  const space = new Space(
+    { path: "Pair.PcbDoc", page: 0 },
+    "board",
+    { layers, metric: false, datum: [0, 0], origin: [0, 0] },
+    {},
+    true,
+  );
+  space.redraw = () => {};
+  const choose = space.choose.bind(space);
+  let step = 0;
+  space.choose = (prompt: string, options: object) => {
+    step++;
+    if (step === 1) return Promise.resolve([0, 0]);
+    if (step > 2) return Promise.resolve(null);
+    return choose(prompt, options);
+  };
+  try {
+    const running = routePairs(space);
+    await new Promise((done) => setImmediate(done));
+    assert.equal(space.choosing, true);
+    assert.equal(space.toolKey("Tab"), true);
+    assert.ok(space.routing.value, "Tab must pause diff-pair routing and populate space.routing");
+    assert.equal(space.routing.value.isPair, true);
+    assert.equal(space.choosing, true, "Tab must NOT cancel diff-pair routing");
+    space.routing.value.resume({
+      width: 8,
+      gap: 7,
+      via: { diameter: 24, hole: 12 },
+      conflicts: "ignore",
+    });
+    assert.equal(space.routing.value, null);
+    assert.equal(space.choosing, true);
+    space.lookedAt = [50, 50];
+    space.finishPick([50, 50]);
+    await running;
+    const last = previews.at(-1);
+    assert.equal(last?.width, 8);
+    assert.equal(last?.gap, 7);
+    assert.deepEqual(last?.viaSize, { diameter: 24, hole: 12 });
+    assert.equal(last?.conflicts, "ignore");
+  } finally {
+    Object.assign(api, original);
+  }
+});

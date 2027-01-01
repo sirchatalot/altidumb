@@ -4,12 +4,14 @@ import { length, parseLength, type Units } from "./units.ts";
 
 export interface RoutingOptions {
   width: number;
+  gap?: number;
   via: ViaSize;
   conflicts: Conflicts;
 }
 
 export interface PausedRoute extends RoutingOptions {
   sizes: RouteSizes;
+  isPair?: boolean;
   resume: (options?: RoutingOptions) => void;
 }
 

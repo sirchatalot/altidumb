@@ -87,7 +87,38 @@ export const CONFLICTS: Record<Conflicts, string> = {
 export const MODES = Object.keys(CONFLICTS) as Conflicts[];
 
 export function signalLayers(space: Space): number[] {
-  return space.info.layers.filter((l) => l.group === "signal").map((l) => l.id);
+  return space.info.layers
+    .filter((l) => l.group === "signal")
+    .map((l) => l.id)
+    .sort((a, b) => a - b);
+}
+
+/** Layer-switching keys during interactive routing: `*`, `+`/`-` (signal layers only, #49), and `Num1`..`Num9` (#50). */
+function routingLayerKeys(
+  space: Space,
+  startLayer: number,
+  signals: number[],
+  again: (act: () => void) => () => void,
+): Record<string, () => void> {
+  const keys: Record<string, () => void> = {
+    "*": again(() => {
+      if (space.currentLayer !== startLayer) space.setLayer(startLayer);
+      else if (signals.length > 1) space.stepLayer(1, true);
+    }),
+    "+": again(() => {
+      if (signals.length > 1) space.stepLayer(1, true);
+    }),
+    "-": again(() => {
+      if (signals.length > 1) space.stepLayer(-1, true);
+    }),
+  };
+  for (let i = 1; i <= 9; i++) {
+    keys[`Num${i}`] = again(() => {
+      const target = signals[i - 1];
+      if (target !== undefined) space.setLayer(target);
+    });
+  }
+  return keys;
 }
 
 /** Routes connections: each click fixes the track up to there, and goes on from its end. */
@@ -211,10 +242,7 @@ async function routeFrom(
           setPreferences({ conflicts: MODES[(MODES.indexOf(conflicts) + 1) % MODES.length] });
         }),
         "Ctrl+W": again(() => (showBoundaries = !showBoundaries)),
-        "*": again(() => {
-          if (space.currentLayer !== layer) space.setLayer(layer);
-          else if (hasLayers) space.stepLayer(1, true);
-        }),
+        ...routingLayerKeys(space, layer, hasLayers ? signals : [layer], again),
         // Altium also has rounded ones.
         "Shift+Space": again(() => {
           routeCorners = CORNERS[(CORNERS.indexOf(routeCorners) + 1) % CORNERS.length];
@@ -428,9 +456,13 @@ async function routePairFrom(
   // Pushing others away with two tracks isn't possible yet.
   const usual: Conflicts[] = ["walkAround", "stop", "ignore"];
   let mode: Conflicts = "walkAround";
+  let customWidth: number | null = null;
+  let customGap: number | null = null;
+  let customVia: ViaSize | null = null;
   while (going()) {
     const { currentLayer: layer } = space;
     const signals = signalLayers(space);
+    const sizes = await api.routeSizes(space.place, net, layer);
     const changesLayer = () => space.currentLayer !== layer && signals.includes(space.currentLayer);
     let slantedFirst = false;
     let changed = false;
@@ -452,6 +484,9 @@ async function routePairFrom(
           ]
         : null,
       boundaries: showBoundaries,
+      ...(customWidth !== null ? { width: customWidth } : {}),
+      ...(customGap !== null ? { gap: customGap } : {}),
+      ...(customVia !== null ? { viaSize: customVia } : {}),
     });
     const prompt = () => {
       const ending = changesLayer() ? t(", ending with vias") : "";
@@ -473,13 +508,42 @@ async function routePairFrom(
         space.prompt.value = prompt();
       },
       keys: {
+        Tab: () => {
+          if (!space.routing.value && sizes) {
+            const currentWidth = customWidth ?? sizes.width;
+            const currentGap = customGap ?? sizes.width;
+            const currentVia = customVia ?? sizes.via;
+            space.routing.value = {
+              isPair: true,
+              width: currentWidth,
+              gap: currentGap,
+              via: currentVia,
+              sizes,
+              conflicts: mode,
+              resume: (options) => {
+                space.routing.value = null;
+                if (!options) return;
+                if (options.width !== currentWidth) customWidth = options.width;
+                if (options.gap !== undefined && options.gap !== currentGap) customGap = options.gap;
+                if (
+                  options.via.diameter !== currentVia.diameter ||
+                  options.via.hole !== currentVia.hole
+                ) {
+                  customVia = options.via;
+                }
+                mode = options.conflicts;
+                changed = true;
+                space.prompt.value = prompt();
+                space.redraw();
+              },
+            };
+          }
+          showPanel("properties");
+        },
         Space: again(() => (slantedFirst = !slantedFirst)),
         "Shift+R": again(() => (mode = usual[(usual.indexOf(mode) + 1) % usual.length])),
         "Ctrl+W": again(() => (showBoundaries = !showBoundaries)),
-        "*": again(() => {
-          if (space.currentLayer !== layer) space.setLayer(layer);
-          else if (signals.length > 1) space.stepLayer(1, true);
-        }),
+        ...routingLayerKeys(space, layer, signals, again),
         "Shift+Space": () => {},
         Backspace: () => {
           back = true;

@@ -2108,5 +2108,6 @@
   "Sheet Symbols": "图纸符号",
   "Graphics": "图形",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "放置第 {now}/{parts} 部分：Tab 编辑属性，空格旋转",
-  "Place Part: Tab edits properties, Space rotates": "放置元件：Tab 编辑属性，空格旋转"
+  "Place Part: Tab edits properties, Space rotates": "放置元件：Tab 编辑属性，空格旋转",
+  "Gap": "间距"
 }

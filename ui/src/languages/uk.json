@@ -2108,5 +2108,6 @@
   "Sheet Symbols": "Символи аркушів",
   "Graphics": "Графіка",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Розмістити частину {now} з {parts}: Tab змінює властивості, Space повертає",
-  "Place Part: Tab edits properties, Space rotates": "Розмістити компонент: Tab змінює властивості, Space повертає"
+  "Place Part: Tab edits properties, Space rotates": "Розмістити компонент: Tab змінює властивості, Space повертає",
+  "Gap": "Зазор"
 }

@@ -2108,5 +2108,6 @@
   "Sheet Symbols": "シートシンボル",
   "Graphics": "グラフィック",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "パート {now}/{parts} を配置: Tab でプロパティ編集、Space で回転",
-  "Place Part: Tab edits properties, Space rotates": "パーツを配置: Tab でプロパティ編集、Space で回転"
+  "Place Part: Tab edits properties, Space rotates": "パーツを配置: Tab でプロパティ編集、Space で回転",
+  "Gap": "ギャップ"
 }
