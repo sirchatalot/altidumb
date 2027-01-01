@@ -3,11 +3,47 @@
 use super::*;
 
 /// The copper of a board, for finding out what is connected.
-pub(super) fn copper_of(parts: &Parts, items: &[Item], objects: &[Object]) -> Vec<Copper> {
+pub(super) fn copper_of(
+    parts: &Parts,
+    items: &[Item],
+    objects: &[Object],
+    info: &BoardLayers,
+) -> Vec<Copper> {
     // Boards inside a panel are finished, and their nets are their own.
     let mut pieces = all_copper(parts, items, objects);
     pieces.retain(|p| objects[p.object as usize].record.is_some());
-    pieces
+    // Separate the real signal layers before grouping touching copper. Splitting
+    // every bit of a Multi-Layer pad would invent missing routes on unused layers.
+    let separate = |p: &Copper| {
+        let Item::Pad(i) = items[p.object as usize] else {
+            return false;
+        };
+        let pad = &parts.pads[i];
+        p.net.is_some()
+            && pad.layer == layers::MULTI
+            && (!pad.is_plated || pad.hole_size.to_raw() <= 0)
+    };
+    if !pieces.iter().any(separate) {
+        return pieces;
+    }
+    let layers = info.copper();
+    let mut result = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if !separate(&piece) {
+            result.push(piece);
+            continue;
+        }
+        for &layer in &layers {
+            let bit = 1 << (layer - layers::TOP);
+            if piece.layers & bit != 0 {
+                let mut face = piece.clone();
+                face.layers = bit;
+                face.joins_layers = false;
+                result.push(face);
+            }
+        }
+    }
+    result
 }
 
 /// The same, with that of boards inside a panel.

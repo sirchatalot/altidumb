@@ -29,6 +29,8 @@ pub struct Copper {
     pub net: Option<u32>,
     /// A bit for each copper layer, from the top.
     pub layers: u32,
+    /// Separate faces of an undrilled or unplated pad share an object, not a barrel.
+    pub(crate) joins_layers: bool,
     pub outline: Outline,
     /// Where connection lines can start: the middle of a pad, the ends of a track.
     pub anchors: Vec<At>,
@@ -460,6 +462,7 @@ impl Copper {
             object,
             net,
             layers,
+            joins_layers: true,
             bounds: outline.bounds(),
             outline,
             anchors,
@@ -653,8 +656,8 @@ pub fn groups(pieces: &[Copper], index: &Index) -> Vec<usize> {
             if piece.net.is_none() {
                 continue;
             }
-            // A pad that differs between layers is several pieces, with its hole through all of them.
-            if i > 0 && pieces[i - 1].object == piece.object {
+            // Only a plated hole joins separate shapes of one pad across layers.
+            if piece.joins_layers && i > 0 && pieces[i - 1].object == piece.object {
                 groups.join(i, i - 1);
                 joined.push((i, i - 1));
             }

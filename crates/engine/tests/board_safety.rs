@@ -275,3 +275,51 @@ fn repour_keeps_both_faces_clear_of_the_whole_slot() {
         assert_eq!(layers, 1 | 1 << 31);
     }
 }
+
+#[test]
+fn only_a_plated_hole_connects_the_two_faces_of_a_pad() {
+    for (diameter, plated, missing) in [(20., true, 0), (20., false, 1), (0., true, 1)] {
+        let mut e = with_nets();
+        let net = Text("GND".into());
+        rule(&mut e, "UnRoutedNet", &[]);
+        place(
+            &mut e,
+            ItemKind::Pad,
+            &[[500., 500.]],
+            &[
+                ("Net", net.clone()),
+                ("Layer", Choice(74)),
+                ("SizeX", Length(60.)),
+                ("SizeY", Length(60.)),
+                ("HoleSize", Length(diameter)),
+                ("Plated", Flag(plated)),
+            ],
+        );
+        for (x, layer) in [(100., 1), (900., 32)] {
+            place(
+                &mut e,
+                ItemKind::Track,
+                &[[500., 500.], [x, 500.]],
+                &[("Layer", Choice(layer)), ("Net", net.clone())],
+            );
+        }
+        let saved = Editor::open("Join.PcbDoc".as_ref(), e.to_bytes().unwrap())
+            .unwrap()
+            .unwrap();
+        for board in [&e, &saved] {
+            assert_eq!(
+                violations(board, "UnRoutedNet").len(),
+                missing,
+                "diameter {diameter}, plated {plated}"
+            );
+            assert_eq!(
+                board.pages()[0]
+                    .objects
+                    .iter()
+                    .filter(|o| o.kind == "Connection" && o.name == "GND")
+                    .count(),
+                missing
+            );
+        }
+    }
+}

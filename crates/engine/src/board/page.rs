@@ -43,7 +43,7 @@ impl Sheaf {
                 *zone = scene::join(*zone, shape.bounds());
             }
         }
-        let copper = copper_of(common.parts, &pen.items, &pen.objects);
+        let copper = copper_of(common.parts, &pen.items, &pen.objects, common.info);
         copper.iter().for_each(Copper::sort_sides);
         Self {
             copper,
