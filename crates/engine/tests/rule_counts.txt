@@ -29,7 +29,7 @@ kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: 6 kinds
 kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: BoardOutlineClearance 15
 kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: Clearance 27
 kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: MatchedLengths 5
-kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: SilkToSilkClearance 49
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: SilkToSilkClearance 34
 kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: SilkToSolderMaskClearance 29
 kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: UnRoutedNet 1
 kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard_Panel.PcbDoc: 1 kinds
@@ -94,10 +94,9 @@ oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: MinimumSolderMask
 oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: NetAntennae 2
 oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: RoutingVias 96
 oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: ShortCircuit 23
-oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: SilkToSilkClearance 15
-oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: SilkToSolderMaskClearance 32
-oak/OAK-T/EL6905_OAK-T_Power-board/PCB/EL6905.PcbDoc: 1 kinds
-oak/OAK-T/EL6905_OAK-T_Power-board/PCB/EL6905.PcbDoc: SilkToSolderMaskClearance 1
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: SilkToSilkClearance 2
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: SilkToSolderMaskClearance 18
+oak/OAK-T/EL6905_OAK-T_Power-board/PCB/EL6905.PcbDoc: 0 kinds
 odrive/v2/Inverter.PcbDoc: 5 kinds
 odrive/v2/Inverter.PcbDoc: HoleToHoleClearance 3
 odrive/v2/Inverter.PcbDoc: MinimumAnnularRing 4
@@ -121,9 +120,8 @@ odrive/v3/PCB.PcbDoc: MinimumAnnularRing 4
 odrive/v3/PCB.PcbDoc: MinimumSolderMaskSliver 12
 odrive/v3/PCB.PcbDoc: SilkToSilkClearance 26
 odrive/v3/PCB.PcbDoc: SilkToSolderMaskClearance 500
-snes-tap/altium/maxout_conn.PcbDoc: 3 kinds
+snes-tap/altium/maxout_conn.PcbDoc: 2 kinds
 snes-tap/altium/maxout_conn.PcbDoc: MinimumSolderMaskSliver 70
-snes-tap/altium/maxout_conn.PcbDoc: SilkToSilkClearance 4
 snes-tap/altium/maxout_conn.PcbDoc: SilkToSolderMaskClearance 103
 usb2can/circuit/USB2CAN.PcbDoc: 3 kinds
 usb2can/circuit/USB2CAN.PcbDoc: MinimumSolderMaskSliver 2

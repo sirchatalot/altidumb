@@ -2,6 +2,8 @@
 
 mod common;
 
+use common::rules::is_about_a_font;
+
 use engine::{Clipboard, Document, Edit, Editor, Motion, Page, Value, Verdict};
 
 /// What isn't fine, with how bad it is.
@@ -35,7 +37,16 @@ fn finished_boards_have_little_to_look_at() {
     ] {
         let path = files.iter().find(|p| p.ends_with(name)).unwrap();
         let page = &Document::open(path).unwrap().pages[0];
-        assert_eq!(complaints(page), expected, "{name}");
+        let mut found = complaints(page);
+        if name == "003-00004.PcbDoc" {
+            // Two texts in copper are in Corbel. They are too close where that font is installed, as on Windows.
+            let wrong = page.check_rule_set(engine::RuleSet::Batch).into_iter();
+            let wrong = wrong.filter(|v| v.rule != "UnRoutedNet" && !is_about_a_font(page, v));
+            let wrong: Vec<_> = wrong.map(|v| v.text).collect();
+            assert!(wrong.is_empty(), "{name}: {wrong:#?}");
+            found.retain(|(what, _)| *what != "Design rules");
+        }
+        assert_eq!(found, expected, "{name}");
         if name == "PiMX8MP_r0.3.PcbDoc" {
             let outside = page
                 .readiness()

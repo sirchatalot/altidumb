@@ -68,6 +68,7 @@ still connect to another net.
 
 | Task | For | Size | Where | First checks |
 |---|---|---|---|---|
+| Say when the font of a text in copper isn't installed | Rule check, manufacturing files | S | `ready.rs`, `fabrication.rs`, `draw.rs` | Another font is drawn, checked and plotted instead, and nobody is told. On Titan, two texts in Corbel are far enough apart with its replacement, and too close with the real one. Use `altium::render::text::is_installed`. Warn before an order, in the rule check and when Gerbers are made |
 | Check the gap and the uncoupled length of differential pairs | Rule check | M | `drc.rs`, `pairs.rs` | The rule `DiffPairsRouting` checks only widths now. Add `MINLIMIT`, `MAXLIMIT` and `MAXUNCOUPLEDLENGTH`, and compare with the violations that Altium stored. Follow [Changing the rule check](TESTING.md#changing-the-rule-check) |
 | Group more commands on the Active Bar and let people hide it | [#43](https://github.com/sirchatalot/altidumb/issues/43), [#55](https://github.com/sirchatalot/altidumb/issues/55) | M | Active Bar and Preferences | Check both editors, grouped menus, remembered visibility and keyboard access when hidden |
 | Remove wire loops that connect nothing new | [#57](https://github.com/sirchatalot/altidumb/issues/57) | S | `sheet/links.rs`, Preferences | A wire that leaves a wire and comes back to it, as part of *Optimize Wires & Buses*. Keep loops that have a pin, label or junction of another wire on them |
