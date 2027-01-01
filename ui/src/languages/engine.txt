@@ -786,3 +786,6 @@ Yellow
 {name} is there already. Choose another name
 Check {name} before ordering. It is not part of this export
 Moved obsolete drill file to {path}
+Moved obsolete Gerber file to {path}
+Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.
+Two variant names differ only by case. Rename one before exporting.

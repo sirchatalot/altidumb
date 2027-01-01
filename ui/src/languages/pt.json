@@ -2110,5 +2110,8 @@
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Colocar parte {now} de {parts}: Tab edita propriedades, Espaço gira",
   "Place Part: Tab edits properties, Space rotates": "Colocar peça: Tab edita propriedades, Espaço gira",
   "Gap": "Espaçamento",
-  "Reset Parts Designators On Paste": "Redefinir designadores das peças ao colar"
+  "Reset Parts Designators On Paste": "Redefinir designadores das peças ao colar",
+  "Moved obsolete Gerber file to {path}": "Arquivo Gerber obsoleto movido para {path}",
+  "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Designadores duplicados no esquema: {names}. Corrija ou renumere os componentes antes de atualizar a placa.",
+  "Two variant names differ only by case. Rename one before exporting.": "Dois nomes de variantes diferem apenas no uso de maiúsculas e minúsculas. Renomeie uma delas antes de exportar."
 }

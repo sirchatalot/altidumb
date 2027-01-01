@@ -2110,5 +2110,8 @@
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "파트 {now}/{parts} 배치: Tab으로 속성 편집, Space로 회전",
   "Place Part: Tab edits properties, Space rotates": "파트 배치: Tab으로 속성 편집, Space로 회전",
   "Gap": "간격",
-  "Reset Parts Designators On Paste": "붙여넣기 시 부품 지정자 초기화"
+  "Reset Parts Designators On Paste": "붙여넣기 시 부품 지정자 초기화",
+  "Moved obsolete Gerber file to {path}": "이전 Gerber 파일을 {path}(으)로 옮겼습니다",
+  "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "회로도에 중복된 부품 번호가 있습니다: {names}. PCB를 업데이트하기 전에 수정하거나 번호를 다시 지정하세요.",
+  "Two variant names differ only by case. Rename one before exporting.": "두 변형 이름이 대소문자로만 구분됩니다. 내보내기 전에 하나의 이름을 변경하세요."
 }

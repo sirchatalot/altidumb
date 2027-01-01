@@ -2110,5 +2110,8 @@
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Place Part {now} of {parts}: Tab edits properties, Space rotates",
   "Place Part: Tab edits properties, Space rotates": "Place Part: Tab edits properties, Space rotates",
   "Gap": "Gap",
-  "Reset Parts Designators On Paste": "Reset Parts Designators On Paste"
+  "Reset Parts Designators On Paste": "Reset Parts Designators On Paste",
+  "Moved obsolete Gerber file to {path}": "Moved obsolete Gerber file to {path}",
+  "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.",
+  "Two variant names differ only by case. Rename one before exporting.": "Two variant names differ only by case. Rename one before exporting."
 }

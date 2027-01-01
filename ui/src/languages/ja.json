@@ -2110,5 +2110,8 @@
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "パート {now}/{parts} を配置: Tab でプロパティ編集、Space で回転",
   "Place Part: Tab edits properties, Space rotates": "パーツを配置: Tab でプロパティ編集、Space で回転",
   "Gap": "ギャップ",
-  "Reset Parts Designators On Paste": "貼り付け時に部品デジグネータをリセット"
+  "Reset Parts Designators On Paste": "貼り付け時に部品デジグネータをリセット",
+  "Moved obsolete Gerber file to {path}": "古いガーバーファイルを {path} に移動しました",
+  "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "回路図の部品番号が重複しています: {names}。基板を更新する前に修正するか、番号を振り直してください。",
+  "Two variant names differ only by case. Rename one before exporting.": "大文字と小文字だけが異なるバリアント名があります。エクスポートする前に一方の名前を変更してください。"
 }

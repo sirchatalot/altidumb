@@ -2110,5 +2110,8 @@
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "pana e kipisi {now} pi {parts}: Tab li ante e sona, Space li sike",
   "Place Part: Tab edits properties, Space rotates": "pana e ilo: Tab li ante e sona, Space li sike",
   "Gap": "weka",
-  "Reset Parts Designators On Paste": "weka e nanpa ilo lon pana sin"
+  "Reset Parts Designators On Paste": "weka e nanpa ilo lon pana sin",
+  "Moved obsolete Gerber file to {path}": "lipu Gerber pi kepeken ala li tawa {path}",
+  "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "nimi sama li lon sitelen: {names}. o pona e nimi anu o nanpa sin e ijo lon tenpo pini pi ante lipu PCB.",
+  "Two variant names differ only by case. Rename one before exporting.": "nimi tu li ante tan suli sitelen taso. o ante e nimi wan lon tenpo pini pi pana lipu."
 }
