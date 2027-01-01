@@ -11,6 +11,7 @@ Altidumb is an open source editor for Altium Designer files, in Rust (engine) an
 | Find your way around the code, or add an edit, a command or a rule | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Touch anything that is saved | [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md) |
 | Test, or see your change in the window | [docs/TESTING.md](docs/TESTING.md) |
+| Change the rule check, or anything that decides what is copper, connected or too close | [Changing the rule check](docs/TESTING.md#changing-the-rule-check) |
 | Pick a task, or see what is missing | [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Push, watch GitHub's checks, look at issues, or make a release | [docs/MAINTAINING.md](docs/MAINTAINING.md) |
 | Let an AI agent use Altidumb, or change its MCP server | [docs/MCP.md](docs/MCP.md) |
@@ -67,6 +68,9 @@ documentation is silent, choose what seems most natural, and write the choice do
 - New behaviour has a test that **fails without the change**. For anything geometric, break the
   code on purpose once and see the test catch it. A test here once passed while tracks were 3 mil
   too close, because it compared with the wrong limit.
+- If the change touches the rule check, or anything it measures, you have followed
+  [Changing the rule check](docs/TESTING.md#changing-the-rule-check), and your report says which numbers in
+  `rule_counts.txt` changed and why.
 - If it can be seen, you have [seen it in the window](docs/TESTING.md#in-the-window).
 - `docs/ROADMAP.md` says what is still missing, and the other guides are still true.
 - Your report says what you did not do or could not check. Say so plainly rather than hedge.
@@ -90,6 +94,8 @@ These have all cost someone time.
 - **A board's rules are the only source of clearances.** Never compare with a constant. A rule can
   have other values for pairs of kinds (`OBJECTCLEARANCES`). Use `Check::rule_among` and
   `Rule::clearance`.
+- **A rule check that finds less is worse than one that fails.** Never write new numbers into `tests/rule_counts.txt`, raise a
+  tolerance or leave out a sample just to make a test pass. Each difference needs a reason that you checked.
 - **The router must be stricter than the rule check** (`route::SLACK` is half of `drc::SLACK`),
   because positions are rounded to 1/10000 mil when stored.
 - **Drawings are less exact than files.** Bounds from a scene are `f32`, and include line widths and

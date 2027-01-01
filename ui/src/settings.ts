@@ -164,7 +164,7 @@ export const DEFAULTS: Readonly<Settings> = {
   cursor: "small90",
   sheetCursor: "small90",
   alwaysDrag: true,
-  resetDesignatorsOnPaste: false,
+  resetDesignatorsOnPaste: true,
   displayCrossOvers: false,
   autoIncrement: 1,
   compDrag: "none",

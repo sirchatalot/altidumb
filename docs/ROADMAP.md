@@ -43,8 +43,17 @@ that would still connect it to another net, or take it off its own, is refused. 
 without a junction, however it gets there (#59). `sheet/held.rs` does both. Files that already have such a label open as
 before, and still connect the two wires. No sample has one.
 
-Not covered: a component that is dragged so that its pin lands on another net still connects to it, as does anything
-that is moved without `Drag`.
+Dragging a component with many wires there and back gives the wires back their shape, and can't change a net any more
+(#29). `Sheet::follow_paths` first lets the corners of all wires go along at once (`Nets::slide_corners`), then finds ways for
+the rest, and lets net labels make room if that keeps a net or saves corners. Drags and turns that would still change a net are
+refused: about 4 in 100 drags and 10 in 100 turns in the samples, nearly all of them because a pin lands on something.
+
+*Reset Parts Designators On Paste* is on for new users, as in the picture in Altium's documentation (#53).
+
+`rule_guard.rs` and [Changing the rule check](TESTING.md#changing-the-rule-check) are there so that the rule check doesn't lose
+anything that it finds now.
+
+Not covered: anything that is moved without `Drag` can still connect to another net.
 
 ### High priority for 0.9.0 on the weekend of 2–3 January 2027
 
@@ -58,7 +67,9 @@ that is moved without `Drag`.
 
 | Task | For | Size | Where | First checks |
 |---|---|---|---|---|
+| Check the gap and the uncoupled length of differential pairs | Rule check | M | `drc.rs`, `pairs.rs` | The rule `DiffPairsRouting` checks only widths now. Add `MINLIMIT`, `MAXLIMIT` and `MAXUNCOUPLEDLENGTH`, and compare with the violations that Altium stored. Follow [Changing the rule check](TESTING.md#changing-the-rule-check) |
 | Group more commands on the Active Bar and let people hide it | [#43](https://github.com/sirchatalot/altidumb/issues/43), [#55](https://github.com/sirchatalot/altidumb/issues/55) | M | Active Bar and Preferences | Check both editors, grouped menus, remembered visibility and keyboard access when hidden |
+| Remove wire loops that connect nothing new | [#57](https://github.com/sirchatalot/altidumb/issues/57) | S | `sheet/links.rs`, Preferences | A wire that leaves a wire and comes back to it, as part of *Optimize Wires & Buses*. Keep loops that have a pin, label or junction of another wire on them |
 | Git version control and project history | [#44](https://github.com/sirchatalot/altidumb/issues/44) | L | Projects panel and file history | Start with read-only status and revision history. Plan review, commits and restoration in separate milestones. Protect unsaved changes |
 
 ### Other user reports

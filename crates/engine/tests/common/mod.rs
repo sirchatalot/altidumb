@@ -1,6 +1,8 @@
 //! What the tests of libraries share.
 #![allow(dead_code)] // Each test file uses its own selection.
 
+pub mod rules;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

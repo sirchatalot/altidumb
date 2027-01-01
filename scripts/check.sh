@@ -47,7 +47,8 @@ step cargo clippy -q $own --no-deps --all-targets -- -D warnings
 if [ "${1:-}" = quick ]; then
     run_tests -p altium-io -p scene -p altidumb
     run_tests -p engine --lib --test samples --test nets --test check \
-        --test cross_probe --test copper --test drc --test pour --test sync
+        --test cross_probe --test copper --test drc --test pour --test sync \
+        --test rule_guard --test board_safety
     echo
     echo "Quick checks passed."
     exit

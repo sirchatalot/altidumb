@@ -8,4 +8,6 @@
 
 - [ ] `scripts/check.sh` passes
 - [ ] No code from GPL projects or Altium, and nobody opened files in Altium's software for this
+- [ ] If the rule check finds something else now: I followed "Changing the rule check" in `docs/TESTING.md`, and say above
+      why each changed number in `rule_counts.txt` is right
 - [ ] `docs/ROADMAP.md` and the guides are still true

@@ -36,6 +36,7 @@ itself wrote into the samples:
 | Do new records look like Altium's? | Compare with records of the same kind in the samples | `sheet.rs`, `footprint_library.rs`, `pcb/compare.rs` |
 | Are nets right? | Compile the sheets, compare with the nets in the board Altium made from them | `nets.rs`, `sync.rs` |
 | Is the rule check right? | Compare with the violations Altium stored | `drc.rs` |
+| Does the rule check still find everything? | Put each pair of copper objects just inside and outside the limit, try each kind of rule, and count the violations in each sample | `rule_guard.rs`, `board_safety.rs` |
 | Are pours right? | Pour again, compare the area with Altium's copper | `pour.rs` |
 | Are teardrops right? | Compare with the 201 that Altium made on one sample. On other boards, check that no rule is broken and nothing else changes | `teardrops.rs` |
 | Is a PDF right? | Read it with a small reader that shares no code with the writer, draw its commands, and compare with the picture on the screen | `print.rs` |
@@ -65,6 +66,39 @@ both, red only in ours, blue only in Altium's.
 
 `crates/engine/tests/common/mod.rs` has helpers for finding samples and opening them. If a test
 needs a new kind of file, add an openly licensed project to `scripts/fetch-corpus.sh`.
+
+## Changing the rule check
+
+A violation that is missed can end in a board that doesn't work, and nobody notices until it is made. Most of
+[#63](https://github.com/sirchatalot/altidumb/issues/63) and [#64](https://github.com/sirchatalot/altidumb/issues/64) were such
+misses. So do these steps, in this order, whenever
+you change something the rule check depends on: `drc.rs`, `plane_rules.rs`, `mask.rs`, `spacing.rs`, `length.rs`, `limits.rs`,
+`rules.rs`, `planes.rs`, `copper.rs`, or the outlines in `outlines.rs`.
+
+1. **Write the failing test first.** Put the objects on an empty board with `common::rules`, with a distance that you worked
+   out yourself. Test just inside the limit, just outside it, and on the same net. See it fail.
+2. **Think of the cases that are easy to forget**, and test those that apply:
+   - both faces of the board, inner layers and internal planes
+   - slots and turned slots, holes without plating, and pads with another shape on each layer
+   - lettering, which is copper on a copper layer and an opening on a mask layer
+   - objects without a net, net ties, and objects of one component
+   - a rule whose scope fits only one of the two objects, in either order, and two rules with different priorities
+   - the same board after saving and opening it
+3. **Make the change.**
+4. **Run the guards:** `cargo test -p engine --test rule_guard --test board_safety --test drc`.
+   - `rule_guard` has every pair of copper objects, a case for every kind of rule, and the number of violations in every
+     sample. A new kind of rule needs a line in its `CASES`. A new kind of copper object needs one in `SHAPES`.
+   - `drc` compares with the violations that Altium stored in the samples.
+5. **If the numbers in `rule_counts.txt` differ, find out why before you touch the file.** Look at each new or missing violation,
+   and check it with your own calculation or with Altium's documentation. Fewer violations need the most care. Then write the
+   new numbers with `RULE_COUNTS=write cargo test -p engine --test rule_guard`, and say in your commit which numbers changed
+   and why each is right.
+6. **Check who else uses what you changed.** The router, polygons, teardrops and the manufacturing files have to agree with the
+   rule check. Run `route`, `pour` and `fabrication` too.
+7. **Break your change on purpose** and see a test catch it. Then put it back.
+
+Never make a test pass by raising a tolerance, leaving out a sample, or loosening what it compares. If one of these tests
+seems wrong, say so in your report, and leave it to the maintainer.
 
 ## Looking at files without a window
 

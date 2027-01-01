@@ -1,0 +1,131 @@
+altiumsharp/TestData/MAX5719 Breakout.PcbDoc: 1 kinds
+altiumsharp/TestData/MAX5719 Breakout.PcbDoc: HoleToHoleClearance 1
+altiumsharp/TestData/Power Adapter Panel.PcbDoc: 1 kinds
+altiumsharp/TestData/Power Adapter Panel.PcbDoc: HoleSize 4
+altiumsharp/TestData/SPI Isolator Panel.PcbDoc: 0 kinds
+altiumsharp/TestData/SPI Isolator.PcbDoc: 2 kinds
+altiumsharp/TestData/SPI Isolator.PcbDoc: Clearance 21
+altiumsharp/TestData/SPI Isolator.PcbDoc: HoleSize 4
+altiumsharp/TestData/USB Power Adapter.PcbDoc: 2 kinds
+altiumsharp/TestData/USB Power Adapter.PcbDoc: HoleSize 2
+altiumsharp/TestData/USB Power Adapter.PcbDoc: MinimumSolderMaskSliver 10
+altiumsharp/TestData/VCOCXO Breakout.PcbDoc: 1 kinds
+altiumsharp/TestData/VCOCXO Breakout.PcbDoc: MatchedLengths 1
+altiumsharp/src/OriginalCircuit.Altium/Templates/Blank2L.PcbDoc: 0 kinds
+altiumsharp/src/OriginalCircuit.Altium/Templates/Blank4L.PcbDoc: 0 kinds
+altiumsharp/src/OriginalCircuit.Altium/Templates/Blank6L.PcbDoc: 0 kinds
+can-bus/Accumulator Shelf Board/AccShelf.PcbDoc: 5 kinds
+can-bus/Accumulator Shelf Board/AccShelf.PcbDoc: HoleSize 5
+can-bus/Accumulator Shelf Board/AccShelf.PcbDoc: RoutingVias 78
+can-bus/Accumulator Shelf Board/AccShelf.PcbDoc: SilkToSilkClearance 14
+can-bus/Accumulator Shelf Board/AccShelf.PcbDoc: SilkToSolderMaskClearance 70
+can-bus/Accumulator Shelf Board/AccShelf.PcbDoc: UnpouredPolygon 2
+hyperion/PCB_Design_Files/ExAlta2SolarPanels/Port_Deployable/Port Deployable Solar Panel.PcbDoc: 4 kinds
+hyperion/PCB_Design_Files/ExAlta2SolarPanels/Port_Deployable/Port Deployable Solar Panel.PcbDoc: BoardOutlineClearance 2
+hyperion/PCB_Design_Files/ExAlta2SolarPanels/Port_Deployable/Port Deployable Solar Panel.PcbDoc: Clearance 2
+hyperion/PCB_Design_Files/ExAlta2SolarPanels/Port_Deployable/Port Deployable Solar Panel.PcbDoc: MinimumSolderMaskSliver 4
+hyperion/PCB_Design_Files/ExAlta2SolarPanels/Port_Deployable/Port Deployable Solar Panel.PcbDoc: ShortCircuit 152
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: 6 kinds
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: BoardOutlineClearance 15
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: Clearance 27
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: MatchedLengths 5
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: SilkToSilkClearance 49
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: SilkToSolderMaskClearance 29
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard.PcbDoc: UnRoutedNet 1
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard_Panel.PcbDoc: 1 kinds
+kuksa/EDA/PiOBD_CM4_MultiBoard_V1.1/TopBoard/CANOPi_Topboard_Panel.PcbDoc: HoleToHoleClearance 60
+kuksa/Hardware_v1/hardware/Altium/1fach_Nutzen.PcbDoc: 3 kinds
+kuksa/Hardware_v1/hardware/Altium/1fach_Nutzen.PcbDoc: Clearance 16
+kuksa/Hardware_v1/hardware/Altium/1fach_Nutzen.PcbDoc: HoleToHoleClearance 40
+kuksa/Hardware_v1/hardware/Altium/1fach_Nutzen.PcbDoc: MinimumSolderMaskSliver 40
+lorabug/PCBFireflyCase.PcbDoc: 9 kinds
+lorabug/PCBFireflyCase.PcbDoc: Clearance 1
+lorabug/PCBFireflyCase.PcbDoc: ComponentClearance 96
+lorabug/PCBFireflyCase.PcbDoc: DiffPairsRouting 7
+lorabug/PCBFireflyCase.PcbDoc: HoleSize 2
+lorabug/PCBFireflyCase.PcbDoc: MinimumAnnularRing 2
+lorabug/PCBFireflyCase.PcbDoc: MinimumSolderMaskSliver 328
+lorabug/PCBFireflyCase.PcbDoc: ShortCircuit 8
+lorabug/PCBFireflyCase.PcbDoc: SilkToSilkClearance 34
+lorabug/PCBFireflyCase.PcbDoc: SilkToSolderMaskClearance 207
+lorabug/PCBFireflyCaseV2.PcbDoc: 8 kinds
+lorabug/PCBFireflyCaseV2.PcbDoc: ComponentClearance 97
+lorabug/PCBFireflyCaseV2.PcbDoc: DiffPairsRouting 7
+lorabug/PCBFireflyCaseV2.PcbDoc: HoleSize 2
+lorabug/PCBFireflyCaseV2.PcbDoc: MinimumAnnularRing 2
+lorabug/PCBFireflyCaseV2.PcbDoc: MinimumSolderMaskSliver 341
+lorabug/PCBFireflyCaseV2.PcbDoc: ShortCircuit 8
+lorabug/PCBFireflyCaseV2.PcbDoc: SilkToSilkClearance 31
+lorabug/PCBFireflyCaseV2.PcbDoc: SilkToSolderMaskClearance 221
+lorabug/PCBFireflyCaseV3.1.PcbDoc: 7 kinds
+lorabug/PCBFireflyCaseV3.1.PcbDoc: ComponentClearance 93
+lorabug/PCBFireflyCaseV3.1.PcbDoc: DiffPairsRouting 7
+lorabug/PCBFireflyCaseV3.1.PcbDoc: HoleSize 2
+lorabug/PCBFireflyCaseV3.1.PcbDoc: MinimumSolderMaskSliver 45
+lorabug/PCBFireflyCaseV3.1.PcbDoc: NetAntennae 2
+lorabug/PCBFireflyCaseV3.1.PcbDoc: SilkToSilkClearance 24
+lorabug/PCBFireflyCaseV3.1.PcbDoc: SilkToSolderMaskClearance 191
+lorabug/PCBFireflyCaseV3.PcbDoc: 7 kinds
+lorabug/PCBFireflyCaseV3.PcbDoc: ComponentClearance 96
+lorabug/PCBFireflyCaseV3.PcbDoc: DiffPairsRouting 7
+lorabug/PCBFireflyCaseV3.PcbDoc: HoleSize 2
+lorabug/PCBFireflyCaseV3.PcbDoc: MinimumSolderMaskSliver 46
+lorabug/PCBFireflyCaseV3.PcbDoc: NetAntennae 2
+lorabug/PCBFireflyCaseV3.PcbDoc: SilkToSilkClearance 30
+lorabug/PCBFireflyCaseV3.PcbDoc: SilkToSolderMaskClearance 212
+lorabug/PCBFireflyCaseV4.PcbDoc: 8 kinds
+lorabug/PCBFireflyCaseV4.PcbDoc: Clearance 1
+lorabug/PCBFireflyCaseV4.PcbDoc: ComponentClearance 93
+lorabug/PCBFireflyCaseV4.PcbDoc: DiffPairsRouting 7
+lorabug/PCBFireflyCaseV4.PcbDoc: HoleSize 2
+lorabug/PCBFireflyCaseV4.PcbDoc: MinimumSolderMaskSliver 44
+lorabug/PCBFireflyCaseV4.PcbDoc: NetAntennae 1
+lorabug/PCBFireflyCaseV4.PcbDoc: SilkToSilkClearance 24
+lorabug/PCBFireflyCaseV4.PcbDoc: SilkToSolderMaskClearance 191
+lorawan/HW/lorawan_gateway/panel.PcbDoc: 0 kinds
+lorawan/HW/lorawan_gateway/pci_104.PcbDoc: 0 kinds
+oak/BG0250TG_DepthAI_Mono_Camera/PCB/BG0250TG.PcbDoc: 1 kinds
+oak/BG0250TG_DepthAI_Mono_Camera/PCB/BG0250TG.PcbDoc: UnpouredPolygon 1
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: 9 kinds
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: BoardOutlineClearance 1
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: HoleToHoleClearance 2
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: MatchedLengths 2
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: MinimumSolderMaskSliver 52
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: NetAntennae 2
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: RoutingVias 96
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: ShortCircuit 23
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: SilkToSilkClearance 15
+oak/DD2090FFC_DepthAI_4-camera_FFC/PCB/DD2090_4CAM_FFC.PcbDoc: SilkToSolderMaskClearance 32
+oak/OAK-T/EL6905_OAK-T_Power-board/PCB/EL6905.PcbDoc: 1 kinds
+oak/OAK-T/EL6905_OAK-T_Power-board/PCB/EL6905.PcbDoc: SilkToSolderMaskClearance 1
+odrive/v2/Inverter.PcbDoc: 5 kinds
+odrive/v2/Inverter.PcbDoc: HoleToHoleClearance 3
+odrive/v2/Inverter.PcbDoc: MinimumAnnularRing 4
+odrive/v2/Inverter.PcbDoc: MinimumSolderMaskSliver 118
+odrive/v2/Inverter.PcbDoc: ShortCircuit 8
+odrive/v2/Inverter.PcbDoc: SilkToSolderMaskClearance 65
+odrive/v2/Inverter45attempt.PcbDoc: 8 kinds
+odrive/v2/Inverter45attempt.PcbDoc:  1
+odrive/v2/Inverter45attempt.PcbDoc: HoleSize 16
+odrive/v2/Inverter45attempt.PcbDoc: HoleToHoleClearance 3
+odrive/v2/Inverter45attempt.PcbDoc: MinimumSolderMaskSliver 500
+odrive/v2/Inverter45attempt.PcbDoc: NetAntennae 19
+odrive/v2/Inverter45attempt.PcbDoc: SilkToSilkClearance 121
+odrive/v2/Inverter45attempt.PcbDoc: SilkToSolderMaskClearance 407
+odrive/v2/Inverter45attempt.PcbDoc: UnRoutedNet 411
+odrive/v3/PCB.PcbDoc: 7 kinds
+odrive/v3/PCB.PcbDoc:  1
+odrive/v3/PCB.PcbDoc: ComponentClearance 1
+odrive/v3/PCB.PcbDoc: HoleToHoleClearance 283
+odrive/v3/PCB.PcbDoc: MinimumAnnularRing 4
+odrive/v3/PCB.PcbDoc: MinimumSolderMaskSliver 12
+odrive/v3/PCB.PcbDoc: SilkToSilkClearance 26
+odrive/v3/PCB.PcbDoc: SilkToSolderMaskClearance 500
+snes-tap/altium/maxout_conn.PcbDoc: 3 kinds
+snes-tap/altium/maxout_conn.PcbDoc: MinimumSolderMaskSliver 70
+snes-tap/altium/maxout_conn.PcbDoc: SilkToSilkClearance 4
+snes-tap/altium/maxout_conn.PcbDoc: SilkToSolderMaskClearance 103
+usb2can/circuit/USB2CAN.PcbDoc: 3 kinds
+usb2can/circuit/USB2CAN.PcbDoc: MinimumSolderMaskSliver 2
+usb2can/circuit/USB2CAN.PcbDoc: SilkToSilkClearance 2
+usb2can/circuit/USB2CAN.PcbDoc: SilkToSolderMaskClearance 27
