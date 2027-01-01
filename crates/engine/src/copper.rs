@@ -233,6 +233,29 @@ impl Outline {
         self.distance_within(other, limit, self.bounds(), other.bounds())
     }
 
+    /// Minimum material left around a convex hole in a convex pad. A slot is the
+    /// segment between its two end centres, widened by the drill radius. Checking
+    /// both centres also works for rotated slots and pads with rounded corners.
+    pub(crate) fn ring_around(&self, hole: &Self) -> f64 {
+        let margin = |&point: &At| {
+            let distance = self
+                .sides()
+                .map(|side| gap(point, nearest(side, point)))
+                .fold(f64::INFINITY, f64::min);
+            let inset = if self.covers(point) {
+                distance
+            } else {
+                -distance
+            };
+            inset + self.radius - hole.radius
+        };
+        hole.points
+            .iter()
+            .map(margin)
+            .fold(f64::INFINITY, f64::min)
+            .max(0.0)
+    }
+
     /// The nearest points of two shapes. If they touch, it is one point that both have.
     pub fn nearest_points(&self, other: &Self) -> (At, At) {
         let first = |o: &Self| o.points.first().copied();

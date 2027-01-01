@@ -304,8 +304,8 @@ fn heights_lengths_edges_and_missing_copper() {
         limited(&mut board, length(300.001, 100_000.0)),
     );
     let nets = limited(&mut board, length(100_000.0, 200_000.0));
-    // One net is only longer than 300 mil with the height of its via, which counts in its favour.
-    let both = long > 5 && short > 5 && long + short == nets - 1;
+    // Including via height at both limits puts every net on exactly one side.
+    let both = long > 5 && short > 5 && long + short == nets;
     assert!(both, "{long}, {short}, {nets}");
 }
 

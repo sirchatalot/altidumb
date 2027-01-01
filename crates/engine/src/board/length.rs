@@ -53,8 +53,6 @@ impl Stack {
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Measure {
     pub length: f64,
-    /// How much of that is the height of vias.
-    pub height: f64,
     delay: Option<f64>,
 }
 
@@ -88,7 +86,6 @@ impl Check<'_> {
             };
             let own = lengths.entry(net).or_insert(Measure {
                 length: 0.0,
-                height: 0.0,
                 delay: Some(0.0),
             });
             own.length += length;
@@ -128,7 +125,6 @@ impl Check<'_> {
             if let Some(own) = lengths.get_mut(&net).filter(|_| top != bottom) {
                 let height = stack.height(*top, *bottom);
                 own.length += height;
-                own.height += height;
                 // How fast signals are in vias isn't known.
                 own.delay = None;
             }

@@ -80,7 +80,21 @@ impl Check<'_> {
             let (object, outline) = (piece.object, &piece.outline);
             let is_poured = self.page.polygon_of(object).is_some();
             for (cutout, edge) in &edges {
-                let Some(mut distance) = piece.distance(edge, reach) else {
+                // An entire pad or via may lie in the waste, far from the nearest edge.
+                let gap = piece.distance(edge, reach);
+                let off_board = gap.is_none_or(|distance| distance > SLACK)
+                    && matches!(
+                        self.board.items[object as usize],
+                        Item::Pad(_) | Item::Via(_)
+                    )
+                    && edge.outline.points.len() >= 4
+                    && crate::copper::inside(&edge.outline.points, outline.middle())
+                        == cutout.is_some();
+                let mut distance = if off_board {
+                    0.0
+                } else if let Some(distance) = gap {
+                    distance
+                } else {
                     continue;
                 };
                 let edge = &edge.outline;
@@ -90,7 +104,7 @@ impl Check<'_> {
                 let subject = self.describe(object);
                 let wanted = self.edge_clearance(&subject, cutout.is_some());
                 let slack = if is_poured { POUR_SLACK } else { EDGE_SLACK };
-                let Some(wanted) = wanted.filter(|w| distance < w - slack) else {
+                let Some(wanted) = wanted.filter(|w| off_board || distance < w - slack) else {
                     continue;
                 };
                 let mut ends = outline.nearest_points(edge);
@@ -206,10 +220,8 @@ impl Check<'_> {
             let rule = self.rule_of(KIND, &subject);
             let limit = |key| rule.and_then(|r| r.length(key));
             let length = measure.length;
-            // Older versions didn't count how high vias are, and boards that were tuned with them would be too long.
-            let flat = length - measure.height;
             let wrong = match (limit("MINLIMIT"), limit("MAXLIMIT")) {
-                (_, Some(most)) if flat > most + SLACK => {
+                (_, Some(most)) if length > most + SLACK => {
                     format!("{} > {}", mil(length), mil(most))
                 }
                 (Some(least), _) if length < least - SLACK => {

@@ -884,9 +884,28 @@ impl<'a> Check<'a> {
                 self.width(object, width.to_mils(), layer, at);
             }
         }
+        let mut pads = HashMap::<u32, Vec<&Outline>>::new();
+        let check_ring = self.is_on("MinimumAnnularRing")
+            && self
+                .board
+                .design
+                .rules
+                .iter()
+                .any(|r| r.kind == "MinimumAnnularRing");
+        if check_ring {
+            for piece in self.page.copper() {
+                if let Some(&Item::Pad(i)) = self.board.items.get(piece.object as usize)
+                    && self.board.parts.pads[i].is_plated
+                {
+                    pads.entry(piece.object).or_default().push(&piece.outline);
+                }
+            }
+        }
         for hole in self.all_holes() {
             self.hole_size(&hole);
-            self.ring(&hole);
+            if check_ring {
+                self.ring(&hole, &pads);
+            }
         }
     }
 
@@ -964,7 +983,11 @@ impl<'a> Check<'a> {
                 _ => continue,
             };
             let center = [at.x.to_mils(), at.y.to_mils()];
-            let outline = Outline::rounded(center, size, angle, size[1] / 2.0);
+            let corner = match *item {
+                Item::Pad(i) if parts.pads[i].hole_type == PadHoleType::Square => 0.0,
+                _ => size[1] / 2.0,
+            };
+            let outline = Outline::rounded(center, size, angle, corner);
             holes.push(Hole {
                 object: number as u32,
                 bounds: outline.bounds(),
@@ -1004,7 +1027,7 @@ impl<'a> Check<'a> {
     }
 
     /// Checks how much copper is left around a hole.
-    fn ring(&mut self, hole: &Hole) {
+    fn ring(&mut self, hole: &Hole, pads: &HashMap<u32, Vec<&Outline>>) {
         let Some(rule) = self.rule_for("MinimumAnnularRing", hole.object) else {
             return;
         };
@@ -1012,17 +1035,18 @@ impl<'a> Check<'a> {
             return;
         };
         let parts = &self.board.parts;
-        let size = match self.board.items[hole.object as usize] {
-            // Without plating there is nothing to be a ring.
+        let ring = match self.board.items[hole.object as usize] {
             Item::Pad(i) if !parts.pads[i].is_plated => return,
-            Item::Pad(i) => {
-                let size = parts.pads[i].size_top;
-                size.x.to_mils().min(size.y.to_mils())
-            }
-            Item::Via(i) => parts.vias[i].diameter.to_mils(),
+            Item::Pad(_) => pads
+                .get(&hole.object)
+                .into_iter()
+                .flatten()
+                .map(|pad| pad.ring_around(&hole.outline))
+                .reduce(f64::min)
+                .unwrap_or(0.0),
+            Item::Via(i) => ((parts.vias[i].diameter.to_mils() - hole.size[0]) / 2.0).max(0.0),
             _ => return,
         };
-        let ring = ((size - hole.size[0]) / 2.0).max(0.0);
         if ring < wanted - SLACK {
             let text = format!(
                 "Minimum Annular Ring: ({} < {}) {} (Annular Ring={})",
