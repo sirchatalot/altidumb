@@ -237,3 +237,64 @@ fn every_board_can_be_plotted() {
         }
     }
 }
+
+/// Compare the exported drill path with the actual copper on both sides (#63).
+/// The pad is only 30 mil across, but the slot reaches 45 mil either side of centre.
+#[test]
+fn both_copper_plots_clear_the_rotated_slot_in_the_drill_file() {
+    use engine::{Clipboard, Edit, Editor, ItemKind, NewItem, Value};
+    let mut editor = Editor::create("Slot.PcbDoc".as_ref()).unwrap();
+    let none = Clipboard::default();
+    let mut place = |kind, points, fields: Vec<(&str, Value)>| {
+        let item = NewItem {
+            kind,
+            points,
+            fields: fields.into_iter().map(|(k, v)| (k.into(), v)).collect(),
+            motions: vec![],
+        };
+        editor.apply(0, &Edit::Place { item }, &none).unwrap();
+    };
+    place(
+        ItemKind::Pad,
+        vec![[500., 500.]],
+        vec![
+            ("Layer", Value::Choice(74)),
+            ("SizeX", Value::Length(30.)),
+            ("SizeY", Value::Length(30.)),
+            ("HoleSize", Value::Length(30.)),
+            ("HoleShape", Value::Choice(2)),
+            ("HoleLength", Value::Length(90.)),
+            ("Plated", Value::Flag(false)),
+            ("Rotation", Value::Angle(90.)),
+        ],
+    );
+    for layer in [1, 32] {
+        let square = vec![[100., 100.], [900., 100.], [900., 900.], [100., 900.]];
+        place(
+            ItemKind::PolygonPour,
+            square,
+            vec![("Layer", Value::Choice(layer))],
+        );
+    }
+    editor
+        .apply(0, &Edit::Repour { objects: None }, &none)
+        .unwrap();
+    let page = &editor.pages()[0];
+    let drills = files(page, OutputKind::Drills);
+    let holes = gerber::holes(&drills["_NPTH_Drill.drl"]);
+    assert_eq!(holes, vec![([50000, 47000], [50000, 53000], 3000)]);
+    let plots = files(page, OutputKind::Gerbers);
+    for side in ["Top", "Bot"] {
+        let copper = gerber::read(&plots[&format!("_Copper_Signal_{side}.gbr")]);
+        for sign in [-1., 1.] {
+            // Probe through both drilled ends and into the 10 mil clearance.
+            let strip = |from: f64, to: f64| {
+                let a = 500. + sign * from;
+                let b = 500. + sign * to;
+                copper.draw([498., a.min(b), 502., a.max(b)], 0.5)
+            };
+            assert_eq!(strip(20., 54.).count(), 0, "{side} end {sign}");
+            assert!(strip(56., 60.).count() > 0, "{side} missing pour");
+        }
+    }
+}
