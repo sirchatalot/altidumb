@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| Via spacing and via style checks (#61, #64) | Codex | fix-087 | 2027-01-01 | Routing, differential pairs and board DRC |
 
 ## First: what users ask for
 
