@@ -2109,5 +2109,6 @@
   "Graphics": "图形",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "放置第 {now}/{parts} 部分：Tab 编辑属性，空格旋转",
   "Place Part: Tab edits properties, Space rotates": "放置元件：Tab 编辑属性，空格旋转",
-  "Gap": "间距"
+  "Gap": "间距",
+  "Reset Parts Designators On Paste": "粘贴时重置元件位号"
 }

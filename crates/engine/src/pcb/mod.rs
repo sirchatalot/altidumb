@@ -62,7 +62,7 @@ pub use rule::{Checks, DesignRule, RuleField, RuleKind, rule_kinds};
 pub use source::{FootprintLibraries, LibraryFootprint};
 pub(crate) use source::{Model, models};
 pub use stack::{LayerKind, StackLayer, old_number, read_all};
-pub use sync::{Change, Target, Wanted, wanted};
+pub use sync::{Change, Target, Wanted, duplicate_designators, wanted};
 pub use trace::OutlineTracks;
 
 /// Kinds that aren't drawn objects, for telling records apart.

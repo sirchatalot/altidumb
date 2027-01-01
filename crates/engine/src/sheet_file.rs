@@ -248,6 +248,30 @@ fn change(
         {
             vec![sheet.add_entry(item)?]
         }
+        Edit::Place { item } if item.kind == ItemKind::Wire => {
+            let points: Vec<_> = item
+                .points
+                .iter()
+                .map(|[x, y]| (raw(*x), raw(*y)))
+                .collect();
+            let pieces = sheet::trim_wire_overlaps(sheet, &points);
+            if pieces.is_empty() {
+                Vec::new()
+            } else {
+                let mils = |v: i32| f64::from(v) / 10_000.0;
+                let mut groups = Vec::with_capacity(pieces.len());
+                for piece in pieces {
+                    let trimmed = crate::symbol::NewItem {
+                        kind: ItemKind::Wire,
+                        points: piece.iter().map(|p| [mils(p.0), mils(p.1)]).collect(),
+                        motions: item.motions.clone(),
+                        fields: item.fields.clone(),
+                    };
+                    groups.push(sheet::build(&trimmed)?);
+                }
+                sheet.add(groups)
+            }
+        }
         Edit::Place { item } => sheet.add(vec![sheet::build(item)?]),
         Edit::PlacePart {
             part,
@@ -267,11 +291,28 @@ fn change(
             sheet::apply_part_fields(&mut group, fields)?;
             place(sheet, vec![group], motions)
         }
-        Edit::Paste { motions } => {
+        Edit::Paste {
+            motions,
+            reset_designators,
+        } => {
             if clipboard.groups.is_empty() {
                 return Err(Fault::NothingCopied);
             }
-            place(sheet, clipboard.groups.clone(), motions)
+            let mut groups = clipboard.groups.clone();
+            if *reset_designators {
+                for item in groups.iter_mut().flatten() {
+                    if item.kind() == sheet::kind::DESIGNATOR
+                        && let Some(old) = item.params().and_then(|p| p.get("Text"))
+                    {
+                        let prefix = old.trim_end_matches(|c: char| c.is_ascii_digit());
+                        if !prefix.is_empty() && prefix.len() < old.len() {
+                            let reset = format!("{prefix}?");
+                            item.change(|p| crate::symbol::fields::set(p, "Text", &reset));
+                        }
+                    }
+                }
+            }
+            place(sheet, groups, motions)
         }
         Edit::UpdateParts { parts } => {
             parts.iter().try_for_each(|part| sheet.update_part(part))?;

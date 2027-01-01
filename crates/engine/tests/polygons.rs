@@ -743,7 +743,16 @@ fn polygons_are_copied_and_poured_where_they_go() {
     assert_eq!(own.len(), 1);
     let copied = editor.copy(0, &[object]).unwrap();
     let motions = vec![engine::Motion::Move { by: [3000.0, 0.0] }];
-    let done = editor.apply(0, &Edit::Paste { motions }, &copied).unwrap();
+    let done = editor
+        .apply(
+            0,
+            &Edit::Paste {
+                motions,
+                reset_designators: false,
+            },
+            &copied,
+        )
+        .unwrap();
     let page = editor.pages()[0].clone();
     let all = page.polygons();
     assert_eq!(all.len(), 2);
@@ -785,7 +794,16 @@ fn polygons_go_to_another_board() {
         let before = to.pages()[0].clone();
         let bytes = streams(to.to_bytes().unwrap());
         let motions = vec![engine::Motion::Move { by }];
-        let done = to.apply(0, &Edit::Paste { motions }, &copied).unwrap();
+        let done = to
+            .apply(
+                0,
+                &Edit::Paste {
+                    motions,
+                    reset_designators: false,
+                },
+                &copied,
+            )
+            .unwrap();
         let after = to.pages()[0].clone();
         assert_eq!(after.polygons().len(), before.polygons().len() + 1);
         let new = after.polygon_of(done.objects[0]).unwrap();

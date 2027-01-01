@@ -2109,5 +2109,6 @@
   "Graphics": "Graphics",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Place Part {now} of {parts}: Tab edits properties, Space rotates",
   "Place Part: Tab edits properties, Space rotates": "Place Part: Tab edits properties, Space rotates",
-  "Gap": "Gap"
+  "Gap": "Gap",
+  "Reset Parts Designators On Paste": "Reset Parts Designators On Paste"
 }

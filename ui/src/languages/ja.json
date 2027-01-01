@@ -2109,5 +2109,6 @@
   "Graphics": "グラフィック",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "パート {now}/{parts} を配置: Tab でプロパティ編集、Space で回転",
   "Place Part: Tab edits properties, Space rotates": "パーツを配置: Tab でプロパティ編集、Space で回転",
-  "Gap": "ギャップ"
+  "Gap": "ギャップ",
+  "Reset Parts Designators On Paste": "貼り付け時に部品デジグネータをリセット"
 }

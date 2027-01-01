@@ -552,6 +552,11 @@ impl Page {
             .copied()
             .filter(near)
             .min_by(|a, b| away(*a).total_cmp(&away(*b)));
+        // On schematics, the Electrical Grid snaps to pins, junctions, and wire vertices — not
+        // arbitrary off-grid points along the middle of a wire (#35).
+        if self.layers.is_empty() {
+            return end;
+        }
         let lines = self
             .content
             .connections()

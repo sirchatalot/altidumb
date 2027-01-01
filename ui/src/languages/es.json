@@ -2109,5 +2109,6 @@
   "Graphics": "Gráficos",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Colocar parte {now} de {parts}: Tab edita propiedades, Espacio rota",
   "Place Part: Tab edits properties, Space rotates": "Colocar parte: Tab edita propiedades, Espacio rota",
-  "Gap": "Separación"
+  "Gap": "Separación",
+  "Reset Parts Designators On Paste": "Restablecer designadores de piezas al pegar"
 }

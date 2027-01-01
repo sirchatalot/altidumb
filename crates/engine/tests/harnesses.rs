@@ -147,7 +147,10 @@ fn a_new_harness_joins_its_signals() {
     editor.undo().unwrap();
     let copied = editor.copy(0, &all).unwrap();
     let motions = vec![Motion::Move { by: [5000.0, 0.0] }];
-    let paste = Edit::Paste { motions };
+    let paste = Edit::Paste {
+        motions,
+        reset_designators: false,
+    };
     editor.apply(0, &paste, &copied).unwrap();
     assert_eq!(objects(&editor.pages()[0], "Harness Connector").len(), 4);
     // Without the first harness, that of the copy still joins the labels, which have the same names.

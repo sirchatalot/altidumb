@@ -58,6 +58,8 @@ export interface Settings {
   sheetCursor: SheetCursor;
   /** Whether dragging objects on a schematic keeps attached wires connected. */
   alwaysDrag: boolean;
+  /** Whether pasting schematic components resets their designators to unassigned (e.g. R1 -> R?). */
+  resetDesignatorsOnPaste: boolean;
   /** Whether unconnected schematic wires draw cross-over hops where they cross. */
   displayCrossOvers: boolean;
   /** Primary step used to auto-increment designators, pins, and net labels during placement. */
@@ -162,6 +164,7 @@ export const DEFAULTS: Readonly<Settings> = {
   cursor: "small90",
   sheetCursor: "small90",
   alwaysDrag: true,
+  resetDesignatorsOnPaste: false,
   displayCrossOvers: false,
   autoIncrement: 1,
   compDrag: "none",

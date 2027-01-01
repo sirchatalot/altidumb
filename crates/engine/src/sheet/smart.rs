@@ -348,6 +348,13 @@ pub(crate) fn paste(
     if !is_size(array.columns) || !is_size(array.rows) || array.columns * array.rows > MOST {
         return Err(Fault::Field("Paste Array".to_owned()));
     }
+    let mut used: std::collections::HashSet<String> = sheet
+        .items
+        .iter()
+        .filter(|i| i.kind() == kind::DESIGNATOR)
+        .filter_map(|i| i.params()?.get("Text"))
+        .map(|s| s.to_uppercase())
+        .collect();
     let mut added = Vec::new();
     for row in 0..array.rows {
         for column in 0..array.columns {
@@ -368,7 +375,21 @@ pub(crate) fn paste(
                         continue;
                     };
                     let old = item.params().and_then(|p| p.get(field)).unwrap_or_default();
-                    let new = counted(&old, by, array.remove_zeros);
+                    let mut new = counted(&old, by, array.remove_zeros);
+                    // Avoid duplicate component designators already present on the sheet (#54).
+                    if item.kind() == kind::DESIGNATOR {
+                        let step = if array.step == 0 { 1 } else { array.step };
+                        let mut guard = 0;
+                        while used.contains(&new.to_uppercase()) && guard < 10_000 {
+                            let next = counted(&new, step, array.remove_zeros);
+                            if next == new {
+                                break;
+                            }
+                            new = next;
+                            guard += 1;
+                        }
+                        used.insert(new.to_uppercase());
+                    }
                     if new != old {
                         item.change(|p| crate::symbol::fields::set(p, field, &new));
                     }

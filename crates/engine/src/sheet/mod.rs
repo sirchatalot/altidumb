@@ -22,8 +22,8 @@ use std::ops::Range;
 use altium_io::{Layout, Package, Params, Record, Records};
 
 pub use hierarchy::{SheetPort, SheetSymbol};
-pub(crate) use links::Ties;
 use links::set_path;
+pub(crate) use links::{Ties, trim_wire_overlaps};
 pub(crate) use new::build;
 pub(crate) use new::{new_sheet, set_field, set_parameter};
 pub(crate) use part::{LibraryPart, apply_part_fields, font_in, from_library};

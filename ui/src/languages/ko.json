@@ -2109,5 +2109,6 @@
   "Graphics": "그래픽",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "파트 {now}/{parts} 배치: Tab으로 속성 편집, Space로 회전",
   "Place Part: Tab edits properties, Space rotates": "파트 배치: Tab으로 속성 편집, Space로 회전",
-  "Gap": "간격"
+  "Gap": "간격",
+  "Reset Parts Designators On Paste": "붙여넣기 시 부품 지정자 초기화"
 }

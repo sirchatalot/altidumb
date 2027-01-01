@@ -357,7 +357,7 @@ impl BoardFile {
                 let things = place(board, item)?;
                 board.add(things)?
             }
-            Edit::Paste { motions } => {
+            Edit::Paste { motions, .. } => {
                 let how = PasteOptions::default();
                 let added = self.paste(board, clipboard, motions, &how)?;
                 self.fill(board, added, is_trial)?

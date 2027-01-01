@@ -2109,5 +2109,6 @@
   "Graphics": "Graphiques",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Placer la partie {now} sur {parts} : Tab modifie les propriétés, Espace pivote",
   "Place Part: Tab edits properties, Space rotates": "Placer le composant : Tab modifie les propriétés, Espace pivote",
-  "Gap": "Espacement"
+  "Gap": "Espacement",
+  "Reset Parts Designators On Paste": "Réinitialiser les désignateurs lors du collage"
 }

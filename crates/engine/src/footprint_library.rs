@@ -255,7 +255,7 @@ impl Format for Footprints {
                 motions.iter().for_each(|m| body.shape.apply(*m));
                 footprint.draw(vec![body])?
             }
-            Edit::Paste { motions } => {
+            Edit::Paste { motions, .. } => {
                 if clipboard.shapes.is_empty() {
                     return Err(Fault::NothingCopied);
                 }

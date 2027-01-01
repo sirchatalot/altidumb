@@ -255,7 +255,7 @@ impl Format for Symbols {
                 Vec::new()
             }
             Edit::Place { item } => symbol.draw(vec![item.build(part)?])?,
-            Edit::Paste { motions } => {
+            Edit::Paste { motions, .. } => {
                 if clipboard.items.is_empty() {
                     return Err(Fault::NothingCopied);
                 }

@@ -11,6 +11,7 @@ import {
 } from "../api";
 import { attempt, change } from "../app";
 import { type ArrayLayout, motionsOf } from "../arrays";
+import { settings } from "../settings";
 import { type Space } from "../space";
 import { float } from "./items";
 import { mayChange } from "./move";
@@ -102,9 +103,12 @@ export async function cutSelection(space: Space) {
 
 export async function paste(space: Space, again = false, how?: PasteOptions) {
   const going = space.startTool();
+  const resetDesignators = space.kind === "schematic" && settings.value.resetDesignatorsOnPaste;
   while (going()) {
     const edit = (motions: Motion[]): Edit =>
-      how ? { type: "pasteSpecial", motions, how } : { type: "paste", motions };
+      how
+        ? { type: "pasteSpecial", motions, how }
+        : { type: "paste", motions, ...(resetDesignators ? { resetDesignators: true } : {}) };
     const solid = space.kind === "board" && heldSolid;
     const pasted = await float(space, { prompt: t("Paste"), from: () => held, edit, solid });
     if (!pasted) break;
@@ -165,7 +169,12 @@ export async function smartPaste(space: Space, how: SmartPaste) {
 export async function duplicate(space: Space) {
   if (!(await copySelection(space))) return;
   const by: Point = [space.snapPitch.value, -space.snapPitch.value];
-  await change(space, () => ({ type: "paste", motions: [{ type: "move", by }] }));
+  const resetDesignators = space.kind === "schematic" && settings.value.resetDesignatorsOnPaste;
+  await change(space, () => ({
+    type: "paste",
+    motions: [{ type: "move", by }],
+    ...(resetDesignators ? { resetDesignators: true } : {}),
+  }));
 }
 
 /** Edit, Rubber Stamp: copies the selection and places it until the user cancels. */

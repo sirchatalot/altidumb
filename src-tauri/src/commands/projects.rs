@@ -161,6 +161,13 @@ pub fn compare_board(
     board: PathBuf,
 ) -> Result<Comparison> {
     let (project, netlist) = compiled(&workspace, &path)?;
+    let duplicates = engine::duplicate_designators(&netlist);
+    if !duplicates.is_empty() {
+        return Err(format!(
+            "Duplicate schematic designators found: {}. Fix or annotate them before updating the PCB.",
+            duplicates.join(", ")
+        ));
+    }
     let wanted = wanted(&project.options, &netlist);
     let changes = workspace.ask(&board, |editor| {
         let mut changes = editor.compare_with(&wanted)?;

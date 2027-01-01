@@ -527,6 +527,100 @@ impl View {
     }
 }
 
+/// Subtracts collinear segments already covered by existing wires on the sheet so retracing or
+/// branching off an existing wire never creates duplicate segments or spurious junction dots (#57).
+pub(crate) fn trim_wire_overlaps(sheet: &Sheet, points: &[At]) -> Vec<Vec<At>> {
+    let view = View::of(sheet);
+    let existing: Vec<(At, At)> = view
+        .wires()
+        .into_iter()
+        .flat_map(|(_, w)| w.windows(2).map(|s| (s[0], s[1])).collect::<Vec<_>>())
+        .collect();
+    let mut pieces: Vec<Vec<At>> = Vec::new();
+    for seg in points.windows(2) {
+        let (a, b) = (seg[0], seg[1]);
+        if a == b {
+            continue;
+        }
+        let uncovered = subtract_collinear(a, b, &existing);
+        for (start, end) in uncovered {
+            if let Some(last) = pieces.last_mut()
+                && last.last().copied() == Some(start)
+            {
+                last.push(end);
+            } else {
+                pieces.push(vec![start, end]);
+            }
+        }
+    }
+    pieces
+        .into_iter()
+        .map(simplify)
+        .filter(|p| p.len() >= 2 && p[0] != p[1])
+        .collect()
+}
+
+fn subtract_collinear(a: At, b: At, existing: &[(At, At)]) -> Vec<(At, At)> {
+    // Handle horizontal and vertical segments (which cover normal schematic wires).
+    let (horizontal, vertical) = (a.1 == b.1, a.0 == b.0);
+    if !horizontal && !vertical {
+        // Check exact duplicate diagonal segment.
+        let dup = existing
+            .iter()
+            .any(|&(p, q)| (near(a, p) && near(b, q)) || (near(a, q) && near(b, p)));
+        return if dup { Vec::new() } else { vec![(a, b)] };
+    }
+    let (fixed, lo, hi, forward) = if horizontal {
+        (a.1, a.0.min(b.0), a.0.max(b.0), a.0 <= b.0)
+    } else {
+        (a.0, a.1.min(b.1), a.1.max(b.1), a.1 <= b.1)
+    };
+    let mut covered: Vec<(i32, i32)> = Vec::new();
+    for &(p, q) in existing {
+        if horizontal && (p.1 - fixed).abs() <= SLACK && (q.1 - fixed).abs() <= SLACK {
+            let (c0, c1) = (p.0.min(q.0), p.0.max(q.0));
+            let (s, e) = (c0.max(lo), c1.min(hi));
+            if e > s {
+                covered.push((s, e));
+            }
+        } else if vertical && (p.0 - fixed).abs() <= SLACK && (q.0 - fixed).abs() <= SLACK {
+            let (c0, c1) = (p.1.min(q.1), p.1.max(q.1));
+            let (s, e) = (c0.max(lo), c1.min(hi));
+            if e > s {
+                covered.push((s, e));
+            }
+        }
+    }
+    if covered.is_empty() {
+        return vec![(a, b)];
+    }
+    covered.sort_unstable();
+    let mut gaps: Vec<(i32, i32)> = Vec::new();
+    let mut cursor = lo;
+    for (s, e) in covered {
+        if s > cursor {
+            gaps.push((cursor, s));
+        }
+        cursor = cursor.max(e);
+    }
+    if cursor < hi {
+        gaps.push((cursor, hi));
+    }
+    if !forward {
+        gaps.reverse();
+    }
+    gaps.into_iter()
+        .map(|(s, e)| {
+            let (u, v) = if forward { (s, e) } else { (e, s) };
+            if horizontal {
+                ((u, fixed), (v, fixed))
+            } else {
+                ((fixed, u), (fixed, v))
+            }
+        })
+        .collect()
+}
+
 /// What a drag changes apart from what is dragged.
 #[derive(Default)]
 pub(crate) struct Followed {

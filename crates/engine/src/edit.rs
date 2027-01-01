@@ -352,6 +352,8 @@ pub enum Edit {
     /// Adds what was last copied, after moving or turning it.
     Paste {
         motions: Vec<Motion>,
+        #[serde(default)]
+        reset_designators: bool,
     },
     /// The same on a board, with a choice of what the copies have in common with the originals.
     PasteSpecial {
@@ -865,7 +867,7 @@ impl Editor {
     /// Texts, pins and pictures of schematics have directions, not angles.
     fn check_angles(&self, edit: &Edit) -> std::result::Result<(), Fault> {
         let (Edit::Transform { motions, .. }
-        | Edit::Paste { motions }
+        | Edit::Paste { motions, .. }
         | Edit::PlacePart { motions, .. }
         | Edit::SmartPaste { motions, .. }) = edit
         else {

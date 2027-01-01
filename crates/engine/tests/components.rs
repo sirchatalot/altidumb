@@ -68,6 +68,7 @@ fn copies_are_like_the_originals() {
             let by = [3000.0, -1234.5];
             let edit = Edit::Paste {
                 motions: vec![Motion::Move { by }],
+                reset_designators: false,
             };
             let settings = extended(&editor);
             let outcome = editor.apply(0, &edit, &clipboard).unwrap();
@@ -155,6 +156,7 @@ fn what_is_cut_and_pasted_is_as_before() {
         editor.apply(0, &cut, &clipboard).unwrap();
         let paste = Edit::Paste {
             motions: Vec::new(),
+            reset_designators: false,
         };
         let new = editor.apply(0, &paste, &clipboard).unwrap().objects[0];
         let after = editor.pages()[0].clone();

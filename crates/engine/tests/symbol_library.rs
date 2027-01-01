@@ -335,6 +335,7 @@ fn copies_can_go_to_another_library() {
             0,
             &Edit::Paste {
                 motions: vec![Motion::Move { by: [100.0, 0.0] }],
+                reset_designators: false,
             },
             &some,
         )
@@ -436,6 +437,7 @@ fn the_designator_stays_and_is_not_copied() {
             0,
             &Edit::Paste {
                 motions: Vec::new(),
+                reset_designators: false,
             },
             &copied,
         )

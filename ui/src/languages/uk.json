@@ -2109,5 +2109,6 @@
   "Graphics": "Графіка",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Розмістити частину {now} з {parts}: Tab змінює властивості, Space повертає",
   "Place Part: Tab edits properties, Space rotates": "Розмістити компонент: Tab змінює властивості, Space повертає",
-  "Gap": "Зазор"
+  "Gap": "Зазор",
+  "Reset Parts Designators On Paste": "Скидати позиційні позначення при вставленні"
 }

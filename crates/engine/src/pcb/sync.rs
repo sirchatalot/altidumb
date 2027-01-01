@@ -119,6 +119,30 @@ pub enum Change {
 /// Symbols that stand for nothing on a board.
 const GRAPHICAL: i32 = 2;
 
+/// Non-empty designators that appear on more than one physical schematic component with the same
+/// part index (so Update PCB would ambiguously merge or overwrite their nets, #52).
+pub fn duplicate_designators(netlist: &Netlist) -> Vec<String> {
+    let mut seen: BTreeSet<(Vec<(String, u64)>, i32)> = BTreeSet::new();
+    let mut duplicates: BTreeMap<Vec<(String, u64)>, String> = BTreeMap::new();
+    for part in &netlist.parts {
+        let sheet = &netlist.sheets[part.sheet];
+        let page = &netlist.documents[sheet.document].1.pages[0];
+        let Some(component) = page.content.sheet().and_then(|s| s.component(part.object)) else {
+            continue;
+        };
+        if component.component_kind == GRAPHICAL || part.designator.trim().is_empty() {
+            continue;
+        }
+        let key = natural(&part.designator);
+        if !seen.insert((key.clone(), component.current_part_id)) {
+            duplicates
+                .entry(key)
+                .or_insert_with(|| part.designator.clone());
+        }
+    }
+    duplicates.into_values().collect()
+}
+
 /// What the schematic says there should be.
 pub fn wanted(options: &Options, netlist: &Netlist) -> Vec<Wanted> {
     let mut found: BTreeMap<Vec<(String, u64)>, Wanted> = BTreeMap::new();

@@ -191,11 +191,12 @@ const PAGES: PageOf[] = [
   },
   {
     name: t("Schematic - Graphical Editing"),
-    keys: ["alwaysDrag", "sheetNetColors", "sheetCursor"],
+    keys: ["alwaysDrag", "resetDesignatorsOnPaste", "sheetNetColors", "sheetCursor"],
     show: ({ flag, choice }) => (
       <>
         <h4>{t("Options")}</h4>
         {flag("alwaysDrag", t("Always Drag"))}
+        {flag("resetDesignatorsOnPaste", t("Reset Parts Designators On Paste"))}
         {flag("sheetNetColors", t("Net Color Override"))}
         <h4>{t("Cursor")}</h4>
         {choice("sheetCursor", t("Cursor Type"), SHEET_CURSORS)}

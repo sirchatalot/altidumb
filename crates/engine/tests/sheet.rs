@@ -312,7 +312,14 @@ fn every_change_keeps_the_rules_and_can_be_undone() {
                 by: [20_000.0, 0.0],
             }];
             let before = objects(&page, "Part").len();
-            if let Err(e) = editor.apply(0, &Edit::Paste { motions }, &copied) {
+            if let Err(e) = editor.apply(
+                0,
+                &Edit::Paste {
+                    motions,
+                    reset_designators: false,
+                },
+                &copied,
+            ) {
                 return if before == 0 {
                     Ok(())
                 } else {
@@ -1355,4 +1362,158 @@ fn place_part_applies_pending_tab_fields_in_preview_and_commit() {
     assert_eq!(text_row(&props, "Comment"), Some("4.7k"));
     assert_eq!(text_row(&props, "Description"), Some("Precision resistor"));
     assert_eq!(text_row(&props, "Value"), Some("4.7k 1%"));
+}
+
+/// Retracing or branching off an existing schematic wire trims collinear overlap so no duplicate
+/// wire segments or spurious junction dots appear (#57), and schematic connection_near does not
+/// snap off-grid along the middle of a wire (#35).
+#[test]
+fn retracing_and_branching_wires_avoids_spurious_junctions_and_off_grid_wire_snap() {
+    let none = Clipboard::default();
+    let mut sheet = Editor::create(Path::new("Branch.SchDoc")).unwrap();
+    let wire = |points: &[[f64; 2]]| Edit::Place {
+        item: NewItem {
+            kind: ItemKind::Wire,
+            points: points.to_vec(),
+            motions: Vec::new(),
+            fields: Vec::new(),
+        },
+    };
+    sheet
+        .apply(0, &wire(&[[1000.0, 1000.0], [2000.0, 1000.0]]), &none)
+        .unwrap();
+    let page = sheet.pages()[0].clone();
+    // Schematic connection_near snaps to wire endpoint, NOT arbitrary midpoint along the wire (#35).
+    assert!(
+        page.connection_near([1010.0, 1000.0], 40.0, None, None)
+            .is_some()
+    );
+    assert!(
+        page.connection_near([1500.0, 1010.0], 40.0, None, None)
+            .is_none()
+    );
+
+    // 1. Drawing directly along the existing wire adds no wire and 0 junction dots (#57).
+    sheet
+        .apply(0, &wire(&[[1200.0, 1000.0], [1800.0, 1000.0]]), &none)
+        .unwrap();
+    assert_eq!(objects(&sheet.pages()[0], "Wire").len(), 1);
+    assert_eq!(objects(&sheet.pages()[0], "Junction").len(), 0);
+
+    // 2. Starting mid-wire, retracing right, then turning up creates ONLY 1 junction at the branch (#57).
+    sheet
+        .apply(
+            0,
+            &wire(&[[1300.0, 1000.0], [1600.0, 1000.0], [1600.0, 1500.0]]),
+            &none,
+        )
+        .unwrap();
+    assert_eq!(objects(&sheet.pages()[0], "Wire").len(), 2);
+    assert_eq!(objects(&sheet.pages()[0], "Junction").len(), 1);
+}
+
+/// Reset Parts Designators On Paste resets pasted designators to `prefix?` (#53), Smart Paste
+/// skips existing designators when auto-numbering (#54), and duplicate_designators flags conflicts (#52).
+#[test]
+fn paste_reset_smart_paste_skip_existing_and_duplicate_designators_check() {
+    let none = Clipboard::default();
+    let mut library = Editor::create(Path::new("Res.SchLib")).unwrap();
+    library
+        .apply(
+            0,
+            &Edit::Rename {
+                name: "RES".to_owned(),
+            },
+            &none,
+        )
+        .unwrap();
+    let chosen = library.library_part(0).unwrap();
+
+    let mut sheet = Editor::create(Path::new("Designators.SchDoc")).unwrap();
+    let place_r = |name: &str, x: f64| Edit::PlacePart {
+        part: 1,
+        motions: vec![Motion::Move { by: [x, 1000.0] }],
+        fields: vec![(
+            "Designator".to_owned(),
+            engine::Value::Text(name.to_owned()),
+        )],
+    };
+    let r1 = sheet
+        .apply(0, &place_r("R1", 1000.0), &chosen)
+        .unwrap()
+        .objects[0];
+    sheet.apply(0, &place_r("R2", 2000.0), &chosen).unwrap();
+
+    // #53: Paste with reset_designators turns R1 -> R? while leaving original R1 untouched.
+    let copied = sheet.copy(0, &[r1]).unwrap();
+    let reset_paste = Edit::Paste {
+        motions: vec![Motion::Move { by: [0.0, 500.0] }],
+        reset_designators: true,
+    };
+    let pasted = sheet.apply(0, &reset_paste, &copied).unwrap().objects[0];
+    assert_eq!(sheet.pages()[0].object(pasted).unwrap().name, "R?");
+    sheet.undo().unwrap();
+
+    // #54: Smart Paste 3 components with step 1 when R1 and R2 exist creates R3, R4, R5 (no duplicates).
+    let smart = Edit::SmartPaste {
+        how: engine::SmartPaste {
+            kinds: vec!["Part".to_owned()],
+            lines: Vec::new(),
+            paste_as: engine::PasteAs::Themselves,
+            sort: engine::SortOrder::Location,
+            names: engine::SignalNames::Keep,
+            port_width: engine::PortWidth::Default,
+            wire_length: 200.0,
+            array: Some(engine::PasteArray {
+                columns: 3,
+                rows: 1,
+                spacing: [500.0, 0.0],
+                increment: engine::Increment::HorizontalFirst,
+                step: 1,
+                remove_zeros: false,
+            }),
+        },
+        motions: vec![Motion::Move { by: [0.0, 1000.0] }],
+    };
+    sheet.apply(0, &smart, &copied).unwrap();
+    let mut names: Vec<_> = sheet.pages()[0]
+        .objects
+        .iter()
+        .filter(|o| o.kind == "Part")
+        .map(|o| o.name.clone())
+        .collect();
+    names.sort();
+    assert_eq!(names, vec!["R1", "R2", "R3", "R4", "R5"]);
+
+    // #52: Duplicate R1 is detected by duplicate_designators.
+    sheet
+        .apply(
+            0,
+            &Edit::Paste {
+                motions: vec![Motion::Move { by: [0.0, 2000.0] }],
+                reset_designators: false,
+            },
+            &copied,
+        )
+        .unwrap();
+    let bytes = sheet.to_bytes().unwrap();
+    let dir = std::env::temp_dir().join(format!("altidumb-dup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sch_path = dir.join("Designators.SchDoc");
+    let prj_path = dir.join("Test.PrjPcb");
+    std::fs::write(&sch_path, &bytes).unwrap();
+    std::fs::write(
+        &prj_path,
+        "[Design]\nVersion=1.0\n\n[Document1]\nDocumentPath=Designators.SchDoc\n",
+    )
+    .unwrap();
+    let doc = std::sync::Arc::new(engine::Document::from_pages(
+        &sch_path,
+        engine::Kind::Schematic,
+        sheet.pages().to_vec(),
+    ));
+    let project = engine::Project::open(&prj_path).unwrap();
+    let netlist = engine::compile(&project, |_| Some(doc.clone()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(engine::duplicate_designators(&netlist), vec!["R1"]);
 }

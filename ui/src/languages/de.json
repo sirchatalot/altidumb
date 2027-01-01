@@ -2109,5 +2109,6 @@
   "Graphics": "Grafiken",
   "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Teil {now} von {parts} platzieren: Tab bearbeitet Eigenschaften, Leertaste dreht",
   "Place Part: Tab edits properties, Space rotates": "Teil platzieren: Tab bearbeitet Eigenschaften, Leertaste dreht",
-  "Gap": "Abstand"
+  "Gap": "Abstand",
+  "Reset Parts Designators On Paste": "Referenzbezeichner beim Einfügen zurücksetzen"
 }
