@@ -580,7 +580,16 @@ fn find(check: &Check, layout: &Layout, request: &PairRequest, strict: bool) -> 
         let mut vias = None;
         if request.via && !is_there {
             let room = check.largest_clearance();
-            let apart = router.half.max((via.diameter + room) / 2.0);
+            let subjects = names
+                .each_ref()
+                .map(|name| super::route::via_subject(check, name));
+            let gap = check
+                .rule_among("HoleToHoleClearance", &subjects[0], &subjects[1])
+                .and_then(|r| r.length("GAP"))
+                .unwrap_or(0.);
+            let apart = router
+                .half
+                .max((via.diameter + room).max(via.hole + gap) / 2.0);
             let center = plus(*path.last().unwrap_or(&to), last, apart - router.half);
             let across = left(last);
             let side = if start.is_left { apart } else { -apart };
@@ -591,6 +600,7 @@ fn find(check: &Check, layout: &Layout, request: &PairRequest, strict: bool) -> 
                     ..router.obstacles(who, via.diameter, u32::MAX)
                 };
                 !own.is_blocked(ends[who], ends[who])
+                    && super::route::drill_fits(check, layout, &subjects[who], ends[who], via.hole)
             };
             if request.conflicts == Conflicts::Ignore || is_free(0) && is_free(1) {
                 vias = Some(ends);

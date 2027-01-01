@@ -1703,6 +1703,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "Contrainte d'isolement : ({sizes}) entre la zone interdite {what1} et {what2}",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Contrainte de largeur : (Min={min}) (Max={max}) {what} Largeur réelle = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Contrainte de routage des paires différentielles : (Min={min}) (Max={max}) {what} Largeur réelle = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "Style des vias de routage: Diamètre ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "Style des vias de routage: Taille du trou ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "Contrainte de taille de trou : ({sizes}) {what} Taille réelle du trou = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "Contrainte de taille de trou : ({sizes}) {what} Largeur réelle du trou oblong = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "Couronne minimale : ({sizes}) {what} (Couronne={size})",

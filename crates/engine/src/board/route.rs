@@ -501,6 +501,45 @@ pub(super) fn route(
     route
 }
 
+pub(super) fn via_subject(check: &Check, net: &str) -> Subject {
+    Subject {
+        kind: "Via",
+        ..check.subject_of(net, crate::layers::MULTI)
+    }
+}
+
+/// Hole clearance is independent of whether the copper belongs to the same net.
+/// Use the router's spatial index, which also contains drills extending past pads.
+pub(super) fn drill_fits(check: &Check, layout: &Layout, via: &Subject, at: At, hole: f64) -> bool {
+    const KIND: &str = "HoleToHoleClearance";
+    let reach = check.largest(KIND, "GAP");
+    if reach <= 0.0 {
+        return true;
+    }
+    let proposed = Outline::rounded(at, [hole; 2], 0., hole / 2.);
+    let mut near = Vec::new();
+    layout.index.near(proposed.bounds(), reach, &mut near);
+    for i in near {
+        let object = layout.pieces[i as usize].object;
+        let Some((outline, _)) = check.drill(object) else {
+            continue;
+        };
+        let distance = proposed.distance(&outline, reach);
+        if distance >= reach - SLACK {
+            continue;
+        }
+        let own = check.describe(object);
+        let rule = check.rule_among(KIND, via, &own);
+        if rule
+            .and_then(|r| r.length("GAP"))
+            .is_some_and(|gap| distance < gap - SLACK)
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
     let nets = &check.page.nets;
     let named = |name: &String| nets.iter().position(|n| n.name.eq_ignore_ascii_case(name));
@@ -557,6 +596,7 @@ fn find(check: &Check, layout: &Layout, request: &Request) -> Route {
             ..obstacles(false)
         };
         !everywhere.is_blocked(end, end)
+            && drill_fits(check, layout, &via_subject(check, own), end, via.hole)
     };
     let (points, reached) = match request.conflicts {
         Conflicts::Ignore => (straighten(direct), true),

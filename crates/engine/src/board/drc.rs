@@ -68,12 +68,13 @@ pub(super) const SLACK: f64 = 0.002;
 const CURVE_SLACK: f64 = 0.05;
 
 /// The kinds of rule that are checked here.
-pub(crate) const CHECKED: [&str; 18] = [
+pub(crate) const CHECKED: [&str; 19] = [
     "Clearance",
     "ShortCircuit",
     "UnRoutedNet",
     "Width",
     "HoleSize",
+    "RoutingVias",
     "MinimumAnnularRing",
     "HoleToHoleClearance",
     "NetAntennae",
@@ -911,6 +912,7 @@ impl<'a> Check<'a> {
         }
         for hole in self.all_holes() {
             self.hole_size(&hole);
+            self.via_style(&hole);
             if self.is_on("MinimumAnnularRing") {
                 self.ring(&hole);
             }
@@ -963,30 +965,31 @@ impl<'a> Check<'a> {
         }
     }
 
-    fn all_holes(&self) -> Vec<Hole> {
+    pub(super) fn drill(&self, object: u32) -> Option<(Outline, [f64; 2])> {
         let parts = &self.board.parts;
+        match *self.board.items.get(object as usize)? {
+            Item::Pad(i) => super::outlines::drill(&parts.pads[i]),
+            Item::Via(i) => {
+                let via = &parts.vias[i];
+                let size = via.hole_size.to_mils();
+                let center = super::place(via.location);
+                Some((
+                    Outline::rounded(center, [size; 2], 0., size / 2.),
+                    [size; 2],
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    fn all_holes(&self) -> Vec<Hole> {
         let mut holes = Vec::new();
-        for (number, item) in self.board.items.iter().enumerate() {
+        for number in 0..self.board.items.len() {
             if self.page.objects[number].record.is_none() {
                 continue;
             }
-            let (outline, size) = match *item {
-                Item::Pad(i) => {
-                    let Some(hole) = super::outlines::drill(&parts.pads[i]) else {
-                        continue;
-                    };
-                    hole
-                }
-                Item::Via(i) => {
-                    let via = &parts.vias[i];
-                    let size = via.hole_size.to_mils();
-                    let center = super::place(via.location);
-                    (
-                        Outline::rounded(center, [size; 2], 0.0, size / 2.0),
-                        [size; 2],
-                    )
-                }
-                _ => continue,
+            let Some((outline, size)) = self.drill(number as u32) else {
+                continue;
             };
             holes.push(Hole {
                 object: number as u32,
@@ -996,6 +999,52 @@ impl<'a> Check<'a> {
             });
         }
         holes
+    }
+
+    fn via_style(&mut self, hole: &Hole) {
+        const KIND: &str = "RoutingVias";
+        let Item::Via(i) = self.board.items[hole.object as usize] else {
+            return;
+        };
+        if !self.is_on(KIND) {
+            return;
+        }
+        let Some(rule) = self.rule_for(KIND, hole.object) else {
+            return;
+        };
+        let diameter = self.board.parts.vias[i].diameter.to_mils();
+        for (size, low, high, what) in [
+            (diameter, "MINWIDTH", "MAXWIDTH", "Via Diameter"),
+            (
+                hole.size[0],
+                "MINHOLEWIDTH",
+                "MAXHOLEWIDTH",
+                "Via Hole Size",
+            ),
+        ] {
+            let (limit, sign) =
+                if let Some(min) = rule.length(low).filter(|&min| size < min - SLACK) {
+                    (min, "<")
+                } else if let Some(max) = rule
+                    .length(high)
+                    .filter(|&max| max > 0. && size > max + SLACK)
+                {
+                    (max, ">")
+                } else {
+                    continue;
+                };
+            let text = format!(
+                "Routing Via Style: {what} ({} {sign} {}) {}",
+                mil(size),
+                mil(limit),
+                self.name(hole.object)
+            );
+            let mut mark = hole.mark(Some((limit, size > limit)));
+            if let Some(m) = &mut mark {
+                m.to = [m.from[0] + size / 2., m.from[1]];
+            }
+            self.add(KIND, text, vec![hole.object], mark);
+        }
     }
 
     fn hole_size(&mut self, hole: &Hole) {

@@ -1703,6 +1703,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "Restricción de separación: ({sizes}) entre la exclusión {what1} y {what2}",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Restricción de ancho: (Mín={min}) (Máx={max}) {what} Ancho real = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Restricción de enrutado de pares diferenciales: (Mín={min}) (Máx={max}) {what} Ancho real = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "Estilo de vías de enrutado: Diámetro ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "Estilo de vías de enrutado: Tamaño del agujero ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "Restricción de tamaño del agujero: ({sizes}) {what} Tamaño real del agujero = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "Restricción de tamaño del agujero: ({sizes}) {what} Ancho real de la ranura = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "Anillo anular mínimo: ({sizes}) {what} (Anillo anular={size})",

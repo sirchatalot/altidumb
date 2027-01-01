@@ -1703,6 +1703,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "Routing Via Style: Via Diameter ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "Routing Via Style: Via Hole Size ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})",

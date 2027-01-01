@@ -1703,6 +1703,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "이격 거리 제약 조건: ({sizes}) 킵아웃 {what1} 및 {what2} 사이",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "너비 제약 조건: (최소={min}) (최대={max}) {what} 실제 너비 = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "차동 페어 배선 제약 조건: (최소={min}) (최대={max}) {what} 실제 너비 = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "배선 비아 스타일: 지름 ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "배선 비아 스타일: 홀 크기 ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "홀 크기 제약 조건: ({sizes}) {what} 실제 홀 크기 = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "홀 크기 제약 조건: ({sizes}) {what} 실제 슬롯 홀 너비 = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "최소 애뉼러 링: ({sizes}) {what} (애뉼러 링={size})",

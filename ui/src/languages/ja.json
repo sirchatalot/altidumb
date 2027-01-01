@@ -1703,6 +1703,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "クリアランス制約: （{sizes}） キープアウト {what1} と {what2} の間",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "幅制約: （最小={min}）（最大={max}） {what} 実際の幅 = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "差動ペア配線制約: （最小={min}）（最大={max}） {what} 実際の幅 = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "配線ビアスタイル: 直径 ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "配線ビアスタイル: 穴サイズ ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "穴サイズ制約: （{sizes}） {what} 実際の穴サイズ = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "穴サイズ制約: （{sizes}） {what} 実際のスロット穴の幅 = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "最小アニュラリング: （{sizes}） {what}（アニュラリング={size}）",

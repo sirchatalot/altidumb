@@ -1703,6 +1703,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "Обмеження зазору: ({sizes}) між забороненою зоною {what1} і {what2}",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Обмеження ширини: (мін.={min}) (макс.={max}) {what} Фактична ширина = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Обмеження трасування диференціальних пар: (мін.={min}) (макс.={max}) {what} Фактична ширина = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "Стиль перехідних отворів: Діаметр ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "Стиль перехідних отворів: Розмір отвору ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "Обмеження розміру отвору: ({sizes}) {what} Фактичний розмір отвору = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "Обмеження розміру отвору: ({sizes}) {what} Фактична ширина паза = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "Мінімальний кільцевий поясок: ({sizes}) {what} (кільцевий поясок={size})",

@@ -1703,6 +1703,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "Abstandsregel: ({sizes}) Zwischen Sperrfläche {what1} und {what2}",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Breitenregel: (Min={min}) (Max={max}) {what} Tatsächliche Breite = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "Regel für Differenzpaar-Routing: (Min={min}) (Max={max}) {what} Tatsächliche Breite = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "Routing-Via-Stil: Durchmesser ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "Routing-Via-Stil: Bohrungsgröße ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "Regel für Bohrungsgröße: ({sizes}) {what} Tatsächliche Bohrungsgröße = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "Regel für Bohrungsgröße: ({sizes}) {what} Tatsächliche Langlochbreite = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "Minimaler Restring: ({sizes}) {what} (Restring={size})",

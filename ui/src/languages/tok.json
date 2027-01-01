@@ -1751,6 +1751,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "lawa weka: ({sizes}) insa ma weka {what1} en {what2}",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "lawa pi suli poka: (lili nanpa wan={min}) (suli nanpa wan={max}) {what} suli poka lon = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "lawa pi linja tu sama: (lili nanpa wan={min}) (suli nanpa wan={max}) {what} suli poka lon = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "nasin pi lupa kiwen lon pali nasin: suli insa sike ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "nasin pi lupa kiwen lon pali nasin: suli lupa ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "lawa pi suli lupa: ({sizes}) {what} suli lupa lon = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "lawa pi suli lupa: ({sizes}) {what} suli lon pi lupa linja = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "sike poka lupa lili nanpa wan: ({sizes}) {what} (sike poka lupa={size})",

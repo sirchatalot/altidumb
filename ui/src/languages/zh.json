@@ -1703,6 +1703,8 @@
   "Clearance Constraint: ({sizes}) Between Keepout {what1} And {what2}": "间距约束：（{sizes}）禁布区 {what1} 与 {what2} 之间",
   "Width Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "宽度约束：（最小={min}）（最大={max}）{what} 实际宽度 = {width}",
   "Differential Pairs Routing Constraint: (Min={min}) (Max={max}) {what} Actual Width = {width}": "差分对布线约束：（最小={min}）（最大={max}）{what} 实际宽度 = {width}",
+  "Routing Via Style: Via Diameter ({sizes}) {what}": "布线过孔样式: 直径 ({sizes}) {what}",
+  "Routing Via Style: Via Hole Size ({sizes}) {what}": "布线过孔样式: 孔径 ({sizes}) {what}",
   "Hole Size Constraint: ({sizes}) {what} Actual Hole Size = {size}": "孔径约束：（{sizes}）{what} 实际孔径 = {size}",
   "Hole Size Constraint: ({sizes}) {what} Actual Slot Hole Width = {size}": "孔径约束：（{sizes}）{what} 实际槽孔宽度 = {size}",
   "Minimum Annular Ring: ({sizes}) {what} (Annular Ring={size})": "最小孔环：（{sizes}）{what}（孔环={size}）",

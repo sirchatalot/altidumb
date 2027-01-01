@@ -581,3 +581,124 @@ fn a_letter_crossing_two_distinct_nets_reports_both_contacts() {
         }
     }
 }
+
+fn via(e: &mut Editor, x: f64, diameter: f64, hole: f64) {
+    place(
+        e,
+        ItemKind::Via,
+        &[[x, 500.]],
+        &[
+            ("Diameter", Length(diameter)),
+            ("HoleSize", Length(hole)),
+            ("Net", Text("GND".into())),
+        ],
+    );
+}
+
+#[test]
+fn routing_near_a_via_of_the_same_net_obeys_drill_clearance() {
+    use engine::{Conflicts, Request, ViaSize};
+    for clearance in [10., 25.] {
+        let mut e = with_nets();
+        rule(&mut e, "HoleToHoleClearance", &[("GAP", clearance)]);
+        via(&mut e, 500., 50., 28.);
+        let reopened = Editor::open("Drill.PcbDoc".as_ref(), e.to_bytes().unwrap())
+            .unwrap()
+            .unwrap();
+        for board in [&e, &reopened] {
+            let page = &board.pages()[0];
+            for conflicts in [
+                Conflicts::Stop,
+                Conflicts::WalkAround,
+                Conflicts::Push,
+                Conflicts::HugAndPush,
+                Conflicts::Ignore,
+            ] {
+                for distance in [35., 28. + clearance - 0.01, 28. + clearance] {
+                    let x = 500. + distance;
+                    let request = Request {
+                        from: [x, 300.],
+                        to: [x, 500.],
+                        layer: 1,
+                        net: Some("GND".into()),
+                        width: 10.,
+                        conflicts,
+                        slanted_first: false,
+                        corners: Default::default(),
+                        via: Some(ViaSize {
+                            diameter: 50.,
+                            hole: 28.,
+                        }),
+                        replaces: None,
+                        boundaries: false,
+                    };
+                    let routed = page.route(&request);
+                    assert!(routed.reached);
+                    assert_eq!(
+                        routed.via,
+                        conflicts == Conflicts::Ignore || distance >= 28. + clearance,
+                        "{conflicts:?} distance {distance}, gap {clearance}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn via_style_checks_hole_and_diameter_independently() {
+    let mut e = with_nets();
+    let kind = "RoutingVias";
+    // Imported boards can explicitly omit this rule from batch checks.
+    let mut checks = e.pages()[0].checks().unwrap();
+    if !checks.batch.iter().any(|k| k == kind) {
+        checks.batch.push(kind.into());
+        e.apply(0, &Edit::Checks { checks }, &Clipboard::default())
+            .unwrap();
+    }
+    rule(
+        &mut e,
+        kind,
+        &[
+            ("MINWIDTH", 50.),
+            ("MAXWIDTH", 60.),
+            ("MINHOLEWIDTH", 28.),
+            ("MAXHOLEWIDTH", 32.),
+        ],
+    );
+    for (i, (diameter, hole)) in [
+        (24., 12.),
+        (40., 20.),
+        (50., 28.),
+        (60., 32.),
+        (80., 40.),
+        (55., 25.),
+        (70., 30.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        via(&mut e, 100. + i as f64 * 120., diameter, hole);
+    }
+    let reopened = Editor::open("Style.PcbDoc".as_ref(), e.to_bytes().unwrap())
+        .unwrap()
+        .unwrap();
+    for editor in [&e, &reopened] {
+        let page = &editor.pages()[0];
+        let vias = common::objects(page, "Via");
+        assert_eq!(vias.len(), 7);
+        for mode in [engine::RuleSet::All, engine::RuleSet::Batch] {
+            let found = page.check_rule_set(mode);
+            let counts: Vec<_> = vias
+                .iter()
+                .map(|i| {
+                    found
+                        .iter()
+                        .filter(|v| v.rule == kind && v.objects == [*i])
+                        .count()
+                })
+                .collect();
+            assert_eq!(counts, [2, 2, 0, 0, 2, 1, 1], "{mode:?}");
+        }
+    }
+}
