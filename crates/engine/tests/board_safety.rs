@@ -184,3 +184,94 @@ fn length_uses_the_reported_via_height_for_both_limits() {
         );
     }
 }
+
+fn drilled(editor: &mut Editor, layer: i32, width: f64, length: f64, angle: f64) {
+    place(
+        editor,
+        ItemKind::Pad,
+        &[[500., 500.]],
+        &[
+            ("Layer", Choice(layer)),
+            ("Shape", Choice(1)),
+            ("SizeX", Length(30.)),
+            ("SizeY", Length(30.)),
+            ("HoleSize", Length(width)),
+            ("HoleShape", Choice(if length > width { 2 } else { 0 })),
+            ("HoleLength", Length(length)),
+            ("Plated", Flag(false)),
+            ("Rotation", Value::Angle(angle)),
+        ],
+    );
+}
+
+#[test]
+fn drills_can_cut_tracks_beyond_the_pad_and_on_the_opposite_face() {
+    for (layer, width, length, angle, x) in [
+        (74, 90., 90., 0., 540.),
+        (74, 30., 90., 0., 540.),
+        (1, 20., 20., 0., 500.),
+        (74, 30., 90., 90., 540.),
+    ] {
+        let mut e = empty();
+        drilled(&mut e, layer, width, length, angle);
+        place(
+            &mut e,
+            ItemKind::Track,
+            &[[x, 400.], [x, 600.]],
+            &[("Layer", Choice(32)), ("Width", Length(4.))],
+        );
+        let page = &e.pages()[0];
+        let track = common::objects(page, "Track")[0];
+        let pad = common::objects(page, "Pad")[0];
+        for mode in [engine::RuleSet::All, engine::RuleSet::Batch] {
+            let found = page.check_rule_set(mode);
+            let count = found
+                .iter()
+                .filter(|v| {
+                    v.rule == "Clearance" && v.objects.contains(&track) && v.objects.contains(&pad)
+                })
+                .count();
+            assert_eq!(
+                count,
+                usize::from(angle == 0.),
+                "{mode:?} layer {layer}, {width} x {length}, angle {angle}: {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn repour_keeps_both_faces_clear_of_the_whole_slot() {
+    use engine::copper::Outline;
+    let mut editor = empty();
+    drilled(&mut editor, 74, 30., 90., 0.);
+    for layer in [1, 32] {
+        place(
+            &mut editor,
+            ItemKind::PolygonPour,
+            &[[100., 100.], [900., 100.], [900., 900.], [100., 900.]],
+            &[("Layer", Choice(layer))],
+        );
+    }
+    editor
+        .apply(0, &Edit::Repour { objects: None }, &Clipboard::default())
+        .unwrap();
+    let saved = Editor::open("Slot.PcbDoc".as_ref(), editor.to_bytes().unwrap())
+        .unwrap()
+        .unwrap();
+    for e in [&editor, &saved] {
+        let page = &e.pages()[0];
+        let slot = Outline::rounded([500., 500.], [90., 30.], 0., 15.);
+        let mut layers = 0;
+        for p in page
+            .copper()
+            .iter()
+            .filter(|p| page.polygon_of(p.object).is_some())
+        {
+            layers |= p.layers;
+            let gap = p.outline.distance(&slot, 20.);
+            assert!((gap - 10.).abs() < 0.25, "slot clearance {gap}");
+        }
+        assert_eq!(layers, 1 | 1 << 31);
+    }
+}

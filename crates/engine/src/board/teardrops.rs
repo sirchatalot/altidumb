@@ -326,7 +326,7 @@ pub(super) fn find(check: &Check, options: &TeardropOptions) -> Teardrops {
     let mut pieces = page.copper().to_vec();
     // Polygons are poured again around new teardrops, and old teardrops are replaced.
     pieces.retain(|p| page.polygon_of(p.object).is_none() && !is_teardrop(board, p.object));
-    let blocked = keepouts(&board.parts, &board.items, &page.objects, keeps_out::COPPER);
+    let blocked = keepouts(&board.parts, &board.items, page, keeps_out::COPPER);
     let own = pieces.len();
     pieces.extend(blocked.into_iter().map(|(copper, _)| copper));
     let index = Index::new(&pieces);

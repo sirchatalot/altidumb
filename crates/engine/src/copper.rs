@@ -233,7 +233,8 @@ impl Outline {
         self.distance_within(other, limit, self.bounds(), other.bounds())
     }
 
-    /// Minimum material left around a convex hole in a convex pad. A slot is the
+    /// Signed margin around a convex hole in a convex pad. Negative means the
+    /// hole cuts through the edge. A slot is the
     /// segment between its two end centres, widened by the drill radius. Checking
     /// both centres also works for rotated slots and pads with rounded corners.
     pub(crate) fn ring_around(&self, hole: &Self) -> f64 {
@@ -249,11 +250,7 @@ impl Outline {
             };
             inset + self.radius - hole.radius
         };
-        hole.points
-            .iter()
-            .map(margin)
-            .fold(f64::INFINITY, f64::min)
-            .max(0.0)
+        hole.points.iter().map(margin).fold(f64::INFINITY, f64::min)
     }
 
     /// The nearest points of two shapes. If they touch, it is one point that both have.
@@ -633,6 +630,14 @@ impl Index {
 /// The bounds of some points.
 pub(crate) fn bounds(points: &[At]) -> [f64; 4] {
     Outline::line(points.to_vec(), 0.0).bounds()
+}
+
+/// Pieces on a board page are in object order, with pad layers together.
+pub(crate) fn of_object(pieces: &[Copper], object: u32) -> impl Iterator<Item = &Copper> {
+    let first = pieces.partition_point(|p| p.object < object);
+    pieces[first..]
+        .iter()
+        .take_while(move |p| p.object == object)
 }
 
 /// Which pieces of each net are connected: a number for each piece, the same for those that are.

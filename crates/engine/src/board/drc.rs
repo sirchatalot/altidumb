@@ -4,7 +4,6 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use altium::pcb::Document;
-use altium::{Coord, PadHoleType};
 
 use super::route::{Sizes, ViaSize};
 use super::rules::{Classes, Query, Rule, Subject};
@@ -785,19 +784,22 @@ impl<'a> Check<'a> {
     fn keepouts(&mut self, pieces: &[Copper], index: &Index) {
         let limit = self.largest_clearance();
         let board = self.board;
-        let kept = super::keepouts(
-            &board.parts,
-            &board.items,
-            &self.page.objects,
-            keeps_out::EVERYTHING,
-        );
+        let kept = super::keepouts(&board.parts, &board.items, self.page, keeps_out::EVERYTHING);
         let mut close = Vec::new();
         let mut seen = HashSet::new();
+        for violation in &self.found {
+            if let [a, b] = violation.objects[..]
+                && matches!(violation.rule.as_str(), "Clearance" | "ShortCircuit")
+            {
+                seen.insert((a, b));
+                seen.insert((b, a));
+            }
+        }
         for (area, bits) in &kept {
-            // Holes that are larger than their pads, and cutouts, are only there for pours and routes. Altium
-            // finds nothing in regions of older files either, which are on the layer but aren't marked.
+            // Cutouts have their own edge rules. Older regions on the keepout layer
+            // are only checked if they are marked.
+            let is_drill = matches!(board.items[area.object as usize], Item::Pad(_));
             let is_marked = match board.items[area.object as usize] {
-                Item::Pad(_) => false,
                 Item::Region(i) => {
                     let region = &board.parts.regions[i];
                     region.is_keepout && !region.is_board_cutout
@@ -813,7 +815,7 @@ impl<'a> Check<'a> {
             index.near(area.bounds, limit, &mut close);
             for piece in close.iter().map(|i| &pieces[*i as usize]) {
                 let (a, b) = (area.object, piece.object);
-                let is_own = component.is_some() && owner(b) == component;
+                let is_own = a == b || (!is_drill && component.is_some() && owner(b) == component);
                 if is_own || self.restriction_of(b) & bits == 0 || seen.contains(&(a, b)) {
                     continue;
                 }
@@ -834,8 +836,9 @@ impl<'a> Check<'a> {
                 seen.insert((a, b));
                 let (from, to) = area.outline.nearest_points(&piece.outline);
                 let layer = layer_of(piece.layers & area.layers);
+                let obstacle = if is_drill { "" } else { "Keepout " };
                 let text = format!(
-                    "Clearance Constraint: ({} < {}) Between Keepout {} And {}",
+                    "Clearance Constraint: ({} < {}) Between {obstacle}{} And {}",
                     mil(distance.max(0.0)),
                     mil(wanted),
                     self.name(a),
@@ -884,27 +887,10 @@ impl<'a> Check<'a> {
                 self.width(object, width.to_mils(), layer, at);
             }
         }
-        let mut pads = HashMap::<u32, Vec<&Outline>>::new();
-        let check_ring = self.is_on("MinimumAnnularRing")
-            && self
-                .board
-                .design
-                .rules
-                .iter()
-                .any(|r| r.kind == "MinimumAnnularRing");
-        if check_ring {
-            for piece in self.page.copper() {
-                if let Some(&Item::Pad(i)) = self.board.items.get(piece.object as usize)
-                    && self.board.parts.pads[i].is_plated
-                {
-                    pads.entry(piece.object).or_default().push(&piece.outline);
-                }
-            }
-        }
         for hole in self.all_holes() {
             self.hole_size(&hole);
-            if check_ring {
-                self.ring(&hole, &pads);
+            if self.is_on("MinimumAnnularRing") {
+                self.ring(&hole);
             }
         }
     }
@@ -962,37 +948,29 @@ impl<'a> Check<'a> {
             if self.page.objects[number].record.is_none() {
                 continue;
             }
-            let (at, size, angle) = match *item {
-                Item::Pad(i) if parts.pads[i].hole_size.to_raw() > 0 => {
-                    let pad = &parts.pads[i];
-                    let across = pad.hole_size.to_mils();
-                    let long = match pad.hole_type {
-                        PadHoleType::Slot => Coord::from_raw(pad.hole_slot_length).to_mils(),
-                        _ => across,
+            let (outline, size) = match *item {
+                Item::Pad(i) => {
+                    let Some(hole) = super::outlines::drill(&parts.pads[i]) else {
+                        continue;
                     };
-                    (
-                        pad.location,
-                        [long.max(across), across],
-                        pad.rotation + pad.hole_rotation,
-                    )
+                    hole
                 }
                 Item::Via(i) => {
-                    let size = parts.vias[i].hole_size.to_mils();
-                    (parts.vias[i].location, [size; 2], 0.0)
+                    let via = &parts.vias[i];
+                    let size = via.hole_size.to_mils();
+                    let center = super::place(via.location);
+                    (
+                        Outline::rounded(center, [size; 2], 0.0, size / 2.0),
+                        [size; 2],
+                    )
                 }
                 _ => continue,
             };
-            let center = [at.x.to_mils(), at.y.to_mils()];
-            let corner = match *item {
-                Item::Pad(i) if parts.pads[i].hole_type == PadHoleType::Square => 0.0,
-                _ => size[1] / 2.0,
-            };
-            let outline = Outline::rounded(center, size, angle, corner);
             holes.push(Hole {
                 object: number as u32,
                 bounds: outline.bounds(),
                 outline,
-                size: [size[1], size[0]],
+                size,
             });
         }
         holes
@@ -1027,7 +1005,7 @@ impl<'a> Check<'a> {
     }
 
     /// Checks how much copper is left around a hole.
-    fn ring(&mut self, hole: &Hole, pads: &HashMap<u32, Vec<&Outline>>) {
+    fn ring(&mut self, hole: &Hole) {
         let Some(rule) = self.rule_for("MinimumAnnularRing", hole.object) else {
             return;
         };
@@ -1037,13 +1015,11 @@ impl<'a> Check<'a> {
         let parts = &self.board.parts;
         let ring = match self.board.items[hole.object as usize] {
             Item::Pad(i) if !parts.pads[i].is_plated => return,
-            Item::Pad(_) => pads
-                .get(&hole.object)
-                .into_iter()
-                .flatten()
-                .map(|pad| pad.ring_around(&hole.outline))
+            Item::Pad(_) => copper::of_object(self.page.copper(), hole.object)
+                .map(|pad| pad.outline.ring_around(&hole.outline))
                 .reduce(f64::min)
-                .unwrap_or(0.0),
+                .unwrap_or(0.0)
+                .max(0.0),
             Item::Via(i) => ((parts.vias[i].diameter.to_mils() - hole.size[0]) / 2.0).max(0.0),
             _ => return,
         };

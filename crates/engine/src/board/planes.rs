@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use altium::PadHoleType;
 use altium::pcb::RegionKind;
 use i_overlay::core::overlay_rule::OverlayRule;
 use serde::Serialize;
@@ -334,20 +333,11 @@ fn holes(board: &Board, page: &Page, layer: i32) -> Vec<Hole> {
                 let outline = Outline::rounded(at(via.location), [size; 2], 0.0, size / 2.0);
                 (outline, true)
             }
-            Item::Pad(i) if parts.pads[i].hole_size.to_raw() > 0 => {
+            Item::Pad(i) => {
                 let pad = &parts.pads[i];
-                let hole = pad.hole_size.to_mils();
-                let slot = altium::Coord::from_raw(pad.hole_slot_length).to_mils();
-                let long = match pad.hole_type {
-                    PadHoleType::Slot => slot.max(hole),
-                    _ => hole,
+                let Some((outline, _)) = super::outlines::drill(pad) else {
+                    continue;
                 };
-                let corner = match pad.hole_type {
-                    PadHoleType::Square => 0.0,
-                    _ => hole / 2.0,
-                };
-                let angle = pad.rotation + pad.hole_rotation;
-                let outline = Outline::rounded(at(pad.location), [long, hole], angle, corner);
                 (outline, pad.is_plated)
             }
             _ => continue,

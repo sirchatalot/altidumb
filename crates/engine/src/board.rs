@@ -600,7 +600,7 @@ impl PageContent for Board {
     fn pour(&self, page: &Page, wanted: &[pour::Settings]) -> Vec<pour::Fill> {
         let check = drc::Check::new(self, page);
         let mut copper = self.copper.clone();
-        let own = keepouts(&self.parts, &self.items, &page.objects, keeps_out::COPPER);
+        let own = keepouts(&self.parts, &self.items, page, keeps_out::COPPER);
         copper.extend(own.into_iter().map(|(copper, _)| copper));
         let obstacles = copper.into_iter().filter_map(|copper| {
             let item = &self.items[copper.object as usize];
@@ -768,7 +768,7 @@ impl PageContent for Board {
     }
 
     fn pour_limits(&self, page: &Page) -> Vec<Copper> {
-        let own = keepouts(&self.parts, &self.items, &page.objects, keeps_out::COPPER);
+        let own = keepouts(&self.parts, &self.items, page, keeps_out::COPPER);
         let at = |p: &CoordPoint| [p.x.to_mils(), p.y.to_mils()];
         let cutouts = self.items.iter().enumerate().filter_map(|(number, item)| {
             let &Item::Region(i) = item else { return None };
@@ -869,7 +869,7 @@ impl Board {
             };
             let mut roles: Vec<_> = pieces.iter().map(role).collect();
             let what = keeps_out::TRACKS | keeps_out::VIAS;
-            for (piece, bits) in keepouts(&self.parts, &self.items, &page.objects, what) {
+            for (piece, bits) in keepouts(&self.parts, &self.items, page, what) {
                 pieces.push(piece);
                 roles.push(push::Role::Keepout {
                     tracks: bits & keeps_out::TRACKS != 0,

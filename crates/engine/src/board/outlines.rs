@@ -315,12 +315,7 @@ pub(super) fn restrictions(parts: &Parts, item: &Item) -> Option<u8> {
 
 /// Areas that something may not enter, as copper without a net, and what they keep out. `what` has bits of
 /// `keeps_out`.
-pub(super) fn keepouts(
-    parts: &Parts,
-    items: &[Item],
-    objects: &[Object],
-    what: u8,
-) -> Vec<(Copper, u8)> {
+pub(super) fn keepouts(parts: &Parts, items: &[Item], page: &Page, what: u8) -> Vec<(Copper, u8)> {
     let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
     let on = |layer: i32, is_keepout: bool| match layer {
         KEEP_OUT => u32::MAX,
@@ -328,7 +323,7 @@ pub(super) fn keepouts(
         _ => 0,
     };
     let mut pieces = Vec::new();
-    for (number, (item, object)) in items.iter().zip(objects).enumerate() {
+    for (number, (item, object)) in items.iter().zip(&page.objects).enumerate() {
         let (layers, outline) = match *item {
             Item::Track(i) => {
                 let track = &parts.tracks[i];
@@ -356,22 +351,18 @@ pub(super) fn keepouts(
                 let fill = &parts.fills[i];
                 (on(fill.layer, fill.is_keepout), area_of(fill))
             }
-            // Holes that are larger than their pads.
+            // A drill crosses the board even if the pad has copper on just one face.
             Item::Pad(i) => {
                 let pad = &parts.pads[i];
-                let hole = pad.hole_size.to_mils();
-                let size = pad.size_top.x.to_mils().min(pad.size_top.y.to_mils());
-                if hole <= size {
+                let Some((outline, _)) = drill(pad) else {
                     continue;
-                }
-                let long = match pad.hole_type {
-                    PadHoleType::Slot => Coord::from_raw(pad.hole_slot_length).to_mils(),
-                    _ => hole,
                 };
-                let angle = pad.rotation + pad.hole_rotation;
-                let size = [long.max(hole), hole];
-                let outline = Outline::rounded(at(pad.location), size, angle, hole / 2.0);
-                (u32::MAX, outline)
+                // A pad already protects the drill only on layers where it contains
+                // both ends. A slot can be longer than the short side of the pad.
+                let covered = copper::of_object(page.copper(), number as u32)
+                    .filter(|p| p.outline.ring_around(&outline) >= -drc::SLACK)
+                    .fold(0, |layers, p| layers | p.layers);
+                (!covered, outline)
             }
             _ => continue,
         };
@@ -383,4 +374,24 @@ pub(super) fn keepouts(
         }
     }
     pieces
+}
+
+/// The machined opening, followed by the width and full length in mils.
+pub(super) fn drill(pad: &Pad) -> Option<(Outline, [f64; 2])> {
+    let width = pad.hole_size.to_mils();
+    if width <= 0.0 {
+        return None;
+    }
+    let length = match pad.hole_type {
+        PadHoleType::Slot => Coord::from_raw(pad.hole_slot_length).to_mils().max(width),
+        _ => width,
+    };
+    let corner = if pad.hole_type == PadHoleType::Square {
+        0.0
+    } else {
+        width / 2.0
+    };
+    let angle = pad.rotation + pad.hole_rotation;
+    let outline = Outline::rounded(place(pad.location), [length, width], angle, corner);
+    Some((outline, [width, length]))
 }
