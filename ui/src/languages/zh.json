@@ -1903,6 +1903,8 @@
   "there is no internal plane here": "此处没有内部平面层",
   "there is no room for bends here, or the net is long enough": "此处没有弯折的空间，或者网络已经足够长",
   "there is no wire here": "此处没有导线",
+  "the net label {name} would connect wires that only cross. Keep it away from the crossing, or place a junction there first": "网络标签 {name} 会连接仅仅交叉的导线。请将其远离交叉点，或先在该处放置节点",
+  "the wire would lose a connection here, or get one to another net. Drag it somewhere else": "导线在此处会断开连接，或连接到其他网络。请拖动到其他位置",
   "there is nothing like that here": "此处没有这样的对象",
   "there is something on the layer {name}, or a via ends there. Delete or move that first": "层 {name} 上有对象，或有过孔止于该层。请先将其删除或移走",
   "this differential pair isn't possible: {what}": "无法创建此差分对：{what}",

@@ -100,6 +100,14 @@ pub enum Fault {
     Mirrored,
     #[error("the path crosses itself or the border. Only its ends can be on the border")]
     Crossing,
+    #[error(
+        "the wire would lose a connection here, or get one to another net. Drag it somewhere else"
+    )]
+    OtherNet,
+    #[error(
+        "the net label {0} would connect wires that only cross. Keep it away from the crossing, or place a junction there first"
+    )]
+    LabelOnCrossing(String),
     #[error("there is nothing like that here")]
     Missing,
 }

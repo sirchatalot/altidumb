@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use altium_io::Params;
 
+use super::held::{self, Held};
 use super::{Sheet, around, is_automatic_junction, kind};
 use crate::handles::At;
 use crate::symbol::{Item, Motion, TextPin, fields};
@@ -16,7 +17,7 @@ pub(super) const SLACK: i32 = 1_000;
 const CELL: i32 = 100_000;
 
 #[derive(Clone, Copy)]
-struct Box2d {
+pub(super) struct Box2d {
     min_x: i32,
     min_y: i32,
     max_x: i32,
@@ -24,7 +25,7 @@ struct Box2d {
 }
 
 impl Box2d {
-    fn of(points: &[At]) -> Self {
+    pub fn of(points: &[At]) -> Self {
         let mut b = Self {
             min_x: i32::MAX,
             min_y: i32::MAX,
@@ -40,7 +41,7 @@ impl Box2d {
         b
     }
 
-    fn contains(self, at: At) -> bool {
+    pub fn contains(self, at: At) -> bool {
         at.0 >= self.min_x - SLACK
             && at.0 <= self.max_x + SLACK
             && at.1 >= self.min_y - SLACK
@@ -96,7 +97,7 @@ pub(super) fn near(a: At, b: At) -> bool {
 }
 
 /// Whether something only tells about the wire it is on, such as its name. Pins and the like are what wires are for.
-fn is_mark(kind: i32) -> bool {
+pub(super) fn is_mark(kind: i32) -> bool {
     matches!(kind, kind::NET_LABEL | kind::NO_ERC | kind::PARAMETER_SET)
 }
 
@@ -142,10 +143,22 @@ pub(crate) struct Ties {
     /// Wires that are moved themselves. Others keep away from where they go.
     carried: BTreeSet<usize>,
     gaps: Vec<Gap>,
-    /// Net labels and markers that are dragged with what they are about, where they are, and the wires that they are on.
-    marks: Vec<(usize, At, Vec<usize>)>,
+    marks: Vec<Mark>,
+    /// Wires that are moved themselves, and are attached to something that stays.
+    held: Vec<Held>,
     /// What was connected before, so that new routes don't connect anything else.
     nets: Nets,
+}
+
+/// A net label or marker that is dragged with what it is about.
+#[derive(Clone)]
+pub(super) struct Mark {
+    pub record: usize,
+    pub at: At,
+    /// The wires that it is on.
+    pub wires: Vec<usize>,
+    /// Whether it isn't moved itself, but is on a wire that is.
+    pub follows: bool,
 }
 
 /// A place where something that moves touches something that doesn't, without a wire end that would follow it.
@@ -162,28 +175,28 @@ struct Gap {
 
 /// What is connected on a sheet, by position alone.
 #[derive(Clone, Default)]
-struct Nets {
+pub(super) struct Nets {
     /// Wires by record, with their points, bounding box, and a number for their net.
-    wires: Vec<(usize, Vec<At>, Box2d, usize)>,
+    pub wires: Vec<(usize, Vec<At>, Box2d, usize)>,
     /// Pins, ports and so on, their net, and whether they move.
-    spots: Vec<(At, usize, bool)>,
+    pub spots: Vec<(At, usize, bool)>,
 }
 
 /// Whether a wire touches a point.
-fn on(wire: &[At], at: At) -> bool {
+pub(super) fn on(wire: &[At], at: At) -> bool {
     wire.iter().any(|p| near(*p, at)) || wire.windows(2).any(|l| inside(at, l[0], l[1]))
 }
 
-fn ends(wire: &[At]) -> [At; 2] {
+pub(super) fn ends(wire: &[At]) -> [At; 2] {
     [wire[0], wire[wire.len() - 1]]
 }
 
-fn away(a: At, b: At) -> u64 {
+pub(super) fn away(a: At, b: At) -> u64 {
     u64::from(a.0.abs_diff(b.0)) + u64::from(a.1.abs_diff(b.1))
 }
 
 /// The place on a line that is nearest to a point. On a slanted one it is an end, because others are rarely exact.
-fn nearest(line: &[At], to: At) -> At {
+pub(super) fn nearest(line: &[At], to: At) -> At {
     let (a, b) = (line[0], line[1]);
     if a.0 != b.0 && a.1 != b.1 {
         return if away(a, to) <= away(b, to) { a } else { b };
@@ -193,7 +206,7 @@ fn nearest(line: &[At], to: At) -> At {
 }
 
 impl Nets {
-    fn of(wires: &[(usize, Vec<At>)], spots: &[(At, bool)]) -> Self {
+    pub fn of(wires: &[(usize, Vec<At>)], spots: &[(At, bool)]) -> Self {
         // Wires first, then spots. Each net goes by its lowest member.
         let mut root: Vec<usize> = (0..wires.len() + spots.len()).collect();
         fn find(root: &mut [usize], mut i: usize) -> usize {
@@ -318,7 +331,7 @@ impl Nets {
 
     /// The first route that connects to nothing of another net. Crossing others is fine, but a corner on another wire
     /// isn't, nor is one of its corners on the route: an automatic dot goes there, which connects the two.
-    fn choose(&self, net: usize, routes: Vec<Vec<At>>) -> Option<Vec<At>> {
+    pub fn choose(&self, net: usize, routes: Vec<Vec<At>>) -> Option<Vec<At>> {
         // What is at either end is there whatever the route: where the user put a pin, and what
         // the rest of the wire was connected to before.
         let new =
@@ -345,7 +358,7 @@ impl Nets {
 
 impl Nets {
     /// A route for a wire of a net, if there is one: the first of those that are asked for, or with [`Way::Around`] any.
-    fn route(
+    pub fn route(
         &self,
         net: usize,
         from: At,
@@ -376,7 +389,7 @@ impl Nets {
 
 /// How the wires of a part get around each other when it is dragged.
 #[derive(Clone, Copy)]
-enum Way {
+pub(super) enum Way {
     /// Around corners, with steps this far apart.
     Steps(i32),
     /// Whatever else gets there without connecting to anything.
@@ -386,7 +399,7 @@ enum Way {
 }
 
 /// In order of preference. Wires are usually on the 100 mil grid.
-const WAYS: [Way; 6] = [
+pub(super) const WAYS: [Way; 6] = [
     Way::Steps(ENTRY_STEP),
     Way::Steps(ENTRY_STEP / 2),
     Way::Steps(ENTRY_STEP / 10),
@@ -396,7 +409,7 @@ const WAYS: [Way; 6] = [
 ];
 
 /// Simple routes from one place to another.
-fn routes(from: At, to: At, way: Way) -> Vec<Vec<At>> {
+pub(super) fn routes(from: At, to: At, way: Way) -> Vec<Vec<At>> {
     let straight = vec![from, to];
     let step = match way {
         Way::Steps(step) => step,
@@ -435,13 +448,20 @@ fn routes(from: At, to: At, way: Way) -> Vec<Vec<At>> {
 }
 
 impl Ties {
+    /// What changes beside what is moved, and the wires that change their shape although they are moved.
     pub fn records(&self) -> Vec<usize> {
-        self.wires.iter().map(|(record, ..)| *record).collect()
+        let mut records: Vec<_> = self.wires.iter().map(|(record, ..)| *record).collect();
+        records.extend(self.held.iter().flat_map(Held::records));
+        let marks = self.marks.iter().filter(|mark| mark.follows);
+        records.extend(marks.map(|mark| mark.record));
+        records.sort_unstable();
+        records.dedup();
+        records
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum End {
+pub(super) enum End {
     Stays,
     /// Nothing else is on the line up to the next corner, so it can move as well.
     Moves,
@@ -450,14 +470,14 @@ enum End {
 }
 
 /// The records of a sheet taken apart once, for looking through all of them.
-struct View {
-    records: Vec<Params>,
-    kinds: Vec<i32>,
-    owners: Vec<Option<usize>>,
+pub(super) struct View {
+    pub records: Vec<Params>,
+    pub kinds: Vec<i32>,
+    pub owners: Vec<Option<usize>>,
 }
 
 impl View {
-    fn of(sheet: &Sheet) -> Self {
+    pub fn of(sheet: &Sheet) -> Self {
         let empty = || Params::parse(b"");
         let records: Vec<_> = sheet
             .items
@@ -473,7 +493,7 @@ impl View {
     }
 
     /// Where the things that a record owns connect to wires. For parts, only what is shown.
-    fn hot_spots(&self, record: usize) -> Vec<At> {
+    pub fn hot_spots(&self, record: usize) -> Vec<At> {
         let params = &self.records[record];
         let at = || {
             (
@@ -521,7 +541,7 @@ impl View {
         }
     }
 
-    fn wires(&self) -> Vec<(usize, Vec<At>)> {
+    pub fn wires(&self) -> Vec<(usize, Vec<At>)> {
         let wires = (0..self.records.len()).filter(|&i| self.kinds[i] == kind::WIRE);
         wires.map(|i| (i, path(&self.records[i]))).collect()
     }
@@ -881,14 +901,18 @@ impl Sheet {
                 .wires
                 .iter()
                 .filter(|(_, wire, bbox, _)| bbox.contains(at) && on(wire, at));
-            (record, at, below.map(|(wire, ..)| *wire).collect())
+            Mark {
+                record,
+                at,
+                wires: below.map(|(wire, ..)| *wire).collect(),
+                follows: false,
+            }
         });
-        let labels: Vec<(usize, At, Vec<usize>)> = labels.collect();
+        let mut marks: Vec<_> = labels.filter(|mark| !mark.wires.is_empty()).collect();
+        let held = held::find(&view, moving, &wires, &carried, &tied, &ends, &mut marks);
         Ties {
-            marks: labels
-                .into_iter()
-                .filter(|(.., wires)| !wires.is_empty())
-                .collect(),
+            marks,
+            held,
             wires: ends,
             free,
             carried: carried.into_iter().map(|(i, _)| i).collect(),
@@ -907,6 +931,7 @@ impl Sheet {
             carried,
             gaps,
             marks,
+            held,
             mut nets,
         } = ties;
         for (at, _, moves) in &mut nets.spots {
@@ -919,6 +944,11 @@ impl Sheet {
                 *wire = wire.iter().map(|at| moved(*at)).collect();
                 *bbox = Box2d::of(wire);
             }
+        }
+        let mut reshaped = Vec::new();
+        let mut bridge_paths = Vec::new();
+        for held in &held {
+            held.follow(motions, &mut nets, &mut reshaped, &mut bridge_paths);
         }
         let mut changing = Vec::new();
         for (record, first, last) in wires {
@@ -999,14 +1029,14 @@ impl Sheet {
             }
         }
         nets = best.1;
-        let updated: Vec<(usize, Vec<At>)> = changing
-            .iter()
-            .map(|(place, ..)| {
-                let (record, points, _, _) = &nets.wires[*place];
+        let changed = changing.iter().map(|(place, ..)| *place);
+        let updated: Vec<(usize, Vec<At>)> = changed
+            .chain(reshaped)
+            .map(|place| {
+                let (record, points, _, _) = &nets.wires[place];
                 (*record, points.clone())
             })
             .collect();
-        let mut bridge_paths = Vec::new();
         for gap in gaps {
             let to = moved(gap.at);
             let spot = nets
@@ -1040,11 +1070,13 @@ impl Sheet {
             bridge_paths.push(route.clone());
             nets.wires.push((usize::MAX, route, bbox, net));
         }
-        let marks = marks.into_iter().filter_map(|(record, at, wires)| {
-            let to = moved(at);
-            let net = nets.wires.iter().find(|(r, ..)| wires.contains(r))?.3;
-            let place = nets.place_for_mark(net, &wires, to)?;
-            (place != to).then_some((record, to, place))
+        let marks = marks.into_iter().filter_map(|mark| {
+            let to = moved(mark.at);
+            let net = nets.wires.iter();
+            let net = net.into_iter().find(|(r, ..)| mark.wires.contains(r))?.3;
+            let place = nets.place_for_mark(net, &mark.wires, to)?;
+            let from = if mark.follows { mark.at } else { to };
+            (place != from).then_some((mark.record, from, place))
         });
         Followed {
             marks: marks.collect(),

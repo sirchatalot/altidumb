@@ -1517,3 +1517,245 @@ fn paste_reset_smart_paste_skip_existing_and_duplicate_designators_check() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(engine::duplicate_designators(&netlist), vec!["R1"]);
 }
+
+/// The names of the nets of all wires, in the order of the file.
+fn wire_nets(editor: &Editor) -> Vec<String> {
+    let page = &editor.pages()[0];
+    let wires = objects(page, "Wire").into_iter();
+    wires
+        .map(|o| page.objects[o as usize].name.clone())
+        .collect()
+}
+
+fn label(name: &str, at: [f64; 2]) -> Edit {
+    named(ItemKind::NetLabel, "Text", name, &[at])
+}
+
+/// Two level wires, and a branch down from the lower one to a port (#58).
+fn branch() -> Editor {
+    sheet_of([
+        place(ItemKind::Wire, &[[1000.0, 1500.0], [2000.0, 1500.0]]),
+        label("DATA", [1100.0, 1500.0]),
+        place(ItemKind::Wire, &[[1000.0, 2000.0], [2000.0, 2000.0]]),
+        label("CLK", [1100.0, 2000.0]),
+        place(ItemKind::Wire, &[[1500.0, 1500.0], [1500.0, 1200.0]]),
+    ])
+}
+
+fn drag(editor: &mut Editor, object: u32, by: [f64; 2]) -> Result<(), engine::Error> {
+    let edit = transform(vec![object], Motion::Move { by }, true);
+    editor.apply(0, &edit, &Clipboard::default()).map(|_| ())
+}
+
+/// A branch that is dragged up to another wire used to leave its own, and to join that one (#58).
+#[test]
+fn a_dragged_branch_stays_on_its_net() {
+    let mut editor = branch();
+    let original = streams(editor.to_bytes().unwrap());
+    assert_eq!(wire_nets(&editor), ["DATA", "CLK", "DATA"]);
+    let wire = objects(&editor.pages()[0], "Wire")[2];
+    for by in [
+        [0.0, 500.0],
+        // As far as it is long, so that its other end gets to where it is attached.
+        [0.0, 300.0],
+        [300.0, 300.0],
+        [0.0, 100.0],
+        [0.0, -200.0],
+        [200.0, 0.0],
+        [200.0, 500.0],
+        // Past the end of its wire.
+        [800.0, -100.0],
+    ] {
+        let edit = transform(vec![wire], Motion::Move { by }, true);
+        let preview = editor.preview(0, &edit, &Clipboard::default()).unwrap();
+        drag(&mut editor, wire, by).unwrap();
+        assert_eq!(wire_nets(&editor), ["DATA", "CLK", "DATA"], "{by:?}");
+        let page = &editor.pages()[0];
+        let own = page.scene.bounds_of(|o| o == objects(page, "Wire")[2]);
+        assert!(
+            own.is_some() && preview.scene.bounds_of(|_| true) == own,
+            "{by:?}"
+        );
+        // At the end of its wire, it goes on from there.
+        let dots = usize::from(by[0] < 500.0);
+        assert_eq!(
+            objects(&editor.pages()[0], "Junction").len(),
+            dots,
+            "{by:?}"
+        );
+        editor.undo().unwrap();
+        assert!(streams(editor.to_bytes().unwrap()) == original, "{by:?}");
+    }
+    // Its free end would be on the other wire.
+    let error = drag(&mut editor, wire, [0.0, 800.0])
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("connection"), "{error}");
+    assert!(streams(editor.to_bytes().unwrap()) == original);
+    // Moving it is how to connect it to something else.
+    let by = Motion::Move { by: [0.0, 500.0] };
+    let edit = transform(vec![wire], by, false);
+    editor.apply(0, &edit, &Clipboard::default()).unwrap();
+    assert_eq!(wire_nets(&editor), ["DATA", "CLK", "CLK"]);
+}
+
+/// A wire that isn't connected to anything yet can be dragged to what it is for.
+#[test]
+fn loose_wires_connect_when_they_are_dragged() {
+    let mut editor = sheet_of([
+        place(ItemKind::Wire, &[[1000.0, 2000.0], [2000.0, 2000.0]]),
+        label("CLK", [1100.0, 2000.0]),
+        place(ItemKind::Wire, &[[1500.0, 1500.0], [1500.0, 1200.0]]),
+    ]);
+    let wire = objects(&editor.pages()[0], "Wire")[1];
+    drag(&mut editor, wire, [0.0, 500.0]).unwrap();
+    assert_eq!(wire_nets(&editor), ["CLK", "CLK"]);
+}
+
+/// Wires that end on a dragged one follow it, and its own label comes along.
+#[test]
+fn what_is_on_a_dragged_wire_follows() {
+    let mut editor = sheet_of([
+        port("A", [[500.0, 1000.0], [1000.0, 1000.0]]),
+        place(ItemKind::Wire, &[[1000.0, 1000.0], [2000.0, 1000.0]]),
+        place(ItemKind::Wire, &[[2000.0, 1000.0], [2000.0, 2000.0]]),
+        place(ItemKind::Wire, &[[2000.0, 1500.0], [3000.0, 1500.0]]),
+        port("B", [[3000.0, 1500.0], [3500.0, 1500.0]]),
+        place(ItemKind::Wire, &[[2000.0, 2000.0], [3000.0, 2000.0]]),
+        port("C", [[3000.0, 2000.0], [3500.0, 2000.0]]),
+        label("N", [2000.0, 1800.0]),
+    ]);
+    let page = editor.pages()[0].clone();
+    let before = ports_by_net(&page);
+    assert_eq!(
+        before,
+        BTreeSet::from([["A", "B", "C"].map(String::from).to_vec()])
+    );
+    let wire = objects(&page, "Wire")[1];
+    for by in [[200.0, 0.0], [-300.0, 0.0], [200.0, 100.0]] {
+        drag(&mut editor, wire, by).unwrap();
+        let now = editor.pages()[0].clone();
+        assert_eq!(ports_by_net(&now), before, "{by:?}");
+        // No wires but those that were there, with other lengths.
+        assert_eq!(wire_nets(&editor), ["N"; 4], "{by:?}");
+        let find = |page: &Page| page.find("Net Label", "N").unwrap();
+        let bounds = |page: &Page| page.scene.bounds_of(|o| o == find(page)).unwrap();
+        let moved = f64::from(bounds(&now)[0] - bounds(&page)[0]);
+        assert!((moved - by[0]).abs() < 0.1, "{by:?} {moved}");
+        editor.undo().unwrap();
+    }
+}
+
+/// Dragging wires of real sheets changes no net. What is shown before the button is let go is what comes out.
+#[test]
+fn dragged_wires_keep_every_net() {
+    let (done, refused) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    for_each(|path| {
+        let (bytes, mut editor) = open(path);
+        let original = streams(bytes);
+        let page = editor.pages()[0].clone();
+        let pins = |page: &Page| -> BTreeMap<u32, BTreeSet<String>> {
+            let of = |net: &engine::Net| -> BTreeSet<String> {
+                let all = net.objects.iter().map(|o| &page.objects[*o as usize]);
+                let firm = all.filter(|o| !matches!(o.kind, "Wire" | "Junction"));
+                firm.map(|o| {
+                    let owner = o
+                        .owner
+                        .and_then(|p| page.objects[p as usize].unique_id.clone());
+                    format!("{} {} {owner:?} {:?}", o.kind, o.name, o.unique_id)
+                })
+                .collect()
+            };
+            let nets = page.nets.iter().enumerate();
+            nets.map(|(i, net)| (i as u32, of(net))).collect()
+        };
+        let sets = |page: &Page| -> BTreeSet<BTreeSet<String>> {
+            let all = pins(page).into_values();
+            all.filter(|net| net.len() > 1).collect()
+        };
+        let before = sets(&page);
+        let wires = objects(&page, "Wire");
+        for &wire in wires.iter().step_by(1 + wires.len() / 12) {
+            for by in [[0.0, 100.0], [-200.0, 0.0], [150.0, 250.0]] {
+                let edit = transform(vec![wire], Motion::Move { by }, true);
+                let preview = editor.preview(0, &edit, &Clipboard::default());
+                let preview = preview.map_err(|e| e.to_string())?;
+                if drag(&mut editor, wire, by).is_err() {
+                    refused.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                let now = sets(&editor.pages()[0]);
+                if !before.is_subset(&now) {
+                    let lost: Vec<_> = before.difference(&now).collect();
+                    return Err(format!("wire {wire} by {by:?} changed {lost:?}"));
+                }
+                if preview.scene.layers.iter().all(|l| l.shapes.is_empty()) {
+                    return Err(format!("wire {wire} by {by:?} isn't shown"));
+                }
+                editor.undo().unwrap();
+                done.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        match streams(editor.to_bytes().unwrap()) == original {
+            true => Ok(()),
+            false => Err("undo left something".into()),
+        }
+    });
+    let (done, refused) = (done.into_inner(), refused.into_inner());
+    println!("{done} drags, and {refused} refused");
+    assert!(done > 1000 && refused * 5 < done, "{done} {refused}");
+}
+
+/// Wires that only cross stay apart, whatever is put on the crossing (#59).
+#[test]
+fn labels_connect_no_crossing_wires() {
+    let level = || place(ItemKind::Wire, &[[1000.0, 1500.0], [2000.0, 1500.0]]);
+    let upright = || place(ItemKind::Wire, &[[1500.0, 1000.0], [1500.0, 2000.0]]);
+    let none = Clipboard::default();
+    let nets = |editor: &Editor| {
+        let page = &editor.pages()[0];
+        let wires = objects(page, "Wire").into_iter();
+        let nets: Vec<_> = wires.map(|o| page.objects[o as usize].net).collect();
+        nets
+    };
+    let refused = |editor: &mut Editor, edit: &Edit| {
+        let before = streams(editor.to_bytes().unwrap());
+        let error = editor.apply(0, edit, &none).unwrap_err().to_string();
+        assert!(error.contains("TEST"), "{error}");
+        assert!(streams(editor.to_bytes().unwrap()) == before);
+    };
+    let mut editor = sheet_of([level(), upright()]);
+    refused(&mut editor, &label("TEST", [1500.0, 1500.0]));
+    editor
+        .apply(0, &label("TEST", [1100.0, 1500.0]), &none)
+        .unwrap();
+    let apart = nets(&editor);
+    assert_ne!(apart[0], apart[1]);
+    let own = objects(&editor.pages()[0], "Net Label")[0];
+    for keep in [false, true] {
+        let by = Motion::Move { by: [400.0, 0.0] };
+        refused(&mut editor, &transform(vec![own], by, keep));
+        // Next to it there is no doubt.
+        let by = Motion::Move { by: [300.0, 0.0] };
+        editor
+            .apply(0, &transform(vec![own], by, keep), &none)
+            .unwrap();
+        assert_eq!(nets(&editor), apart);
+        editor.undo().unwrap();
+    }
+    // Nor does a wire that is drawn or moved across a label join the one that the label is on.
+    let mut editor = sheet_of([level(), label("TEST", [1500.0, 1500.0])]);
+    refused(&mut editor, &upright());
+    let aside = place(ItemKind::Wire, &[[1600.0, 1000.0], [1600.0, 2000.0]]);
+    editor.apply(0, &aside, &none).unwrap();
+    let other = objects(&editor.pages()[0], "Wire")[1];
+    let by = Motion::Move { by: [-100.0, 0.0] };
+    refused(&mut editor, &transform(vec![other], by, false));
+    // With a dot, they are joined already, and it shows.
+    let dot = place(ItemKind::Junction, &[[1500.0, 1500.0]]);
+    let mut editor = sheet_of([level(), upright(), dot, label("TEST", [1500.0, 1500.0])]);
+    let joined = nets(&editor);
+    assert!(joined[0].is_some() && joined[0] == joined[1]);
+    let dot = objects(&editor.pages()[0], "Junction")[0];
+    refused(&mut editor, &Edit::Delete { objects: vec![dot] });
+}

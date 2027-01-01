@@ -1957,6 +1957,8 @@
   "there is no internal plane here": "supa wawa insa ala li lon ni",
   "there is no room for bends here, or the net is long enough": "ma ala li lon tawa linja sike lon ni, anu nasin wawa li suli pona",
   "there is no wire here": "linja wawa ala li lon ni",
+  "the net label {name} would connect wires that only cross. Keep it away from the crossing, or place a junction there first": "nimi {name} pi nasin wawa li wan e linja wawa pi wan ala. o weka e ona tan ma ni, anu o pana e sike wan lon ni",
+  "the wire would lose a connection here, or get one to another net. Drag it somewhere else": "linja wawa li weka tan wan ona, li wan tawa nasin wawa ante lon ni. o tawa e ona lon ma ante",
   "there is nothing like that here": "ijo sama ni ala li lon ni",
   "there is something on the layer {name}, or a via ends there. Delete or move that first": "ijo li lon supa lili {name}, anu lupa kiwen li pini lon ni. o weka anu o tawa e ijo ni lon open",
   "this differential pair isn't possible: {what}": "linja tu sama ni li ken ala: {what}",

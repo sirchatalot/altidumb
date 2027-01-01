@@ -303,7 +303,7 @@ export async function moveOne(space: Space, keepWires = false, kind?: "Component
     if (!at) break;
     const hits = await space.hit(at);
     const object = hits.find((o) => !kind || o.kind === kind)?.object ?? null;
-    if (object !== null && going()) await moveObjects(space, [object], at, keepWires);
+    if (object !== null && going()) await attempt(moveObjects(space, [object], at, keepWires));
   }
 }
 

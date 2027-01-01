@@ -1903,6 +1903,8 @@
   "there is no internal plane here": "il n'y a pas de plan interne ici",
   "there is no room for bends here, or the net is long enough": "il n'y a pas de place pour des méandres ici, ou le net est assez long",
   "there is no wire here": "il n'y a pas de fil ici",
+  "the net label {name} would connect wires that only cross. Keep it away from the crossing, or place a junction there first": "le label de net {name} relierait des fils qui ne font que se croiser. Éloignez-le du croisement, ou placez-y d'abord une jonction",
+  "the wire would lose a connection here, or get one to another net. Drag it somewhere else": "le fil perdrait ici une connexion, ou en gagnerait une avec un autre net. Faites-le glisser ailleurs",
   "there is nothing like that here": "il n'y a rien de tel ici",
   "there is something on the layer {name}, or a via ends there. Delete or move that first": "il y a quelque chose sur la couche {name}, ou un via s'y termine. Supprimez ou déplacez cela d'abord",
   "this differential pair isn't possible: {what}": "cette paire différentielle n'est pas possible : {what}",

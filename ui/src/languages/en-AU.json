@@ -1903,6 +1903,8 @@
   "there is no internal plane here": "there is no internal plane here",
   "there is no room for bends here, or the net is long enough": "there is no room for bends here, or the net is long enough",
   "there is no wire here": "there is no wire here",
+  "the net label {name} would connect wires that only cross. Keep it away from the crossing, or place a junction there first": "the net label {name} would connect wires that only cross. Keep it away from the crossing, or place a junction there first",
+  "the wire would lose a connection here, or get one to another net. Drag it somewhere else": "the wire would lose a connection here, or get one to another net. Drag it somewhere else",
   "there is nothing like that here": "there is nothing like that here",
   "there is something on the layer {name}, or a via ends there. Delete or move that first": "there is something on the layer {name}, or a via ends there. Delete or move that first",
   "this differential pair isn't possible: {what}": "this differential pair isn't possible: {what}",

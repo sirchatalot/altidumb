@@ -34,11 +34,17 @@ Routing Via Style checks both the via diameter and the hole size against their l
 The unrouted net check now detects connections lost when a fill divides an internal plane or
 a larger clearance removes copper around a pad or via (#64, items 2 and 3).
 
-Still to fix before 0.8.7:
+The clearance check also compares the parts of a split plane, and the check of the board outline includes
+planes (#64, items 1 and 4). Planes have no objects, so these violations only have a place. `plane_rules.rs` measures
+the copper that is left after all cuts. Parts that are on the same net aren't compared.
 
-- **#64, items 1 and 4.** Check clearance between split planes and from a plane to the board edge.
-- **#58 and #59.** Keep branches connected to their original nets during drag and prevent
-  labels at crossings from silently joining independent wires.
+A wire that is dragged stays connected to what it was connected to, and wires and labels on it follow (#58). A drag
+that would still connect it to another net, or take it off its own, is refused. So is a net label where wires cross
+without a junction, however it gets there (#59). `sheet/held.rs` does both. Files that already have such a label open as
+before, and still connect the two wires. No sample has one.
+
+Not covered: a component that is dragged so that its pin lands on another net still connects to it, as does anything
+that is moved without `Drag`.
 
 ### High priority for 0.9.0 on the weekend of 2–3 January 2027
 

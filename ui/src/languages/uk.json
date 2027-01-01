@@ -1903,6 +1903,8 @@
   "there is no internal plane here": "тут немає внутрішнього екранного шару",
   "there is no room for bends here, or the net is long enough": "тут немає місця для вигинів, або ланцюг уже достатньо довгий",
   "there is no wire here": "тут немає проводу",
+  "the net label {name} would connect wires that only cross. Keep it away from the crossing, or place a junction there first": "мітка ланцюга {name} з’єднала б проводи, які лише перетинаються. Розмістіть її подалі від перетину або спочатку поставте там точку з’єднання",
+  "the wire would lose a connection here, or get one to another net. Drag it somewhere else": "тут провід втратив би з’єднання або з’єднався б з іншим ланцюгом. Перетягніть його в інше місце",
   "there is nothing like that here": "тут немає нічого подібного",
   "there is something on the layer {name}, or a via ends there. Delete or move that first": "на шарі {name} щось є, або там закінчується перехідний отвір. Спочатку видаліть або перемістіть це",
   "this differential pair isn't possible: {what}": "така диференціальна пара неможлива: {what}",

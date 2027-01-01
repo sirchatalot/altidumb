@@ -103,6 +103,14 @@ impl SheetFile {
                 self.arrange(&mut sheet, &records, how)?;
                 records
             }
+            Edit::Transform { keep: true, .. } => {
+                let before = sheet::Before::of(&sheet, &records, &dots);
+                let select = change(&mut sheet, edit, records, clipboard)?;
+                if before.is_some_and(|before| !before.is_kept(&sheet)) {
+                    return Err(Fault::OtherNet);
+                }
+                select
+            }
             _ => change(&mut sheet, edit, records, clipboard)?,
         };
         // Before the dots, because harnesses come after them.
@@ -486,6 +494,14 @@ impl Editable for SheetFile {
             _ => BTreeSet::new(),
         };
         let (mut sheet, mut select) = self.changed(transaction.package, edit, clipboard)?;
+        let crossings = sheet::Crossings::of(&sheet);
+        if !crossings.is_empty() {
+            // Files may have such labels. Only new ones are refused.
+            let before = sheet::Crossings::of(&Sheet::load(transaction.package)?);
+            if let Some(name) = crossings.new_since(&before) {
+                return Err(Fault::LabelOnCrossing(name.to_owned()));
+            }
+        }
         let storage = sheet::pictures::STORAGE;
         if let Edit::PlacePicture { corners } = edit {
             let picture = clipboard.picture.as_ref().ok_or(Fault::NothingCopied)?;
@@ -537,7 +553,11 @@ impl Editable for SheetFile {
                 let ties = base.ties_for(&records);
                 let tied_wires = ties.records();
                 let (wire_excerpt, wire_slots) = base.wire_excerpt(&tied_wires);
-                let moving_scene = filter_scene(&self.page, objects);
+                // Wires that change their shape are drawn with the others.
+                let changing = numbers_of(&self.page, &tied_wires);
+                let mut rigid = objects.clone();
+                rigid.retain(|o| !changing.contains(o));
+                let moving_scene = filter_scene(&self.page, &rigid);
                 *slot = Some(DragCache {
                     objects: objects.clone(),
                     records: records.clone(),
@@ -587,6 +607,8 @@ impl Editable for SheetFile {
             sheet.transform_with_ties(&records, motions, ties);
             let mut select: Vec<usize> = records.iter().map(|&r| sheet.on_page(r)).collect();
             select.extend(tied_wires.iter().map(|&r| sheet.on_page(r)));
+            select.sort_unstable();
+            select.dedup();
             let new = sheet.own_count() - before;
             select.extend((at..at + new).map(|r| sheet.on_page(r)));
             (sheet, select)

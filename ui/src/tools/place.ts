@@ -68,8 +68,8 @@ async function placeSingle(space: Space, kind: ItemKind, next: () => void = () =
     const placed = await float(space, { prompt, from, edit, kind, turns, electrical });
     if (!placed) break;
     if (space.kind === "board" && (kind === "via" || kind === "pad")) await joinNet(space, placed);
-    next();
-    await change(space, () => placed, false);
+    // What can't be placed here can be placed elsewhere, so the command goes on.
+    await attempt(change(space, () => placed, false).then(next));
   }
   if (going()) space.stopTool();
 }

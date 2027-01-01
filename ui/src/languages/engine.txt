@@ -684,6 +684,8 @@ there is more than one rule called {name}
 there is no internal plane here
 there is no room for bends here, or the net is long enough
 there is no wire here
+the wire would lose a connection here, or get one to another net. Drag it somewhere else
+the net label {name} would connect wires that only cross. Keep it away from the crossing, or place a junction there first
 there is nothing like that here
 there is something on the layer {name}, or a via ends there. Delete or move that first
 this differential pair isn't possible: {what}

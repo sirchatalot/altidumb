@@ -1903,6 +1903,8 @@
   "there is no internal plane here": "ここには内層プレーンがありません",
   "there is no room for bends here, or the net is long enough": "ここには曲げる場所がないか、ネットの長さがすでに足りています",
   "there is no wire here": "ここにはワイヤがありません",
+  "the net label {name} would connect wires that only cross. Keep it away from the crossing, or place a junction there first": "ネットラベル {name} は、交差しているだけのワイヤを接続してしまいます。交差点から離すか、先にそこへジャンクションを配置してください",
+  "the wire would lose a connection here, or get one to another net. Drag it somewhere else": "ここではワイヤの接続が失われるか、別のネットに接続されます。別の場所にドラッグしてください",
   "there is nothing like that here": "ここには該当するものがありません",
   "there is something on the layer {name}, or a via ends there. Delete or move that first": "レイヤー {name} に何かがあるか、そこで終わるビアがあります。先に削除するか移動してください",
   "this differential pair isn't possible: {what}": "この差動ペアは作成できません: {what}",

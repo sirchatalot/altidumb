@@ -6,6 +6,7 @@
 
 mod around;
 mod cut;
+mod held;
 pub(crate) mod hierarchy;
 mod library;
 mod links;
@@ -21,6 +22,7 @@ use std::ops::Range;
 
 use altium_io::{Layout, Package, Params, Record, Records};
 
+pub(crate) use held::{Before, Crossings};
 pub use hierarchy::{SheetPort, SheetSymbol};
 use links::set_path;
 pub(crate) use links::{Ties, trim_wire_overlaps};
