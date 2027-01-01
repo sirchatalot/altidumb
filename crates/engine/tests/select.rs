@@ -372,6 +372,7 @@ fn all_of_a_large_selection_counts() {
 #[test]
 fn boxes_go_around_objects_and_their_parts() {
     let mut compared = 0;
+    let mut tighter = 0;
     for name in ["USB2CAN.PcbDoc", "USB2CAN.SchDoc"] {
         let paths = common::libraries(&name[name.len() - 6..]);
         let path = paths.iter().find(|p| p.ends_with(name)).unwrap();
@@ -381,6 +382,24 @@ fn boxes_go_around_objects_and_their_parts() {
         let mut asked: Vec<u32> = (0..page.objects.len() as u32).collect();
         asked.push(0);
         let boxes = page.boxes_of(&asked);
+        let selected = page.selection_boxes(&asked);
+        for ((&o, full), frame) in asked.iter().zip(&boxes).zip(selected) {
+            if *full != frame {
+                assert_eq!(page.object(o).unwrap().kind, "Pin");
+                let lines = page
+                    .scene
+                    .layers
+                    .iter()
+                    .flat_map(|layer| &layer.shapes)
+                    .filter(|s| s.object == o && s.as_line().is_some());
+                let frame = frame.unwrap();
+                assert!(lines.clone().count() > 0);
+                for line in lines {
+                    assert_eq!(scene::join(frame, line.bounds()), frame);
+                }
+                tighter += 1;
+            }
+        }
         for (object, found) in asked.iter().zip(&boxes) {
             let is_text = |o: &engine::Object| {
                 ["Parameter", "Designator", "Comment", "Text"].contains(&o.kind)
@@ -394,6 +413,7 @@ fn boxes_go_around_objects_and_their_parts() {
         }
         assert_eq!(page.members_of(&asked[..1]), page.members(0));
     }
+    assert!(tighter > 0);
     assert!(compared > 500, "{compared}");
 }
 

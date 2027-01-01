@@ -303,7 +303,7 @@ pub fn describe(
     }
     members.sort_unstable();
     members.dedup();
-    let boxes = page.boxes_of(&objects[..objects.len().min(MANY)]);
+    let boxes = page.selection_boxes(&objects[..objects.len().min(MANY)]);
     // Several pieces of copper can be one polygon.
     let polygon = objects.first().and_then(|o| page.polygon_of(*o));
     let is_one = |o: &u32| page.polygon_of(*o) == polygon;

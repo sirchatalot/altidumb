@@ -154,6 +154,11 @@ impl Connection {
 
 /// What the Properties panel shows when nothing is selected.
 pub(crate) trait PageContent: Send + Sync {
+    /// Template objects retain their numbers and text for printing and privacy checks.
+    fn is_template(&self, _: u32) -> bool {
+        false
+    }
+
     fn properties(&self, page: &Page, object: u32) -> Vec<Section>;
 
     /// Large menus shared by a column are filled in after collecting its values.
@@ -971,6 +976,9 @@ impl Page {
         // What is drawn in front comes first. That is the current layer, not the one on top.
         hits.sort_by_key(|hit| std::cmp::Reverse(place(hit.layer)));
         for hit in &hits {
+            if self.content.is_template(hit.object) {
+                continue;
+            }
             // Clicking the drawing of a component means the component. Pads, pins and texts are
             // useful on their own, so they come before it.
             let object = &self.objects[hit.object as usize];
@@ -1019,6 +1027,9 @@ impl Page {
         // Parts of components stand for the component, except for texts.
         let mut owners = std::collections::BTreeSet::new();
         for object in self.scene.in_rect(area, touching, visible) {
+            if self.content.is_template(object) {
+                continue;
+            }
             if let Some(array) = self.content.array_of(object) {
                 owners.insert(array);
                 continue;
@@ -1104,6 +1115,7 @@ impl Page {
         mut objects: Vec<u32>,
         categories: Option<&[String]>,
     ) -> Vec<u32> {
+        objects.retain(|&o| !self.content.is_template(o));
         let Some(allowed) = categories else {
             return objects;
         };
@@ -1112,6 +1124,36 @@ impl Page {
             allowed.iter().any(|c| c == category)
         });
         objects
+    }
+
+    /// The green selection rectangle follows a pin's body. Printing still needs its labels.
+    pub fn selection_boxes(&self, objects: &[u32]) -> Vec<Option<[f32; 4]>> {
+        let mut boxes = self.boxes_of(objects);
+        if !self.layers.is_empty() {
+            return boxes;
+        }
+        let mut pins: HashMap<u32, Option<[f32; 4]>> = objects
+            .iter()
+            .filter(|&&o| self.object(o).is_some_and(|item| item.kind == "Pin"))
+            .map(|&o| (o, None))
+            .collect();
+        if pins.is_empty() {
+            return boxes;
+        }
+        for shape in self.scene.layers.iter().flat_map(|l| &l.shapes) {
+            if let Some(bounds) = pins.get_mut(&shape.object)
+                && shape.as_line().is_some()
+            {
+                let line = shape.bounds();
+                *bounds = Some(bounds.map_or(line, |old| scene::join(old, line)));
+            }
+        }
+        for (o, bounds) in objects.iter().zip(&mut boxes) {
+            if let Some(Some(body)) = pins.get(o) {
+                *bounds = Some(*body);
+            }
+        }
+        boxes
     }
 
     /// The same for several objects, going through the drawing only once.
@@ -1124,25 +1166,6 @@ impl Page {
         objects
             .iter()
             .map(|&object| {
-                // Keep schematic pin selection boxes tight around the pin body, not its text labels (#38).
-                if self.layers.is_empty()
-                    && self
-                        .objects
-                        .get(object as usize)
-                        .is_some_and(|o| o.kind == "Pin")
-                {
-                    let line_bounds = self
-                        .scene
-                        .layers
-                        .iter()
-                        .flat_map(|l| &l.shapes)
-                        .filter(|s| s.object == object && s.as_line().is_some())
-                        .map(|s| s.bounds())
-                        .reduce(scene::join);
-                    if line_bounds.is_some() {
-                        return line_bounds;
-                    }
-                }
                 let mut bounds = index.object_bounds(object);
                 if let Some(parts) = children.get(&object) {
                     for &part in parts {
@@ -1201,6 +1224,9 @@ impl Page {
         // A component is touched where any of its parts is, and is inside if all of them are.
         let mut selected: BTreeMap<u32, bool> = BTreeMap::new();
         for (&object, &is) in &found {
+            if self.content.is_template(object) {
+                continue;
+            }
             if self.object(object).is_some_and(|o| o.kind == "Connection") {
                 continue;
             }

@@ -119,7 +119,7 @@ impl Numbers {
 
 /// Template graphics are part of the background, like the sheet border. OWNERINDEX
 /// omits the file header, while the decoder's __SOURCEINDEX starts at one.
-fn sheet_numbering(document: &Document, numbers: &mut Numbers) -> impl FnMut(SchItem) -> u32 {
+fn template_graphics(document: &Document, items: &[SchItem]) -> Vec<bool> {
     let template = document
         .template_record
         .as_ref()
@@ -127,8 +127,12 @@ fn sheet_numbering(document: &Document, numbers: &mut Numbers) -> impl FnMut(Sch
         .and_then(|index| index.parse::<i32>().ok())
         .and_then(|index| index.checked_sub(1))
         .filter(|&index| index > 0);
-    move |item| {
-        if let Some(owner) = template {
+    let Some(owner) = template else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .map(|&item| {
             let common = match item {
                 SchItem::Label(i) => &document.labels[i].common,
                 SchItem::Parameter(i) => &document.parameters[i].common,
@@ -144,18 +148,16 @@ fn sheet_numbering(document: &Document, numbers: &mut Numbers) -> impl FnMut(Sch
                 SchItem::Arc(i) => &document.arcs[i].common,
                 SchItem::EllipticalArc(i) => &document.elliptical_arcs[i].common,
                 SchItem::Bezier(i) => &document.beziers[i].common,
-                _ => return numbers.number(item),
+                _ => return false,
             };
-            if common.owner_index == owner {
-                return scene::NO_OBJECT;
-            }
-        }
-        numbers.number(item)
-    }
+            common.owner_index == owner
+        })
+        .collect()
 }
 
 pub struct Sheet {
     pub(crate) document: Document,
+    template: Vec<bool>,
     pub(crate) items: Vec<SchItem>,
     pub(crate) context: Context,
     connections: Vec<crate::document::Connection>,
@@ -189,7 +191,7 @@ impl Sheet {
     /// property descriptions — used for fast wire-drag previews.
     pub(crate) fn preview_scene(context: &Context, document: Document) -> scene::Scene {
         let mut numbers = Numbers::default();
-        let mut painter = Painter::numbered(sheet_numbering(&document, &mut numbers));
+        let mut painter = Painter::numbered(|item| numbers.number(item));
         let mut style = SchStyle::for_document(&document);
         style.wire_hops = context.wire_hops;
         style
@@ -206,7 +208,7 @@ impl Sheet {
     pub(crate) fn page(context: &Context, mut document: Document) -> Page {
         attach_pictures(&mut document);
         let mut numbers = Numbers::default();
-        let mut painter = Painter::numbered(sheet_numbering(&document, &mut numbers));
+        let mut painter = Painter::numbered(|item| numbers.number(item));
         let mut style = SchStyle::for_document(&document);
         style.wire_hops = context.wire_hops;
         let base = Scope::of_sheet(context, &document);
@@ -275,6 +277,7 @@ impl Sheet {
             objects,
             nets,
             content: Box::new(Self {
+                template: template_graphics(&document, &numbers.items),
                 document,
                 items: numbers.items,
                 context: context.clone(),
@@ -641,6 +644,10 @@ fn owned_text(annotations: &[BTreeMap<String, String>], owner: Option<i32>) -> O
 }
 
 impl PageContent for Sheet {
+    fn is_template(&self, object: u32) -> bool {
+        self.template.get(object as usize).copied().unwrap_or(false)
+    }
+
     fn sheet(&self) -> Option<&Sheet> {
         Some(self)
     }
@@ -1636,11 +1643,8 @@ fn a_sheet_template_is_drawn_but_not_selected() {
     assert_eq!(all.len(), 1);
     assert_eq!(page.objects[all[0] as usize].record, Some(3));
     assert!(page.hit([1500.0, 1000.0], 1.0, Some).is_empty());
-    assert!(
-        page.scene
-            .layers
-            .iter()
-            .flat_map(|l| &l.shapes)
-            .any(|s| { s.object == scene::NO_OBJECT && s.distance([1500.0, 1000.0]) <= 1.0 })
-    );
+    assert!(page.scene.layers.iter().flat_map(|l| &l.shapes).any(|s| {
+        page.object(s.object).is_some_and(|o| o.record == Some(2))
+            && s.distance([1500.0, 1000.0]) <= 1.0
+    }));
 }
