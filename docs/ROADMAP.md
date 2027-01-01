@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Via spacing and via style checks (#61, #64) | Codex | fix-087 | 2027-01-01 | Routing, differential pairs and board DRC |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -28,11 +28,13 @@ use the full slot, the copper on each face and the lettering plotted for manufac
 limits include the distance through vias. A multilayer pad needs a plated hole to connect layers
 (#64, item 6).
 
+When collision checking is on, the router keeps via holes apart even on the same net (#61).
+Routing Via Style checks both the via diameter and the hole size against their limits (#64, item 5).
+
 Still to fix before 0.8.7:
 
-- **#61.** Keep vias apart during interactive routing even when they share a net.
-- **#64, items 1–5.** Check split-plane clearance, disconnected plane regions, connections lost
-  when plane clearance increases, plane distance from the board edge and Routing Via Style limits.
+- **#64, items 1–4.** Check split-plane clearance, disconnected plane regions, connections lost
+  when plane clearance increases and the distance from the plane to the board edge.
 - **#58 and #59.** Keep branches connected to their original nets during drag and prevent
   labels at crossings from silently joining independent wires.
 
@@ -74,7 +76,7 @@ See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
 |---|---|---|---|
 | **Board shape, the rest:** boards with several regions, each with a layer stack: splitting a board, changing its shape, adding and changing bending lines, showing it folded in 3D. For a shape from a 3D body, choosing the face, and moving the body to the board's height | L | `pcb/regions.rs`, `pcb/shape.rs`, `pcb/body.rs`, `reshapeBorder` in `tools/border.ts` | No sample has more than one region, so their shape can't be changed yet, and Create Primitives doesn't offer Altium's *Include layer stack regions*. One flexible sample is in `corpus/more/pi-mx8`. A model gives its largest level face |
 | **Layer stack, the rest:** kinds of vias, impedance, the library of materials, reading and writing `.stackup` files, flexible parts | M | `pcb/stack.rs`, `pcb/stack_xml.rs`, `StackDialog.tsx` | Our presets aren't taken from Altium, which doesn't document its own. Impedance profiles aren't worked out again after a change |
-| **More rules in the check:** routing layers and via styles, hole clearances of pads, acute angles (no sample has that rule), Silk to Board Region (Altium doesn't describe it), polygons that changed since they were poured, courtyards and real 3D shapes for component clearance | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
+| **More rules in the check:** routing layers, hole clearances of pads, acute angles (no sample has that rule), Silk to Board Region (Altium doesn't describe it), polygons that changed since they were poured, courtyards and real 3D shapes for component clearance | M | `board/drc.rs`, `mask.rs`, `spacing.rs` | One method for each kind. `tests/drc.rs` compares with violations Altium stored |
 | **Rule editor, the rest** | S to M | `pcb/rule.rs`, `RulesDialog.tsx` | Clearances for pairs of kinds, widths and vias for each layer, routing layers, fanout, the wizard, importing and exporting rules |
 | **Violations, the rest:** waiving them (those that are waived in a file are left out already), the panel PCB Rules and Violations, choosing how they are shown | M | `violations.ts` | Boards are checked after every change, which takes 80 ms at most for the samples |
 | **Following tracks, the rest:** arcs should follow too, tracks between two things that move, pushing vias and other tracks | M | `board/attached.rs`, `board/push.rs` | Tracks follow a dragged via, and a component with `M, D`, and go around what is in the way. Where that isn't possible they end up on other copper, and the rule check finds that |
