@@ -59,13 +59,35 @@ pub fn make_output(
     let of = chosen
         .as_ref()
         .filter(|_| matches!(kind, OutputKind::Positions | OutputKind::Soldering));
-    let of = of.map(|v| format!("({})", v.replace(['/', '\\', ':'], "_")));
+    let of = of.map(|v| variant_tag(v));
     write_output(
         folder,
         &(stem(&path) + &of.unwrap_or_default()),
         kind,
         output,
     )
+}
+
+/// Formats a variant suffix for filenames, appending a deterministic hash when sanitization alters
+/// the raw name so distinct variants like `"A/B"` and `"A_B"` never overwrite each other (#48).
+fn variant_tag(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    if clean == name {
+        format!("({clean})")
+    } else {
+        let mut hash: u32 = 0x811c_9dc5;
+        for b in name.as_bytes() {
+            hash ^= u32::from(*b);
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+        format!("({clean}-{:06x})", hash & 0x00ff_ffff)
+    }
 }
 
 /// What goes into the files of a board, and the name of the variant they are for.
@@ -96,6 +118,7 @@ fn write_output(
     mut output: engine::Output,
 ) -> Result<Made> {
     let drills = matches!(kind, OutputKind::Drills);
+    let gerbers = matches!(kind, OutputKind::Gerbers);
     if output.files.is_empty() && !(drills && folder.is_dir()) {
         output
             .warnings
@@ -104,18 +127,16 @@ fn write_output(
     }
     let failed = |e: std::io::Error| format!("Can't write to {}: {e}", folder.display());
     std::fs::create_dir_all(&folder).map_err(failed)?;
-    let mut files = Vec::new();
-    for file in output.files {
-        let name = board.to_owned() + &file.ending;
-        std::fs::write(folder.join(&name), file.contents).map_err(failed)?;
-        files.push(name);
-    }
-    // Only retire previous drills after all the new ones have been written.
+    let files = write_all_atomically(&folder, board, output.files).map_err(failed)?;
+    // Only retire previous outputs after all the new ones have been written cleanly.
     if drills {
         let old = retire_drills(&folder, board, &files).map_err(failed)?;
         if files.is_empty() && old.is_empty() {
             return Err("There is nothing to make files of".into());
         }
+        output.warnings.extend(old);
+    } else if gerbers {
+        let old = retire_gerbers(&folder, board, &files).map_err(failed)?;
         output.warnings.extend(old);
     }
     Ok(Made {
@@ -123,6 +144,164 @@ fn write_output(
         files,
         warnings: output.warnings,
     })
+}
+
+/// Stages all output files before replacing targets and rolls back on any error so a failed export
+/// never leaves a mixture of two PCB revisions in the output directory (#46).
+fn write_all_atomically(
+    folder: &Path,
+    board: &str,
+    outputs: Vec<engine::OutputFile>,
+) -> std::io::Result<Vec<String>> {
+    if outputs.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Preflight: fail before touching anything if any existing target is read-only.
+    let mut names = Vec::with_capacity(outputs.len());
+    for file in &outputs {
+        let name = board.to_owned() + &file.ending;
+        let target = folder.join(&name);
+        if let Ok(meta) = std::fs::metadata(&target)
+            && meta.permissions().readonly()
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("{} is read-only", target.display()),
+            ));
+        }
+        names.push(name);
+    }
+    // Write all files into a fresh staging directory first.
+    let stage = staging_dir(folder)?;
+    let write_stage = (|| -> std::io::Result<()> {
+        for (name, file) in names.iter().zip(&outputs) {
+            std::fs::write(stage.join(name), &file.contents)?;
+        }
+        Ok(())
+    })();
+    if let Err(err) = write_stage {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(err);
+    }
+    // Back up existing target contents before swapping so we can roll back completely on error.
+    let mut backups: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+    let swap = (|| -> std::io::Result<()> {
+        for name in &names {
+            let target = folder.join(name);
+            let prior = match std::fs::read(&target) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+            };
+            backups.push((target.clone(), prior));
+            if let Err(err) = std::fs::rename(stage.join(name), &target) {
+                // On Windows, rename over an existing file can fail; fall back to write.
+                if let Ok(bytes) = std::fs::read(stage.join(name)) {
+                    std::fs::write(&target, bytes)?;
+                    let _ = std::fs::remove_file(stage.join(name));
+                } else {
+                    return Err(err);
+                }
+            }
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&stage);
+    if let Err(err) = swap {
+        for (target, prior) in backups {
+            match prior {
+                Some(bytes) => {
+                    let _ = std::fs::write(&target, bytes);
+                }
+                None => {
+                    let _ = std::fs::remove_file(&target);
+                }
+            }
+        }
+        return Err(err);
+    }
+    Ok(names)
+}
+
+fn staging_dir(folder: &Path) -> std::io::Result<PathBuf> {
+    let pid = std::process::id();
+    for number in 1.. {
+        let path = folder.join(format!(".altidumb-staging-{pid}-{number}"));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!()
+}
+
+/// Only the names that the Gerber X2 writer produces for a board (#47).
+fn gerber_name(name: &str, board: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix(board)
+        .and_then(|s| s.strip_suffix(".gbr"))
+    else {
+        return false;
+    };
+    [
+        "_Copper_",
+        "_Soldermask_",
+        "_Legend_",
+        "_Paste_",
+        "_Profile",
+        "_Keep-out",
+        "_Mechanical_",
+        "_Drill_",
+    ]
+    .iter()
+    .any(|prefix| rest.starts_with(prefix))
+}
+
+fn previous_outputs(folder: &Path, label: &str) -> std::io::Result<PathBuf> {
+    for number in 1.. {
+        let path = folder.with_file_name(format!("{label} {number}"));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!()
+}
+
+fn retire_gerbers(folder: &Path, board: &str, current: &[String]) -> std::io::Result<Vec<String>> {
+    use std::io::Read;
+    let mut saved = None;
+    let mut warnings = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if current.contains(&name) || !gerber_name(&name, board) {
+            continue;
+        }
+        let mut header = [0; 64];
+        let ours = entry.file_type()?.is_file() && {
+            let n = std::fs::File::open(entry.path())?.read(&mut header)?;
+            header[..n].starts_with(b"%TF.GenerationSoftware,Altidumb,")
+        };
+        if !ours {
+            warnings.push(format!(
+                "Check {name} before ordering. It is not part of this export"
+            ));
+            continue;
+        }
+        let dir = match &saved {
+            Some(path) => path,
+            None => saved.insert(previous_outputs(folder, "Previous gerbers")?),
+        };
+        let to = dir.join(name);
+        std::fs::rename(entry.path(), &to)?;
+        warnings.push(format!("Moved obsolete Gerber file to {}", to.display()));
+    }
+    Ok(warnings)
 }
 
 /// Only the names that the NC Drill writer produces, including blind and buried holes.
@@ -568,5 +747,79 @@ mod tests {
         assert!(clean_copies(paths, to, kinds).is_err());
         assert!(!expected[0].exists());
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn variant_tags_disambiguate_sanitized_collisions() {
+        // #48: "A/B" and "A_B" must not map to the same filename.
+        assert_eq!(variant_tag("A_B"), "(A_B)");
+        assert_ne!(variant_tag("A/B"), variant_tag("A_B"));
+        assert_ne!(variant_tag("A/B"), variant_tag("A:B"));
+    }
+
+    #[test]
+    fn gerber_export_retires_obsolete_layers_and_preserves_old_set_on_readonly_failure() {
+        let root = std::env::temp_dir().join(format!("altidumb-gerber-{}", std::process::id()));
+        let folder = root.join("Project Outputs for Board");
+        let _ = std::fs::remove_dir_all(&root);
+        let mk = |ending: &str, body: &str| engine::OutputFile {
+            ending: ending.to_owned(),
+            contents: format!("%TF.GenerationSoftware,Altidumb,Altidumb,0.8.5*%\n{body}\n"),
+        };
+
+        // Export 4-layer set first.
+        let four = engine::Output {
+            files: vec![
+                mk("_Copper_Signal_Top.gbr", "REV1_TOP"),
+                mk("_Copper_Signal_1.gbr", "REV1_L2"),
+                mk("_Copper_Signal_2.gbr", "REV1_L3"),
+                mk("_Copper_Signal_Bot.gbr", "REV1_BOT"),
+            ],
+            warnings: Vec::new(),
+        };
+        write_output(folder.clone(), "Board", OutputKind::Gerbers, four).unwrap();
+
+        // #46: Make bottom copper read-only and try exporting REV2 -> must fail and preserve REV1_TOP!
+        let bot = folder.join("Board_Copper_Signal_Bot.gbr");
+        let mut perms = std::fs::metadata(&bot).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&bot, perms).unwrap();
+        let rev2_fail = engine::Output {
+            files: vec![
+                mk("_Copper_Signal_Top.gbr", "REV2_TOP"),
+                mk("_Copper_Signal_Bot.gbr", "REV2_BOT"),
+            ],
+            warnings: Vec::new(),
+        };
+        assert!(write_output(folder.clone(), "Board", OutputKind::Gerbers, rev2_fail).is_err());
+        let top_after_fail =
+            std::fs::read_to_string(folder.join("Board_Copper_Signal_Top.gbr")).unwrap();
+        assert!(top_after_fail.contains("REV1_TOP"));
+
+        // Restore write permission and export 2-layer REV2 -> obsolete inner layers move to backup (#47).
+        let mut perms = std::fs::metadata(&bot).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&bot, perms).unwrap();
+        let rev2_ok = engine::Output {
+            files: vec![
+                mk("_Copper_Signal_Top.gbr", "REV2_TOP"),
+                mk("_Copper_Signal_Bot.gbr", "REV2_BOT"),
+            ],
+            warnings: Vec::new(),
+        };
+        let made = write_output(folder.clone(), "Board", OutputKind::Gerbers, rev2_ok).unwrap();
+        assert!(!folder.join("Board_Copper_Signal_1.gbr").exists());
+        assert!(!folder.join("Board_Copper_Signal_2.gbr").exists());
+        assert!(
+            root.join("Previous gerbers 1/Board_Copper_Signal_1.gbr")
+                .exists()
+        );
+        assert!(
+            root.join("Previous gerbers 1/Board_Copper_Signal_2.gbr")
+                .exists()
+        );
+        assert_eq!(made.warnings.len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

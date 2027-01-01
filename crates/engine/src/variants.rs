@@ -90,8 +90,11 @@ impl Variation {
 impl Variant {
     fn variation(&self, designator: &str, id: &str) -> Option<&Variation> {
         let by_id = |v: &&Variation| !id.is_empty() && v.id.eq_ignore_ascii_case(id);
-        let by_name = |v: &&Variation| v.designator.eq_ignore_ascii_case(designator);
-        // Designators can have changed since, and ids don't.
+        // Only fall back to matching by designator when either side has no UniqueId, so swapping
+        // designators during reannotation never binds a fitted part to another part's variation (#45).
+        let by_name = |v: &&Variation| {
+            (id.is_empty() || v.id.is_empty()) && v.designator.eq_ignore_ascii_case(designator)
+        };
         let mut all = self.variations.iter();
         all.clone().find(by_id).or_else(|| all.find(by_name))
     }
@@ -375,4 +378,30 @@ pub fn left_out(netlist: &Netlist, variant: &Variant, sheet: &Path) -> Vec<u32> 
     }
     let left_out = found.into_iter().filter(|(_, is_out)| *is_out);
     left_out.map(|(object, _)| object).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reannotated_designator_swap_preserves_variant_fittings_by_unique_id() {
+        // R1 (ID_1) was fitted; R2 (ID_2) was NotFitted. After reannotation swaps their designators,
+        // ID_1 (now R2) must stay Fitted and ID_2 (now R1) must stay NotFitted (#45).
+        let variant = Variant {
+            number: Some(1),
+            name: "NoPop".to_owned(),
+            variations: vec![Variation {
+                designator: "R2".to_owned(),
+                id: "ID_2".to_owned(),
+                fitting: Fitting::NotFitted,
+                rest: String::new(),
+            }],
+            parameters: Vec::new(),
+        };
+        assert_eq!(variant.fitting("R2", "ID_1"), Fitting::Fitted);
+        assert_eq!(variant.fitting("R1", "ID_2"), Fitting::NotFitted);
+        // Fallback by designator still works when a component lacks a UniqueId.
+        assert_eq!(variant.fitting("R2", ""), Fitting::NotFitted);
+    }
 }
