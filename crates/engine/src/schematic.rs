@@ -117,6 +117,43 @@ impl Numbers {
     }
 }
 
+/// Template graphics are part of the background, like the sheet border. OWNERINDEX
+/// omits the file header, while the decoder's __SOURCEINDEX starts at one.
+fn sheet_numbering(document: &Document, numbers: &mut Numbers) -> impl FnMut(SchItem) -> u32 {
+    let template = document
+        .template_record
+        .as_ref()
+        .and_then(|fields| fields.get("__SOURCEINDEX"))
+        .and_then(|index| index.parse::<i32>().ok())
+        .and_then(|index| index.checked_sub(1))
+        .filter(|&index| index > 0);
+    move |item| {
+        if let Some(owner) = template {
+            let common = match item {
+                SchItem::Label(i) => &document.labels[i].common,
+                SchItem::Parameter(i) => &document.parameters[i].common,
+                SchItem::TextFrame(i) => &document.text_frames[i].common,
+                SchItem::Image(i) => &document.images[i].common,
+                SchItem::Line(i) => &document.lines[i].common,
+                SchItem::Polyline(i) => &document.polylines[i].common,
+                SchItem::Rectangle(i) => &document.rectangles[i].common,
+                SchItem::RoundedRectangle(i) => &document.rounded_rectangles[i].common,
+                SchItem::Polygon(i) => &document.polygons[i].common,
+                SchItem::Ellipse(i) => &document.ellipses[i].common,
+                SchItem::Pie(i) => &document.pies[i].common,
+                SchItem::Arc(i) => &document.arcs[i].common,
+                SchItem::EllipticalArc(i) => &document.elliptical_arcs[i].common,
+                SchItem::Bezier(i) => &document.beziers[i].common,
+                _ => return numbers.number(item),
+            };
+            if common.owner_index == owner {
+                return scene::NO_OBJECT;
+            }
+        }
+        numbers.number(item)
+    }
+}
+
 pub struct Sheet {
     pub(crate) document: Document,
     pub(crate) items: Vec<SchItem>,
@@ -152,7 +189,7 @@ impl Sheet {
     /// property descriptions — used for fast wire-drag previews.
     pub(crate) fn preview_scene(context: &Context, document: Document) -> scene::Scene {
         let mut numbers = Numbers::default();
-        let mut painter = Painter::numbered(|item| numbers.number(item));
+        let mut painter = Painter::numbered(sheet_numbering(&document, &mut numbers));
         let mut style = SchStyle::for_document(&document);
         style.wire_hops = context.wire_hops;
         style
@@ -169,7 +206,7 @@ impl Sheet {
     pub(crate) fn page(context: &Context, mut document: Document) -> Page {
         attach_pictures(&mut document);
         let mut numbers = Numbers::default();
-        let mut painter = Painter::numbered(|item| numbers.number(item));
+        let mut painter = Painter::numbered(sheet_numbering(&document, &mut numbers));
         let mut style = SchStyle::for_document(&document);
         style.wire_hops = context.wire_hops;
         let base = Scope::of_sheet(context, &document);
@@ -1576,4 +1613,34 @@ fn pin_fields(pin: &Pin) -> Vec<Section> {
         )
         .choice("Outside", "Outside", pin.symbol_outside, OUTSIDE);
     vec![general, symbols]
+}
+
+#[test]
+fn a_sheet_template_is_drawn_but_not_selected() {
+    let mut stream = Vec::new();
+    for record in [
+        "|HEADER=Protel for Windows - Schematic Capture Binary File Version 5.0|Weight=4",
+        "|RECORD=31|SheetStyle=0",
+        "|RECORD=39|FileName=Title.SchDot",
+        "|RECORD=13|OwnerIndex=1|Location.X=100|Location.Y=100|Corner.X=200|Corner.Y=100",
+        "|RECORD=13|Location.X=100|Location.Y=200|Corner.X=200|Corner.Y=200",
+    ] {
+        stream.extend((record.len() as u32 + 1).to_le_bytes());
+        stream.extend(record.as_bytes());
+        stream.push(0);
+    }
+    let doc = Document::from_streams(BTreeMap::from([("FileHeader".to_owned(), stream)])).unwrap();
+    let context = Context::default();
+    let page = Sheet::page(&context, doc);
+    let all = page.in_area([-1e9, -1e9, 1e9, 1e9], true, |_| true);
+    assert_eq!(all.len(), 1);
+    assert_eq!(page.objects[all[0] as usize].record, Some(3));
+    assert!(page.hit([1500.0, 1000.0], 1.0, Some).is_empty());
+    assert!(
+        page.scene
+            .layers
+            .iter()
+            .flat_map(|l| &l.shapes)
+            .any(|s| { s.object == scene::NO_OBJECT && s.distance([1500.0, 1000.0]) <= 1.0 })
+    );
 }
