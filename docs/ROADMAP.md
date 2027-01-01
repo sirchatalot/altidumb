@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| Wire segment deletion, selection and layer checks for 0.8.6 | Codex | `release-086` | 2027-01-01 | #56, #40, #39. Sheet editor, selection and renderer |
 
 ## First: what users ask for
 
