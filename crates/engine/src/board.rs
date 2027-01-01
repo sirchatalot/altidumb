@@ -484,7 +484,12 @@ impl PageContent for Board {
             holes: part.area[1..].to_vec(),
             is_split: count(part.layer) > 1,
             polygon: part.polygon,
-            objects: part.joined.clone(),
+            objects: {
+                let mut objects: Vec<_> = part.joined.iter().flatten().copied().collect();
+                objects.sort_unstable();
+                objects.dedup();
+                objects
+            },
         };
         self.planes.iter().map(part).collect()
     }

@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Internal plane connections (#64, items 2–3) | Codex | fix-087 | 2027-01-01 | board/planes.rs, tests/board_safety.rs |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -31,10 +31,12 @@ limits include the distance through vias. A multilayer pad needs a plated hole t
 When collision checking is on, the router keeps via holes apart even on the same net (#61).
 Routing Via Style checks both the via diameter and the hole size against their limits (#64, item 5).
 
+The unrouted net check now detects connections lost when a fill divides an internal plane or
+a larger clearance removes copper around a pad or via (#64, items 2 and 3).
+
 Still to fix before 0.8.7:
 
-- **#64, items 1–4.** Check split-plane clearance, disconnected plane regions, connections lost
-  when plane clearance increases and the distance from the plane to the board edge.
+- **#64, items 1 and 4.** Check clearance between split planes and from a plane to the board edge.
 - **#58 and #59.** Keep branches connected to their original nets during drag and prevent
   labels at crossings from silently joining independent wires.
 

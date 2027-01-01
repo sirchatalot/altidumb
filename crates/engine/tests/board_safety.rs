@@ -702,3 +702,113 @@ fn via_style_checks_hole_and_diameter_independently() {
         }
     }
 }
+
+mod planes {
+    use super::*;
+    use engine::{LayerKind, Page, StackLayer};
+    type At = [f64; 2];
+    const PLANE: i32 = 39;
+    fn apply(editor: &mut Editor, edit: &Edit) -> Vec<u32> {
+        editor
+            .apply(0, edit, &Clipboard::default())
+            .unwrap()
+            .objects
+    }
+
+    fn add_plane(editor: &mut Editor, net: &str, pullback: f64) {
+        let mut layers = editor.stack().unwrap();
+        let top = layers
+            .iter()
+            .position(|l| l.kind == LayerKind::Signal)
+            .unwrap();
+        let new = |kind, name: &str, thickness| StackLayer {
+            id: None,
+            kind,
+            name: name.to_owned(),
+            thickness: Some(thickness),
+            material: None,
+            constant: (kind == LayerKind::Core).then_some(4.2),
+            loss: None,
+            net: (kind == LayerKind::Plane).then(|| net.to_owned()),
+            pullback: (kind == LayerKind::Plane).then_some(pullback),
+        };
+        layers.insert(top + 1, new(LayerKind::Plane, "Power", 1.4));
+        layers.insert(top + 1, new(LayerKind::Core, "Core", 8.0));
+        apply(editor, &Edit::LayerStack { layers });
+    }
+
+    fn missing(page: &Page, net: &str) -> usize {
+        let found = page.check_rules().into_iter();
+        found
+            .filter(|v| v.rule == "UnRoutedNet" && v.text.contains(&format!("Net {net} ")))
+            .count()
+    }
+
+    fn line(from: At, to: At, width: f64) -> Edit {
+        Edit::Place {
+            item: NewItem {
+                kind: ItemKind::Track,
+                points: vec![from, to],
+                motions: Vec::new(),
+                fields: vec![
+                    ("Layer".to_owned(), Value::Choice(PLANE)),
+                    ("Width".to_owned(), Value::Length(width)),
+                ],
+            },
+        }
+    }
+
+    fn plane_pair() -> (Editor, f64, f64, f64, f64) {
+        let mut e = with_nets();
+        add_plane(&mut e, "GND", 20.0);
+        let ring = e.pages()[0].planes()[0].outline.clone();
+        let low = [0, 1].map(|i| ring.iter().map(|p| p[i]).fold(f64::MAX, f64::min));
+        let high = [0, 1].map(|i| ring.iter().map(|p| p[i]).fold(f64::MIN, f64::max));
+        let [x, y] = [0, 1].map(|i| (low[i] + high[i]) / 2.);
+        for dx in [-150., 150.] {
+            place(
+                &mut e,
+                ItemKind::Via,
+                &[[x + dx, y]],
+                &[("Net", Text("GND".into()))],
+            );
+        }
+        assert_eq!(e.pages()[0].planes()[0].objects.len(), 2);
+        assert_eq!(missing(&e.pages()[0], "GND"), 0);
+        (e, x, y, low[1], high[1])
+    }
+
+    #[test]
+    fn plane_fill_severs_connection() {
+        let (mut e, x, _, lo, hi) = plane_pair();
+        place(
+            &mut e,
+            ItemKind::Fill,
+            &[[x - 25., lo - 5.], [x + 25., hi + 5.]],
+            &[("Layer", Choice(PLANE))],
+        );
+        assert_eq!(missing(&e.pages()[0], "GND"), 1);
+    }
+
+    #[test]
+    fn plane_track_severs_connection() {
+        let (mut e, x, _, lo, hi) = plane_pair();
+        apply(&mut e, &line([x, lo - 5.], [x, hi + 5.], 50.));
+        assert_eq!(missing(&e.pages()[0], "GND"), 1);
+    }
+
+    #[test]
+    fn plane_clearance_severs_connection() {
+        let (mut e, x, y, _, _) = plane_pair();
+        place(
+            &mut e,
+            ItemKind::Via,
+            &[[x, y]],
+            &[("Net", Text("+3.3".into()))],
+        );
+        rule(&mut e, "PlaneClearance", &[("CLEARANCE", 20.)]);
+        assert_eq!(missing(&e.pages()[0], "GND"), 0);
+        rule(&mut e, "PlaneClearance", &[("CLEARANCE", 250.)]);
+        assert_eq!(missing(&e.pages()[0], "GND"), 1);
+    }
+}

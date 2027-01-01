@@ -30,8 +30,8 @@ pub(super) struct Part {
     pub area: Area,
     /// Its copper.
     pub copper: Vec<Area>,
-    /// Pads and vias that are connected to it.
-    pub joined: Vec<u32>,
+    /// Contacts grouped by connected copper after all the gaps are cut.
+    pub joined: Vec<Vec<u32>>,
     /// Its position among the polygons, if the file has it there.
     pub polygon: Option<usize>,
 }
@@ -167,7 +167,11 @@ impl Plane {
             object - then[kind] + now[kind]
         };
         let part = |part: &Part| Part {
-            joined: part.joined.iter().map(|o| number(*o)).collect(),
+            joined: part
+                .joined
+                .iter()
+                .map(|group| group.iter().map(|o| number(*o)).collect())
+                .collect(),
             ..part.clone()
         };
         Arc::new(Self {
@@ -354,6 +358,7 @@ fn holes(board: &Board, page: &Page, layer: i32) -> Vec<Hole> {
 /// Cuts holes into a part, and finds out what it connects.
 fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole], voids: &[Outline]) {
     let mut away = Vec::new();
+    let mut contacts = Vec::new();
     let bounds = Outline::area(part.area[0].clone(), Vec::new()).bounds();
     let is_near = |hole: &&Hole| {
         let [x, y] = hole.outline.middle();
@@ -379,7 +384,7 @@ fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole], voids
             grown(&hole.outline, clearance, PRECISION, &mut away);
             continue;
         }
-        part.joined.push(hole.object);
+        contacts.push(hole);
         let Some(rule) = rule.filter(|_| style != "Direct") else {
             continue;
         };
@@ -433,6 +438,19 @@ fn fill(check: &mut Check, board: &Board, part: &mut Part, holes: &[Hole], voids
     );
     part.copper
         .retain(|area| area.iter().map(|r| area_of(r)).sum::<f64>().abs() > 0.1);
+    // A fill can divide one named plane, and the clearance of another hole
+    // can remove the copper around a contact altogether.
+    for area in &part.copper {
+        let copper = Outline::area(area[0].clone(), area[1..].to_vec());
+        let group: Vec<_> = contacts
+            .iter()
+            .filter(|hole| copper.distance(&hole.outline, 0.0) == 0.0)
+            .map(|hole| hole.object)
+            .collect();
+        if !group.is_empty() {
+            part.joined.push(group);
+        }
+    }
 }
 
 /// Joins everything that is connected by a part of a plane.
@@ -441,9 +459,9 @@ pub(super) fn join(pieces: &[Copper], groups: &mut [usize], parts: &[Part]) {
         return;
     }
     let mut merged = Groups((0..pieces.len()).collect());
-    for part in parts {
+    for group in parts.iter().flat_map(|part| &part.joined) {
         // Pieces are in the order of their objects. A pad can have several.
-        let own = part.joined.iter().flat_map(|object| {
+        let own = group.iter().flat_map(|object| {
             let first = pieces.partition_point(|p| p.object < *object);
             let count = pieces[first..].iter().take_while(|p| p.object == *object);
             first..first + count.count()
