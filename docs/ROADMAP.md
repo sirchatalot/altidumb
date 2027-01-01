@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| PCB rule checks and connectivity (#63 first) | Codex | fix-087 | 2027-01-01 | Board DRC, copper geometry, routing and sheet connectivity |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -22,16 +22,21 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 Fixes go into 0.8.7. New features start in 0.9.0.
 
-- **#63 first.** Check Net Ties against unrelated copper, separate layers at non-plated holes,
-  and use the full drill and slot shape for clearance, pours and annular rings. Check both sides
-  of the board, cutouts and objects outside the outline. Include copper and mask text, exposed
-  copper under silk, via length and tracks without a net. Test all 13 cases.
-- **#60–62 and #64.** Check non-plated holes, same-net via spacing, copper text shorts,
-  internal plane connectivity, electrical clearances and via rules.
+The regression tests in `board_safety.rs`, `drc.rs` and `fabrication.rs` cover the 13 cases in
+[#63](https://github.com/sirchatalot/altidumb/issues/63), including #60 and #62. The checks now
+use the full slot, the copper on each face and the lettering plotted for manufacture. Both length
+limits include the distance through vias. A multilayer pad needs a plated hole to connect layers
+(#64, item 6).
+
+Still to fix before 0.8.7:
+
+- **#61.** Keep vias apart during interactive routing even when they share a net.
+- **#64, items 1–5.** Check split-plane clearance, disconnected plane regions, connections lost
+  when plane clearance increases, plane distance from the board edge and Routing Via Style limits.
 - **#58 and #59.** Keep branches connected to their original nets during drag and prevent
   labels at crossings from silently joining independent wires.
 
-### High priority for the weekend of 2–3 January 2027
+### High priority for 0.9.0 on the weekend of 2–3 January 2027
 
 | Task | For | Size | Where | First checks |
 |---|---|---|---|---|
