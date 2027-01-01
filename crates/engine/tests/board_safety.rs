@@ -323,3 +323,261 @@ fn only_a_plated_hole_connects_the_two_faces_of_a_pad() {
         }
     }
 }
+
+fn letter(e: &mut Editor, layer: i32) -> [f64; 4] {
+    place(
+        e,
+        ItemKind::PcbText,
+        &[[500., 500.]],
+        &[
+            ("Text", Text("I".into())),
+            ("Layer", Choice(layer)),
+            ("Height", Length(100.)),
+        ],
+    );
+    let page = &e.pages()[0];
+    let object = page.find("Text", "I").unwrap();
+    common::bounds(page)[object as usize]
+        .unwrap()
+        .map(f64::from)
+}
+
+#[test]
+fn copper_text_blocks_routing_and_shorts_but_only_on_its_own_layer() {
+    use engine::{Conflicts, Request};
+    for layer in [1, 32] {
+        let mut e = empty();
+        let [left, bottom, right, top] = letter(&mut e, layer);
+        let y = (bottom + top) / 2.;
+        let from = [left - 100., y];
+        let to = [right + 100., y];
+        let request = Request {
+            from,
+            to,
+            layer,
+            net: None,
+            width: 10.,
+            conflicts: Conflicts::Stop,
+            slanted_first: false,
+            corners: Default::default(),
+            via: None,
+            replaces: None,
+            boundaries: false,
+        };
+        assert!(!e.pages()[0].route(&request).reached);
+        assert!(
+            e.pages()[0]
+                .route(&Request {
+                    layer: 33 - layer,
+                    ..request
+                })
+                .reached
+        );
+        place(
+            &mut e,
+            ItemKind::Track,
+            &[from, to],
+            &[("Layer", Choice(layer))],
+        );
+        place(
+            &mut e,
+            ItemKind::Track,
+            &[[right + 10., bottom], [right + 10., top]],
+            &[("Layer", Choice(layer)), ("Width", Length(10.))],
+        );
+        let reopened = Editor::open("Text.PcbDoc".as_ref(), e.to_bytes().unwrap())
+            .unwrap()
+            .unwrap();
+        for board in [&e, &reopened] {
+            let text = board.pages()[0].find("Text", "I").unwrap();
+            for kind in ["ShortCircuit", "Clearance"] {
+                assert_eq!(
+                    violations(board, kind)
+                        .iter()
+                        .filter(|v| v.objects.contains(&text))
+                        .count(),
+                    1,
+                    "{kind} layer {layer}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn copper_text_respects_keepouts_and_board_edges() {
+    for layer in [1, 32] {
+        let mut e = empty();
+        let [left, bottom, right, top] = letter(&mut e, layer);
+        place(
+            &mut e,
+            ItemKind::Fill,
+            &[[left - 20., bottom - 20.], [right + 20., top + 20.]],
+            &[("Layer", Choice(layer)), ("Keepout", Flag(true))],
+        );
+        assert_eq!(violations(&e, "Clearance").len(), 1);
+        let edge = (left + right) / 2.;
+        rule(&mut e, "BoardOutlineClearance", &[("GAP", 5.)]);
+        let points = vec![[0., 0.], [edge, 0.], [edge, 1000.], [0., 1000.]];
+        e.apply(
+            0,
+            &Edit::BoardShape {
+                objects: vec![],
+                points,
+            },
+            &Clipboard::default(),
+        )
+        .unwrap();
+        let text = e.pages()[0].find("Text", "I").unwrap();
+        assert!(
+            violations(&e, "BoardOutlineClearance")
+                .iter()
+                .any(|v| v.objects == [text])
+        );
+    }
+}
+
+#[test]
+fn lettering_is_an_opening_on_both_solder_masks() {
+    for layer in [37, 38] {
+        let mut e = empty();
+        let kind = "MinimumSolderMaskSliver";
+        rule(&mut e, kind, &[("MINSOLDERMASKWIDTH", 10.)]);
+        let [_, bottom, right, top] = letter(&mut e, layer);
+        place(
+            &mut e,
+            ItemKind::Track,
+            &[[right + 10., bottom], [right + 10., top]],
+            &[("Layer", Choice(layer)), ("Width", Length(10.))],
+        );
+        assert_eq!(violations(&e, kind).len(), 1);
+    }
+}
+
+#[test]
+fn silk_clearance_checks_only_copper_exposed_on_that_face() {
+    let kind = "SilkToSolderMaskClearance";
+    for (layer, mask, silk) in [(1, 37, 33), (32, 38, 34)] {
+        for item in [ItemKind::Via, ItemKind::Track, ItemKind::PolygonPour] {
+            let mut e = empty();
+            rule(&mut e, kind, &[("MINSILKSCREENTOMASKGAP", 10.)]);
+            let mut rules = e.rules().unwrap();
+            let own = rules.iter_mut().find(|r| r.kind == kind).unwrap();
+            own.fields.retain(|(k, _)| k != "CLEARANCETOEXPOSEDCOPPER");
+            own.fields
+                .push(("CLEARANCETOEXPOSEDCOPPER".into(), Flag(true)));
+            e.apply(0, &Edit::Rules { rules }, &Clipboard::default())
+                .unwrap();
+            let points = match item {
+                ItemKind::Via => vec![[500., 500.]],
+                ItemKind::Track => vec![[250., 500.], [750., 500.]],
+                _ => vec![[250., 400.], [750., 400.], [750., 600.], [250., 600.]],
+            };
+            let fields = if matches!(item, ItemKind::Via) {
+                vec![("TentedTop", Flag(false)), ("TentedBottom", Flag(false))]
+            } else {
+                vec![("Layer", Choice(layer))]
+            };
+            place(&mut e, item, &points, &fields);
+            let line = |e: &mut Editor, x: f64| {
+                place(
+                    e,
+                    ItemKind::Track,
+                    &[[x, 450.], [x, 550.]],
+                    &[("Layer", Choice(silk))],
+                )
+            };
+            line(&mut e, 500.);
+            if !matches!(item, ItemKind::Via) {
+                assert!(violations(&e, kind).is_empty());
+                place(
+                    &mut e,
+                    ItemKind::Fill,
+                    &[[480., 480.], [520., 520.]],
+                    &[("Layer", Choice(mask))],
+                );
+                line(&mut e, 650.);
+            }
+            let found = violations(&e, kind);
+            assert_eq!(found.len(), 1, "{item:?} on layer {layer}: {found:?}");
+            assert!(
+                found[0]
+                    .mark
+                    .as_ref()
+                    .is_some_and(|m| m.layer == silk && (m.from[0] - 500.).abs() < 25.)
+            );
+        }
+    }
+}
+
+#[test]
+fn widening_a_non_plated_drill_can_cut_an_existing_track() {
+    let mut e = empty();
+    place(
+        &mut e,
+        ItemKind::Track,
+        &[[535., 400.], [535., 600.]],
+        &[("Layer", Choice(1)), ("Width", Length(10.))],
+    );
+    drilled(&mut e, 74, 20., 20., 0.);
+    assert!(violations(&e, "Clearance").is_empty());
+    let edit = Edit::Set {
+        objects: common::objects(&e.pages()[0], "Pad"),
+        record: None,
+        key: "HoleSize".into(),
+        value: Length(90.),
+    };
+    e.apply(0, &edit, &Clipboard::default()).unwrap();
+    assert_eq!(violations(&e, "Clearance").len(), 1);
+    e.undo().unwrap();
+    assert!(violations(&e, "Clearance").is_empty());
+}
+
+#[test]
+fn a_letter_crossing_two_distinct_nets_reports_both_contacts() {
+    for layer in [1, 32] {
+        let mut e = with_nets();
+        let [left, bottom, right, top] = letter(&mut e, layer);
+        let mut names = e.pages()[0]
+            .nets
+            .iter()
+            .filter(|n| !n.name.is_empty())
+            .map(|n| n.name.clone())
+            .take(2)
+            .collect::<Vec<_>>();
+        assert_eq!(names.len(), 2);
+        for f in [0.25, 0.75] {
+            let y = bottom + (top - bottom) * f;
+            place(
+                &mut e,
+                ItemKind::Track,
+                &[[left - 100., y], [right + 100., y]],
+                &[
+                    ("Layer", Choice(layer)),
+                    ("Net", Text(names.pop().unwrap())),
+                    ("Width", Length(10.)),
+                ],
+            );
+        }
+        let page = &e.pages()[0];
+        let tracks = common::objects(page, "Track");
+        assert_eq!(tracks.len(), 2);
+        let nets = tracks
+            .iter()
+            .map(|&i| page.objects[i as usize].net.unwrap())
+            .collect::<Vec<_>>();
+        assert_ne!(nets[0], nets[1]);
+        let text = page.find("Text", "I").unwrap();
+        for mode in [engine::RuleSet::All, engine::RuleSet::Batch] {
+            let found = page.check_rule_set(mode);
+            for track in &tracks {
+                assert!(
+                    found.iter().any(|v| v.rule == "ShortCircuit"
+                        && v.objects.contains(track)
+                        && v.objects.contains(&text)),
+                    "{mode:?} layer {layer}: {found:?}"
+                );
+            }
+        }
+    }
+}

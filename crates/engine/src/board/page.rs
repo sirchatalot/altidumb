@@ -43,7 +43,19 @@ impl Sheaf {
                 *zone = scene::join(*zone, shape.bounds());
             }
         }
-        let copper = copper_of(common.parts, &pen.items, &pen.objects, common.info);
+        let mut copper = copper_of(common.parts, &pen.items, &pen.objects, common.info);
+        if pen.items.iter().any(|item| matches!(item, Item::Text(_))) {
+            for (layer, shapes) in drawn.iter().flatten() {
+                if !(layers::TOP..=layers::BOTTOM).contains(layer) {
+                    continue;
+                }
+                let bit = 1 << (layer - layers::TOP);
+                for (object, outline) in outlines::lettering(shapes, &pen.items, &pen.objects) {
+                    copper.push(Copper::new(object, None, bit, outline, Vec::new()));
+                }
+            }
+            copper.sort_by_key(|piece| piece.object);
+        }
         copper.iter().for_each(Copper::sort_sides);
         Self {
             copper,

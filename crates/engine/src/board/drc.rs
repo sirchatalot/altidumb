@@ -493,6 +493,15 @@ impl<'a> Check<'a> {
                     fill.is_keepout || fill.layer == layers::KEEP_OUT,
                 )
             }
+            Item::Text(i) => {
+                let text = &parts.texts[i];
+                (
+                    name(layers::of_object(text.layer, text.layer_v7)),
+                    false,
+                    false,
+                    false,
+                )
+            }
             Item::Component(i) => (name(parts.components[i].layer), false, false, false),
             Item::Region(i) => {
                 let region = &parts.regions[i];
@@ -703,6 +712,9 @@ impl<'a> Check<'a> {
             }
             found
         });
+        // A nearby stroke must not hide a short on the next stroke of the same letter.
+        let mut near = near;
+        near.sort_by(|a, b| a.2.total_cmp(&b.2));
         let mut seen = HashSet::new();
         for (i, j, distance) in near {
             let (piece, other) = (&pieces[i], &pieces[j as usize]);

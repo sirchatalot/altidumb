@@ -431,3 +431,47 @@ pub(super) fn drill(pad: &Pad) -> Option<(Outline, [f64; 2])> {
     let outline = Outline::rounded(place(pad.location), [length, width], angle, corner);
     Some((outline, [width, length]))
 }
+
+/// Use the strokes and triangles plotted in the Gerbers. For inverted text the
+/// background is solid and the letters are cut out of it.
+pub(super) fn lettering(
+    shapes: &[Shape],
+    items: &[Item],
+    objects: &[Object],
+) -> Vec<(u32, Outline)> {
+    use i_overlay::core::overlay_rule::OverlayRule;
+    let mut result = Vec::new();
+    let at = |p: [f32; 2]| p.map(f64::from);
+    for group in shapes.chunk_by(|a, b| a.object == b.object) {
+        let object = group[0].object;
+        let i = object as usize;
+        if !matches!(items.get(i), Some(Item::Text(_))) || objects[i].record.is_none() {
+            continue;
+        }
+        let mut ink = Vec::new();
+        let mut clear = Vec::new();
+        for shape in group {
+            if let Some((from, to, width)) = shape.as_line() {
+                result.push((object, Outline::line(vec![at(from), at(to)], width.into())));
+            } else if let Some(triangle) = shape.as_triangle() {
+                let ring = pour::turned(triangle.map(at).to_vec(), true);
+                if shape.color[..3] == [0, 0, 0] {
+                    clear.push(ring)
+                } else {
+                    ink.push(ring)
+                }
+            }
+        }
+        if !ink.is_empty() {
+            let mut areas = pour::merged(&ink);
+            if !clear.is_empty() {
+                areas = pour::combined(&areas, &pour::merged(&clear), OverlayRule::Difference);
+            }
+            for mut area in areas {
+                let holes = area.split_off(1);
+                result.push((object, Outline::area(area.remove(0), holes)));
+            }
+        }
+    }
+    result
+}
