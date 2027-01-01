@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "altidumb"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "base64 0.22.1",
  "engine",
@@ -1021,7 +1021,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "altium",
  "altium-io",
