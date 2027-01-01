@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Wire segment deletion, selection and layer checks for 0.8.6 | Codex | `release-086` | 2027-01-01 | #56, #40, #39. Sheet editor, selection and renderer |
+| Nothing at the moment | | | | |
 
 ## First: what users ask for
 
@@ -25,6 +25,13 @@ the issue in the row. If a request belongs to a task further down, move that tas
 | Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
 | Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
 | Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Where the underlying feature does not exist yet (such as Pin Settings margins, Convert Cross-Junctions, Repour All Dependent Polygons After Editing, or remaining display/editing/routing options), implement that functionality too |
+
+### From 0.9.0 onwards
+
+| Task | For | Size | Where | First checks |
+|---|---|---|---|---|
+| Group more commands on the Active Bar and let people hide it | [#43](https://github.com/sirchatalot/altidumb/issues/43), [#55](https://github.com/sirchatalot/altidumb/issues/55) | M | Active Bar and Preferences | Check both editors, grouped menus, remembered visibility and keyboard access when hidden |
+| Git version control and project history | [#44](https://github.com/sirchatalot/altidumb/issues/44) | L | Projects panel and file history | Start with read-only status and revision history. Plan review, commits and restoration in separate milestones. Protect unsaved changes |
 
 ### Other user reports
 
