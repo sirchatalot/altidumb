@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| Internal plane connections (#64, items 2–3) | Codex | fix-087 | 2027-01-01 | board/planes.rs, tests/board_safety.rs |
 
 ## First: what users ask for
 
