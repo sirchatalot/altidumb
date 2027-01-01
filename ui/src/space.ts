@@ -24,6 +24,7 @@ import {
 import type { Scene } from "./scene";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
 import { snapCursor } from "./cursor";
+import { nearestSide } from "./outline";
 import { distance } from "./geometry";
 import { defaultBoardGrid, hexToRgba, type BoardGrid } from "./grid";
 import { grow, type Growth } from "./grow";
@@ -245,6 +246,7 @@ export class Space {
   /** Coalesced pointer position during active pan so high-rate mouse moves don't thrash HUD DOM. */
   private pendingPointer: Point | null = null;
   private selected: number[] = [];
+  wireSegment: { from: Point; to: Point; at: Point } | null = null;
   private lastClick: Point | null = null;
   private pick: Pick | null = null;
   private band: { from: Point; to: Point } | null = null;
@@ -335,6 +337,7 @@ export class Space {
     this.violations.value = this.violations.value.map((v) => ({ ...v, objects: [] }));
     this.lastClick = null;
     this.selected = [...objects];
+    this.wireSegment = null;
     this.highlight.value = null;
     this.live = null;
     this.growth = null;
@@ -619,6 +622,11 @@ export class Space {
     }
     if (this.border) any = this.drawRegions(lines, pixel) || any;
     if (this.editable && !pick && !waiting) {
+      if (this.wireSegment) {
+        const { from, to } = this.wireSegment;
+        lines.line(from, to, 4 * pixel, RED);
+        any = true;
+      }
       const { handles, sides } = this.handles();
       // Its copper may be somewhere else, or there may be none, so the border of a polygon is shown.
       if (this.border) {
@@ -1220,6 +1228,7 @@ export class Space {
 
   async select(objects: readonly number[]): Promise<Description | null> {
     this.selected = [...new Set(objects)];
+    this.wireSegment = null;
     const wanted = this.selected;
     const description = wanted.length > 0 ? await api.describe(this.place, wanted) : null;
     // Something else may have been selected in the meantime.
@@ -1904,6 +1913,18 @@ export class Space {
       return;
     }
     const { object } = found[0];
+    if (
+      !event.shiftKey && this.kind === "schematic" && this.editable &&
+      found[0].kind === "Wire" && this.selected.length === 1 && this.selected[0] === object
+    ) {
+      const points = this.selection.value?.handles ?? [];
+      const side = points.length > 2 && nearestSide(points, at);
+      if (side) {
+        this.wireSegment = { from: side.from, to: side.to, at };
+        this.redraw();
+        return;
+      }
+    }
     if (!event.shiftKey) await this.select([object]);
     else if (this.selected.includes(object)) {
       await this.select(this.selected.filter((o) => o !== object));

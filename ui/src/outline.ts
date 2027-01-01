@@ -46,15 +46,21 @@ export function stepped(size: number, way: 1 | -1, fast: boolean, units: Units):
 
 /** The point of a closed line that is nearest to another. */
 export function nearestOn(ring: Point[], at: Point): Point | null {
-  let found: Point | null = null;
-  ring.forEach((from, i) => {
-    const to = ring[(i + 1) % ring.length];
+  return nearestSide(ring, at, true)?.point ?? null;
+}
+
+/** Open wires have no closing side between their last and first handles. */
+export function nearestSide(points: Point[], at: Point, closed = false) {
+  let found: { from: Point; to: Point; point: Point } | null = null;
+  for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
+    const from = points[i];
+    const to = points[(i + 1) % points.length];
     const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
     const square = dx * dx + dy * dy;
     const part = square > 0 ? ((at[0] - from[0]) * dx + (at[1] - from[1]) * dy) / square : 0;
     const share = Math.min(1, Math.max(0, part));
     const point: Point = [from[0] + dx * share, from[1] + dy * share];
-    if (!found || distance(point, at) < distance(found, at)) found = point;
-  });
+    if (!found || distance(point, at) < distance(found.point, at)) found = { from, to, point };
+  }
   return found;
 }

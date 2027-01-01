@@ -9,6 +9,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
+Object.defineProperty(globalThis, "window", { value: new EventTarget() });
 const { Space } = await vite.ssrLoadModule("/ui/src/space.ts");
 Object.defineProperty(globalThis, "devicePixelRatio", { value: 1 });
 
@@ -259,7 +260,6 @@ test("measurements stay on their page and follow zoom, pan and board flips until
 });
 
 test("Shift+C keeps dimensions on Cancel and clears them only on confirmation", async () => {
-  Object.defineProperty(globalThis, "window", { value: new EventTarget() });
   const { commands } = await vite.ssrLoadModule("/ui/src/commands.tsx");
   const { dialog } = await vite.ssrLoadModule("/ui/src/app.ts");
   const space = board();
@@ -988,6 +988,42 @@ test("Tab pauses Interactive Differential Pair Routing and resumes with edited s
     assert.equal(last?.gap, 7);
     assert.deepEqual(last?.viaSize, { diameter: 24, hole: 12 });
     assert.equal(last?.conflicts, "ignore");
+  } finally {
+    Object.assign(api, original);
+  }
+});
+
+test("a second wire click highlights and deletes just the nearest segment (#56)", async () => {
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const { commands } = await vite.ssrLoadModule("/ui/src/commands.tsx");
+  const place = { path: "Segment.SchDoc", page: 0 };
+  const space = new Space(place, "schematic", { layers: [] }, {}, true);
+  space.redraw = () => {};
+  const handles = [[0, 0], [100, 0], [100, 90], [200, 90]];
+  const original = { describe: api.describe, edit: api.edit };
+  const edits: unknown[] = [];
+  space.hit = async () => [{ object: 7, kind: "Wire" }];
+  api.describe = async () => ({ handles, members: [], boxes: [], kinds: { Wire: 1 } });
+  api.edit = async (_: unknown, edit: unknown) => {
+    edits.push(edit);
+    return { document: { path: place.path, pages: [], state: { modified: true } },
+      page: 0, objects: [] };
+  };
+  try {
+    await space.click([50, 0], {});
+    assert.deepEqual(space.selectedObjects, [7]);
+    assert.equal(space.wireSegment, null);
+    await space.click([101, 48], {});
+    assert.deepEqual(space.wireSegment, { from: [100, 0], to: [100, 90], at: [101, 48] });
+    await commands["edit.clear"].run(space);
+    assert.deepEqual(edits, [{ type: "breakWire", object: 7, at: [101, 48] }]);
+    await space.select([7]);
+    assert.equal(space.wireSegment, null);
+    await space.click([170, 90], {});
+    assert.deepEqual(space.wireSegment.to, [200, 90]);
+    await space.click([170, 90], { shiftKey: true });
+    assert.equal(space.wireSegment, null);
+    assert.deepEqual(space.selectedObjects, []);
   } finally {
     Object.assign(api, original);
   }

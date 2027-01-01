@@ -17,10 +17,13 @@ import { float } from "./items";
 import { mayChange } from "./move";
 import { t } from "../language";
 
-export function deleteSelection(space: Space) {
+export function deleteSelection(space: Space, whole = false) {
   return change(space, async () => {
     const objects = [...space.selectedObjects];
     if (objects.length === 0 || !(await mayChange(space, objects))) return null;
+    if (!whole && space.wireSegment && objects.length === 1) {
+      return { type: "breakWire", object: objects[0], at: space.wireSegment.at };
+    }
     return { type: "delete", objects };
   });
 }
@@ -98,7 +101,7 @@ export async function copySelection(space: Space): Promise<boolean> {
 }
 
 export async function cutSelection(space: Space) {
-  if (await copySelection(space)) await deleteSelection(space);
+  if (await copySelection(space)) await deleteSelection(space, true);
 }
 
 export async function paste(space: Space, again = false, how?: PasteOptions) {
