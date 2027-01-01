@@ -57,9 +57,9 @@ export async function watch(space: Space) {
   }
 }
 
-/** Shows what a check on demand found. */
+/** Shows what a check on demand found. Planes have no objects, only a place. */
 export function showFound(space: Space, found: Violation[]) {
-  space.showViolations(found.filter((v) => v.objects.length > 0));
+  space.showViolations(found.filter((v) => v.objects.length > 0 || v.mark));
 }
 
 export function forgetViolations(path: string) {

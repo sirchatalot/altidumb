@@ -1688,6 +1688,7 @@
   "Pad {at} on {layer}": "焊盘 {at}，位于 {layer}",
   "Via {at} from {first} to {last}": "过孔 {at}，从 {first} 到 {last}",
   "Fill {at} on {layer}": "填充 {at}，位于 {layer}",
+  "Split Plane ({name}) on {layer}": "分割平面（{name}），位于 {layer}",
   "Region ({count} hole(s)) {layer}": "区域（{count} 个孔）{layer}",
   "Polygon Region ({count} hole(s)) {layer}": "铺铜区域（{count} 个孔）{layer}",
   "Component {at} on {layer}": "元件 {at}，位于 {layer}",

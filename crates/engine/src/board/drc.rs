@@ -186,6 +186,7 @@ pub(super) fn check(board: &Board, page: &Page, kinds: Option<Vec<String>>) -> V
     check.component_clearance(pieces);
     check.matched_lengths(pieces);
     check.board_edge(pieces);
+    check.planes();
     check.heights();
     check.lengths(pieces);
     check.unpoured();

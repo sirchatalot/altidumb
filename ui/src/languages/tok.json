@@ -1736,6 +1736,7 @@
   "Pad {at} on {layer}": "ma kiwen {at} lon {layer}",
   "Via {at} from {first} to {last}": "lupa kiwen {at} tan {first} tawa {last}",
   "Fill {at} on {layer}": "poki kiwen {at} lon {layer}",
+  "Split Plane ({name}) on {layer}": "supa wawa kipisi ({name}) lon {layer}",
   "Region ({count} hole(s)) {layer}": "ma poki (lupa {count}) lon {layer}",
   "Polygon Region ({count} hole(s)) {layer}": "ma selo (lupa {count}) lon {layer}",
   "Component {at} on {layer}": "ilo lili {at} lon {layer}",

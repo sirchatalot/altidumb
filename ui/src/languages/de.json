@@ -1688,6 +1688,7 @@
   "Pad {at} on {layer}": "Pad {at} auf {layer}",
   "Via {at} from {first} to {last}": "Via {at} von {first} bis {last}",
   "Fill {at} on {layer}": "Füllfläche {at} auf {layer}",
+  "Split Plane ({name}) on {layer}": "Geteilte Versorgungslage ({name}) auf {layer}",
   "Region ({count} hole(s)) {layer}": "Region ({count} Aussparung(en)) {layer}",
   "Polygon Region ({count} hole(s)) {layer}": "Polygonregion ({count} Aussparung(en)) {layer}",
   "Component {at} on {layer}": "Bauteil {at} auf {layer}",

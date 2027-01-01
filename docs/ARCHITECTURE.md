@@ -106,6 +106,7 @@ An edit makes a new page, but most of it is taken over from the page before (`Ke
 | `pour.rs` | Fills polygons, with areas or with tracks |
 | `teardrops.rs` | Where teardrops go, how they look, and which ones have lost what they belonged to |
 | `planes.rs` | Internal planes: their parts, their copper, and what they connect. They have no objects, and aren't in `Page::copper` |
+| `plane_rules.rs` | The rules about planes: the clearance between the parts of a split plane, and to the edge of the board |
 | `fabrication.rs` | Decides what goes on each layer of the output, and writes drill files and part positions |
 | `gerber.rs` | Writes Gerber X2, and knows nothing about boards |
 | `solid.rs` | The board and its 3D bodies as flat shapes with heights, for the 3D view, and where the models of parts go |

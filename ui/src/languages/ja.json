@@ -1688,6 +1688,7 @@
   "Pad {at} on {layer}": "パッド {at}（{layer}）",
   "Via {at} from {first} to {last}": "ビア {at}（{first} から {last}）",
   "Fill {at} on {layer}": "フィル {at}（{layer}）",
+  "Split Plane ({name}) on {layer}": "分割プレーン（{name}）（{layer}）",
   "Region ({count} hole(s)) {layer}": "リージョン（穴 {count} 個）{layer}",
   "Polygon Region ({count} hole(s)) {layer}": "ポリゴンリージョン（穴 {count} 個）{layer}",
   "Component {at} on {layer}": "コンポーネント {at}（{layer}）",

@@ -1688,6 +1688,7 @@
   "Pad {at} on {layer}": "Майданчик {at} на {layer}",
   "Via {at} from {first} to {last}": "Перехідний отвір {at} від {first} до {last}",
   "Fill {at} on {layer}": "Заливка {at} на {layer}",
+  "Split Plane ({name}) on {layer}": "Розділений екранний шар ({name}) на {layer}",
   "Region ({count} hole(s)) {layer}": "Область (отворів: {count}) {layer}",
   "Polygon Region ({count} hole(s)) {layer}": "Область полігона (отворів: {count}) {layer}",
   "Component {at} on {layer}": "Компонент {at} на {layer}",

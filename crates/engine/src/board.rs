@@ -41,6 +41,7 @@ mod mask;
 mod outlines;
 pub(crate) mod page;
 mod pairs;
+mod plane_rules;
 mod planes;
 pub(crate) mod pour;
 mod push;

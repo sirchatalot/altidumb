@@ -508,16 +508,43 @@ impl Copper {
             return Some(0.0);
         }
         let reach = self.outline.radius + other.outline.radius;
-        let sides = |piece: &Self, bounds: [f64; 4]| {
-            let bounds = wider(bounds, limit + reach);
-            match piece.strips() {
-                Some(strips) => strips.near(bounds),
-                None => piece.outline.sides_near(bounds),
-            }
-        };
-        let (own, others) = (sides(self, other.bounds), sides(other, self.bounds));
+        let own = self.sides_near(other.bounds, limit + reach);
+        let others = other.sides_near(self.bounds, limit + reach);
         let distance = apart(&own, others, limit, reach);
         (distance <= limit).then_some(distance)
+    }
+
+    /// All sides that may be within a distance of some bounds.
+    fn sides_near(&self, bounds: [f64; 4], distance: f64) -> Vec<Side> {
+        let bounds = wider(bounds, distance);
+        match self.strips() {
+            Some(strips) => strips.near(bounds),
+            None => self.outline.sides_near(bounds),
+        }
+    }
+
+    /// Where two areas are `distance` apart, which has to be what [`Self::distance`] found. Quicker than
+    /// [`Outline::nearest_points`] for areas with many corners, such as planes.
+    pub(crate) fn place_apart(&self, other: &Self, distance: f64) -> Option<(At, At)> {
+        // Less than this is rounding.
+        let limit = distance + 1e-6;
+        let own = self.sides_near(other.bounds, limit);
+        let mut others = other.sides_near(self.bounds, limit);
+        let left = |(a, b): &Side| a[0].min(b[0]);
+        let right = |(a, b): &Side| a[0].max(b[0]);
+        others.sort_unstable_by(|a, b| left(a).total_cmp(&left(b)));
+        let widest = others.iter().map(|s| right(s) - left(s));
+        let widest = widest.fold(0.0, f64::max);
+        own.iter().find_map(|side| {
+            let first = left(side) - limit - widest;
+            let start = others.partition_point(|s| left(s) < first);
+            let close = others[start..].iter();
+            let mut close = close.take_while(|s| left(s) <= right(side) + limit);
+            close.find_map(|s| {
+                let (gap, from, to) = nearest_of(*side, *s);
+                (gap <= limit).then_some((from, to))
+            })
+        })
     }
 
     pub fn touches(&self, other: &Self) -> bool {

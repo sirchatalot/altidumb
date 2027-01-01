@@ -1688,6 +1688,7 @@
   "Pad {at} on {layer}": "Pad {at} en {layer}",
   "Via {at} from {first} to {last}": "Vía {at} de {first} a {last}",
   "Fill {at} on {layer}": "Relleno {at} en {layer}",
+  "Split Plane ({name}) on {layer}": "Plano dividido ({name}) en {layer}",
   "Region ({count} hole(s)) {layer}": "Región ({count} agujero(s)) {layer}",
   "Polygon Region ({count} hole(s)) {layer}": "Región de polígono ({count} agujero(s)) {layer}",
   "Component {at} on {layer}": "Componente {at} en {layer}",

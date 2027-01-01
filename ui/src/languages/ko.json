@@ -1688,6 +1688,7 @@
   "Pad {at} on {layer}": "패드 {at}, {layer}",
   "Via {at} from {first} to {last}": "비아 {at}, {first}에서 {last}까지",
   "Fill {at} on {layer}": "필 {at}, {layer}",
+  "Split Plane ({name}) on {layer}": "분할 플레인({name}), {layer}",
   "Region ({count} hole(s)) {layer}": "영역(홀 {count}개) {layer}",
   "Polygon Region ({count} hole(s)) {layer}": "폴리곤 영역(홀 {count}개) {layer}",
   "Component {at} on {layer}": "부품 {at}, {layer}",

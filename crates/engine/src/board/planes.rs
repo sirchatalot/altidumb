@@ -19,7 +19,7 @@ use crate::pcb::{LayerKind, old_number};
 use crate::{Page, layers};
 
 /// How far curves may be off.
-const PRECISION: f64 = 0.5;
+pub(super) const PRECISION: f64 = 0.5;
 
 /// A part of an internal plane, or all of it.
 #[derive(Debug, Clone)]
@@ -183,15 +183,24 @@ impl Plane {
     }
 }
 
+fn stack_layer(board: &Board, layer: i32) -> Option<&crate::StackLayer> {
+    let mut own = board.stack.layers.iter();
+    own.find(|l| l.id.and_then(old_number) == Some(layer))
+}
+
+/// How far a plane stays from the edges of the board.
+pub(super) fn pullback(board: &Board, layer: i32) -> f64 {
+    let own = stack_layer(board, layer);
+    own.and_then(|l| l.pullback).unwrap_or(20.0)
+}
+
 /// The areas that gaps split a plane into, largest first, with their nets.
 fn split(board: &Board, page: &Page, layer: i32, gaps: &[Outline]) -> Vec<Part> {
     let Some(edge) = board.edges.first() else {
         return Vec::new();
     };
-    let own = board.stack.layers.iter();
-    let mut own = own.filter(|l| l.id.and_then(old_number) == Some(layer));
-    let own = own.next();
-    let pullback = own.and_then(|l| l.pullback).unwrap_or(20.0);
+    let own = stack_layer(board, layer);
+    let pullback = pullback(board, layer);
     let named = own.and_then(|l| l.net.as_deref());
     let net = named.and_then(|name| {
         let mut nets = page.nets.iter();
@@ -227,7 +236,7 @@ fn split(board: &Board, page: &Page, layer: i32, gaps: &[Outline]) -> Vec<Part> 
 }
 
 /// Tracks and arcs on a plane. Only these can split it.
-fn gaps(board: &Board, layer: i32) -> Vec<Outline> {
+pub(super) fn gaps(board: &Board, layer: i32) -> Vec<Outline> {
     let parts = &board.parts;
     let gap = |item: &Item| match *item {
         Item::Track(i) if parts.tracks[i].layer == layer => {

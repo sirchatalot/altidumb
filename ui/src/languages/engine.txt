@@ -425,6 +425,7 @@ Arc {at} on {layer}
 Pad {at} on {layer}
 Via {at} from {first} to {last}
 Fill {at} on {layer}
+Split Plane ({name}) on {layer}
 Region ({count} hole(s)) {layer}
 Polygon Region ({count} hole(s)) {layer}
 Component {at} on {layer}

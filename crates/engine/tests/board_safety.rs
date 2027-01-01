@@ -6,6 +6,11 @@ use Value::{Choice, Flag, Length, Text};
 use engine::{Clipboard, DesignRule, Edit, Editor, ItemKind, NewItem, Value, Violation};
 
 fn rule(editor: &mut Editor, kind: &str, fields: &[(&str, f64)]) {
+    rule_for(editor, kind, "All", fields);
+}
+
+/// The only rule of its kind, for what the first scope says and anything else.
+fn rule_for(editor: &mut Editor, kind: &str, scope: &str, fields: &[(&str, f64)]) {
     let mut rules = editor.rules().unwrap();
     rules.retain(|r| r.kind != kind);
     rules.push(DesignRule {
@@ -16,7 +21,7 @@ fn rule(editor: &mut Editor, kind: &str, fields: &[(&str, f64)]) {
         unique_id: String::new(),
         enabled: true,
         priority: 1,
-        scopes: ["All".into(), "All".into()],
+        scopes: [scope.into(), "All".into()],
         fields: fields.iter().map(|&(k, v)| (k.into(), Length(v))).collect(),
     });
     editor
@@ -810,5 +815,110 @@ mod planes {
         assert_eq!(missing(&e.pages()[0], "GND"), 0);
         rule(&mut e, "PlaneClearance", &[("CLEARANCE", 250.)]);
         assert_eq!(missing(&e.pages()[0], "GND"), 1);
+    }
+
+    /// The vertical line through the middle of the plane, `width` across, and `+3.3` on its left.
+    fn split_plane(width: f64) -> Editor {
+        let mut e = with_nets();
+        add_plane(&mut e, "GND", 20.);
+        let (low, high) = bounds(&e);
+        let [x, y] = [0, 1].map(|i| (low[i] + high[i]) / 2.);
+        apply(&mut e, &line([x, low[1] - 5.], [x, high[1] + 5.], width));
+        let at = [x - 150., y];
+        set_net(&mut e, at, "+3.3");
+        let parts = e.pages()[0].planes();
+        assert_eq!(parts.len(), 2);
+        assert_ne!(parts[0].net, parts[1].net);
+        e
+    }
+
+    fn set_net(e: &mut Editor, at: At, net: &str) {
+        let net = Some(net.into());
+        let layer = PLANE;
+        apply(e, &Edit::PlaneNet { layer, at, net });
+    }
+
+    fn bounds(e: &Editor) -> (At, At) {
+        let ring = e.pages()[0].planes()[0].outline.clone();
+        let low = [0, 1].map(|i| ring.iter().map(|p| p[i]).fold(f64::MAX, f64::min));
+        let high = [0, 1].map(|i| ring.iter().map(|p| p[i]).fold(f64::MIN, f64::max));
+        (low, high)
+    }
+
+    fn of_planes(e: &Editor, kind: &str) -> Vec<Violation> {
+        let mut found = violations(e, kind);
+        found.retain(|v| v.text.contains("Split Plane"));
+        found
+    }
+
+    #[test]
+    fn split_planes_keep_their_clearance() {
+        let kind = "Clearance";
+        let mut e = split_plane(10.);
+        for loose in [5., 10.] {
+            rule(&mut e, kind, &[("GAP", loose)]);
+            assert!(of_planes(&e, kind).is_empty(), "{loose}");
+        }
+        rule(&mut e, kind, &[("GAP", 40.)]);
+        let found = of_planes(&e, kind);
+        let [only] = &found[..] else {
+            panic!("{found:?}");
+        };
+        assert!(only.text.contains("(10mil < 40mil)"), "{}", only.text);
+        let mark = only.mark.as_ref().unwrap();
+        assert_eq!(mark.layer, PLANE);
+        let apart = (mark.from[0] - mark.to[0]).hypot(mark.from[1] - mark.to[1]);
+        assert!((apart - 10.).abs() < 0.01, "{apart}");
+        // Two parts on one net may be as close as they like.
+        for part in e.pages()[0].planes() {
+            let sum = |i: usize| part.outline.iter().map(|p| p[i]).sum::<f64>();
+            let count = part.outline.len() as f64;
+            set_net(&mut e, [sum(0) / count, sum(1) / count], "GND");
+        }
+        let parts = e.pages()[0].planes();
+        assert!(parts.len() == 2 && parts[0].net == parts[1].net);
+        assert!(of_planes(&e, kind).is_empty());
+    }
+
+    #[test]
+    fn split_planes_go_by_the_scope_of_a_rule() {
+        let kind = "Clearance";
+        let mut e = split_plane(10.);
+        for (scope, count) in [
+            ("InNet('+3.3')", 1),
+            ("InNet('GND')", 1),
+            ("InNet('Nothing')", 0),
+            ("OnLayer('Power')", 1),
+            ("OnLayer('Top Layer')", 0),
+            ("IsPad", 0),
+        ] {
+            rule_for(&mut e, kind, scope, &[("GAP", 40.)]);
+            assert_eq!(of_planes(&e, kind).len(), count, "{scope}");
+        }
+    }
+
+    #[test]
+    fn planes_keep_away_from_the_edge_of_the_board() {
+        let kind = "BoardOutlineClearance";
+        let mut e = with_nets();
+        add_plane(&mut e, "GND", 20.);
+        for loose in [15., 20.] {
+            rule(&mut e, kind, &[("GAP", loose)]);
+            assert!(of_planes(&e, kind).is_empty(), "{loose}");
+        }
+        rule(&mut e, kind, &[("GAP", 50.)]);
+        let found = of_planes(&e, kind);
+        let text = |v: &Violation| v.text.clone();
+        let edge = "Board Outline Clearance(Outline Edge): (20mil < 50mil)";
+        let own = found.iter().filter(|v| v.text.starts_with(edge));
+        assert_eq!(
+            own.count(),
+            1,
+            "{:?}",
+            found.iter().map(text).collect::<Vec<_>>()
+        );
+        assert!(found.iter().all(|v| v.mark.is_some()));
+        rule_for(&mut e, kind, "OnLayer('Top Layer')", &[("GAP", 50.)]);
+        assert!(of_planes(&e, kind).is_empty());
     }
 }
