@@ -18,9 +18,9 @@ Add yourself when you start, and take yourself out when it is merged.
 What people report or ask for in [issues](https://github.com/sirchatalot/altidumb/issues) goes before everything below. Name
 the issue in the row. If a request belongs to a task further down, move that task up here.
 
-### Fixes for 0.8.7
+### Fixed in 0.8.7
 
-Fixes go into 0.8.7. New features start in 0.9.0.
+More fixes go into the next 0.8 release. New features start in 0.9.0. See [the release notes](releases/v0.8.7.md).
 
 The regression tests in `board_safety.rs`, `drc.rs` and `fabrication.rs` cover the 13 cases in
 [#63](https://github.com/sirchatalot/altidumb/issues/63), including #60 and #62. The checks now
@@ -43,8 +43,8 @@ that would still connect it to another net, or take it off its own, is refused. 
 without a junction, however it gets there (#59). `sheet/held.rs` does both. Files that already have such a label open as
 before, and still connect the two wires. No sample has one.
 
-Dragging a component with many wires there and back gives the wires back their shape, and can't change a net any more
-(#29). `Sheet::follow_paths` first lets the corners of all wires go along at once (`Nets::slide_corners`), then finds ways for
+Dragging a component with many wires there and back gives the wires back their shape, and can't join nets or
+take anything off its net any more (#29). `Sheet::follow_paths` first lets the corners of all wires go along at once (`Nets::slide_corners`), then finds ways for
 the rest, and lets net labels make room if that keeps a net or saves corners. Drags and turns that would still change a net are
 refused: about 4 in 100 drags and 10 in 100 turns in the samples, nearly all of them because a pin lands on something.
 
@@ -53,7 +53,8 @@ refused: about 4 in 100 drags and 10 in 100 turns in the samples, nearly all of 
 `rule_guard.rs` and [Changing the rule check](TESTING.md#changing-the-rule-check) are there so that the rule check doesn't lose
 anything that it finds now.
 
-Not covered: anything that is moved without `Drag` can still connect to another net.
+Not covered: a pin that is on no net still connects to what it is dropped on, and anything that is moved without `Drag` can
+still connect to another net.
 
 ### High priority for 0.9.0 on the weekend of 2–3 January 2027
 
