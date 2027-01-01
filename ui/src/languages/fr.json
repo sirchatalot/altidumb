@@ -2113,5 +2113,6 @@
   "Reset Parts Designators On Paste": "Réinitialiser les désignateurs lors du collage",
   "Moved obsolete Gerber file to {path}": "Ancien fichier Gerber déplacé vers {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Repères en double dans le schéma : {names}. Corrigez-les ou renumérotez-les avant de mettre à jour le circuit imprimé.",
-  "Two variant names differ only by case. Rename one before exporting.": "Seule la casse distingue deux noms de variantes. Renommez une variante avant l’exportation."
+  "Two variant names differ only by case. Rename one before exporting.": "Seule la casse distingue deux noms de variantes. Renommez une variante avant l’exportation.",
+  "Resume Placement": "Reprendre le placement"
 }

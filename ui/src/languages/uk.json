@@ -2113,5 +2113,6 @@
   "Reset Parts Designators On Paste": "Скидати позиційні позначення при вставленні",
   "Moved obsolete Gerber file to {path}": "Застарілий файл Gerber переміщено до {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Повторювані позначення на схемі: {names}. Виправте їх або змініть нумерацію перед оновленням плати.",
-  "Two variant names differ only by case. Rename one before exporting.": "Назви двох варіантів відрізняються лише регістром літер. Перейменуйте один із них перед експортом."
+  "Two variant names differ only by case. Rename one before exporting.": "Назви двох варіантів відрізняються лише регістром літер. Перейменуйте один із них перед експортом.",
+  "Resume Placement": "Продовжити розміщення"
 }

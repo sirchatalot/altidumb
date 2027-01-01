@@ -123,6 +123,7 @@ interface Pick {
 
 /** An object that is being placed, for the Properties panel. */
 export interface Pending {
+  resume?: () => void;
   title: string;
   sections: Section[];
   set: (key: string, value: Value) => void;
@@ -1465,6 +1466,11 @@ export class Space {
 
   /** Lets the tool in use handle a key. Returns whether it did. */
   toolKey(key: string): boolean {
+    const resume = this.pending.value?.resume;
+    if (resume) {
+      if (key === "Enter" || key === "Esc") resume();
+      return true;
+    }
     if (this.routing.value && key === "Esc") {
       this.routing.value.resume();
       return true;
@@ -1492,7 +1498,8 @@ export class Space {
   private finishPick(at: Point | null) {
     const { pick } = this;
     if (!pick) return;
-    if (at && this.routing.value) return;
+    if (at && (this.routing.value || this.pending.value?.resume)) return;
+    if (this.pending.value?.resume) this.pending.value = null;
     this.routing.value = null;
     const aimed = at && this.aimed(at);
     // After a quick movement nobody has looked yet for what is here.
@@ -1580,7 +1587,7 @@ export class Space {
     };
 
     on("pointerdown", (event) => {
-      if (this.routing.value) return;
+      if (this.routing.value || this.pending.value?.resume) return;
       if (event.button === 2 || (this.camera && event.shiftKey)) event.preventDefault();
       canvas.focus();
       try {
@@ -1608,7 +1615,7 @@ export class Space {
       }
     });
     const onMove = (event: PointerEvent) => {
-      if (this.routing.value) return;
+      if (this.routing.value || this.pending.value?.resume) return;
       const [px, py] = pos(event);
       const at = this.toScene(px, py);
       if (down && down.button === 2 && !down.pivot) {

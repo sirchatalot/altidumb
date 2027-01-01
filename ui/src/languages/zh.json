@@ -2113,5 +2113,6 @@
   "Reset Parts Designators On Paste": "粘贴时重置元件位号",
   "Moved obsolete Gerber file to {path}": "已将过时的 Gerber 文件移至 {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "原理图中有重复的位号：{names}。请在更新 PCB 前修正或重新编号。",
-  "Two variant names differ only by case. Rename one before exporting.": "两个变体名称仅大小写不同。请在导出前重命名其中一个。"
+  "Two variant names differ only by case. Rename one before exporting.": "两个变体名称仅大小写不同。请在导出前重命名其中一个。",
+  "Resume Placement": "继续放置"
 }

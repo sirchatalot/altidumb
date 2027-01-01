@@ -207,18 +207,35 @@ export async function showPendingPart(
   fields: Fields,
   changed: () => void,
 ) {
-  const going = space.choosing;
-  const sections = await api.previewProperties(space.place, buildEdit([]));
-  if (!going || !space.choosing) return;
+  if (!space.choosing) return;
+  const resume = () => {
+    if (space.pending.value?.resume === resume) space.pending.value = null;
+  };
+  let latest = 0;
+  const refresh = async () => {
+    const mine = ++latest;
+    const sections = await api.previewProperties(space.place, buildEdit([]));
+    const pending = space.pending.value;
+    if (pending?.resume !== resume || mine !== latest) return;
+    space.pending.value = { ...pending, sections: pendingPartSections(sections) };
+  };
+  // Pause immediately, even while the engine is preparing the editable fields.
   space.pending.value = {
     title: t("Part"),
-    sections: pendingPartSections(sections),
+    sections: [],
+    resume,
     set: (key, value) => {
       fields.set(key, value);
       changed();
-      attempt(showPendingPart(space, buildEdit, fields, changed));
+      attempt(refresh());
     },
   };
+  try {
+    await refresh();
+  } catch (error) {
+    resume();
+    throw error;
+  }
 }
 
 interface Floating {

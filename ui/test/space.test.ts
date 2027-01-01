@@ -1063,3 +1063,30 @@ test("hidden and dimmed tracks cannot get a live outline in Single Layer Mode (#
   space.showLayers([32], false);
   assert.equal(layer(32), undefined);
 });
+
+test("Tab pauses placement until resumed and late properties cannot reopen it (#37)", async () => {
+  const { showPendingPart } = await vite.ssrLoadModule("/ui/src/tools/items.ts");
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const space = new Space({ path: "A.SchDoc", page: 0 }, "schematic", { layers: [] }, {}, true);
+  space.redraw = () => {};
+  const fields = new Map();
+  const old = api.previewProperties;
+  const at = space.choose("Place part", {});
+  try {
+    api.previewProperties = async () => [];
+    await showPendingPart(space, () => ({}), fields, () => {});
+    space.finishPick([5, 6]);
+    assert.equal(space.choosing, true);
+    const pending = space.pending.value;
+    pending.set("Designator", { type: "text", value: "R11" });
+    pending.resume();
+    await new Promise((done) => setImmediate(done));
+    assert.equal(space.pending.value, null);
+    assert.equal(fields.get("Designator").value, "R11");
+    space.finishPick([7, 8]);
+    assert.deepEqual(await at, [7, 8]);
+  } finally {
+    space.stopTool();
+    api.previewProperties = old;
+  }
+});

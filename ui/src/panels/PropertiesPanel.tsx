@@ -33,14 +33,27 @@ function Properties({ space }: { space: Space }) {
   const routing = space.routing.use();
   const units = space.units.use();
   space.version.use();
+  const panel = useRef<HTMLDivElement>(null);
+  const resume = pending?.sections.length ? pending.resume : undefined;
+  useEffect(() => {
+    if (!resume) return;
+    const field = panel.current?.querySelector("textarea");
+    field?.focus();
+    field?.select();
+  }, [resume]);
   if (routing) return <RouteProperties route={routing} units={units} />;
   if (pending) {
     const set = (field: Field, value: Value) => pending.set(field.key, value);
     return (
-      <div className="panel properties">
+      <div ref={panel} className="panel properties" onKeyDown={(event) => {
+        if (!resume || event.shiftKey || event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        resume();
+      }}>
         <h3>{pending.title}</h3>
         <Sections sections={pending.sections} space={space} units={units} set={set} />
-        <p className="hint">{t("Click in the design space to place it")}</p>
+        {!pending.resume && <p className="hint">{t("Click in the design space to place it")}</p>}
       </div>
     );
   }

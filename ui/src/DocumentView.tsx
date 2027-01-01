@@ -96,6 +96,7 @@ async function insight(space: Space, at: { x: number; y: number }) {
 
 function Canvas({ space }: { space: Space }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const resume = space.pending.use()?.resume;
   useEffect(() => {
     space.onOpen = (child) => attempt(openHere(space, child));
     space.onGrab = (objects, at, keep) => attempt(moveObjects(space, objects, at, keep, true));
@@ -117,6 +118,11 @@ function Canvas({ space }: { space: Space }) {
         onPointerDown={() => (active.value = space)}
       />
       <Measurements space={space} />
+      {resume && (
+        <button className="resume-placement" onClick={resume} title={t("Resume Placement")}>
+          Ⅱ {t("Resume Placement")}
+        </button>
+      )}
       {space.editor === "pcb" && <HeadsUp space={space} />}
       {space.editor === "pcb" && <Sphere space={space} />}
       <Filter space={space} />

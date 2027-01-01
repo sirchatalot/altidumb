@@ -2113,5 +2113,6 @@
   "Reset Parts Designators On Paste": "Referenzbezeichner beim Einfügen zurücksetzen",
   "Moved obsolete Gerber file to {path}": "Veraltete Gerber-Datei nach {path} verschoben",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Doppelte Referenzbezeichner im Schaltplan: {names}. Vor der Leiterplattenaktualisierung korrigieren oder neu nummerieren.",
-  "Two variant names differ only by case. Rename one before exporting.": "Zwei Variantennamen unterscheiden sich nur in der Groß- und Kleinschreibung. Benennen Sie vor dem Export eine Variante um."
+  "Two variant names differ only by case. Rename one before exporting.": "Zwei Variantennamen unterscheiden sich nur in der Groß- und Kleinschreibung. Benennen Sie vor dem Export eine Variante um.",
+  "Resume Placement": "Platzierung fortsetzen"
 }

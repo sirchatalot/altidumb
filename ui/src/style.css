@@ -647,6 +647,14 @@ button.sort {
   height: 100%;
   touch-action: none;
 }
+.resume-placement {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 12px;
+  cursor: pointer;
+}
 .heads-up {
   position: absolute;
   top: 8px;

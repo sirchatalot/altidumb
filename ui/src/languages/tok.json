@@ -2113,5 +2113,6 @@
   "Reset Parts Designators On Paste": "weka e nanpa ilo lon pana sin",
   "Moved obsolete Gerber file to {path}": "lipu Gerber pi kepeken ala li tawa {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "nimi sama li lon sitelen: {names}. o pona e nimi anu o nanpa sin e ijo lon tenpo pini pi ante lipu PCB.",
-  "Two variant names differ only by case. Rename one before exporting.": "nimi tu li ante tan suli sitelen taso. o ante e nimi wan lon tenpo pini pi pana lipu."
+  "Two variant names differ only by case. Rename one before exporting.": "nimi tu li ante tan suli sitelen taso. o ante e nimi wan lon tenpo pini pi pana lipu.",
+  "Resume Placement": "o awen pana e ijo"
 }
