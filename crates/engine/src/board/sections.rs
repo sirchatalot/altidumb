@@ -80,7 +80,10 @@ impl Board {
             .and_then(|o| page.object(o.owner?))
             .map(|o| &*o.name);
         let general = Section::new("Properties").some_text("Component", owner);
-        match self.items[object as usize] {
+        let Some(item) = self.items.get(object as usize) else {
+            return Vec::new();
+        };
+        match *item {
             Item::Component(i) => self.component_sections(page, object, &parts.components[i]),
             ref item @ (Item::Track(_) | Item::Arc(_)) if parts.polygon_of(item).is_some() => {
                 let polygon = parts.polygon_of(item).map(|p| &parts.polygons[p]);

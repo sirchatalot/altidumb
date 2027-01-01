@@ -415,7 +415,8 @@ impl Work<'_> {
         let has_planes = self.whole && frame.info.planes().next().is_some();
         if !has_planes && self.footprint.is_none() {
             let color = |net: usize| color_of(nets.get(net));
-            let lines = connection_lines(&copper, &[], color);
+            let name = |net: usize| nets.get(net).map(|n| n.name.clone()).unwrap_or_default();
+            let lines = connection_lines(&copper, &[], &mut objects, color, name);
             drawn.entry(layers::CONNECTIONS).or_default().extend(lines);
         }
         drawn.retain(|_, shapes| !shapes.is_empty());
@@ -632,19 +633,35 @@ fn color_of(net: Option<&altium::pcb::Net>) -> Color {
     opaque(own.unwrap_or_else(|| layers::color(layers::CONNECTIONS)))
 }
 
-/// Draws lines for the connections that nothing makes yet.
+/// Draws lines for the connections that nothing makes yet, giving each unrouted net a hoverable
+/// `"Connection"` object so passing over a ratsnest line highlights its net (and hovering the net
+/// lights up its ratsnest lines).
 fn connection_lines(
     pieces: &[Copper],
     planes: &[planes::Part],
+    objects: &mut Vec<Object>,
     color: impl Fn(usize) -> Color,
+    name: impl Fn(usize) -> String,
 ) -> Vec<Shape> {
     let mut groups = copper::groups(pieces, &copper::Index::new(pieces));
     planes::join(pieces, &mut groups, planes);
     let mut painter = Painter::default();
-    painter.set_object(NO_OBJECT);
+    let mut by_net: HashMap<u32, u32> = HashMap::new();
     let point = |at: copper::At| at.map(|v| v as f32);
     for line in copper::missing(pieces, &groups) {
-        let color = color(line.net as usize);
+        let net = line.net as usize;
+        let object = *by_net.entry(line.net).or_insert_with(|| {
+            let id = objects.len() as u32;
+            objects.push(Object {
+                kind: "Connection",
+                name: name(net),
+                net: Some(line.net),
+                ..Object::default()
+            });
+            id
+        });
+        painter.set_object(object);
+        let color = color(net);
         painter.draw_line(point(line.from), point(line.to), 0.5, color);
     }
     painter.into_shapes()
@@ -653,14 +670,41 @@ fn connection_lines(
 /// Draws the copper of internal planes, and then the connections that are still missing. What is
 /// drawn on a plane is a gap, so it isn't shown as copper.
 fn draw_planes(board: &Board, page: &mut Page) {
+    let first_connection = page.objects.len();
+    let colors: Vec<Color> = page
+        .nets
+        .iter()
+        .map(|n| {
+            opaque(
+                n.color
+                    .color
+                    .unwrap_or_else(|| layers::color(layers::CONNECTIONS)),
+            )
+        })
+        .collect();
+    let names: Vec<String> = page.nets.iter().map(|n| n.name.clone()).collect();
     let color = |net: usize| {
-        let own = page.nets.get(net).and_then(|n| n.color.color);
-        opaque(own.unwrap_or_else(|| layers::color(layers::CONNECTIONS)))
+        colors
+            .get(net)
+            .copied()
+            .unwrap_or_else(|| opaque(layers::color(layers::CONNECTIONS)))
     };
-    let mut lines = connection_lines(&board.copper, &board.planes, color);
+    let name = |net: usize| names.get(net).cloned().unwrap_or_default();
+    let mut lines = connection_lines(&board.copper, &board.planes, &mut page.objects, color, name);
+    for (i, object) in page.objects.iter().enumerate().skip(first_connection) {
+        if let Some(net) = object.net
+            && let Some(member) = page.nets.get_mut(net as usize)
+        {
+            member.objects.push(i as u32);
+        }
+    }
+    let has_lines = !lines.is_empty();
     for (layer, info) in page.scene.layers.iter_mut().zip(&mut page.layers) {
         if layer.id == layers::CONNECTIONS {
             layer.shapes.append(&mut lines);
+            if has_lines {
+                info.used = true;
+            }
         }
         let own: Vec<_> = board
             .planes

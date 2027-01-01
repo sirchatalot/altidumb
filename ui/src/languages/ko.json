@@ -2094,5 +2094,12 @@
   "Hide Altidumb": "Altidumb 가리기",
   "Hide Others": "기타 가리기",
   "Quit Altidumb": "Altidumb 종료",
-  "Clearance Boundaries": "이격 경계"
+  "Clearance Boundaries": "이격 경계",
+  "Selection Filter": "선택 필터",
+  "All Objects": "모든 개체",
+  "Regions": "영역",
+  "Snap Options": "스냅 옵션",
+  "Object Hotspots": "개체 핫스팟",
+  "Snap Distance": "스냅 거리",
+  "All Layers": "모든 레이어"
 }

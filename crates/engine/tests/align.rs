@@ -105,8 +105,8 @@ fn components_of_boards_line_up() {
                 let (Some(old), Some(new)) = (old, new) else {
                     continue;
                 };
-                // Those that measure from a pad go along with it.
-                if before.objects[i].kind == "Dimension" {
+                // Dimensions and ratsnest connections move along with the pads they join.
+                if matches!(before.objects[i].kind, "Dimension" | "Connection") {
                     continue;
                 }
                 let owner = before.objects[i].owner;

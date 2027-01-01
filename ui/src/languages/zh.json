@@ -2094,5 +2094,12 @@
   "Hide Altidumb": "隐藏 Altidumb",
   "Hide Others": "隐藏其他",
   "Quit Altidumb": "退出 Altidumb",
-  "Clearance Boundaries": "安全间距边界"
+  "Clearance Boundaries": "安全间距边界",
+  "Selection Filter": "选择过滤器",
+  "All Objects": "所有对象",
+  "Regions": "区域",
+  "Snap Options": "捕捉选项",
+  "Object Hotspots": "对象热点",
+  "Snap Distance": "捕捉距离",
+  "All Layers": "所有层"
 }

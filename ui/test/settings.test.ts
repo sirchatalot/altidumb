@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Listing } from "../src/api.ts";
-import { cursorLines } from "../src/cursor.ts";
+import { cursorLines, snapCursor } from "../src/cursor.ts";
 import { clampDialogPosition, clampDialogSize } from "../src/dialogGeometry.ts";
 import { nextNyanDelay, nextNyanTop, NYAN_DURATION_MS, NYAN_MAX_DELAY_MS, NYAN_MIN_DELAY_MS } from "../src/nyan.ts";
 import { DEFAULTS, read, write } from "../src/settings.ts";
@@ -79,6 +79,34 @@ test("cursorLines draws 90-degree, 45-degree, full-window, and tiny cursors", ()
     [[-2, 8], [22, 32]],
     [[-2, 32], [22, 8]],
   ]);
+});
+
+test("canvas keeps OS cursor visible and draws mode-specific snap cursors (#34)", () => {
+  const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /cursor:\s*none/, "OS cursor must stay visible while tools are active");
+
+  // Schematic: crosshair + small gray X when snapping to grid, red X on electrical hotspot.
+  const schGrid = snapCursor("sch", "small90", [100, 200], 2, { snapping: true, hotspot: false });
+  assert.equal(schGrid.lines.length, 4);
+  assert.equal(schGrid.rings.length, 0);
+  const schHot = snapCursor("sch", "small90", [100, 200], 2, { snapping: true, hotspot: true });
+  assert.equal(schHot.lines.length, 4);
+  assert.deepEqual(schHot.lines[2].color, [220, 0, 0, 255]);
+  const sch45 = snapCursor("sch", "small45", [100, 200], 2, { snapping: true, hotspot: false });
+  assert.equal(sch45.lines.length, 2, "45-degree cursor already draws an X");
+
+  // PCB: green cross before hotspot snap, green cross + circle ring on hotspot snap.
+  const pcbFree = snapCursor("pcb", "small90", [50, 60], 2, { snapping: true, hotspot: false });
+  assert.equal(pcbFree.lines.length, 2);
+  assert.equal(pcbFree.rings.length, 0);
+  assert.deepEqual(pcbFree.lines[0].color, [0, 230, 100, 255]);
+
+  const pcbHot = snapCursor("pcb", "small90", [50, 60], 2, { snapping: true, hotspot: true });
+  assert.equal(pcbHot.lines.length, 2);
+  assert.equal(pcbHot.rings.length, 1);
+  assert.deepEqual(pcbHot.rings[0].at, [50, 60]);
+  assert.equal(pcbHot.rings[0].radius, 14);
+  assert.deepEqual(pcbHot.rings[0].color, [0, 230, 100, 255]);
 });
 
 test("Smart Component Snap picks the nearest pad in scene coordinates", () => {

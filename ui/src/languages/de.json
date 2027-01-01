@@ -2094,5 +2094,12 @@
   "Hide Altidumb": "Altidumb ausblenden",
   "Hide Others": "Andere ausblenden",
   "Quit Altidumb": "Altidumb beenden",
-  "Clearance Boundaries": "Abstandsgrenzen"
+  "Clearance Boundaries": "Abstandsgrenzen",
+  "Selection Filter": "Auswahlfilter",
+  "All Objects": "Alle Objekte",
+  "Regions": "Bereiche",
+  "Snap Options": "Fangoptionen",
+  "Object Hotspots": "Objekt-Fangpunkte",
+  "Snap Distance": "Fangabstand",
+  "All Layers": "Alle Lagen"
 }

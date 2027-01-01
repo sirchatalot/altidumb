@@ -440,3 +440,50 @@ fn hit_index_matches_linear_scan_on_titan() {
         "indexed ({indexed_ms:.2}ms) should beat linear ({linear_ms:.2}ms)"
     );
 }
+
+/// Unrouted ratsnest lines belong to hoverable `Connection` objects linked to their net, so live
+/// highlight works on them, while box/area selection ignores them (#36).
+#[test]
+fn ratsnest_lines_report_their_net_on_hit_and_are_excluded_from_area_selection() {
+    const CONNECTIONS: i32 = 85;
+    let mut checked = 0;
+    for path in common::libraries("PcbDoc") {
+        let (_, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        let Some((layer_idx, layer)) = page
+            .scene
+            .layers
+            .iter()
+            .enumerate()
+            .find(|(_, l)| l.id == CONNECTIONS && !l.shapes.is_empty())
+        else {
+            continue;
+        };
+        let selected = all(&page);
+        for shape in layer.shapes.iter().take(5) {
+            let object = shape.object;
+            assert_ne!(object, scene::NO_OBJECT, "{}", path.display());
+            let info = page.object(object).expect("ratsnest object exists");
+            assert_eq!(info.kind, "Connection");
+            let net = info.net.expect("ratsnest object belongs to a net") as usize;
+            assert!(
+                page.nets[net].objects.contains(&object),
+                "net {} should include its ratsnest connection object",
+                page.nets[net].name
+            );
+            assert!(
+                !selected.contains(&object),
+                "ratsnest connection object must not be area-selectable"
+            );
+            let (from, to, _) = shape.as_line().expect("ratsnest shape is a line");
+            let mid = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+            let hits = page.hit(mid, 5.0, |i| (i == layer_idx).then_some(0));
+            assert!(hits.contains(&object), "midpoint hit on {}", path.display());
+            checked += 1;
+        }
+    }
+    assert!(
+        checked > 0,
+        "expected at least one sample with unrouted ratsnest lines"
+    );
+}

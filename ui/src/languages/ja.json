@@ -2094,5 +2094,12 @@
   "Hide Altidumb": "Altidumbを隠す",
   "Hide Others": "ほかを隠す",
   "Quit Altidumb": "Altidumbを終了",
-  "Clearance Boundaries": "クリアランス境界"
+  "Clearance Boundaries": "クリアランス境界",
+  "Selection Filter": "選択フィルタ",
+  "All Objects": "すべてのオブジェクト",
+  "Regions": "リージョン",
+  "Snap Options": "スナップオプション",
+  "Object Hotspots": "オブジェクトのホットスポット",
+  "Snap Distance": "スナップ距離",
+  "All Layers": "すべてのレイヤ"
 }

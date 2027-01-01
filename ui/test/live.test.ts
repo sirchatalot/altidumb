@@ -35,4 +35,13 @@ test("a pad lights up its net, and the rest of a component the component", () =>
   assert.deepEqual(toLight([track, component], false, DEFAULTS), { net: "USB_N" });
   // Pads without a net are part of their component.
   assert.deepEqual(toLight([{ ...pad, net: null }, component], false, DEFAULTS), { component: 5 });
+  // A pad overlapped by its component's 3D body or silkscreen still highlights its net (#36).
+  assert.deepEqual(toLight([component, pad], false, DEFAULTS), { net: "GND" });
+  // A custom-shape component pad (Region owned by a component) highlights its net without Shift (#36).
+  const customPad = { object: 7, kind: "Region", net: "DC_12V", owner: "U1" };
+  assert.deepEqual(toLight([component, customPad], false, DEFAULTS), { net: "DC_12V" });
+  // Passing over a ratsnest connection line highlights its net (#36).
+  const ratsnest = { object: 6, kind: "Connection", net: "DC_12V" };
+  assert.deepEqual(toLight([ratsnest], false, DEFAULTS), { net: "DC_12V" });
+  assert.deepEqual(toLight([component, ratsnest], false, DEFAULTS), { net: "DC_12V" });
 });

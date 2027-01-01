@@ -189,10 +189,14 @@ impl<'a> Pen<'a> {
             }
             let link = Link::of(region);
             let polygon = link.polygon.and_then(|p| common.parts.polygons.get(p));
-            // A polygon gives its net by number.
+            // A polygon gives its net by number; a custom-shape pad inherits its pad's net.
             let net = link
                 .net
-                .or_else(|| polygon?.net.as_deref()?.trim().parse().ok());
+                .or_else(|| polygon?.net.as_deref()?.trim().parse().ok())
+                .or_else(|| {
+                    let pad = common.parts.pads.get(region.pad_ref?)?;
+                    common.net(&pad.net).map(|n| n as usize)
+                });
             let net = net.filter(|n| *n < common.nets.len()).map(|n| n as u32);
             let object = Object {
                 kind: region_kind(region),

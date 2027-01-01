@@ -30,14 +30,16 @@ export function StatusBar() {
 
 function Status({ space }: { space: Space }) {
   const units = space.units.use();
-  const [x, y] = space.toUser(space.pointer.use());
+  space.pointer.use();
   const prompt = space.prompt.use();
   const selection = space.selection.use();
   const snap = space.snapPitch.use();
   const snapY = space.snapPitchY.use();
   const snaps = space.snapOn.use();
   const objectSnap = space.objectSnap.use();
+  space.ctrlHeld.use();
   space.version.use();
+  const [x, y] = space.toUser(space.displayedPointer());
   const names = selection?.objects.slice(0, 1).map((o) => `${t(o.kind)} ${o.name}`) ?? [];
   const selected = space.selectedObjects.length;
   const gridLabel = !snaps

@@ -219,8 +219,10 @@ impl Check<'_> {
             };
             let text = format!("Length Constraint: ({wrong}) Net {name}");
             let is_track = |o: &u32| {
-                let item = &self.board.items[*o as usize];
-                matches!(item, Item::Track(_) | Item::Arc(_))
+                self.board
+                    .items
+                    .get(*o as usize)
+                    .is_some_and(|item| matches!(item, Item::Track(_) | Item::Arc(_)))
             };
             let own = self.page.nets[net as usize].objects.iter().copied();
             self.add(KIND, text, own.filter(is_track).collect(), None);

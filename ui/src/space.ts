@@ -23,7 +23,7 @@ import {
 } from "./api";
 import type { Scene } from "./scene";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
-import { cursorLines } from "./cursor";
+import { snapCursor } from "./cursor";
 import { distance } from "./geometry";
 import { defaultBoardGrid, hexToRgba, type BoardGrid } from "./grid";
 import { grow, type Growth } from "./grow";
@@ -33,6 +33,12 @@ import { areColorsShown, coloredNets } from "./netcolors";
 import { toLight, type Light } from "./live";
 import { lookOf } from "./looks";
 import { DEFAULTS, settings } from "./settings";
+import {
+  allSelectable,
+  isAllSelected,
+  isKindSelectable,
+  type SelectionFilter,
+} from "./selectionFilter";
 import type { PausedRoute } from "./routing";
 import { Signal } from "./signal";
 import { Camera, mesh, unpack, type Mesh, type Model, type Vector } from "./solid";
@@ -185,6 +191,12 @@ export class Space {
   readonly snapOn = new Signal(true);
   /** Object/hotspot snap mode on boards, cycled with Shift+E. */
   readonly objectSnap = new Signal<ObjectSnap>("all");
+  /** Hotspot capture radius on boards, in mils. */
+  readonly snapDistance = new Signal(ELECTRICAL_GRID);
+  /** PCB Selection Filter: controls which object categories can be clicked or box-selected. */
+  readonly selectionFilter = new Signal<SelectionFilter>(allSelectable());
+  /** Whether Ctrl is currently held to temporarily inhibit snapping. */
+  readonly ctrlHeld = new Signal(false);
   /** Position of the pointer relative to the scene's origin. */
   readonly pointer = new Signal<Point>([0, 0]);
   /** Where the pointer was last clicked, for the distances in the heads-up display. */
@@ -626,14 +638,13 @@ export class Space {
     if (this.pick) {
       for (const [a, b] of this.pick.preview?.(at) ?? []) lines.line(a, b, 1.5 * pixel, color);
       const isSheet = this.editor === "sch";
-      const cross = isSheet ? [90, 90, 90, 255] : WHITE;
       const cursor = isSheet ? settings.value.sheetCursor : settings.value.cursor;
-      for (const [from, to] of cursorLines(cursor, at, pixel)) lines.line(from, to, pixel, cross);
-      if (this.hot && !this.isCtrl) {
-        const size = 6 * pixel;
-        lines.line([at[0] - size, at[1] - size], [at[0] + size, at[1] + size], 2 * pixel, RED);
-        lines.line([at[0] - size, at[1] + size], [at[0] + size, at[1] - size], 2 * pixel, RED);
-      }
+      const shown = snapCursor(this.editor, cursor, at, pixel, {
+        snapping: Boolean(!this.isCtrl && (this.pick.snap || this.pick.electrical || this.pick.pull)),
+        hotspot: Boolean(this.hot && !this.isCtrl),
+      });
+      for (const seg of shown.lines) lines.line(seg.from, seg.to, seg.width, seg.color);
+      for (const ring of shown.rings) lines.ring(ring.at, ring.radius, ring.width, ring.color);
       any = true;
     }
     const ghost = pick ? this.held.draw(pick.ghost?.(at), at) : waiting;
@@ -948,13 +959,33 @@ export class Space {
   cycleObjectSnap() {
     if (this.editor !== "pcb") return;
     const at = OBJECT_SNAPS.indexOf(this.objectSnap.value);
-    this.objectSnap.value = OBJECT_SNAPS[(at + 1) % OBJECT_SNAPS.length];
+    this.setObjectSnap(OBJECT_SNAPS[(at + 1) % OBJECT_SNAPS.length]);
+  }
+
+  setObjectSnap(mode: ObjectSnap) {
+    if (this.editor !== "pcb") return;
+    this.objectSnap.value = mode;
     this.hot = null;
     this.lookedAt = null;
-    if (this.pick?.electrical && this.objectSnap.value !== "off" && !this.isCtrl) {
+    if (this.pick?.electrical && mode !== "off" && !this.isCtrl) {
       void this.lookForConnection(this.pointer.value);
     }
     this.redraw();
+  }
+
+  setSnapDistance(mils: number) {
+    if (!Number.isFinite(mils) || mils < 0) return;
+    this.snapDistance.value = mils;
+    this.hot = null;
+    this.lookedAt = null;
+    if (this.pick?.electrical && this.electricalSnapActive()) {
+      void this.lookForConnection(this.pointer.value);
+    }
+    this.redraw();
+  }
+
+  setSelectionFilter(filter: SelectionFilter) {
+    this.selectionFilter.value = filter;
   }
 
   /** Sets whether Ctrl is currently held to temporarily inhibit snapping. */
@@ -963,6 +994,7 @@ export class Space {
     const held = isDown && !this.isCtrlForDrag;
     if (this.isCtrl === held) return;
     this.isCtrl = held;
+    this.ctrlHeld.value = held;
     if (!held && this.pick?.electrical && this.electricalSnapActive()) {
       void this.lookForConnection(this.pointer.value);
     }
@@ -977,6 +1009,10 @@ export class Space {
     return this.editor === "pcb" && this.objectSnap.value === "current" ? this.currentLayer : null;
   }
 
+  private hotspotReach(): number {
+    return this.editor === "pcb" ? this.snapDistance.value : ELECTRICAL_GRID;
+  }
+
   /** Where a click at a point would go for the tool in use. */
   private aimed(at: Point): Point {
     const [x, y] = this.pick?.hold ?? [0, 0];
@@ -984,11 +1020,20 @@ export class Space {
     // Holding Ctrl temporarily inhibits all snapping (both hotspots and the snap grid).
     if (this.isCtrl) return held;
     const { hot } = this;
+    const reach = this.hotspotReach();
     // The pointer may have left it already, although nothing else was found yet.
-    if (this.pick?.electrical && this.electricalSnapActive() && hot && distance(hot, at) <= ELECTRICAL_GRID) {
+    if (this.pick?.electrical && this.electricalSnapActive() && hot && distance(hot, at) <= reach) {
       return hot;
     }
     return this.pick?.pull?.(held) ?? (this.pick?.snap ? this.snapped(held) : held);
+  }
+
+  /** Pointer position formatted for status bar and HUD readouts, snapped to the active grid unless off or Ctrl is held. */
+  displayedPointer(): Point {
+    const at = this.pointer.value;
+    if (this.isCtrl) return at;
+    if (this.pick) return this.aimed(at);
+    return this.snapOn.value ? this.snapped(at) : at;
   }
 
   /** Looks for something to connect to near the pointer. */
@@ -1001,8 +1046,9 @@ export class Space {
     if (this.hovering) return;
     this.hovering = true;
     const layer = this.connectionLayer();
+    const reach = this.hotspotReach();
     try {
-      const found = await api.connection(this.place, at, ELECTRICAL_GRID, layer);
+      const found = reach > 0 ? await api.connection(this.place, at, reach, layer) : null;
       if (this.pick?.electrical && this.electricalSnapActive() && layer === this.connectionLayer()) {
         this.hot = found;
         this.lookedAt = at;
@@ -1134,7 +1180,14 @@ export class Space {
 
   /** Selects what an area touches, or only what is completely in it. */
   async selectIn(area: Rect, touching: boolean, add = false) {
-    const found = await api.selectArea(this.place, area, touching, this.clickable());
+    let found = await api.selectArea(this.place, area, touching, this.clickable());
+    const filter = this.selectionFilter.value;
+    if (this.editor === "pcb" && found.length > 0 && !isAllSelected(filter)) {
+      const described = await api.describe(this.place, found);
+      found = described.objects
+        .filter((o) => isKindSelectable(filter, o.kind))
+        .map((o) => o.object);
+    }
     await this.select(add ? [...this.selected, ...found] : found);
   }
 
@@ -1740,22 +1793,30 @@ export class Space {
   }
 
   /** The objects at a point, with the one a click selects first. */
-  hit(at: Point): Promise<Summary[]> {
+  async hit(at: Point, applyFilter = true): Promise<Summary[]> {
     // Only the shape of the board can be changed then.
-    if (this.planning) return Promise.resolve([]);
+    if (this.planning) return [];
+    const filter = this.selectionFilter.value;
+    const filtering = this.editor === "pcb" && applyFilter && !isAllSelected(filter);
     const part = this.partAt(at);
-    if (part) return Promise.resolve([part]);
+    if (part) {
+      if (filtering && !isKindSelectable(filter, part.kind)) return [];
+      return [part];
+    }
     const reach = REACH * this.pixel;
-    return api.hit(this.place, at, reach, this.clickable());
+    let found = await api.hit(this.place, at, reach, this.clickable());
+    // Ratsnest connection lines are hoverable for live highlight, never selectable objects.
+    if (applyFilter) found = found.filter((o) => o.kind !== "Connection");
+    return filtering ? found.filter((o) => isKindSelectable(filter, o.kind)) : found;
   }
 
   private async click(at: Point, event: PointerEvent) {
     this.mark = at;
     this.lastClick = at;
-    const found = await this.hit(at);
+    const control = event.ctrlKey || event.metaKey;
+    const found = await this.hit(at, !(control || event.altKey));
     if (this.lastClick !== at) return;
     const wire = found.find((o) => o.net !== null);
-    const control = event.ctrlKey || event.metaKey;
     if (control || event.altKey) {
       if (wire?.net && event.shiftKey) await this.highlightAlso(wire.net);
       else if (wire?.net) await this.highlightNet(wire.net);
@@ -1779,7 +1840,7 @@ export class Space {
     if (this.editor !== "pcb" || this.looking) return;
     this.looking = true;
     try {
-      this.hover.value = await this.hit(at);
+      this.hover.value = await this.hit(at, false);
       await this.lightUp();
       // Give the pointer time to move on before asking again.
       await new Promise((resolve) => setTimeout(resolve, 60));

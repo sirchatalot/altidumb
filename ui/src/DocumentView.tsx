@@ -109,13 +109,11 @@ function Canvas({ space }: { space: Space }) {
     space.onInsight = (at) => attempt(insight(space, at));
     return space.attach(canvas.current!);
   }, [space]);
-  const choosing = space.prompt.use() !== null;
   return (
     <div className="canvas">
       <canvas
         ref={canvas}
         tabIndex={0}
-        className={choosing ? "choosing" : ""}
         onPointerDown={() => (active.value = space)}
       />
       <Measurements space={space} />
@@ -166,11 +164,16 @@ function Measurements({ space }: { space: Space }) {
 
 /** Altium's heads-up display: the position, how far it is from the last click, and what is there. */
 function HeadsUp({ space }: { space: Space }) {
-  const at = space.pointer.use();
+  space.pointer.use();
   const units = space.units.use();
   const hover = space.hover.use();
   const mode = space.mode.use();
+  space.snapPitch.use();
+  space.snapPitchY.use();
+  space.snapOn.use();
+  space.ctrlHeld.use();
   space.version.use();
+  const at = space.displayedPointer();
   const [x, y] = space.toUser(at);
   const layer = space.layers.find((l) => l.id === space.currentLayer);
   return (

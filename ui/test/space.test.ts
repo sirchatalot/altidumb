@@ -589,3 +589,106 @@ test("Ctrl that began a drag on a sheet still leaves it on the grid", () => {
   space.setCtrl(true);
   assert.deepEqual(space.aimed(at), at);
 });
+
+test("PCB Selection Filter excludes unchecked object kinds in hit and area selection (#35)", async () => {
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const { allSelectable, toggleAll, toggleCategory } = await vite.ssrLoadModule("/ui/src/selectionFilter.ts");
+  const info = {
+    layers: [{ id: 1, name: "Top Layer", group: "signal", shown: true, used: true, color: [200, 0, 0] }],
+    metric: true,
+    datum: [0, 0],
+    origin: [0, 0],
+  };
+  const space = new Space({ path: "Board.PcbDoc", page: 0 }, "board", info, {}, true);
+  space.redraw = () => {};
+  const original = { hit: api.hit, selectArea: api.selectArea, describe: api.describe };
+  const summaries = [
+    { object: 1, kind: "3D Body", name: "Body1", net: null, owner: "U1" },
+    { object: 2, kind: "Component", name: "U1", net: null, owner: null },
+    { object: 3, kind: "Track", name: "Track", net: "GND", owner: null },
+  ];
+  api.hit = async () => summaries;
+  api.selectArea = async () => [1, 2, 3];
+  api.describe = async (_place: unknown, objects: number[]) => ({
+    objects: summaries.filter((s) => objects.includes(s.object)),
+    kinds: {},
+    sections: [],
+    bounds: null,
+    boxes: [],
+    handles: [],
+    sides: 0,
+    members: [],
+  });
+  try {
+    // Default All Objects includes 3D Bodies.
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [1, 2, 3]);
+
+    // Unchecking 3D Bodies excludes them from clicks and box selection, while raw HUD hit still sees them.
+    space.setSelectionFilter(toggleCategory(allSelectable(), "bodies"));
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [2, 3]);
+    assert.deepEqual((await space.hit([0, 0], false)).map((o: { object: number }) => o.object), [1, 2, 3]);
+    await space.selectIn([0, 0, 100, 100], true);
+    assert.deepEqual(space.selectedObjects, [2, 3]);
+
+    // All Objects toggle turns everything off, then back on.
+    const none = toggleAll(allSelectable());
+    space.setSelectionFilter(none);
+    assert.deepEqual(await space.hit([0, 0]), []);
+    space.setSelectionFilter(toggleAll(none));
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [1, 2, 3]);
+  } finally {
+    Object.assign(api, original);
+  }
+});
+
+test("PCB Snap Options and bottom-left X/Y readout respect snap grid and Snap Distance (#35)", async () => {
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const { length } = await vite.ssrLoadModule("/ui/src/units.ts");
+  const info = {
+    layers: [{ id: 1, name: "Top Layer", group: "signal", shown: true, used: true, color: [200, 0, 0] }],
+    metric: true,
+    datum: [0, 0],
+    origin: [0, 0],
+  };
+  const space = new Space({ path: "Board.PcbDoc", page: 0 }, "board", info, {}, true);
+  space.redraw = () => {};
+  const step01mm = 0.1 / 0.0254;
+  space.setSnap(step01mm);
+  space.pointer.value = [51.743 / 0.0254, 51.76 / 0.0254];
+  const [sx, sy] = space.toUser(space.displayedPointer());
+  assert.equal(length(sx, "mm"), "51.7mm");
+  assert.equal(length(sy, "mm"), "51.8mm");
+
+  // Disabling grid snapping or holding Ctrl shows raw unsnapped coordinates.
+  space.toggleSnap();
+  const [ux, uy] = space.toUser(space.displayedPointer());
+  assert.equal(length(ux, "mm"), "51.743mm");
+  assert.equal(length(uy, "mm"), "51.76mm");
+  space.toggleSnap();
+  space.setCtrl(true);
+  assert.equal(length(space.toUser(space.displayedPointer())[0], "mm"), "51.743mm");
+  space.setCtrl(false);
+
+  // Snap Options: Object Hotspots mode and Snap Distance reach.
+  const original = { connection: api.connection };
+  const reaches: number[] = [];
+  api.connection = async (_place: unknown, _at: unknown, reach: number) => {
+    reaches.push(reach);
+    return [100, 100];
+  };
+  try {
+    space.setObjectSnap("current");
+    assert.equal(space.objectSnap.value, "current");
+    space.setSnapDistance(15);
+    assert.equal(space.snapDistance.value, 15);
+    void space.choose("", { snap: true, electrical: true });
+    await space.lookForConnection([90, 100]);
+    assert.equal(reaches.at(-1), 15);
+    assert.deepEqual(space.aimed([90, 100]), [100, 100]);
+    // Outside the 15 mil snap distance, hotspot does not capture.
+    assert.notDeepEqual(space.aimed([80, 100]), [100, 100]);
+    space.cancelPick();
+  } finally {
+    Object.assign(api, original);
+  }
+});

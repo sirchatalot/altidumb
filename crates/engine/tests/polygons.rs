@@ -575,7 +575,12 @@ fn polygons_that_altium_shelved_have_no_copper() {
         let copper = |editor: &Editor| {
             let page = &editor.pages()[0];
             let own: Vec<_> = page.polygons().iter().map(|p| p.shelved).collect();
-            (page.objects.len(), own)
+            let count = page
+                .objects
+                .iter()
+                .filter(|o| o.kind != "Connection")
+                .count();
+            (count, own)
         };
         let (before, polygons) = copper(&Editor::open(&path, bytes.clone()).unwrap().unwrap());
         // As long as before, so that nothing else in the file has to change.

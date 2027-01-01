@@ -585,11 +585,11 @@ impl Page {
         self.content.properties(self, object)
     }
 
-    /// Leave out what stands for all of a library's component.
+    /// Leave out what stands for all of a library's component or synthetic ratsnest connections.
     fn listable(&self, objects: Option<&[u32]>) -> Vec<u32> {
         let is_wanted = |o: &u32| {
             let object = self.object(*o);
-            object.is_some_and(|o| !matches!(o.kind, "Symbol" | "Footprint"))
+            object.is_some_and(|o| !matches!(o.kind, "Symbol" | "Footprint" | "Connection"))
         };
         let all = match objects {
             Some(objects) => objects.to_vec(),
@@ -1011,6 +1011,9 @@ impl Page {
             }
             match self.object(object) {
                 Some(Object {
+                    kind: "Connection", ..
+                }) => {}
+                Some(Object {
                     owner: Some(owner),
                     kind,
                     ..
@@ -1110,6 +1113,9 @@ impl Page {
         // A component is touched where any of its parts is, and is inside if all of them are.
         let mut selected: BTreeMap<u32, bool> = BTreeMap::new();
         for (&object, &is) in &found {
+            if self.object(object).is_some_and(|o| o.kind == "Connection") {
+                continue;
+            }
             let part = self.object(object).filter(|o| !is_text(o.kind));
             let whole = part.and_then(|o| o.owner).unwrap_or(object);
             let whole = self.content.array_of(object).unwrap_or(whole);

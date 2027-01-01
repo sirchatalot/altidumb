@@ -1031,6 +1031,14 @@ export class Lines {
     return this;
   }
 
+  /** An empty circle centered at `at` with stroke `width`. */
+  ring(at: [number, number], radius: number, width: number, color: number[]): this {
+    const outer = radius + width / 2;
+    const hole = Math.max(0, radius - width / 2);
+    this.shapes.push({ values: [...at, outer, 0, outer, outer, hole], color });
+    return this;
+  }
+
   /** Packs the lines, after `under`, which is drawn below them. */
   pack(under?: Uint8Array): Uint8Array {
     const start = under?.length ?? 0;

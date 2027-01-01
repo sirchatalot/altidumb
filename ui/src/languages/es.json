@@ -2094,5 +2094,12 @@
   "Hide Altidumb": "Ocultar Altidumb",
   "Hide Others": "Ocultar otros",
   "Quit Altidumb": "Salir de Altidumb",
-  "Clearance Boundaries": "Límites de separación"
+  "Clearance Boundaries": "Límites de separación",
+  "Selection Filter": "Filtro de selección",
+  "All Objects": "Todos los objetos",
+  "Regions": "Regiones",
+  "Snap Options": "Opciones de ajuste",
+  "Object Hotspots": "Puntos de ajuste de objetos",
+  "Snap Distance": "Distancia de ajuste",
+  "All Layers": "Todas las capas"
 }

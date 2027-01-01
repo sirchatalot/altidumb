@@ -2094,5 +2094,12 @@
   "Hide Altidumb": "Masquer Altidumb",
   "Hide Others": "Masquer les autres",
   "Quit Altidumb": "Quitter Altidumb",
-  "Clearance Boundaries": "Limites d’isolement"
+  "Clearance Boundaries": "Limites d’isolement",
+  "Selection Filter": "Filtre de sélection",
+  "All Objects": "Tous les objets",
+  "Regions": "Régions",
+  "Snap Options": "Options d’aimantation",
+  "Object Hotspots": "Points d’accrochage d’objets",
+  "Snap Distance": "Distance d’aimantation",
+  "All Layers": "Toutes les couches"
 }

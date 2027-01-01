@@ -121,8 +121,8 @@ impl Check<'_> {
         let (parts, page) = (&self.board.parts, self.page);
         let mut prisms = Vec::new();
         // What belongs to each component without bodies, turned as if it weren't rotated.
-        let mut areas: Vec<Option<[f64; 4]>> = vec![None; page.objects.len()];
-        let mut has_body = vec![false; page.objects.len()];
+        let mut areas: Vec<Option<[f64; 4]>> = vec![None; self.board.items.len()];
+        let mut has_body = vec![false; self.board.items.len()];
         let component = |object: usize| {
             let own = page.objects[object]
                 .record

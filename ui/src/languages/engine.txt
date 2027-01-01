@@ -63,6 +63,7 @@ Polygon Pour
 Polygon Pour Cutout
 Embedded Board Array
 Footprint
+Connection
 
 ## Properties of objects on sheets and in symbols
 Properties
