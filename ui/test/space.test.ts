@@ -1028,3 +1028,21 @@ test("a second wire click highlights and deletes just the nearest segment (#56)"
     Object.assign(api, original);
   }
 });
+
+test("hidden and dimmed tracks cannot get a live outline in Single Layer Mode (#39)", () => {
+  const space = board();
+  space.layers.push({ id: 85, shown: true, used: true, group: "other" });
+  const layer = (id: number) => space.styles().find((item: { id: number }) => item.id === id);
+  for (const mode of ["gray", "mono", "hide"]) {
+    space.singleLayer = mode;
+    assert.equal(layer(1).live, true);
+    assert.equal(layer(85).live, true);
+    assert.equal(layer(85).tint, 0);
+    assert.ok(!layer(32)?.live);
+    if (mode === "hide") assert.equal(layer(32), undefined);
+  }
+  space.singleLayer = "off";
+  assert.equal(layer(32).live, true);
+  space.showLayers([32], false);
+  assert.equal(layer(32), undefined);
+});

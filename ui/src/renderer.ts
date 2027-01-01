@@ -4,6 +4,7 @@ import type { Look as BoardLook } from "./looks";
 import type { Colored, Rect } from "./api";
 import {
   partitionShapeRuns,
+  triangleEdges,
   readScene,
   SHAPE_BYTES,
   type RunKind,
@@ -142,6 +143,10 @@ void main() {
   shade.a *= clamp(trueSize.y / 0.5, 0.45, 1.0);
   float corner = min(c.y * scale, min(size.x, size.y));
   if (live == 1) {
+    if (c.x == 0.0) {
+      size = trueSize;
+      shade.a = 1.0;
+    }
     size += rim;
     corner += rim;
   }
@@ -424,6 +429,7 @@ interface LayerBatch {
   runs: ShapeRun[];
   /** Source packed bytes, kept for building tiny per-net live hover subsets without redrawing the whole layer. */
   raw?: Uint8Array;
+  edges?: LayerBatch;
 }
 
 interface Picture {
@@ -688,6 +694,11 @@ export class Renderer {
       }
       const batch: LayerBatch = { id: layer.id, runs: [] };
       this.fillRuns(batch, subset, this.gl.DYNAMIC_DRAW);
+      const edges = triangleEdges(subset);
+      if (edges.length) {
+        batch.edges = { id: layer.id, runs: [] };
+        this.fillRuns(batch.edges, edges, this.gl.DYNAMIC_DRAW);
+      }
       this.liveBatches.set(layer.id, batch);
     }
   }
@@ -723,6 +734,7 @@ export class Renderer {
             // Ratsnest lines highlight white at normal width instead of bloated rims (#39).
             this.drawRunsInPass(subset, style, { ...look, rim: 0 }, 1, shared);
           } else {
+            if (subset.edges) this.drawRunsInPass(subset.edges, style, look, 1, shared);
             this.drawRunsInPass(subset, style, look, 1, shared);
             this.drawRunsInPass(subset, style, look, 2, shared);
           }
@@ -942,6 +954,7 @@ export class Renderer {
   }
 
   private deleteLayerBatch(batch: LayerBatch) {
+    if (batch.edges) this.deleteLayerBatch(batch.edges);
     for (const run of batch.runs) this.deleteBatch(run.batch);
   }
 

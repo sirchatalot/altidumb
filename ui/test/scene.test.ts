@@ -88,3 +88,24 @@ test("partitionShapeRuns splits monotonic layers without reordering and keeps in
   assert.deepEqual(schRuns.map((r) => r.kind), ["mixed"]);
   assert.deepEqual(concatRuns(schRuns), schematic);
 });
+
+test("a hovered triangle gets three outline edges on its own object (#39)", async () => {
+  const { triangleEdges } = await import("../src/scene.ts");
+  const raw = new Float32Array([
+    10, 20, 30, 20, 30, 50, -1, 0, 0,
+    80, 90, 10, 0, 5, 5, 0, 0, 0,
+  ]);
+  new Uint32Array(raw.buffer)[8] = 17;
+  const edges = triangleEdges(new Uint8Array(raw.buffer));
+  assert.equal(edges.length, 3 * SHAPE_BYTES);
+  const floats = new Float32Array(edges.buffer);
+  const words = new Uint32Array(edges.buffer);
+  const ends = [];
+  for (let i = 0; i < floats.length; i += 9) {
+    assert.equal(words[i + 8], 17);
+    const [x, y, dx, dy] = floats.slice(i, i + 4);
+    ends.push([x - dx, y - dy, x + dx, y + dy]);
+  }
+  assert.deepEqual(ends, [[10, 20, 30, 20], [30, 20, 30, 50], [30, 50, 10, 20]]);
+  assert.equal(triangleEdges(new Uint8Array(raw.buffer, SHAPE_BYTES)).length, 0);
+});

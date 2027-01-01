@@ -12,6 +12,12 @@ export function length(mils: number, units: Units): string {
   return units === "mm" ? `${trim(mils * 0.0254, 4)}mm` : `${trim(mils, 3)}mil`;
 }
 
+/** Keep the tenths place while the pointer moves across whole grid units. */
+export function coordinate(mils: number, units: Units): string {
+  const text = length(mils, units);
+  return text.includes(".") ? text : text.slice(0, -units.length) + ".0" + units;
+}
+
 export function position([x, y]: Point, units: Units): string {
   return `${length(x, units)}, ${length(y, units)}`;
 }

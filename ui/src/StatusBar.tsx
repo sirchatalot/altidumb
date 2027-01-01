@@ -2,7 +2,7 @@ import { active } from "./app";
 import { openAt } from "./menu";
 import { popups } from "./menus";
 import type { ObjectSnap, Space } from "./space";
-import { length } from "./units";
+import { coordinate, length } from "./units";
 import { plural, t } from "./language";
 
 const OBJECT_SNAP_LABELS: Record<ObjectSnap, string> = {
@@ -50,7 +50,7 @@ function Status({ space }: { space: Space }) {
   return (
     <>
       <span className="position">
-        X:{length(x, units)} Y:{length(y, units)}
+        X:{coordinate(x, units)} Y:{coordinate(y, units)}
       </span>
       {space.editable && <span>{t("Grid:{size}", { size: gridLabel })}</span>}
       {space.editable && space.editor === "pcb" && <span>{OBJECT_SNAP_LABELS[objectSnap]}</span>}

@@ -4,6 +4,36 @@
 export const SHAPE_BYTES = 36;
 const NEW = 0xffffffff;
 
+/** Draw these edges under the live copper. Its fill covers shared edges inside a custom pad. */
+export function triangleEdges(shapes: Uint8Array): Uint8Array {
+  const stride = SHAPE_BYTES / 4;
+  const values = new Float32Array(shapes.buffer, shapes.byteOffset, shapes.byteLength / 4);
+  const words = new Uint32Array(shapes.buffer, shapes.byteOffset, values.length);
+  let count = 0;
+  for (let i = 0; i < values.length; i += stride) {
+    if (values[i + 6] < 0) count++;
+  }
+  const edges = new Float32Array(3 * count * stride);
+  const ids = new Uint32Array(edges.buffer);
+  let offset = 0;
+  for (let i = 0; i < values.length; i += stride) {
+    if (values[i + 6] >= 0) continue;
+    for (let j = 0; j < 6; j += 2) {
+      const a = i + j;
+      const b = i + (j + 2) % 6;
+      // A zero-width line. The shader gives it the outline width in screen pixels.
+      edges[offset] = (values[a] + values[b]) / 2;
+      edges[offset + 1] = (values[a + 1] + values[b + 1]) / 2;
+      edges[offset + 2] = (values[b] - values[a]) / 2;
+      edges[offset + 3] = (values[b + 1] - values[a + 1]) / 2;
+      ids[offset + 7] = 0xffffffff;
+      ids[offset + 8] = words[i + 8];
+      offset += stride;
+    }
+  }
+  return new Uint8Array(edges.buffer);
+}
+
 export interface SceneLayer {
   id: number;
   shapes: Uint8Array;

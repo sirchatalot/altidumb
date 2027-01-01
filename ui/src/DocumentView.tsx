@@ -9,7 +9,7 @@ import { childSheet } from "./paths";
 import { choosePlaneNet, isPlane } from "./planes";
 import { SPHERE, type Space, type Turning } from "./space";
 import { moveObjects, reshape, reshapeBorder } from "./tools";
-import { length } from "./units";
+import { coordinate, length } from "./units";
 import { violationsHere } from "./violations";
 import { menuLabel, t } from "./language";
 
@@ -179,10 +179,10 @@ function HeadsUp({ space }: { space: Space }) {
   return (
     <div className="heads-up">
       <div className="place">
-        <span>x: {length(x, units)}</span>
-        <span>{t("dx: {length}", { length: length(at[0] - space.mark[0], units) })}</span>
-        <span>y: {length(y, units)}</span>
-        <span>{t("dy: {length}", { length: length(at[1] - space.mark[1], units) })}</span>
+        <span>x: {coordinate(x, units)}</span>
+        <span>{t("dx: {length}", { length: coordinate(at[0] - space.mark[0], units) })}</span>
+        <span>y: {coordinate(y, units)}</span>
+        <span>{t("dy: {length}", { length: coordinate(at[1] - space.mark[1], units) })}</span>
       </div>
       <div>{layer?.name}</div>
       {mode && <div>{mode}</div>}

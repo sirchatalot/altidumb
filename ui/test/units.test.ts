@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inUnits, parseLength, parseNumber, parsePosition } from "../src/units.ts";
+import { coordinate, inUnits, parseLength, parseNumber, parsePosition } from "../src/units.ts";
+
+test("pointer coordinates keep a decimal place at whole units (#35)", () => {
+  assert.equal(coordinate(51 / 0.0254, "mm"), "51.0mm");
+  assert.equal(coordinate(51.1 / 0.0254, "mm"), "51.1mm");
+  assert.equal(coordinate(-0.00001, "mil"), "0.0mil");
+  assert.equal(coordinate(10.125, "mil"), "10.125mil");
+});
 
 test("messages have the user's units", () => {
   const text = "Clearance Constraint: (5mil < 10mil) Between Track (-100mil,20.5mil)(0mil,1000mil) on Top Layer";
