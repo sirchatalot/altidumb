@@ -1338,7 +1338,6 @@
   "a sheet symbol": "um símbolo de folha",
   "a harness connector": "um conector de chicote",
   "Place {what}: click on {on}": "Posicionar {what}: clique em {on}",
-  "Place Part {now} of {parts}": "Posicionar parte {now} de {parts}",
   "Place Component {now}: Space rotates, L flips to the other side": "Posicionar componente {now}: Space gira, L vira para o outro lado",
   "Place 3D Body": "Posicionar corpo 3D",
   "Place {what}: Start": "Posicionar {what}: início",
@@ -2101,5 +2100,13 @@
   "Snap Options": "Opções de ajuste",
   "Object Hotspots": "Pontos de atração de objetos",
   "Snap Distance": "Distância de ajuste",
-  "All Layers": "Todas as camadas"
+  "All Layers": "Todas as camadas",
+  "Available Single Layer Modes": "Modos de camada única disponíveis",
+  "Objects for Snapping": "Objetos para ajuste",
+  "Electrical Grid": "Grade elétrica",
+  "Wires": "Fios",
+  "Sheet Symbols": "Símbolos de folha",
+  "Graphics": "Gráficos",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Colocar parte {now} de {parts}: Tab edita propriedades, Espaço gira",
+  "Place Part: Tab edits properties, Space rotates": "Colocar peça: Tab edita propriedades, Espaço gira"
 }

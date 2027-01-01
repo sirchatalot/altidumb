@@ -10,6 +10,7 @@ import {
   COMP_DRAGS,
   CURSORS,
   DEFAULTS,
+  isSingleLayerEnabled,
   set,
   settings,
   SHEET_CURSORS,
@@ -257,10 +258,17 @@ const PAGES: PageOf[] = [
   },
   {
     name: t("PCB Editor - Board Insight Display"),
-    keys: ["liveHighlight", "liveWithShift", "liveOutline"],
+    keys: [
+      "liveHighlight",
+      "liveWithShift",
+      "liveOutline",
+      "singleLayerHide",
+      "singleLayerGray",
+      "singleLayerMono",
+    ],
     show: ({ flag, now, change }) => (
       <>
-        <p>{t("Live Highlighting")}</p>
+        <h4>{t("Live Highlighting")}</h4>
         {flag("liveHighlight", t("Enabled"))}
         {flag("liveWithShift", t("Live Highlighting only when Shift Key Down"))}
         <label>
@@ -274,6 +282,10 @@ const PAGES: PageOf[] = [
           />
         </label>
         <p className="hint">{t("The net under the pointer lights up. Hold Shift to light up poured copper as well.")}</p>
+        <h4>{t("Available Single Layer Modes")}</h4>
+        {flag("singleLayerHide", t("Hide Other Layers"))}
+        {flag("singleLayerGray", t("Gray Scale Other Layers"))}
+        {flag("singleLayerMono", t("Monochrome Other Layers"))}
       </>
     ),
   },
@@ -428,6 +440,21 @@ export function PreferencesDialog() {
     ] as const;
     if (looks.some((key) => before[key] !== now[key])) {
       attempt(openSpaces().then((spaces) => spaces.forEach((space) => space.redraw())));
+    }
+    if (
+      before.singleLayerHide !== now.singleLayerHide ||
+      before.singleLayerGray !== now.singleLayerGray ||
+      before.singleLayerMono !== now.singleLayerMono
+    ) {
+      attempt(
+        openSpaces().then((spaces) => {
+          for (const space of spaces) {
+            if (space.editor === "pcb" && !isSingleLayerEnabled(space.singleLayer, now)) {
+              space.resetSingleLayer();
+            }
+          }
+        }),
+      );
     }
     if (
       before.language !== now.language &&

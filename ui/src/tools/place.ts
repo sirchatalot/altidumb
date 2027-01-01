@@ -9,6 +9,7 @@ import {
   type Point,
   type SheetPort,
   type Stance,
+  type Value,
 } from "../api";
 import { attempt, change, showPanel } from "../app";
 import { increment } from "../geometry";
@@ -22,6 +23,7 @@ import {
   NAMES,
   placing,
   showPending,
+  showPendingPart,
   textOf,
   type Turn,
 } from "./items";
@@ -144,15 +146,40 @@ export async function placePart(space: Space, place: Place, parts: number) {
   await api.choosePart(place);
   const going = space.startTool();
   const turns: Turn[] = [];
+  const fields = new Map<string, Value>();
   let part = 1;
   while (going()) {
     const now = part;
-    const edit = (motions: Motion[]): Edit => ({ type: "placePart", part: now, motions });
-    const prompt = parts > 1 ? t("Place Part {now} of {parts}", { now, parts }) : t("Place Part");
-    const placed = await float(space, { prompt, from: () => [0, 0], edit, turns });
+    const edit = (motions: Motion[]): Edit => ({
+      type: "placePart",
+      part: now,
+      motions,
+      fields: [...fields],
+    });
+    const prompt =
+      parts > 1
+        ? t("Place Part {now} of {parts}: Tab edits properties, Space rotates", { now, parts })
+        : t("Place Part: Tab edits properties, Space rotates");
+    const placed = await float(space, {
+      prompt,
+      from: () => [0, 0],
+      edit,
+      turns,
+      onTab: (changed) => attempt(showPendingPart(space, edit, fields, changed)),
+    });
     if (!placed) break;
     await change(space, () => placed, false);
-    part = (part % parts) + 1;
+    const chosenPart = fields.get("CurrentPartId");
+    const placedPart = chosenPart?.type === "choice" ? chosenPart.value : now;
+    fields.delete("CurrentPartId");
+    const designator = textOf(fields.get("Designator"));
+    if (designator && (parts <= 1 || placedPart >= parts)) {
+      fields.set("Designator", {
+        type: "text",
+        value: increment(designator, settings.value.autoIncrement),
+      });
+    }
+    part = (placedPart % parts) + 1;
   }
   if (going()) space.stopTool();
 }

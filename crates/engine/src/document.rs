@@ -137,12 +137,18 @@ pub(crate) struct Connection {
     /// Board layer range `(low, high)` if limited to specific layers, or `None` for all layers
     /// (schematics and multi-layer pads).
     pub layers: Option<(i32, i32)>,
+    /// Object category for PCB "Objects for Snapping" filtering, or `"all"` on schematics.
+    pub kind: &'static str,
 }
 
 impl Connection {
     pub(crate) fn on_layer(&self, layer: i32) -> bool {
         self.layers
             .is_none_or(|(low, high)| layer >= low && layer <= high)
+    }
+
+    pub(crate) fn matches_kinds(&self, kinds: Option<&[String]>) -> bool {
+        self.kind == "all" || kinds.is_none_or(|allowed| allowed.iter().any(|k| k == self.kind))
     }
 }
 
@@ -523,16 +529,19 @@ impl Page {
 
     /// The place nearest to a point, within `reach`, that a wire or track can connect to. Ends of
     /// things come before the middle of wires. When `layer` is `Some`, only connections present on
-    /// that layer (including multi-layer pads and spanning vias) are considered. In mils.
+    /// that layer (including multi-layer pads and spanning vias) are considered. When `kinds` is
+    /// `Some`, only PCB hotspots whose object category is listed are considered. In mils.
     pub fn connection_near(
         &self,
         at: [f64; 2],
         reach: f64,
         layer: Option<i32>,
+        kinds: Option<&[String]>,
     ) -> Option<[f64; 2]> {
         let away = |p: [f64; 2]| (p[0] - at[0]).hypot(p[1] - at[1]);
         let near = |p: &[f64; 2]| away(*p) <= reach;
-        let matching = |c: &&Connection| layer.is_none_or(|l| c.on_layer(l));
+        let matching =
+            |c: &&Connection| layer.is_none_or(|l| c.on_layer(l)) && c.matches_kinds(kinds);
         let ends = self
             .content
             .connections()
@@ -957,7 +966,7 @@ impl Page {
         // What is drawn in front comes first. That is the current layer, not the one on top.
         hits.sort_by_key(|hit| std::cmp::Reverse(place(hit.layer)));
         for hit in &hits {
-            // Clicking the drawing of a component means the component. Pads and texts are
+            // Clicking the drawing of a component means the component. Pads, pins and texts are
             // useful on their own, so they come before it.
             let object = &self.objects[hit.object as usize];
             if let Some(array) = self.content.array_of(hit.object) {
@@ -965,7 +974,7 @@ impl Page {
                 continue;
             }
             match object.owner {
-                Some(owner) if object.kind != "Pad" && !is_text(object.kind) => {
+                Some(owner) if !matches!(object.kind, "Pad" | "Pin") && !is_text(object.kind) => {
                     add(owner);
                     add(hit.object);
                 }
@@ -1266,21 +1275,25 @@ mod connection_tests {
             points: vec![[10.0, 10.0]],
             line: false,
             layers: Some((1, 1)),
+            kind: "pads",
         };
         let bottom_smd = Connection {
             points: vec![[10.0, 10.0]],
             line: false,
             layers: Some((32, 32)),
+            kind: "pads",
         };
         let through_hole = Connection {
             points: vec![[10.0, 10.0]],
             line: false,
             layers: None,
+            kind: "pads",
         };
         let blind_via = Connection {
             points: vec![[10.0, 10.0]],
             line: false,
             layers: Some((1, 4)),
+            kind: "vias",
         };
         assert!(top_smd.on_layer(1));
         assert!(!top_smd.on_layer(32));
@@ -1288,5 +1301,9 @@ mod connection_tests {
         assert!(bottom_smd.on_layer(32));
         assert!(through_hole.on_layer(1) && through_hole.on_layer(32));
         assert!(blind_via.on_layer(1) && blind_via.on_layer(2) && !blind_via.on_layer(32));
+        let only_vias = vec!["vias".to_owned()];
+        assert!(!top_smd.matches_kinds(Some(&only_vias)));
+        assert!(blind_via.matches_kinds(Some(&only_vias)));
+        assert!(top_smd.matches_kinds(None));
     }
 }

@@ -214,6 +214,7 @@ impl Sheet {
                 points: points.collect(),
                 line: c.line,
                 layers: None,
+                kind: "all",
             }
         });
         let connections = connections.collect();
@@ -997,6 +998,8 @@ fn pin_section(pin: &Pin) -> Section {
         .some_text("Description", pin.description.as_deref())
         .point("Location", pin.location)
         .length("Pin Length", pin.length)
+        .flag("Show Designator", pin.show_designator)
+        .flag("Show Name", pin.show_name)
         .flag("Hidden", pin.is_hidden)
 }
 

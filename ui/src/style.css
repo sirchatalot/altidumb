@@ -318,6 +318,19 @@ canvas:focus-visible {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 3px 8px;
 }
+.properties .snap-targets {
+  padding: 4px 6px 4px 22px;
+}
+.properties .snap-targets-title {
+  margin: 0 0 4px;
+  color: var(--faint);
+}
+.properties .snap-targets label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
 .properties input[type="color"] {
   width: 44px;
   height: 20px;

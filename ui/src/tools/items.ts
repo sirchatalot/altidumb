@@ -172,6 +172,55 @@ export async function showPending(space: Space, what: Placed, changed: () => voi
   };
 }
 
+/** Adapts a schematic component's preview sections for Tab editing before placement (#37). */
+export function pendingPartSections(sections: Section[]): Section[] {
+  return sections
+    .filter((section) => section.title !== "Location")
+    .map((section) => ({
+      ...section,
+      rows: section.rows.map((row) => {
+        if (!row.field) return { ...row, remove: null };
+        let key: string | null = null;
+        if (section.title === "General") {
+          if (row.name === "Designator") key = "Designator";
+          else if (row.name === "Comment") key = "Comment";
+          else if (row.field.key === "ComponentDescription" || row.field.key === "CurrentPartId") {
+            key = row.field.key;
+          }
+        } else if (section.title === "Parameters") {
+          key = `Param:${row.name}`;
+        }
+        return {
+          ...row,
+          field: key ? { ...row.field, record: null, key } : null,
+          remove: null,
+        };
+      }),
+    }))
+    .filter((section) => section.rows.length > 0);
+}
+
+/** Shows the properties of the schematic part being placed, as Tab does (#37). */
+export async function showPendingPart(
+  space: Space,
+  buildEdit: (motions: Motion[]) => Edit,
+  fields: Fields,
+  changed: () => void,
+) {
+  const going = space.choosing;
+  const sections = await api.previewProperties(space.place, buildEdit([]));
+  if (!going || !space.choosing) return;
+  space.pending.value = {
+    title: t("Part"),
+    sections: pendingPartSections(sections),
+    set: (key, value) => {
+      fields.set(key, value);
+      changed();
+      attempt(showPendingPart(space, buildEdit, fields, changed));
+    },
+  };
+}
+
 interface Floating {
   prompt: string;
   /** From the pointer to where the objects are held, if that isn't the same place. */
@@ -191,6 +240,8 @@ interface Floating {
   preview?: (at: Point) => [Point, Point][];
   /** For new objects, their kind. */
   kind?: ItemKind;
+  /** Custom Tab handler for pre-placement property editing (e.g. schematic parts). */
+  onTab?: (changed: () => void) => void;
   /** Whether pins and wires attract the pointer. */
   electrical?: boolean;
   /** How the objects are turned already. The user's turns are added to it. */
@@ -245,7 +296,12 @@ export async function float(space: Space, options: Floating): Promise<Edit | nul
       turn((around) => ({ type: "flipX", around }));
     };
   }
-  if (kind) {
+  if (options.onTab) {
+    keys.Tab = () => {
+      showPanel("properties");
+      options.onTab!(() => attempt(load()));
+    };
+  } else if (kind) {
     keys.Tab = () => {
       showPanel("properties");
       attempt(showPending(space, kind, () => attempt(load())));

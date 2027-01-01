@@ -1338,7 +1338,6 @@
   "a sheet symbol": "un symbole de feuille",
   "a harness connector": "un connecteur de harnais",
   "Place {what}: click on {on}": "Placer : {what} - cliquez sur {on}",
-  "Place Part {now} of {parts}": "Placer la partie {now} sur {parts}",
   "Place Component {now}: Space rotates, L flips to the other side": "Placer le composant {now} : Space fait pivoter, L change de face",
   "Place 3D Body": "Placer un corps 3D",
   "Place {what}: Start": "Placer : {what} - début",
@@ -2101,5 +2100,13 @@
   "Snap Options": "Options d’aimantation",
   "Object Hotspots": "Points d’accrochage d’objets",
   "Snap Distance": "Distance d’aimantation",
-  "All Layers": "Toutes les couches"
+  "All Layers": "Toutes les couches",
+  "Available Single Layer Modes": "Modes monocouche disponibles",
+  "Objects for Snapping": "Objets d’accrochage",
+  "Electrical Grid": "Grille électrique",
+  "Wires": "Fils",
+  "Sheet Symbols": "Symboles de feuille",
+  "Graphics": "Graphiques",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Placer la partie {now} sur {parts} : Tab modifie les propriétés, Espace pivote",
+  "Place Part: Tab edits properties, Space rotates": "Placer le composant : Tab modifie les propriétés, Espace pivote"
 }

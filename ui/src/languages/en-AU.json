@@ -1338,7 +1338,6 @@
   "a sheet symbol": "a sheet symbol",
   "a harness connector": "a harness connector",
   "Place {what}: click on {on}": "Place {what}: click on {on}",
-  "Place Part {now} of {parts}": "Place Part {now} of {parts}",
   "Place Component {now}: Space rotates, L flips to the other side": "Place Component {now}: Space rotates, L flips to the other side",
   "Place 3D Body": "Place 3D Body",
   "Place {what}: Start": "Place {what}: Start",
@@ -2101,5 +2100,13 @@
   "Snap Options": "Snap Options",
   "Object Hotspots": "Object Hotspots",
   "Snap Distance": "Snap Distance",
-  "All Layers": "All Layers"
+  "All Layers": "All Layers",
+  "Available Single Layer Modes": "Available Single Layer Modes",
+  "Objects for Snapping": "Objects for Snapping",
+  "Electrical Grid": "Electrical Grid",
+  "Wires": "Wires",
+  "Sheet Symbols": "Sheet Symbols",
+  "Graphics": "Graphics",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Place Part {now} of {parts}: Tab edits properties, Space rotates",
+  "Place Part: Tab edits properties, Space rotates": "Place Part: Tab edits properties, Space rotates"
 }

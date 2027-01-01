@@ -421,6 +421,8 @@ pub enum Edit {
     PlacePart {
         part: i32,
         motions: Vec<Motion>,
+        #[serde(default)]
+        fields: Vec<(String, FieldValue)>,
     },
     /// Removes a parameter or footprint link by its record.
     RemoveRecord {

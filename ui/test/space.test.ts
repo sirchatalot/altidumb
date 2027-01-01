@@ -669,11 +669,19 @@ test("PCB Snap Options and bottom-left X/Y readout respect snap grid and Snap Di
   assert.equal(length(space.toUser(space.displayedPointer())[0], "mm"), "51.743mm");
   space.setCtrl(false);
 
-  // Snap Options: Object Hotspots mode and Snap Distance reach.
+  // Snap Options: PCB default Snap Distance is 10 mil, Object Hotspots mode, Objects for Snapping, and Snap Distance reach.
+  assert.equal(space.snapDistance.value, 10);
+  const { defaultSnapTargets, toggleSnapTarget } = await vite.ssrLoadModule("/ui/src/selectionFilter.ts");
   const original = { connection: api.connection };
-  const reaches: number[] = [];
-  api.connection = async (_place: unknown, _at: unknown, reach: number) => {
-    reaches.push(reach);
+  const calls: { reach: number; kinds: string[] | null }[] = [];
+  api.connection = async (
+    _place: unknown,
+    _at: unknown,
+    reach: number,
+    _layer: unknown,
+    kinds: string[] | null = null,
+  ) => {
+    calls.push({ reach, kinds });
     return [100, 100];
   };
   try {
@@ -681,9 +689,13 @@ test("PCB Snap Options and bottom-left X/Y readout respect snap grid and Snap Di
     assert.equal(space.objectSnap.value, "current");
     space.setSnapDistance(15);
     assert.equal(space.snapDistance.value, 15);
+    const noTexts = toggleSnapTarget(defaultSnapTargets(), "texts");
+    space.setSnapTargets(noTexts);
     void space.choose("", { snap: true, electrical: true });
     await space.lookForConnection([90, 100]);
-    assert.equal(reaches.at(-1), 15);
+    assert.equal(calls.at(-1)?.reach, 15);
+    assert.equal(calls.at(-1)?.kinds?.includes("pads"), true);
+    assert.equal(calls.at(-1)?.kinds?.includes("texts"), false);
     assert.deepEqual(space.aimed([90, 100]), [100, 100]);
     // Outside the 15 mil snap distance, hotspot does not capture.
     assert.notDeepEqual(space.aimed([80, 100]), [100, 100]);
@@ -691,4 +703,95 @@ test("PCB Snap Options and bottom-left X/Y readout respect snap grid and Snap Di
   } finally {
     Object.assign(api, original);
   }
+});
+
+test("Schematic Selection Filter and Snap Options filter hits and default Electrical Grid to 40 mil (#35)", async () => {
+  const { api } = await vite.ssrLoadModule("/ui/src/api.ts");
+  const { allSchSelectable, toggleAllSch, toggleSchCategory } = await vite.ssrLoadModule(
+    "/ui/src/selectionFilter.ts",
+  );
+  const info = { layers: [], metric: false, datum: [0, 0], origin: [0, 0], area: [0, 0, 1000, 1000] };
+  const space = new Space({ path: "Sheet.SchDoc", page: 0 }, "schematic", info, { layers: [] }, true);
+  space.redraw = () => {};
+  assert.equal(space.snapDistance.value, 40);
+  assert.equal(space.electricalGridOn.value, true);
+
+  // Shift+E on schematic toggles Electrical Grid on/off.
+  space.cycleObjectSnap();
+  assert.equal(space.electricalGridOn.value, false);
+  space.cycleObjectSnap();
+  assert.equal(space.electricalGridOn.value, true);
+
+  const items = [
+    { object: 1, kind: "Wire", name: "NET1", net: "NET1", owner: null },
+    { object: 2, kind: "Part", name: "R1", net: null, owner: null },
+    { object: 3, kind: "Pin", name: "R1-1", net: "NET1", owner: "R1" },
+  ];
+  const original = { hit: api.hit, selectArea: api.selectArea, describe: api.describe };
+  api.hit = async () => items;
+  api.selectArea = async () => [1, 2, 3];
+  api.describe = async (_place: unknown, objects: number[]) => ({
+    objects: items.filter((i) => objects.includes(i.object)),
+    kinds: {},
+    sections: [],
+    bounds: null,
+    boxes: [],
+    handles: [],
+    sides: 0,
+    members: [],
+  });
+  try {
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [1, 2, 3]);
+    // Unchecking Wires and Components leaves only Pins selectable.
+    let filter = toggleSchCategory(allSchSelectable(), "wires");
+    filter = toggleSchCategory(filter, "components");
+    space.setSchSelectionFilter(filter);
+    assert.deepEqual((await space.hit([0, 0])).map((o: { object: number }) => o.object), [3]);
+    await space.selectIn([0, 0, 100, 100], true);
+    assert.deepEqual(space.selectedObjects, [3]);
+    space.setSchSelectionFilter(toggleAllSch(allSchSelectable()));
+    assert.deepEqual(await space.hit([0, 0]), []);
+  } finally {
+    Object.assign(api, original);
+  }
+});
+
+test("pendingPartSections maps schematic part fields for Tab editing before placement (#37)", async () => {
+  const { pendingPartSections } = await vite.ssrLoadModule("/ui/src/tools/items.ts");
+  const sections = [
+    {
+      title: "General",
+      rows: [
+        { name: "Designator", value: { type: "text", value: "R?" }, field: { record: 2, key: "Text" }, remove: null },
+        { name: "Comment", value: { type: "text", value: "10k" }, field: { record: 3, key: "Text" }, remove: null },
+        {
+          name: "Description",
+          value: { type: "text", value: "Resistor" },
+          field: { record: 1, key: "ComponentDescription" },
+          remove: null,
+        },
+        { name: "Library Reference", value: { type: "text", value: "RES" }, field: null, remove: null },
+      ],
+    },
+    {
+      title: "Location",
+      rows: [
+        { name: "(X/Y)", value: { type: "point", value: [0, 0] }, field: null, remove: null },
+      ],
+    },
+    {
+      title: "Parameters",
+      rows: [
+        { name: "Value", value: { type: "text", value: "10k" }, field: { record: 4, key: "Text" }, remove: 4 },
+      ],
+    },
+  ];
+  const mapped = pendingPartSections(sections);
+  assert.deepEqual(mapped.map((s: { title: string }) => s.title), ["General", "Parameters"]);
+  assert.equal(mapped[0].rows[0].field?.key, "Designator");
+  assert.equal(mapped[0].rows[1].field?.key, "Comment");
+  assert.equal(mapped[0].rows[2].field?.key, "ComponentDescription");
+  assert.equal(mapped[0].rows[3].field, null);
+  assert.equal(mapped[1].rows[0].field?.key, "Param:Value");
+  assert.equal(mapped[1].rows[0].remove, null);
 });

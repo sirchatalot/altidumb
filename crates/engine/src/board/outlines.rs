@@ -160,34 +160,112 @@ pub(super) fn edges(outline: &[Point], parts: &Parts) -> Vec<Vec<[f64; 2]>> {
     all.filter(|ring: &Vec<_>| ring.len() > 2).collect()
 }
 
-/// Where new tracks can start or end, for attracting the pointer.
+/// Object hotspots on a board, for attracting the pointer during routing and placement.
 pub(super) fn connections(parts: &Parts) -> Vec<crate::document::Connection> {
     let at = |p: CoordPoint| [p.x.to_mils(), p.y.to_mils()];
-    let is_copper = |layer: i32| (layers::TOP..=layers::BOTTOM).contains(&layer);
-    let pads = parts.pads.iter().map(|p| crate::document::Connection {
-        points: vec![at(p.location)],
-        line: false,
-        layers: (p.layer != layers::MULTI).then_some((p.layer, p.layer)),
-    });
-    let vias = parts.vias.iter().map(|v| crate::document::Connection {
-        points: vec![at(v.location)],
-        line: false,
-        layers: Some((
-            v.start_layer.min(v.end_layer),
-            v.start_layer.max(v.end_layer),
-        )),
-    });
-    let is_drawn = |i: &usize| parts.polygon_of(&Item::Track(*i)).is_none();
-    let tracks = (0..parts.tracks.len())
-        .filter(is_drawn)
-        .map(|i| &parts.tracks[i]);
-    let tracks = tracks.filter(|t| is_copper(t.layer));
-    let tracks = tracks.map(|t| crate::document::Connection {
-        points: vec![at(t.start), at(t.end)],
-        line: true,
-        layers: Some((t.layer, t.layer)),
-    });
-    pads.chain(vias).chain(tracks).collect()
+    let mut out = Vec::new();
+    for p in parts.pads.iter() {
+        out.push(crate::document::Connection {
+            points: vec![at(p.location)],
+            line: false,
+            layers: (p.layer != layers::MULTI).then_some((p.layer, p.layer)),
+            kind: "pads",
+        });
+    }
+    for v in parts.vias.iter() {
+        out.push(crate::document::Connection {
+            points: vec![at(v.location)],
+            line: false,
+            layers: Some((
+                v.start_layer.min(v.end_layer),
+                v.start_layer.max(v.end_layer),
+            )),
+            kind: "vias",
+        });
+    }
+    for (i, t) in parts.tracks.iter().enumerate() {
+        if parts.polygon_of(&Item::Track(i)).is_some() {
+            continue;
+        }
+        out.push(crate::document::Connection {
+            points: vec![at(t.start), at(t.end)],
+            line: true,
+            layers: Some((t.layer, t.layer)),
+            kind: "tracks",
+        });
+    }
+    for (i, a) in parts.arcs.iter().enumerate() {
+        if parts.polygon_of(&Item::Arc(i)).is_some() {
+            continue;
+        }
+        let center = at(a.center);
+        let r = a.radius.to_mils();
+        let endpoint = |deg: f64| {
+            let (s, c) = deg.to_radians().sin_cos();
+            [center[0] + r * c, center[1] + r * s]
+        };
+        let mut points = vec![center];
+        if (a.end_angle - a.start_angle).abs() < 360.0 {
+            points.push(endpoint(a.start_angle));
+            points.push(endpoint(a.end_angle));
+        }
+        out.push(crate::document::Connection {
+            points,
+            line: false,
+            layers: Some((a.layer, a.layer)),
+            kind: "arcs",
+        });
+    }
+    for (i, r) in parts.regions.iter().enumerate() {
+        if parts.polygon_of(&Item::Region(i)).is_some() || r.outline.is_empty() {
+            continue;
+        }
+        out.push(crate::document::Connection {
+            points: r.outline.iter().map(|p| at(*p)).collect(),
+            line: false,
+            layers: Some((r.layer, r.layer)),
+            kind: "regions",
+        });
+    }
+    for poly in parts.polygons.iter() {
+        if poly.vertices.is_empty() {
+            continue;
+        }
+        out.push(crate::document::Connection {
+            points: poly.vertices.iter().map(|v| at(v.point)).collect(),
+            line: false,
+            layers: Some((poly.layer, poly.layer)),
+            kind: "polygons",
+        });
+    }
+    for f in parts.fills.iter() {
+        let a = at(f.corner1);
+        let b = at(f.corner2);
+        let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        out.push(crate::document::Connection {
+            points: vec![a, b, [a[0], b[1]], [b[0], a[1]], mid],
+            line: false,
+            layers: Some((f.layer, f.layer)),
+            kind: "fills",
+        });
+    }
+    for c in parts.components.iter() {
+        out.push(crate::document::Connection {
+            points: vec![[c.x.to_mils(), c.y.to_mils()]],
+            line: false,
+            layers: Some((c.layer, c.layer)),
+            kind: "components",
+        });
+    }
+    for t in parts.texts.iter() {
+        out.push(crate::document::Connection {
+            points: vec![at(t.location)],
+            line: false,
+            layers: Some((t.layer, t.layer)),
+            kind: "texts",
+        });
+    }
+    out
 }
 
 pub(super) fn area_of(fill: &Fill) -> Outline {

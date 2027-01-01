@@ -1338,7 +1338,6 @@
   "a sheet symbol": "页面符",
   "a harness connector": "线束连接器",
   "Place {what}: click on {on}": "放置{what}：单击{on}",
-  "Place Part {now} of {parts}": "放置部件 {now} / {parts}",
   "Place Component {now}: Space rotates, L flips to the other side": "放置元件 {now}：Space 旋转，L 翻转到另一面",
   "Place 3D Body": "放置 3D 体",
   "Place {what}: Start": "放置{what}：起点",
@@ -2101,5 +2100,13 @@
   "Snap Options": "捕捉选项",
   "Object Hotspots": "对象热点",
   "Snap Distance": "捕捉距离",
-  "All Layers": "所有层"
+  "All Layers": "所有层",
+  "Available Single Layer Modes": "可用的单层模式",
+  "Objects for Snapping": "捕获对象",
+  "Electrical Grid": "电气栅格",
+  "Wires": "导线",
+  "Sheet Symbols": "图纸符号",
+  "Graphics": "图形",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "放置第 {now}/{parts} 部分：Tab 编辑属性，空格旋转",
+  "Place Part: Tab edits properties, Space rotates": "放置元件：Tab 编辑属性，空格旋转"
 }

@@ -4,11 +4,18 @@ import { active, attempt, change, documents, show } from "../app";
 import { RouteProperties } from "./RouteProperties";
 import { run } from "../commands";
 import {
+  isAllSchSelected,
   isAllSelected,
+  isAnySchSelected,
   isAnySelected,
+  SCH_SELECTION_CATEGORIES,
   SELECTION_CATEGORIES,
+  SNAP_TARGETS,
   toggleAll,
+  toggleAllSch,
   toggleCategory,
+  toggleSchCategory,
+  toggleSnapTarget,
 } from "../selectionFilter";
 import type { ObjectSnap, Space } from "../space";
 import { length, parseLength, parseNumber, parsePosition, position, type Units } from "../units";
@@ -121,6 +128,7 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
     <div className="panel properties">
       <h3>{space.kind === "board" ? t("Board") : t("Document Options")}</h3>
       {space.editor === "pcb" && <BoardControls space={space} units={units} />}
+      {space.kind === "schematic" && <SheetControls space={space} units={units} />}
       <Fold title={t("General")}>
         <RowView name={t("Units")}>{units === "mm" ? "mm" : "mils"}</RowView>
         <RowView name={t("Visible Grid")}>{space.gridShown ? t("Shown") : t("Hidden")}</RowView>
@@ -140,6 +148,7 @@ function BoardControls({ space, units }: { space: Space; units: Units }) {
   const filter = space.selectionFilter.use();
   const snapOn = space.snapOn.use();
   const objectSnap = space.objectSnap.use();
+  const snapTargets = space.snapTargets.use();
   const snapDist = space.snapDistance.use();
   const allOn = isAllSelected(filter);
   const someOn = isAnySelected(filter) && !allOn;
@@ -208,6 +217,22 @@ function BoardControls({ space, units }: { space: Space; units: Units }) {
             <option value="off">{t("Off")}</option>
           </select>
         </RowView>
+        <div className="snap-targets">
+          <p className="snap-targets-title">{t("Objects for Snapping")}</p>
+          <div className="selection-filter-grid">
+            {SNAP_TARGETS.map(([key, label]) => (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  checked={snapTargets[key]}
+                  disabled={objectSnap === "off"}
+                  onChange={() => space.setSnapTargets(toggleSnapTarget(snapTargets, key))}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
         <RowView name={t("Snap Distance")}>
           <input
             type="text"
@@ -230,6 +255,100 @@ function BoardControls({ space, units }: { space: Space; units: Units }) {
         <p className="buttons">
           <button onClick={() => run("grid.cartesian")}>{t("Cartesian Grid Editor...")}</button>
         </p>
+      </Fold>
+    </>
+  );
+}
+
+/** Schematic Selection Filter and Snap Options shown in Document Options when nothing is selected. */
+function SheetControls({ space, units }: { space: Space; units: Units }) {
+  const filter = space.schSelectionFilter.use();
+  const snapOn = space.snapOn.use();
+  const electricalOn = space.electricalGridOn.use();
+  const snapDist = space.snapDistance.use();
+  const allOn = isAllSchSelected(filter);
+  const someOn = isAnySchSelected(filter) && !allOn;
+  const allRef = useRef<HTMLInputElement>(null);
+  const [distText, setDistText] = useState(length(snapDist, units));
+  const [distBad, setDistBad] = useState(false);
+
+  useEffect(() => {
+    if (allRef.current) allRef.current.indeterminate = someOn;
+  }, [someOn]);
+
+  useEffect(() => {
+    setDistText(length(snapDist, units));
+    setDistBad(false);
+  }, [snapDist, units]);
+
+  const commitDistance = () => {
+    const parsed = parseLength(distText, units);
+    if (parsed === null || parsed < 0) {
+      setDistBad(true);
+      return;
+    }
+    setDistBad(false);
+    space.setSnapDistance(parsed);
+    setDistText(length(parsed, units));
+  };
+
+  return (
+    <>
+      <Fold title={t("Selection Filter")}>
+        <div className="selection-filter">
+          <label className="selection-filter-all">
+            <input
+              ref={allRef}
+              type="checkbox"
+              checked={allOn}
+              onChange={() => space.setSchSelectionFilter(toggleAllSch(filter))}
+            />
+            {t("All Objects")}
+          </label>
+          <div className="selection-filter-grid">
+            {SCH_SELECTION_CATEGORIES.map(([key, label]) => (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  checked={filter[key]}
+                  onChange={() => space.setSchSelectionFilter(toggleSchCategory(filter, key))}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
+      </Fold>
+      <Fold title={t("Snap Options")}>
+        <RowView name={t("Snap Grid")}>
+          <input type="checkbox" checked={snapOn} onChange={() => space.toggleSnap()} />
+        </RowView>
+        <RowView name={t("Electrical Grid")}>
+          <input
+            type="checkbox"
+            checked={electricalOn}
+            onChange={() => space.toggleElectricalGrid()}
+          />
+        </RowView>
+        <RowView name={t("Snap Distance")}>
+          <input
+            type="text"
+            value={distText}
+            aria-invalid={distBad}
+            onChange={(event) => {
+              setDistText(event.target.value);
+              setDistBad(false);
+            }}
+            onBlur={commitDistance}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitDistance();
+              if (event.key === "Escape") {
+                setDistText(length(snapDist, units));
+                setDistBad(false);
+              }
+            }}
+          />
+        </RowView>
       </Fold>
     </>
   );

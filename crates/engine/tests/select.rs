@@ -487,3 +487,94 @@ fn ratsnest_lines_report_their_net_on_hit_and_are_excluded_from_area_selection()
         "expected at least one sample with unrouted ratsnest lines"
     );
 }
+
+/// Clicking a schematic component's pin selects the Pin first (before its owning Part) so its
+/// designator, electrical type, and other properties can be inspected (#38).
+#[test]
+fn clicking_schematic_pin_selects_pin_before_part_and_shows_properties() {
+    let mut checked = 0;
+    for path in common::libraries("SchDoc").into_iter().take(5) {
+        let (_, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        // Click directly on a drawn pin line (not empty space inside its label bounding box).
+        let pin_hit = page
+            .scene
+            .layers
+            .iter()
+            .flat_map(|l| &l.shapes)
+            .find_map(|s| {
+                let info = page.object(s.object)?;
+                if info.kind != "Pin" {
+                    return None;
+                }
+                let owner = info.owner?;
+                let (from, to, _) = s.as_line()?;
+                let mid = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+                Some((s.object, owner, mid))
+            });
+        let Some((object, owner, mid)) = pin_hit else {
+            continue;
+        };
+        let hits = page.hit(mid, 5.0, |_| Some(0));
+        assert_eq!(
+            hits.first().copied(),
+            Some(object),
+            "expected Pin {object} first at {mid:?} in {}, got {hits:?}",
+            path.display()
+        );
+        assert!(
+            hits.contains(&owner),
+            "owning Part {owner} should remain in hit stack for Shift+Tab cycling"
+        );
+        let props = page.properties(object);
+        let row_names: Vec<_> = props
+            .iter()
+            .flat_map(|s| &s.rows)
+            .map(|r| r.name.as_str())
+            .collect();
+        assert!(row_names.contains(&"Electrical Type"));
+        assert!(row_names.contains(&"Pin Length"));
+        assert!(row_names.contains(&"Show Designator"));
+        assert!(row_names.contains(&"Show Name"));
+        checked += 1;
+    }
+    assert!(checked > 0, "expected at least one schematic with pins");
+}
+
+/// PCB `connection_near` respects the `kinds` filter for Objects for Snapping (#35).
+#[test]
+fn pcb_connection_near_filters_by_snap_target_kinds() {
+    let mut checked = 0;
+    for path in common::libraries("PcbDoc").into_iter().take(3) {
+        let (_, editor) = common::open(&path);
+        let page = editor.pages()[0].clone();
+        let only_pads = vec!["pads".to_owned()];
+        let none: Vec<String> = Vec::new();
+        let pad_at = page
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.kind == "Pad")
+            .find_map(|(index, _)| {
+                let bounds = page.scene.bounds_of(|o| o == index as u32)?;
+                let at = [
+                    f64::from(bounds[0] + bounds[2]) / 2.0 + page.scene.origin[0],
+                    f64::from(bounds[1] + bounds[3]) / 2.0 + page.scene.origin[1],
+                ];
+                page.connection_near(at, 1.0, None, Some(&only_pads))
+            });
+        let Some(at) = pad_at else { continue };
+        assert!(
+            page.connection_near(at, 1.0, None, Some(&only_pads))
+                .is_some(),
+            "pad center should snap when pads are enabled in {}",
+            path.display()
+        );
+        assert!(
+            page.connection_near(at, 1.0, None, Some(&none)).is_none(),
+            "pad center must not snap when no snap targets are enabled"
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "expected at least one board with pads");
+}

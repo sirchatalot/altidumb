@@ -204,7 +204,11 @@ fn sheets_give_back_the_symbols_that_were_placed() {
                     by: [2300.0, 1700.0],
                 },
             ];
-            let edit = Edit::PlacePart { part: 1, motions };
+            let edit = Edit::PlacePart {
+                part: 1,
+                motions,
+                fields: Vec::new(),
+            };
             sheet.apply(0, &edit, &chosen).map_err(|e| e.to_string())?;
             let parts = sheet.library_parts().map_err(|e| e.to_string())?;
             let made =

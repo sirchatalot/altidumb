@@ -48,7 +48,7 @@ export const SHORTCUTS: [string, string, Editor?][] = [
   ["Ctrl+Shift+G", "grid.set", "pcb"],
   ["G", "view.nextSnap", "sch"],
   ["Ctrl+G", "grid.cartesian", "pcb"],
-  ["Shift+E", "view.objectSnap", "pcb"],
+  ["Shift+E", "view.objectSnap"],
   ["Q", "view.units", "pcb"],
   ["Ctrl+Q", "view.units"],
   ["F5", "view.netColors"],

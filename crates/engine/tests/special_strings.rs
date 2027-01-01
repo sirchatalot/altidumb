@@ -375,6 +375,7 @@ fn four_sheet_instances_give_four_c_bst_values_in_bom() {
                 motions: vec![engine::Motion::Move {
                     by: [1000.0, 1000.0],
                 }],
+                fields: Vec::new(),
             },
             &cap_part,
         )
@@ -606,6 +607,7 @@ fn parameters_of_parts_keep_their_expressions() {
     let place = Edit::PlacePart {
         part: 1,
         motions: Vec::new(),
+        fields: Vec::new(),
     };
     let object = sheet.apply(0, &place, &part).unwrap().objects[0];
     let parameters = [

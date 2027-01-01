@@ -1338,7 +1338,6 @@
   "a sheet symbol": "ein Blattsymbol",
   "a harness connector": "einen Harness-Verbinder",
   "Place {what}: click on {on}": "{what} platzieren: Klicken Sie auf {on}",
-  "Place Part {now} of {parts}": "Teil {now} von {parts} platzieren",
   "Place Component {now}: Space rotates, L flips to the other side": "Bauteil {now} platzieren: Space dreht, L wechselt die Seite",
   "Place 3D Body": "3D-Körper platzieren",
   "Place {what}: Start": "{what} platzieren: Anfang",
@@ -2101,5 +2100,13 @@
   "Snap Options": "Fangoptionen",
   "Object Hotspots": "Objekt-Fangpunkte",
   "Snap Distance": "Fangabstand",
-  "All Layers": "Alle Lagen"
+  "All Layers": "Alle Lagen",
+  "Available Single Layer Modes": "Verfügbare Einzellagen-Modi",
+  "Objects for Snapping": "Objekte zum Fangen",
+  "Electrical Grid": "Elektrisches Raster",
+  "Wires": "Drähte",
+  "Sheet Symbols": "Blattsymbole",
+  "Graphics": "Grafiken",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Teil {now} von {parts} platzieren: Tab bearbeitet Eigenschaften, Leertaste dreht",
+  "Place Part: Tab edits properties, Space rotates": "Teil platzieren: Tab bearbeitet Eigenschaften, Leertaste dreht"
 }

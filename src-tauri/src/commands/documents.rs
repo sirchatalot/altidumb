@@ -187,11 +187,12 @@ pub fn connection(
     at: [f64; 2],
     reach: f64,
     layer: Option<i32>,
+    kinds: Option<Vec<String>>,
 ) -> Result<Option<[f64; 2]>> {
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
     let [x, y] = page.scene.origin;
-    let found = page.connection_near([at[0] + x, at[1] + y], reach, layer);
+    let found = page.connection_near([at[0] + x, at[1] + y], reach, layer, kinds.as_deref());
     Ok(found.map(|p| [p[0] - x, p[1] - y]))
 }
 

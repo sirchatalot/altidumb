@@ -1391,7 +1391,6 @@
   "a sheet symbol": "sitelen lipu",
   "a harness connector": "ilo wan pi kulupu linja",
   "Place {what}: click on {on}": "pana e {what}: o luka lon {on}",
-  "Place Part {now} of {parts}": "pana e wan {now} lon {parts}",
   "Place Component {now}: Space rotates, L flips to the other side": "pana e ilo lili {now}: Space li sike, L li ante sinpin tawa poka ante",
   "Place 3D Body": "pana e sijelo 3D",
   "Place {what}: Start": "pana e {what}: open",
@@ -2101,5 +2100,13 @@
   "Snap Options": "nasin pi tawa wawa",
   "Object Hotspots": "nena pi tawa wawa",
   "Snap Distance": "suli pi tawa wawa",
-  "All Layers": "supa ale"
+  "All Layers": "supa ale",
+  "Available Single Layer Modes": "nasin lukin pi supa wan",
+  "Objects for Snapping": "ijo tawa alasa",
+  "Electrical Grid": "leko wawa",
+  "Wires": "linja wawa",
+  "Sheet Symbols": "sitelen lipu",
+  "Graphics": "sitelen",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "pana e kipisi {now} pi {parts}: Tab li ante e sona, Space li sike",
+  "Place Part: Tab edits properties, Space rotates": "pana e ilo: Tab li ante e sona, Space li sike"
 }

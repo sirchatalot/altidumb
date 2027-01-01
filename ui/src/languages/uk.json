@@ -1338,7 +1338,6 @@
   "a sheet symbol": "символ аркуша",
   "a harness connector": "з’єднувач джгута",
   "Place {what}: click on {on}": "Розмістити: {what}. Клацніть {on}",
-  "Place Part {now} of {parts}": "Розмістити частину {now} з {parts}",
   "Place Component {now}: Space rotates, L flips to the other side": "Розмістити компонент {now}: Space повертає, L перевертає на інший бік",
   "Place 3D Body": "Розмістити 3D-тіло",
   "Place {what}: Start": "Розмістити: {what}. Початок",
@@ -2101,5 +2100,13 @@
   "Snap Options": "Параметри прив’язки",
   "Object Hotspots": "Точки прив’язки об’єктів",
   "Snap Distance": "Відстань прив’язки",
-  "All Layers": "Усі шари"
+  "All Layers": "Усі шари",
+  "Available Single Layer Modes": "Доступні режими одного шару",
+  "Objects for Snapping": "Об’єкти для прив’язки",
+  "Electrical Grid": "Електрична сітка",
+  "Wires": "Провідники",
+  "Sheet Symbols": "Символи аркушів",
+  "Graphics": "Графіка",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "Розмістити частину {now} з {parts}: Tab змінює властивості, Space повертає",
+  "Place Part: Tab edits properties, Space rotates": "Розмістити компонент: Tab змінює властивості, Space повертає"
 }

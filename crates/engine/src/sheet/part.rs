@@ -206,6 +206,50 @@ pub(crate) fn from_library(sheet: &mut Sheet, from: &LibraryPart, part: i32) -> 
     Ok(group)
 }
 
+/// Applies pending property overrides edited before placing a part (via Tab).
+pub(crate) fn apply_part_fields(
+    group: &mut Group,
+    fields: &[(String, crate::edit::FieldValue)],
+) -> Outcomes<()> {
+    for (key, value) in fields {
+        match key.as_str() {
+            "Designator" => {
+                if let Some(item) = group.iter_mut().find(|i| i.kind() == kind::DESIGNATOR) {
+                    super::set_field(item, "Text", value)?;
+                }
+            }
+            "Comment" => {
+                if let Some(item) = group.iter_mut().find(|i| {
+                    i.kind() == kind::PARAMETER
+                        && i.params()
+                            .and_then(|p| p.get("Name"))
+                            .is_some_and(|n| n.eq_ignore_ascii_case("Comment"))
+                }) {
+                    super::set_field(item, "Text", value)?;
+                }
+            }
+            "ComponentDescription" | "CurrentPartId" => {
+                if let Some(root) = group.first_mut() {
+                    super::set_field(root, key, value)?;
+                }
+            }
+            other => {
+                if let Some(name) = other.strip_prefix("Param:")
+                    && let Some(item) = group.iter_mut().find(|i| {
+                        i.kind() == kind::PARAMETER
+                            && i.params()
+                                .and_then(|p| p.get("Name"))
+                                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                    })
+                {
+                    super::set_field(item, "Text", value)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Every pin on a sheet owns a hidden parameter that identifies it.
 fn pin_id(pin: &Params, owner: usize) -> Item {
     let mut p = Params::parse(b"|RECORD=41\0");

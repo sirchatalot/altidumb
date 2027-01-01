@@ -1338,7 +1338,6 @@
   "a sheet symbol": "シートシンボル",
   "a harness connector": "ハーネスコネクタ",
   "Place {what}: click on {on}": "{what}を配置: {on}をクリック",
-  "Place Part {now} of {parts}": "パートを配置 {now} / {parts}",
   "Place Component {now}: Space rotates, L flips to the other side": "コンポーネント {now} を配置: Space で回転、L で反対面へ",
   "Place 3D Body": "3D ボディを配置",
   "Place {what}: Start": "{what}を配置: 始点",
@@ -2101,5 +2100,13 @@
   "Snap Options": "スナップオプション",
   "Object Hotspots": "オブジェクトのホットスポット",
   "Snap Distance": "スナップ距離",
-  "All Layers": "すべてのレイヤ"
+  "All Layers": "すべてのレイヤ",
+  "Available Single Layer Modes": "利用可能なシングルレイヤーモード",
+  "Objects for Snapping": "スナップ対象オブジェクト",
+  "Electrical Grid": "電気グリッド",
+  "Wires": "ワイヤー",
+  "Sheet Symbols": "シートシンボル",
+  "Graphics": "グラフィック",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "パート {now}/{parts} を配置: Tab でプロパティ編集、Space で回転",
+  "Place Part: Tab edits properties, Space rotates": "パーツを配置: Tab でプロパティ編集、Space で回転"
 }

@@ -107,3 +107,166 @@ export function toggleAll(filter: SelectionFilter): SelectionFilter {
 export function toggleCategory(filter: SelectionFilter, key: SelectionCategory): SelectionFilter {
   return { ...filter, [key]: !filter[key] };
 }
+
+// PCB Objects for Snapping: controls which object hotspots attract the pointer.
+
+export type SnapTarget =
+  | "pads"
+  | "vias"
+  | "tracks"
+  | "arcs"
+  | "regions"
+  | "polygons"
+  | "fills"
+  | "components"
+  | "texts";
+
+export type SnapTargets = Record<SnapTarget, boolean>;
+
+export const SNAP_TARGETS: readonly [SnapTarget, string][] = [
+  ["pads", t("Pads")],
+  ["vias", t("Vias")],
+  ["tracks", t("Tracks")],
+  ["arcs", t("Arcs")],
+  ["regions", t("Regions")],
+  ["polygons", t("Polygons")],
+  ["fills", t("Fills")],
+  ["components", t("Components")],
+  ["texts", t("Texts")],
+];
+
+export function defaultSnapTargets(): SnapTargets {
+  return {
+    pads: true,
+    vias: true,
+    tracks: true,
+    arcs: true,
+    regions: true,
+    polygons: true,
+    fills: true,
+    components: true,
+    texts: true,
+  };
+}
+
+export function enabledSnapTargets(targets: SnapTargets): SnapTarget[] {
+  return SNAP_TARGETS.filter(([key]) => targets[key]).map(([key]) => key);
+}
+
+export function toggleSnapTarget(targets: SnapTargets, key: SnapTarget): SnapTargets {
+  return { ...targets, [key]: !targets[key] };
+}
+
+// Schematic Selection Filter: controls which object categories can be clicked or box-selected.
+
+export type SchSelectionCategory =
+  | "components"
+  | "wires"
+  | "ports"
+  | "netLabels"
+  | "pins"
+  | "texts"
+  | "sheetSymbols"
+  | "graphics"
+  | "other";
+
+export type SchSelectionFilter = Record<SchSelectionCategory, boolean>;
+
+export const SCH_SELECTION_CATEGORIES: readonly [SchSelectionCategory, string][] = [
+  ["components", t("Components")],
+  ["wires", t("Wires")],
+  ["ports", t("Ports")],
+  ["netLabels", t("Net Labels")],
+  ["pins", t("Pins")],
+  ["texts", t("Texts")],
+  ["sheetSymbols", t("Sheet Symbols")],
+  ["graphics", t("Graphics")],
+  ["other", t("Other")],
+];
+
+export function allSchSelectable(): SchSelectionFilter {
+  return {
+    components: true,
+    wires: true,
+    ports: true,
+    netLabels: true,
+    pins: true,
+    texts: true,
+    sheetSymbols: true,
+    graphics: true,
+    other: true,
+  };
+}
+
+export function schCategoryOfKind(kind: string): SchSelectionCategory {
+  switch (kind) {
+    case "Part":
+      return "components";
+    case "Wire":
+    case "Bus":
+    case "Bus Entry":
+    case "Signal Harness":
+      return "wires";
+    case "Port":
+    case "Power Port":
+    case "Off Sheet Connector":
+    case "Sheet Entry":
+    case "Harness Entry":
+      return "ports";
+    case "Net Label":
+      return "netLabels";
+    case "Pin":
+      return "pins";
+    case "Designator":
+    case "Parameter":
+    case "Text String":
+    case "Text Frame":
+    case "Note":
+    case "Sheet Name":
+    case "Sheet File Name":
+      return "texts";
+    case "Sheet Symbol":
+    case "Harness Connector":
+      return "sheetSymbols";
+    case "Line":
+    case "Polygon":
+    case "Rectangle":
+    case "Round Rectangle":
+    case "Arc":
+    case "Full Circle":
+    case "Ellipse":
+    case "Pie Chart":
+    case "Bezier":
+    case "Image":
+    case "Blanket":
+      return "graphics";
+    default:
+      return "other";
+  }
+}
+
+export function isSchKindSelectable(filter: SchSelectionFilter, kind: string): boolean {
+  return filter[schCategoryOfKind(kind)];
+}
+
+export function isAllSchSelected(filter: SchSelectionFilter): boolean {
+  return SCH_SELECTION_CATEGORIES.every(([key]) => filter[key]);
+}
+
+export function isAnySchSelected(filter: SchSelectionFilter): boolean {
+  return SCH_SELECTION_CATEGORIES.some(([key]) => filter[key]);
+}
+
+export function toggleAllSch(filter: SchSelectionFilter): SchSelectionFilter {
+  const next = !isAllSchSelected(filter);
+  const out = allSchSelectable();
+  for (const [key] of SCH_SELECTION_CATEGORIES) out[key] = next;
+  return out;
+}
+
+export function toggleSchCategory(
+  filter: SchSelectionFilter,
+  key: SchSelectionCategory,
+): SchSelectionFilter {
+  return { ...filter, [key]: !filter[key] };
+}

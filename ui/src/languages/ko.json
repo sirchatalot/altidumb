@@ -1338,7 +1338,6 @@
   "a sheet symbol": "시트 심볼",
   "a harness connector": "하네스 커넥터",
   "Place {what}: click on {on}": "{what} 배치: {on}을(를) 클릭하세요",
-  "Place Part {now} of {parts}": "파트 {now}/{parts} 배치",
   "Place Component {now}: Space rotates, L flips to the other side": "부품 {now} 배치: Space로 회전, L로 반대쪽 면으로 뒤집기",
   "Place 3D Body": "3D 바디 배치",
   "Place {what}: Start": "{what} 배치: 시작점",
@@ -2101,5 +2100,13 @@
   "Snap Options": "스냅 옵션",
   "Object Hotspots": "개체 핫스팟",
   "Snap Distance": "스냅 거리",
-  "All Layers": "모든 레이어"
+  "All Layers": "모든 레이어",
+  "Available Single Layer Modes": "사용 가능한 단일 레이어 모드",
+  "Objects for Snapping": "스냅 대상 개체",
+  "Electrical Grid": "전기 그리드",
+  "Wires": "와이어",
+  "Sheet Symbols": "시트 심볼",
+  "Graphics": "그래픽",
+  "Place Part {now} of {parts}: Tab edits properties, Space rotates": "파트 {now}/{parts} 배치: Tab으로 속성 편집, Space로 회전",
+  "Place Part: Tab edits properties, Space rotates": "파트 배치: Tab으로 속성 편집, Space로 회전"
 }

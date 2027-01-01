@@ -249,9 +249,22 @@ fn change(
             vec![sheet.add_entry(item)?]
         }
         Edit::Place { item } => sheet.add(vec![sheet::build(item)?]),
-        Edit::PlacePart { part, motions } => {
+        Edit::PlacePart {
+            part,
+            motions,
+            fields,
+        } => {
             let from = clipboard.part.as_ref().ok_or(Fault::NothingCopied)?;
-            let group = sheet::from_library(sheet, from, *part)?;
+            let part = fields
+                .iter()
+                .rev()
+                .find_map(|(k, v)| match (k.as_str(), v) {
+                    ("CurrentPartId", crate::edit::FieldValue::Choice(n)) => Some(*n),
+                    _ => None,
+                })
+                .unwrap_or(*part);
+            let mut group = sheet::from_library(sheet, from, part)?;
+            sheet::apply_part_fields(&mut group, fields)?;
             place(sheet, vec![group], motions)
         }
         Edit::Paste { motions } => {

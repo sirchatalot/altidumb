@@ -27,14 +27,16 @@ test("both preferences are heeded", () => {
   assert.deepEqual(toLight([track], true, { liveHighlight: false, liveWithShift: false }), null);
 });
 
-test("a pad lights up its net, and the rest of a component the component", () => {
+test("only nets light up; components and unconnected pads do not (#36)", () => {
   assert.deepEqual(toLight([pad, component, poured], false, DEFAULTS), { net: "GND" });
-  assert.deepEqual(toLight([component, poured], false, DEFAULTS), { component: 5 });
-  assert.deepEqual(toLight([poured, component], false, DEFAULTS), { component: 5 });
-  // A track that runs under it is what one points at.
+  assert.deepEqual(toLight([component, poured], false, DEFAULTS), null);
+  assert.deepEqual(toLight([poured, component], false, DEFAULTS), null);
+  assert.deepEqual(toLight([component, poured], true, DEFAULTS), { net: "GND" });
+  assert.deepEqual(toLight([component], false, DEFAULTS), null);
+  // A track that runs under a component still highlights its net.
   assert.deepEqual(toLight([track, component], false, DEFAULTS), { net: "USB_N" });
-  // Pads without a net are part of their component.
-  assert.deepEqual(toLight([{ ...pad, net: null }, component], false, DEFAULTS), { component: 5 });
+  // Unconnected pads (net == null) do not trigger component highlighting (#36).
+  assert.deepEqual(toLight([{ ...pad, net: null }, component], false, DEFAULTS), null);
   // A pad overlapped by its component's 3D body or silkscreen still highlights its net (#36).
   assert.deepEqual(toLight([component, pad], false, DEFAULTS), { net: "GND" });
   // A custom-shape component pad (Region owned by a component) highlights its net without Shift (#36).

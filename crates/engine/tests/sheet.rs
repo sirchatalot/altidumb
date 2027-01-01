@@ -388,6 +388,7 @@ fn placed_parts_match_altiums() {
             let edit = Edit::PlacePart {
                 part: number(part, "CurrentPartId") as i32,
                 motions,
+                fields: Vec::new(),
             };
             editor.apply(0, &edit, &chosen).unwrap();
             let after = streams(editor.to_bytes().unwrap());
@@ -793,7 +794,11 @@ fn parts_of_integrated_libraries_can_be_placed() {
             let motions = vec![Motion::Move {
                 by: [4000.0, 4000.0],
             }];
-            let edit = Edit::PlacePart { part: 1, motions };
+            let edit = Edit::PlacePart {
+                part: 1,
+                motions,
+                fields: Vec::new(),
+            };
             sheet.apply(0, &edit, &chosen).unwrap();
             let after = streams(sheet.to_bytes().unwrap());
             check_rules(&after).unwrap();
@@ -1270,4 +1275,84 @@ fn previews_of_turned_parts_show_new_wires() {
     ] {
         assert_eq!(shapes(vec![turn, by]), moved);
     }
+}
+
+/// Pressing Tab while placing a schematic component previews its properties and applies edited
+/// Designator, Comment, Description, and Parameters before committing (#37).
+#[test]
+fn place_part_applies_pending_tab_fields_in_preview_and_commit() {
+    let none = Clipboard::default();
+    let mut library = Editor::create(Path::new("Parts.SchLib")).unwrap();
+    library
+        .apply(
+            0,
+            &Edit::Rename {
+                name: "RES".to_owned(),
+            },
+            &none,
+        )
+        .unwrap();
+    library
+        .apply(
+            0,
+            &Edit::AddParameter {
+                name: "Value".to_owned(),
+                value: "1k".to_owned(),
+                object: None,
+            },
+            &none,
+        )
+        .unwrap();
+    let chosen = library.library_part(0).unwrap();
+
+    let mut sheet = Editor::create(Path::new("TabPart.SchDoc")).unwrap();
+    let fields = vec![
+        (
+            "Designator".to_owned(),
+            engine::Value::Text("R42".to_owned()),
+        ),
+        ("Comment".to_owned(), engine::Value::Text("4.7k".to_owned())),
+        (
+            "ComponentDescription".to_owned(),
+            engine::Value::Text("Precision resistor".to_owned()),
+        ),
+        (
+            "Param:Value".to_owned(),
+            engine::Value::Text("4.7k 1%".to_owned()),
+        ),
+    ];
+    let edit = Edit::PlacePart {
+        part: 1,
+        motions: vec![Motion::Move {
+            by: [2000.0, 2000.0],
+        }],
+        fields,
+    };
+
+    fn text_row<'a>(sections: &'a [engine::Section], name: &str) -> Option<&'a str> {
+        sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .find(|r| r.name == name)
+            .and_then(|r| match &r.value {
+                engine::Value::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+    }
+
+    let preview = sheet.preview(0, &edit, &chosen).unwrap();
+    assert_eq!(text_row(&preview.sections, "Designator"), Some("R42"));
+    assert_eq!(text_row(&preview.sections, "Comment"), Some("4.7k"));
+    assert_eq!(
+        text_row(&preview.sections, "Description"),
+        Some("Precision resistor")
+    );
+    assert_eq!(text_row(&preview.sections, "Value"), Some("4.7k 1%"));
+
+    let placed = sheet.apply(0, &edit, &chosen).unwrap();
+    let props = sheet.pages()[0].properties(placed.objects[0]);
+    assert_eq!(text_row(&props, "Designator"), Some("R42"));
+    assert_eq!(text_row(&props, "Comment"), Some("4.7k"));
+    assert_eq!(text_row(&props, "Description"), Some("Precision resistor"));
+    assert_eq!(text_row(&props, "Value"), Some("4.7k 1%"));
 }

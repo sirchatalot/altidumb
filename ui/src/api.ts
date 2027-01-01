@@ -495,7 +495,7 @@ export type Edit =
   /** Moves or turns a board with everything on it. */
   | { type: "moveBoard"; motions: Motion[] }
   | { type: "annotate"; designators: [number, string][] }
-  | { type: "placePart"; part: number; motions: Motion[] }
+  | { type: "placePart"; part: number; motions: Motion[]; fields?: [string, Value][] }
   | { type: "reshape"; object: number; handle: number; to: Point }
   | { type: "delete"; objects: number[] }
   | { type: "place"; item: NewItem }
@@ -1146,8 +1146,13 @@ export const api = {
   addToProject: (project: string, files: string[]) => invoke<void>("add_to_project", { project, files }),
   removeFromProject: (project: string, file: string) => invoke<void>("remove_from_project", { project, file }),
   newDocument: (kind: Kind) => invoke<string>("new_document", { kind }),
-  connection: (place: Place, at: Point, reach: number, layer: number | null = null) =>
-    invoke<Point | null>("connection", { place, at, reach, layer }),
+  connection: (
+    place: Place,
+    at: Point,
+    reach: number,
+    layer: number | null = null,
+    kinds: string[] | null = null,
+  ) => invoke<Point | null>("connection", { place, at, reach, layer, kinds }),
   followers: (place: Place, objects: number[]) =>
     invoke<number[]>("followers", { place, objects }),
   choosePart: (place: Place) => invoke<void>("choose_part", { place }),

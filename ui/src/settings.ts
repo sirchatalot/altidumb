@@ -20,6 +20,11 @@ export type CompDrag = "none" | "connectedTracks";
 /** Visible grid drawing style on schematics. */
 export type SheetGridStyle = "lines" | "dots";
 
+/** Single Layer Mode display styles on boards, cycled with Shift+S. */
+export type SingleLayer = "off" | "gray" | "mono" | "hide";
+
+const SINGLE_LAYER_ORDER: readonly SingleLayer[] = ["off", "gray", "mono", "hide"];
+
 export interface Settings {
   /** The language of the program, or an empty text for that of the system. Counts from the next start. */
   language: Language | "";
@@ -73,6 +78,10 @@ export interface Settings {
   liveWithShift: boolean;
   /** How wide its outline is, from 1 to 5 pixels. */
   liveOutline: number;
+  /** Which Single Layer Modes Shift+S cycles through on boards (Board Insight Display). */
+  singleLayerHide: boolean;
+  singleLayerGray: boolean;
+  singleLayerMono: boolean;
   /** How dark a board gets around a net that is highlighted, up to 1. */
   dimming: number;
   /** Whether what is selected on a sheet is selected on the board as well, and the other way around. */
@@ -164,6 +173,9 @@ export const DEFAULTS: Readonly<Settings> = {
   liveHighlight: true,
   liveWithShift: false,
   liveOutline: 2,
+  singleLayerHide: true,
+  singleLayerGray: true,
+  singleLayerMono: true,
   dimming: 0.8,
   crossSelect: false,
   sheetNetColors: true,
@@ -232,4 +244,24 @@ export const settings = new Signal<Settings>(read(storage?.getItem(PREFERENCES) 
 export function set(changed: Partial<Settings>) {
   settings.value = { ...settings.value, ...changed };
   storage?.setItem(PREFERENCES, write(settings.value));
+}
+
+type SingleLayerPrefs = Pick<Settings, "singleLayerHide" | "singleLayerGray" | "singleLayerMono">;
+
+/** Whether a Single Layer Mode is enabled in Board Insight Display preferences. */
+export function isSingleLayerEnabled(mode: SingleLayer, prefs: SingleLayerPrefs): boolean {
+  if (mode === "off") return true;
+  if (mode === "gray") return prefs.singleLayerGray;
+  if (mode === "mono") return prefs.singleLayerMono;
+  return prefs.singleLayerHide;
+}
+
+/** Next enabled Single Layer Mode when pressing Shift+S. */
+export function nextSingleLayerMode(current: SingleLayer, prefs: SingleLayerPrefs): SingleLayer {
+  const start = Math.max(0, SINGLE_LAYER_ORDER.indexOf(current));
+  for (let step = 1; step <= SINGLE_LAYER_ORDER.length; step++) {
+    const candidate = SINGLE_LAYER_ORDER[(start + step) % SINGLE_LAYER_ORDER.length];
+    if (isSingleLayerEnabled(candidate, prefs)) return candidate;
+  }
+  return "off";
 }

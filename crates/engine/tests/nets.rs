@@ -278,7 +278,11 @@ fn channel_sheet() -> Editor {
     let motions = vec![Motion::Move {
         by: [1000.0, 5000.0],
     }];
-    let part = Edit::PlacePart { part: 1, motions };
+    let part = Edit::PlacePart {
+        part: 1,
+        motions,
+        fields: Vec::new(),
+    };
     let part = sheet.apply(0, &part, &symbol).unwrap().objects[0];
     let sections = sheet.pages()[0].properties(part);
     let mut rows = sections.iter().flat_map(|s| &s.rows);

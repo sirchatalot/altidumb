@@ -6,15 +6,15 @@ import type { Settings } from "./settings";
 /** Copper that covers most of many boards. Its net would flash wherever the pointer goes. */
 const POURED = new Set(["Region", "Polygon"]);
 
-export type Light = { net: string } | { component: number };
+export type Light = { net: string };
 
 const isPoured = (kind: string, owner?: string | null) =>
   POURED.has(kind) && !(kind === "Region" && owner != null);
 
 /**
  * What lights up while the pointer is there: the net of a track, pad, via, custom-shape pad
- * region, or ratsnest connection line, or else the component. A net object directly under the
- * pointer takes priority even when a component's 3D body, courtyard, or silkscreen overlaps it.
+ * region, or ratsnest connection line (or poured copper when Shift is held). As in Altium,
+ * live highlighting only highlights nets, not components or unconnected pins.
  */
 export function toLight(
   under: readonly (Pick<Summary, "object" | "kind" | "net"> & { owner?: string | null })[],
@@ -25,9 +25,10 @@ export function toLight(
   for (const { kind, net, owner } of under) {
     if (net && !isPoured(kind, owner)) return { net };
   }
-  for (const { object, kind, net } of under) {
-    if (kind === "Component") return { component: object };
-    if (net && isShift) return { net };
+  if (isShift) {
+    for (const { net } of under) {
+      if (net) return { net };
+    }
   }
   return null;
 }

@@ -5,7 +5,7 @@ import type { Listing } from "../src/api.ts";
 import { cursorLines, snapCursor } from "../src/cursor.ts";
 import { clampDialogPosition, clampDialogSize } from "../src/dialogGeometry.ts";
 import { nextNyanDelay, nextNyanTop, NYAN_DURATION_MS, NYAN_MAX_DELAY_MS, NYAN_MIN_DELAY_MS } from "../src/nyan.ts";
-import { DEFAULTS, read, write } from "../src/settings.ts";
+import { DEFAULTS, isSingleLayerEnabled, nextSingleLayerMode, read, write } from "../src/settings.ts";
 import { nearestPad, sheetKeepWires, shouldDragComponent } from "../src/tools/snap.ts";
 
 test("settings that were kept come back", () => {
@@ -212,4 +212,40 @@ test("Schematic General and Grids preferences validate and round-trip", () => {
   assert.equal(bad.sheetGridStyle, "lines");
   assert.equal(bad.sheetGridColor, "#8c8c99");
   assert.equal(bad.sheetVisibleGrid, 100);
+});
+
+test("Board Insight Display Available Single Layer Modes control Shift+S cycling (#39)", () => {
+  assert.equal(DEFAULTS.singleLayerHide, true);
+  assert.equal(DEFAULTS.singleLayerGray, true);
+  assert.equal(DEFAULTS.singleLayerMono, true);
+
+  // Default: cycles through all three modes and back to off.
+  assert.equal(nextSingleLayerMode("off", DEFAULTS), "gray");
+  assert.equal(nextSingleLayerMode("gray", DEFAULTS), "mono");
+  assert.equal(nextSingleLayerMode("mono", DEFAULTS), "hide");
+  assert.equal(nextSingleLayerMode("hide", DEFAULTS), "off");
+
+  // Monochrome only: toggles cleanly between off and mono.
+  const monoOnly = { singleLayerHide: false, singleLayerGray: false, singleLayerMono: true };
+  assert.equal(nextSingleLayerMode("off", monoOnly), "mono");
+  assert.equal(nextSingleLayerMode("mono", monoOnly), "off");
+  assert.equal(isSingleLayerEnabled("gray", monoOnly), false);
+  assert.equal(isSingleLayerEnabled("mono", monoOnly), true);
+
+  // Gray + Hide (Mono disabled): skips mono.
+  const noMono = { singleLayerHide: true, singleLayerGray: true, singleLayerMono: false };
+  assert.equal(nextSingleLayerMode("off", noMono), "gray");
+  assert.equal(nextSingleLayerMode("gray", noMono), "hide");
+  assert.equal(nextSingleLayerMode("hide", noMono), "off");
+
+  // All disabled: stays off, and exits an active mode back to off.
+  const none = { singleLayerHide: false, singleLayerGray: false, singleLayerMono: false };
+  assert.equal(nextSingleLayerMode("off", none), "off");
+  assert.equal(nextSingleLayerMode("hide", none), "off");
+
+  // Round-trips through JSON persistence.
+  const loaded = read(write({ ...DEFAULTS, singleLayerGray: false, singleLayerHide: false }));
+  assert.equal(loaded.singleLayerGray, false);
+  assert.equal(loaded.singleLayerHide, false);
+  assert.equal(loaded.singleLayerMono, true);
 });
