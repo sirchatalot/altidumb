@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readScene, SHAPE_BYTES, updateScene } from "../src/scene.ts";
+import { partitionShapeRuns, readScene, SHAPE_BYTES, updateScene } from "../src/scene.ts";
 
 const NEW = 0xffffffff;
 
@@ -43,4 +43,48 @@ test("numbers are shifted down, and a layer that lost shapes isn't taken for the
   assert.deepEqual(fewer.pictures, []);
   const later = updateScene(older, pack(2, 1, 1, 3, 0, 1, 1, [1, 1, NEW], 1));
   assert.deepEqual(words(later.layers[0].shapes), shape(11, 0));
+});
+
+function packKinds(kinds: ("tri" | "box")[]): Uint8Array {
+  const bytes = new Uint8Array(kinds.length * SHAPE_BYTES);
+  const view = new DataView(bytes.buffer);
+  kinds.forEach((kind, i) => {
+    const base = i * SHAPE_BYTES;
+    view.setFloat32(base, i, true);
+    view.setFloat32(base + 24, kind === "tri" ? -1 : 0, true);
+    view.setUint32(base + 32, i + 1, true);
+  });
+  return bytes;
+}
+
+function concatRuns(runs: { bytes: Uint8Array }[]): Uint8Array {
+  const total = runs.reduce((sum, run) => sum + run.bytes.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const run of runs) {
+    out.set(run.bytes, offset);
+    offset += run.bytes.byteLength;
+  }
+  return out;
+}
+
+test("partitionShapeRuns splits monotonic layers without reordering and keeps interleaved layers mixed", () => {
+  assert.deepEqual(partitionShapeRuns(new Uint8Array(0)), []);
+
+  const pcbLayer = packKinds(["tri", "tri", "box", "box", "box", "tri"]);
+  const pcbRuns = partitionShapeRuns(pcbLayer);
+  assert.deepEqual(
+    pcbRuns.map((r) => [r.kind, r.bytes.byteLength / SHAPE_BYTES]),
+    [
+      ["tri", 2],
+      ["box", 3],
+      ["tri", 1],
+    ],
+  );
+  assert.deepEqual(concatRuns(pcbRuns), pcbLayer);
+
+  const schematic = packKinds(["tri", "box", "tri", "box", "tri"]);
+  const schRuns = partitionShapeRuns(schematic);
+  assert.deepEqual(schRuns.map((r) => r.kind), ["mixed"]);
+  assert.deepEqual(concatRuns(schRuns), schematic);
 });

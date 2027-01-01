@@ -102,3 +102,34 @@ function readLayer(from: Reader, older: Scene): SceneLayer {
   }
   return { id, shapes };
 }
+
+export type RunKind = "tri" | "box" | "mixed";
+
+/**
+ * Splits packed 36-byte shapes into contiguous triangle (`hole < 0`) and box (`hole >= 0`) runs
+ * without ever reordering a single shape. Layers with at most 3 runs (typical PCB copper, plane,
+ * and mask layers) use the lean 3-vertex triangle and 4-vertex SDF box shaders; interleaved
+ * layers (schematics, drag overlays) stay in a single mixed batch to preserve exact painter's order.
+ */
+export function partitionShapeRuns(shapes: Uint8Array): { kind: RunKind; bytes: Uint8Array }[] {
+  const count = shapes.byteLength / SHAPE_BYTES;
+  if (count === 0) return [];
+  const view = new DataView(shapes.buffer, shapes.byteOffset, shapes.byteLength);
+  const runs: { kind: "tri" | "box"; start: number; end: number }[] = [];
+  let current: "tri" | "box" = view.getFloat32(24, true) < 0 ? "tri" : "box";
+  let runStart = 0;
+  for (let i = 1; i < count; i++) {
+    const kind: "tri" | "box" = view.getFloat32(i * SHAPE_BYTES + 24, true) < 0 ? "tri" : "box";
+    if (kind !== current) {
+      runs.push({ kind: current, start: runStart, end: i });
+      if (runs.length >= 3) return [{ kind: "mixed", bytes: shapes }];
+      current = kind;
+      runStart = i;
+    }
+  }
+  runs.push({ kind: current, start: runStart, end: count });
+  return runs.map((r) => ({
+    kind: r.kind,
+    bytes: shapes.subarray(r.start * SHAPE_BYTES, r.end * SHAPE_BYTES),
+  }));
+}
