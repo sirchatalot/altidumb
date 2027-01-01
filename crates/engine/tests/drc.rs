@@ -582,3 +582,106 @@ fn rules_can_be_about_rooms() {
     assert!(within.iter().all(|o| touching.contains(o)));
     assert!(touching.len() < page.objects.len() / 2);
 }
+
+#[test]
+fn all_tracks_includes_copper_without_a_net() {
+    use engine::{Clipboard, DesignRule, Edit, Editor, ItemKind, NewItem, Value};
+    let mut board = Editor::create("Width.PcbDoc".as_ref()).unwrap();
+    let none = Clipboard::default();
+    let mut rules = board.rules().unwrap();
+    rules.retain(|r| r.kind != "Width");
+    rules.push(DesignRule {
+        position: None,
+        kind: "Width".into(),
+        name: "Width".into(),
+        comment: String::new(),
+        unique_id: String::new(),
+        enabled: true,
+        priority: 1,
+        scopes: ["All".into(), "All".into()],
+        fields: vec![("MINLIMIT".into(), Value::Length(10.0))],
+    });
+    board.apply(0, &Edit::Rules { rules }, &none).unwrap();
+    for (y, width) in [(100.0, 2.0), (200.0, 10.0)] {
+        let item = NewItem {
+            kind: ItemKind::Track,
+            points: vec![[100.0, y], [500.0, y]],
+            fields: vec![
+                ("Layer".into(), Value::Choice(1)),
+                ("Width".into(), Value::Length(width)),
+            ],
+            motions: vec![],
+        };
+        board.apply(0, &Edit::Place { item }, &none).unwrap();
+    }
+    let page = &board.pages()[0];
+    let tracks = common::objects(page, "Track");
+    assert_eq!(tracks.len(), 2);
+    assert!(
+        tracks
+            .iter()
+            .all(|&o| page.objects[o as usize].net.is_none())
+    );
+    let found: Vec<_> = page
+        .check_rules()
+        .into_iter()
+        .filter(|v| v.rule == "Width")
+        .map(|v| v.objects)
+        .collect();
+    assert_eq!(found, [vec![tracks[0]]]);
+}
+
+/// A Net Tie connects its own pads, but can't give a third net permission to touch either one.
+#[test]
+fn unrelated_tracks_must_clear_net_ties() {
+    use engine::{Clipboard, Edit, ItemKind, NewItem, Value};
+    let files = common::files_in("more", "PcbDoc");
+    let path = files
+        .iter()
+        .find(|p| p.ends_with("PiMX8MP_r0.3.PcbDoc"))
+        .unwrap();
+    let (_, mut editor) = common::open(path);
+    let page = editor.pages()[0].clone();
+    let pad = page.find("Pad", "NT1-1").unwrap();
+    let other = page.find("Pad", "NT1-2").unwrap();
+    let nets = [pad, other].map(|i| page.objects[i as usize].net.unwrap());
+    let third = page
+        .nets
+        .iter()
+        .enumerate()
+        .find(|(i, n)| !nets.contains(&(*i as u32)) && !n.name.is_empty())
+        .unwrap();
+    let copper = page.copper().iter().find(|p| p.object == pad).unwrap();
+    let [left, bottom, right, top] = copper.bounds;
+    let layer = copper.layers.trailing_zeros() as i32 + 1;
+    for (y, rule) in [
+        ((bottom + top) / 2.0, "ShortCircuit"),
+        (top + 1.5, "Clearance"),
+    ] {
+        let item = NewItem {
+            kind: ItemKind::Track,
+            points: vec![[left - 5.0, y], [right + 5.0, y]],
+            fields: vec![
+                ("Layer".into(), Value::Choice(layer)),
+                ("Width".into(), Value::Length(2.0)),
+                ("Net".into(), Value::Text(third.1.name.clone())),
+            ],
+            motions: vec![],
+        };
+        let outcome = editor
+            .apply(0, &Edit::Place { item }, &Clipboard::default())
+            .unwrap();
+        let now = &editor.pages()[0];
+        let pad = now.find("Pad", "NT1-1").unwrap();
+        let track = outcome.objects[0];
+        assert_eq!(now.objects[track as usize].net, Some(third.0 as u32));
+        let violations = now.check_rules();
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.rule == rule && v.objects.contains(&pad) && v.objects.contains(&track)),
+            "missing {rule}"
+        );
+        editor.undo().unwrap();
+    }
+}

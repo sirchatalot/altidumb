@@ -664,6 +664,26 @@ impl<'a> Check<'a> {
         })
     }
 
+    /// A Net Tie may have a fill or track without a net that bridges its pads.
+    /// Only the nets on those pads may connect to that bridge from outside.
+    fn tie_connects(&self, object: u32, other: u32) -> bool {
+        let part = &self.page.objects[object as usize];
+        let Some(owner) = part.owner.filter(|_| self.is_tie(object)) else {
+            return false;
+        };
+        let outside = &self.page.objects[other as usize];
+        if outside.owner == Some(owner) {
+            return true;
+        }
+        if part.net.is_some() || part.kind == "Pad" || outside.net.is_none() {
+            return false;
+        }
+        self.page.members(owner).into_iter().any(|member| {
+            let pad = &self.page.objects[member as usize];
+            pad.kind == "Pad" && pad.net == outside.net
+        })
+    }
+
     fn clearance(&mut self, pieces: &[Copper], index: &Index) {
         let limit = self.largest_clearance();
         let page = self.page;
@@ -688,7 +708,7 @@ impl<'a> Check<'a> {
         for (i, j, distance) in near {
             let (piece, other) = (&pieces[i], &pieces[j as usize]);
             let (a, b) = (other.object, piece.object);
-            if self.is_tie(a) || self.is_tie(b) || !seen.insert((a, b)) {
+            if self.tie_connects(a, b) || self.tie_connects(b, a) || !seen.insert((a, b)) {
                 continue;
             }
             let owner = |o: u32| page.objects[o as usize].owner;
@@ -858,9 +878,7 @@ impl<'a> Check<'a> {
                 }
                 _ => None,
             };
-            let routed = self.page.objects[object as usize].net.is_some();
             if let Some((width, layer, at)) = width
-                && routed
                 && (layers::TOP..=layers::BOTTOM).contains(&layer)
             {
                 self.width(object, width.to_mils(), layer, at);
