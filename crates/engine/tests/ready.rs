@@ -22,14 +22,35 @@ fn finished_boards_have_little_to_look_at() {
     for (name, expected) in [
         ("pci_104.PcbDoc", &[][..]),
         ("003-00004.PcbDoc", &[]),
-        // Two texts on its layers really are the wrong way around.
-        ("PiMX8MP_r0.3.PcbDoc", &[("Texts", Verdict::Look)]),
+        // Some copper labels lie outside the board. Two texts are mirrored.
+        (
+            "PiMX8MP_r0.3.PcbDoc",
+            &[
+                ("Copper outside the board", Verdict::Look),
+                ("Texts", Verdict::Look),
+            ],
+        ),
         // Its designer left texts of the silkscreen too close to each other.
         ("USB2CAN.PcbDoc", &[("Design rules", Verdict::Look)]),
     ] {
         let path = files.iter().find(|p| p.ends_with(name)).unwrap();
         let page = &Document::open(path).unwrap().pages[0];
         assert_eq!(complaints(page), expected, "{name}");
+        if name == "PiMX8MP_r0.3.PcbDoc" {
+            let outside = page
+                .readiness()
+                .advice
+                .into_iter()
+                .find(|a| a.what == "Copper outside the board")
+                .unwrap();
+            assert!(!outside.objects.is_empty());
+            assert!(
+                outside
+                    .objects
+                    .iter()
+                    .all(|&o| page.objects[o as usize].kind == "Text")
+            );
+        }
         let order = page.readiness().order;
         let names: Vec<_> = order.iter().map(|(name, _)| *name).collect();
         assert_eq!(

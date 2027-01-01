@@ -786,7 +786,21 @@ fn boards_move_with_everything_on_them() {
                 let is_known = is_hidden || record.is_none();
                 assert!(a == b || is_known, "{name}: {kind} {object}");
             }
-            // Each piece of copper is at its new place. All of it is on these boards, so nothing stays.
+            // Copper lettering beside the board stays there. The individual
+            // outlines of a letter can come back in a different order after a turn.
+            let board_bounds = engine::copper::Outline::line(border.clone(), 0.0).bounds();
+            let mut unmatched = std::collections::HashMap::<u32, Vec<_>>::new();
+            for piece in after.copper() {
+                if matches!(
+                    after.objects[piece.object as usize].kind,
+                    "Text" | "Designator" | "Comment"
+                ) {
+                    unmatched
+                        .entry(piece.object)
+                        .or_default()
+                        .push(piece.bounds);
+                }
+            }
             let (old, new) = (before.copper(), after.copper());
             assert_eq!(old.len(), new.len(), "{name}");
             for (a, b) in old.iter().zip(new) {
@@ -800,10 +814,32 @@ fn boards_move_with_everything_on_them() {
                     one[0].max(other[0]),
                     one[1].max(other[1]),
                 ];
+                if let Some(remaining) = unmatched.get_mut(&a.object) {
+                    let wanted = if shown.hidden.contains(&a.object) {
+                        wanted
+                    } else {
+                        assert!(
+                            right < board_bounds[0]
+                                || top < board_bounds[1]
+                                || left > board_bounds[2]
+                                || bottom > board_bounds[3],
+                            "{name}: stationary copper text on board"
+                        );
+                        a.bounds
+                    };
+                    let matched = remaining
+                        .iter()
+                        .position(|bounds| (0..4).all(|i| (wanted[i] - bounds[i]).abs() < 0.05));
+                    remaining.swap_remove(
+                        matched.unwrap_or_else(|| panic!("{name}: missing letter at {wanted:?}")),
+                    );
+                    continue;
+                }
                 let off = (0..4).map(|i| (wanted[i] - b.bounds[i]).abs());
                 let off = off.fold(0.0, f64::max);
                 assert!(off < 0.05, "{name}: {kind} {:?} is {off} off", a.bounds);
             }
+            assert!(unmatched.values().all(Vec::is_empty));
             pieces.fetch_add(old.len(), Relaxed);
             // So are parts of planes, and what the rule check says.
             let (old, new) = (before.planes(), after.planes());

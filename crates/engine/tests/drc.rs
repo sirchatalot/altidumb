@@ -633,9 +633,21 @@ fn all_tracks_includes_copper_without_a_net() {
         };
         board.apply(0, &Edit::Place { item }, &none).unwrap();
     }
+    // A signal-layer keepout is a boundary, not a copper trace.
+    let item = NewItem {
+        kind: ItemKind::Track,
+        points: vec![[100., 300.], [500., 300.]],
+        fields: vec![
+            ("Layer".into(), Value::Choice(1)),
+            ("Keepout".into(), Value::Flag(true)),
+            ("Width".into(), Value::Length(2.0)),
+        ],
+        motions: vec![],
+    };
+    board.apply(0, &Edit::Place { item }, &none).unwrap();
     let page = &board.pages()[0];
     let tracks = common::objects(page, "Track");
-    assert_eq!(tracks.len(), 2);
+    assert_eq!(tracks.len(), 3);
     assert!(
         tracks
             .iter()

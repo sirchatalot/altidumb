@@ -810,7 +810,11 @@ impl<'a> Check<'a> {
         for (area, bits) in &kept {
             // Cutouts have their own edge rules. Older regions on the keepout layer
             // are only checked if they are marked.
-            let is_drill = matches!(board.items[area.object as usize], Item::Pad(_));
+            let drill = match board.items[area.object as usize] {
+                Item::Pad(i) => Some(&board.parts.pads[i]),
+                _ => None,
+            };
+            let is_drill = drill.is_some();
             let is_marked = match board.items[area.object as usize] {
                 Item::Region(i) => {
                     let region = &board.parts.regions[i];
@@ -827,7 +831,13 @@ impl<'a> Check<'a> {
             index.near(area.bounds, limit, &mut close);
             for piece in close.iter().map(|i| &pieces[*i as usize]) {
                 let (a, b) = (area.object, piece.object);
-                let is_own = a == b || (!is_drill && component.is_some() && owner(b) == component);
+                // A plated barrel may intentionally connect copper of its own net.
+                // Its remaining ring is checked separately, even when it is too small.
+                let joins = drill.is_some_and(|pad| pad.is_plated && pad.layer == layers::MULTI)
+                    && piece.net.is_some()
+                    && piece.net == self.page.objects[a as usize].net;
+                let is_own =
+                    a == b || joins || (!is_drill && component.is_some() && owner(b) == component);
                 if is_own || self.restriction_of(b) & bits == 0 || seen.contains(&(a, b)) {
                     continue;
                 }
@@ -880,13 +890,13 @@ impl<'a> Check<'a> {
             }
             let parts = &self.board.parts;
             let width = match self.board.items[object as usize] {
-                Item::Track(i) => {
+                Item::Track(i) if !parts.tracks[i].is_keepout => {
                     let track = &parts.tracks[i];
                     let ends = [super::place(track.start), super::place(track.end)];
                     let at = [0, 1].map(|n| (ends[0][n] + ends[1][n]) / 2.0);
                     Some((&track.width, track.layer, at))
                 }
-                Item::Arc(i) => {
+                Item::Arc(i) if !parts.arcs[i].is_keepout => {
                     let arc = &parts.arcs[i];
                     let points = super::arc_line(arc);
                     Some((&arc.width, arc.layer, points[points.len() / 2]))
