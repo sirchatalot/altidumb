@@ -2267,5 +2267,13 @@
   "Ahead of Server": "领先于服务器",
   "Out of date": "已过期",
   "this file is in no Git repository": "此文件不在任何 Git 仓库中",
-  "Git LFS has this revision, and Altidumb can't read it from there yet": "此版本保存在 Git LFS 中，Altidumb 尚无法从中读取"
+  "Git LFS has this revision, and Altidumb can't read it from there yet": "此版本保存在 Git LFS 中，Altidumb 尚无法从中读取",
+  "Primitive List": "图元列表",
+  "Without Permanent, what you choose with Tab while placing an object is the default for the next one.": "未勾选“永久”时，放置对象期间按 Tab 选择的内容会成为下一个对象的默认值。",
+  "Schematic - Defaults": "原理图 - 默认值",
+  "Permanent": "永久",
+  "Cursor Color": "光标颜色",
+  "Metric Display Precision": "公制显示精度",
+  "Digits": "位数",
+  "PCB Editor - Defaults": "PCB 编辑器 - 默认值"
 }

@@ -2267,5 +2267,13 @@
   "Ahead of Server": "ona li nanpa wan tawa ilo suli",
   "Out of date": "ona li pini",
   "this file is in no Git repository": "lipu ni li lon poki Git ala",
-  "Git LFS has this revision, and Altidumb can't read it from there yet": "ilo Git LFS li jo e ante ni. tenpo ni la ilo Altidumb li ken ala lukin e ona"
+  "Git LFS has this revision, and Altidumb can't read it from there yet": "ilo Git LFS li jo e ante ni. tenpo ni la ilo Altidumb li ken ala lukin e ona",
+  "Primitive List": "lipu pi ijo lili",
+  "Without Permanent, what you choose with Tab while placing an object is the default for the next one.": "sina pana e ijo la sina ken ante e ona kepeken nena Tab. nasin awen li lon ala la ante ni li lon ijo kama.",
+  "Schematic - Defaults": "sitelen nasin - nasin open",
+  "Permanent": "awen",
+  "Cursor Color": "kule pi ilo luka",
+  "Metric Display Precision": "suli nanpa pi nasin mm",
+  "Digits": "nanpa lili",
+  "PCB Editor - Defaults": "ilo ante pi supa kiwen - nasin open"
 }

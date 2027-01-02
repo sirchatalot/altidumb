@@ -23,7 +23,7 @@ import {
 } from "./api";
 import type { Scene } from "./scene";
 import { Ghost, Lines, Renderer, type Grid, type LayerStyle, type View } from "./renderer";
-import { snapCursor } from "./cursor";
+import { fromHex, snapCursor } from "./cursor";
 import { nearestSide } from "./outline";
 import { distance } from "./geometry";
 import { defaultBoardGrid, hexToRgba, type BoardGrid } from "./grid";
@@ -669,6 +669,7 @@ export class Space {
       const isSheet = this.editor === "sch";
       const cursor = isSheet ? settings.value.sheetCursor : settings.value.cursor;
       const shown = snapCursor(this.editor, cursor, at, pixel, {
+        color: fromHex(settings.value.cursorColor),
         snapping: Boolean(!this.isCtrl && (this.pick.snap || this.pick.electrical || this.pick.pull)),
         hotspot: Boolean(this.hot && !this.isCtrl),
       });
@@ -1422,6 +1423,11 @@ export class Space {
   /** What the user did before a question that they have answered since doesn't count. */
   forgetEarly() {
     this.early = [];
+  }
+
+  /** Another one for each tool that starts. */
+  get toolNumber(): number {
+    return this.tool;
   }
 
   /** Ends whatever is waiting for a point. Returns whether the new tool may still go on. */

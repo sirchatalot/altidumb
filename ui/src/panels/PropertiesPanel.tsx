@@ -434,7 +434,8 @@ const degrees = (value: number) => Number((((value % 360) + 360) % 360).toFixed(
 
 interface ViewProps {
   value: Value;
-  space: Space;
+  /** Nothing in Preferences, where values belong to no document. */
+  space: Space | null;
   units: Units;
   /** Which property it is, and what its choices are called. */
   name?: string;
@@ -448,7 +449,7 @@ export function ValueView({ value, space, units, name = "", choices }: ViewProps
     case "length":
       return length(value.value, units);
     case "point": {
-      const [x, y] = space.info.datum;
+      const [x, y] = space?.info.datum ?? [0, 0];
       return position([value.value[0] - x, value.value[1] - y], units);
     }
     case "angle":
@@ -461,7 +462,7 @@ export function ValueView({ value, space, units, name = "", choices }: ViewProps
     }
     case "net":
       return (
-        <button className="link" onClick={() => attempt(space.highlightNet(value.value))}>
+        <button className="link" onClick={() => space && attempt(space.highlightNet(value.value))}>
           {value.value}
         </button>
       );
@@ -478,7 +479,7 @@ interface EditorProps {
   row: Row;
   /** What it is called on the screen. */
   name: string;
-  space: Space;
+  space: Space | null;
   units: Units;
   set: (value: Value) => void;
   /** In the List panel the focused value may already be the one wanted for the other rows. */
@@ -558,7 +559,7 @@ export function ValueEditor({ row, name, space, units, set, multiple }: EditorPr
         />
       );
     case "point": {
-      const [x, y] = space.info.datum;
+      const [x, y] = space?.info.datum ?? [0, 0];
       return (
         <TextInput
           multiple={multiple}

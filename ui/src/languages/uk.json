@@ -2267,5 +2267,13 @@
   "Ahead of Server": "Попереду сервера",
   "Out of date": "Застарілий",
   "this file is in no Git repository": "цей файл не належить до жодного репозиторію Git",
-  "Git LFS has this revision, and Altidumb can't read it from there yet": "Ця версія є в Git LFS, і Altidumb ще не може прочитати її звідти"
+  "Git LFS has this revision, and Altidumb can't read it from there yet": "Ця версія є в Git LFS, і Altidumb ще не може прочитати її звідти",
+  "Primitive List": "Список примітивів",
+  "Without Permanent, what you choose with Tab while placing an object is the default for the next one.": "Без «Постійно» те, що ви вибрали клавішею Tab під час розміщення об’єкта, стає типовим для наступного.",
+  "Schematic - Defaults": "Схема – Типові значення",
+  "Permanent": "Постійно",
+  "Cursor Color": "Колір курсора",
+  "Metric Display Precision": "Точність показу метричних значень",
+  "Digits": "Цифри",
+  "PCB Editor - Defaults": "Редактор плат – Типові значення"
 }

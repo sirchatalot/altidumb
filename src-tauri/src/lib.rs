@@ -80,6 +80,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::documents::step,
             commands::documents::preview,
             commands::documents::preview_properties,
+            commands::documents::default_properties,
             commands::documents::copy,
             commands::documents::show,
             commands::boards::board_file,

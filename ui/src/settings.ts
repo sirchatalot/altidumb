@@ -5,7 +5,8 @@ import type { Panning, PanStyle } from "./autopan.ts";
 import { FINISHES, MASK_COLORS, type Finish, type MaskColor } from "./looks.ts";
 import { DEFAULT_ORDER, isOrder, type LayerOrder } from "./layerorder.ts";
 import { Signal } from "./signal.ts";
-import type { Units } from "./units";
+import { isDefaults, NO_DEFAULTS, type Defaults } from "./defaults.ts";
+import { setMetricDigits, type Units } from "./units.ts";
 import { isHeld, isPinchSpeed, type Held } from "./wheel.ts";
 import { isLanguage, PREFERENCES, t, type Language } from "./language.ts";
 
@@ -73,6 +74,15 @@ export interface Settings {
   boardPanShiftStep: number;
   /** On boards and in footprints. */
   cursor: Cursor;
+  /** The color of that cross, as `#rrggbb`. */
+  cursorColor: string;
+  /** How many digits lengths in millimeters have after the point, from 1 to 6. */
+  metricDigits: number;
+  /** What new objects start with, and whether that only changes in Preferences. */
+  sheetDefaults: Defaults;
+  sheetPermanent: boolean;
+  boardDefaults: Defaults;
+  boardPermanent: boolean;
   /** On schematics and in symbol libraries. */
   sheetCursor: SheetCursor;
   /** Whether dragging objects on a schematic keeps attached wires connected. */
@@ -215,6 +225,12 @@ export const DEFAULTS: Readonly<Settings> = {
   boardPanStep: 50,
   boardPanShiftStep: 200,
   cursor: "small90",
+  cursorColor: "#00e664",
+  metricDigits: 4,
+  sheetDefaults: NO_DEFAULTS,
+  sheetPermanent: false,
+  boardDefaults: NO_DEFAULTS,
+  boardPermanent: false,
   sheetCursor: "small90",
   alwaysDrag: true,
   resetDesignatorsOnPaste: true,
@@ -297,6 +313,10 @@ export function panning(from: Settings, editor: "sch" | "pcb"): Panning | null {
 export const isIncrement = (value: unknown): value is number =>
   Number.isInteger(value) && value !== 0 && Math.abs(value as number) <= 100;
 
+/** How many digits a length can have after the point. */
+export const isDigits = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 6;
+
 const isIncrementKey = (key: string) => key === "autoIncrement" || key === "secondaryIncrement";
 
 /** Lengths that can be 0. */
@@ -346,7 +366,10 @@ export function read(text: string | null): Settings {
       (key !== "boardPanSpeed" || (value as number) <= 10_000) &&
       (key !== "compDrag" || COMP_DRAGS.some(([drag]) => drag === value)) &&
       (key !== "sheetGridStyle" || SHEET_GRID_STYLES.some(([style]) => style === value)) &&
-      (key !== "sheetGridColor" || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value))) &&
+      ((key !== "sheetGridColor" && key !== "cursorColor") ||
+        (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value))) &&
+      (key !== "metricDigits" || isDigits(value)) &&
+      ((key !== "sheetDefaults" && key !== "boardDefaults") || isDefaults(value)) &&
       (!isIncrementKey(key) || isIncrement(value)) &&
       (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
       (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
@@ -370,8 +393,11 @@ const storage = typeof localStorage === "undefined" ? null : localStorage;
 
 export const settings = new Signal<Settings>(read(storage?.getItem(PREFERENCES) ?? null));
 
+setMetricDigits(settings.value.metricDigits);
+
 export function set(changed: Partial<Settings>) {
   settings.value = { ...settings.value, ...changed };
+  setMetricDigits(settings.value.metricDigits);
   storage?.setItem(PREFERENCES, write(settings.value));
 }
 

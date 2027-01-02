@@ -5,12 +5,15 @@ import { FINISHES, MASK_COLORS } from "./looks";
 import { useState, type ReactNode } from "react";
 import { active, attempt, dialog, openSpaces } from "./app";
 import { Dialog, tell } from "./dialogs";
+import { BOARD_KINDS, SHEET_KINDS } from "./defaults";
+import { DefaultsPage } from "./DefaultsPage";
 import { LAYER_KINDS, moved, type LayerKind } from "./layerorder";
 import {
   BOARD_PAN_STYLES,
   COMP_DRAGS,
   CURSORS,
   DEFAULTS,
+  isDigits,
   isIncrement,
   isMargin,
   isSingleLayerEnabled,
@@ -72,7 +75,9 @@ interface Form {
     choices: [Settings[K], string][],
   ) => ReactNode;
   size: (key: Size, label: string) => ReactNode;
+  color: (key: "sheetGridColor" | "cursorColor", label: string) => ReactNode;
   now: Settings;
+  units: Units;
   change: (changed: Partial<Settings>) => void;
 }
 
@@ -160,6 +165,8 @@ function LayerDrawingOrder({ now, change }: Pick<Form, "now" | "change">) {
     </>
   );
 }
+
+const PERMANENT = t("Without Permanent, what you choose with Tab while placing an object is the default for the next one.");
 
 const PAGES: PageOf[] = [
   {
@@ -299,21 +306,31 @@ const PAGES: PageOf[] = [
   {
     name: t("Schematic - Grids"),
     keys: ["sheetGridStyle", "sheetGridColor", "sheetSnap", "sheetVisibleGrid"],
-    show: ({ now, change, choice, size }) => (
+    show: ({ choice, color, size }) => (
       <>
         <h4>{t("Grid Options")}</h4>
         {choice("sheetGridStyle", t("Grid"), SHEET_GRID_STYLES)}
-        <label>
-          {t("Grid Color")}
-          <input
-            type="color"
-            value={now.sheetGridColor}
-            onChange={(event) => change({ sheetGridColor: event.target.value })}
-          />
-        </label>
+        {color("sheetGridColor", t("Grid Color"))}
         <h4>{t("Grid Sizes")}</h4>
         {size("sheetSnap", t("Snap Grid"))}
         {size("sheetVisibleGrid", t("Visible Grid"))}
+      </>
+    ),
+  },
+  {
+    name: t("Schematic - Defaults"),
+    keys: ["sheetDefaults", "sheetPermanent"],
+    show: ({ now, units, change, flag }) => (
+      <>
+        <DefaultsPage
+          kinds={SHEET_KINDS}
+          editor="sch"
+          defaults={now.sheetDefaults}
+          units={units}
+          change={(all) => change({ sheetDefaults: all })}
+        />
+        {flag("sheetPermanent", t("Permanent"))}
+        <p className="hint">{PERMANENT}</p>
       </>
     ),
   },
@@ -326,7 +343,9 @@ const PAGES: PageOf[] = [
       "protectLocked",
       "rotationStep",
       "cursor",
+      "cursorColor",
       "compDrag",
+      "metricDigits",
       "boardAutoPan",
       "boardPanStyle",
       "boardPanSpeed",
@@ -335,7 +354,7 @@ const PAGES: PageOf[] = [
       "repour",
       "boardSnap",
     ],
-    show: ({ flag, choice, size }) => (
+    show: ({ flag, choice, color, size, now, change }) => (
       <>
         <h4>{t("Editing Options")}</h4>
         {flag("onlineCheck", t("Online DRC"))}
@@ -348,8 +367,23 @@ const PAGES: PageOf[] = [
         <h4>{t("Other")}</h4>
         {size("rotationStep", t("Rotation Step"))}
         {choice("cursor", t("Cursor Type"), CURSORS)}
+        {color("cursorColor", t("Cursor Color"))}
         {choice("compDrag", t("Comp Drag"), COMP_DRAGS)}
         {size("boardSnap", t("Snap Grid"))}
+        <h4>{t("Metric Display Precision")}</h4>
+        <label>
+          {t("Digits")}
+          <input
+            type="number"
+            min={1}
+            max={6}
+            value={now.metricDigits}
+            onChange={(event) => {
+              const digits = Number(event.target.value);
+              if (isDigits(digits)) change({ metricDigits: digits });
+            }}
+          />
+        </label>
         <h4>{t("Autopan Options")}</h4>
         {flag("boardAutoPan", t("Enable Auto Pan"))}
         {choice("boardPanStyle", t("Style"), BOARD_PAN_STYLES)}
@@ -425,6 +459,23 @@ const PAGES: PageOf[] = [
       </>
     ),
   },
+  {
+    name: t("PCB Editor - Defaults"),
+    keys: ["boardDefaults", "boardPermanent"],
+    show: ({ now, units, change, flag }) => (
+      <>
+        <DefaultsPage
+          kinds={BOARD_KINDS}
+          editor="pcb"
+          defaults={now.boardDefaults}
+          units={units}
+          change={(all) => change({ boardDefaults: all })}
+        />
+        {flag("boardPermanent", t("Permanent"))}
+        <p className="hint">{PERMANENT}</p>
+      </>
+    ),
+  },
 ];
 
 async function startOrStopChecks(on: boolean) {
@@ -471,6 +522,13 @@ export function PreferencesDialog() {
 
   const form: Form = {
     now,
+    units,
+    color: (key, label) => (
+      <label>
+        {label}
+        <input type="color" value={now[key]} onChange={(event) => change({ [key]: event.target.value })} />
+      </label>
+    ),
     change,
     flag: (key, label) => (
       <label className="option">

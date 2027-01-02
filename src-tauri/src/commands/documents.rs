@@ -160,6 +160,45 @@ pub fn preview_properties(
     Ok(previewed(&workspace, &place, &edit)?.sections)
 }
 
+/// The properties that a new object has with some fields. It needs no document, because Preferences don't belong to one.
+#[tauri::command(async)]
+pub fn default_properties(
+    editor: String,
+    kind: ItemKind,
+    fields: Vec<(String, Value)>,
+) -> Result<Vec<Section>> {
+    defaults_of(&editor, kind, &fields)
+}
+
+const SYMBOLS: &str = "Defaults.SchLib";
+
+fn defaults_of(editor: &str, kind: ItemKind, fields: &[(String, Value)]) -> Result<Vec<Section>> {
+    let name = match (editor, kind) {
+        ("pcb", _) => "Defaults.PcbDoc",
+        // Symbols have pins, and more properties for shapes than sheets, which take them all the same.
+        (_, ItemKind::Pin | ItemKind::Arc | ItemKind::Bezier | ItemKind::Ellipse) => SYMBOLS,
+        (_, ItemKind::Line | ItemKind::Polygon | ItemKind::TextFrame) => SYMBOLS,
+        (_, ItemKind::Rectangle | ItemKind::RoundRectangle) => SYMBOLS,
+        _ => "Defaults.SchDoc",
+    };
+    // As many points as any kind needs to look like something.
+    let points = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+    let single = vec![[0.0, 0.0]];
+    let empty = Editor::create(Path::new(name)).map_err(text)?;
+    let show = |points: Vec<[f64; 2]>| {
+        let item = NewItem {
+            kind,
+            points,
+            motions: Vec::new(),
+            fields: fields.to_vec(),
+        };
+        let edit = Edit::Place { item };
+        empty.preview(0, &edit, &Clipboard::default())
+    };
+    let shown = show(points).or_else(|_| show(single)).map_err(text)?;
+    Ok(shown.sections)
+}
+
 /// Chooses what is shown of a library's symbols.
 #[tauri::command(async)]
 pub fn show(workspace: State<Workspace>, place: Place, shown: Shown) -> Result<Changed> {
@@ -536,4 +575,68 @@ pub fn design_symbol(plan: SymbolPlan) -> Result<Designed> {
 #[tauri::command(async)]
 pub fn set_schematic_display(workspace: State<Workspace>, display: SheetDisplay) -> Result<()> {
     workspace.set_display(display).map_err(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The kinds that Preferences list, from the file that has them.
+    fn listed(name: &str) -> Vec<String> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src/defaults.ts");
+        let source = std::fs::read_to_string(path).unwrap();
+        let list = source
+            .split_once(&format!("export const {name}"))
+            .unwrap()
+            .1;
+        let list = list.split_once("= [").unwrap().1.split_once(']').unwrap().0;
+        let names = list.split(',').map(|n| n.trim().trim_matches('"'));
+        names.filter(|n| !n.is_empty()).map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn every_kind_in_preferences_has_defaults_to_change() {
+        let mut seen = 0;
+        for (editor, name) in [("sch", "SHEET_KINDS"), ("pcb", "BOARD_KINDS")] {
+            for name in listed(name) {
+                let kind = serde_json::from_value(name.clone().into()).unwrap();
+                let sections = defaults_of(editor, kind, &[]);
+                let sections = sections.unwrap_or_else(|e| panic!("{editor} {name}: {e}"));
+                let rows = sections.iter().flat_map(|s| &s.rows);
+                let count = rows.filter(|r| r.field.is_some()).count();
+                assert!(count > 0, "{editor} {name}");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 27);
+    }
+
+    #[test]
+    fn shapes_on_sheets_take_the_defaults_of_symbols() {
+        let sheet = Editor::create(Path::new("A.SchDoc")).unwrap();
+        for name in ["arc", "ellipse", "line", "polygon", "rectangle"] {
+            let drawn = |fields| {
+                let item = NewItem {
+                    kind: serde_json::from_value(name.into()).unwrap(),
+                    points: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+                    motions: Vec::new(),
+                    fields,
+                };
+                let shown = sheet.preview(0, &Edit::Place { item }, &Clipboard::default());
+                shown.unwrap().scene.encode()
+            };
+            let color = ("Color".to_owned(), Value::Color([1, 2, 3]));
+            assert!(drawn(vec![color]) != drawn(Vec::new()), "{name}");
+        }
+    }
+
+    #[test]
+    fn defaults_show_what_was_chosen() {
+        let wide = Value::Length(33.0);
+        let fields = [("Width".to_owned(), wide.clone())];
+        let sections = defaults_of("pcb", ItemKind::Track, &fields).unwrap();
+        let rows = sections.iter().flat_map(|s| &s.rows);
+        let width = rows.filter(|r| r.field.as_ref().is_some_and(|f| f.key == "Width"));
+        assert_eq!(width.map(|r| &r.value).collect::<Vec<_>>(), [&wide]);
+    }
 }

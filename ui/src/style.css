@@ -1770,3 +1770,30 @@ dialog .resize-handle {
     transform: translateY(0);
   }
 }
+
+/* Kinds of objects beside what they start with. */
+.defaults {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 12px;
+  height: 340px;
+}
+.defaults > * {
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+}
+.defaults .values div {
+  display: grid;
+  grid-template-columns: 45% 1fr;
+  gap: 8px;
+  padding: 2px 0;
+}
+.defaults .values dt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--faint);
+}
+.defaults .values dd {
+  margin: 0;
+}

@@ -2267,5 +2267,13 @@
   "Ahead of Server": "サーバーより先行",
   "Out of date": "古いバージョン",
   "this file is in no Git repository": "このファイルは Git リポジトリにありません",
-  "Git LFS has this revision, and Altidumb can't read it from there yet": "このリビジョンは Git LFS にあり、Altidumb ではまだ読み込めません"
+  "Git LFS has this revision, and Altidumb can't read it from there yet": "このリビジョンは Git LFS にあり、Altidumb ではまだ読み込めません",
+  "Primitive List": "プリミティブ一覧",
+  "Without Permanent, what you choose with Tab while placing an object is the default for the next one.": "「固定」がオフの場合、配置中に Tab で選んだ内容が次のオブジェクトの既定値になります。",
+  "Schematic - Defaults": "回路図 - 既定値",
+  "Permanent": "固定",
+  "Cursor Color": "カーソルの色",
+  "Metric Display Precision": "メートル表示の精度",
+  "Digits": "桁数",
+  "PCB Editor - Defaults": "PCB エディタ - 既定値"
 }

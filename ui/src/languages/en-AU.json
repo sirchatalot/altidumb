@@ -2267,5 +2267,13 @@
   "Ahead of Server": "Ahead of Server",
   "Out of date": "Out of date",
   "this file is in no Git repository": "this file is in no Git repository",
-  "Git LFS has this revision, and Altidumb can't read it from there yet": "Git LFS has this revision, and Altidum can't read it from there yet"
+  "Git LFS has this revision, and Altidumb can't read it from there yet": "Git LFS has this revision, and Altidum can't read it from there yet",
+  "Primitive List": "Primitive List",
+  "Without Permanent, what you choose with Tab while placing an object is the default for the next one.": "Without Permanent, what you choose with Tab while placing an object is the default for the next one.",
+  "Schematic - Defaults": "Schematic - Defaults",
+  "Permanent": "Permanent",
+  "Cursor Color": "Cursor Colour",
+  "Metric Display Precision": "Metric Display Precision",
+  "Digits": "Digits",
+  "PCB Editor - Defaults": "PCB Editor - Defaults"
 }

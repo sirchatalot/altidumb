@@ -11,15 +11,23 @@ import {
 } from "../api";
 import { attempt, showPanel } from "../app";
 import { Ghost } from "../renderer";
-import { settings } from "../settings";
+import { canBeDefault, isPlaced, withDefault, type Defaults } from "../defaults";
+import { set, settings } from "../settings";
 import { KEEP_OUT_LAYER, type Space } from "../space";
 import { signalLayers } from "./route";
 import { t } from "../language";
 
 type Fields = Map<string, Value>;
 
-/** What the user last chose for each kind of object, which the next one starts with. */
-const remembered = new Map<string, Fields>();
+/** What the next object of a kind starts with, and which defaults and tool that came from. */
+interface Started {
+  from: Defaults[string] | undefined;
+  tool: string;
+  fields: Fields;
+}
+
+/** This goes on while the program runs, so that numbers in names count on. */
+const remembered = new Map<string, Started>();
 
 export const NAMES: Record<ItemKind, string> = {
   pin: t("Pin"),
@@ -88,21 +96,6 @@ export const ELECTRICAL = new Set<ItemKind>([
 /** Points that make a sensible object of any kind, for asking what properties it has. */
 const SAMPLE: Point[] = [[0, 0], [100, 0], [100, 100], [0, 100]];
 
-/** Fields that follow from where an object is placed. */
-const PLACED = new Set([
-  "Location",
-  "Corner",
-  "Orientation",
-  "Rotation",
-  "Start",
-  "End",
-  "Radius",
-  "SecondaryRadius",
-  "StartAngle",
-  "EndAngle",
-  "Vertex",
-]);
-
 /** What a tool places. Keepouts are ordinary objects with a flag, but have fields of their own. */
 type Placed = ItemKind | `keepout ${"track" | "fill" | "region"}`;
 
@@ -115,13 +108,36 @@ export const nameOf = (what: Placed) => {
   return isKeepout(what) ? t("Keepout {name}", { name }) : name;
 };
 
+const defaultsFor = (space: Space) =>
+  space.editor === "sch" ? settings.value.sheetDefaults : settings.value.boardDefaults;
+
+/** Whether defaults only change in Preferences. Otherwise what is chosen during placement is the next default. */
+const isPermanent = (space: Space) =>
+  space.editor === "sch" ? settings.value.sheetPermanent : settings.value.boardPermanent;
+
 export function fieldsOf(space: Space, what: Placed): Fields {
   // Arcs in symbols and in footprints have different fields.
   const key = `${space.editor} ${what}`;
-  let fields = remembered.get(key);
-  if (!fields) remembered.set(key, (fields = new Map()));
-  if (isKeepout(what)) fields.set("Keepout", { type: "flag", value: true });
-  return fields;
+  const from = defaultsFor(space)[what];
+  const tool = isPermanent(space) ? `${space.place.path} ${space.toolNumber}` : "";
+  let started = remembered.get(key);
+  if (!started || started.from !== from || started.tool !== tool) {
+    started = { from, tool, fields: new Map(from) };
+    remembered.set(key, started);
+  }
+  if (isKeepout(what)) started.fields.set("Keepout", { type: "flag", value: true });
+  return started.fields;
+}
+
+/** Notes what the user chose for the object that is being placed. */
+function chooseField(space: Space, what: Placed, key: string, value: Value) {
+  const fields = fieldsOf(space, what);
+  fields.set(key, value);
+  if (isPermanent(space) || !canBeDefault(key)) return;
+  const all = withDefault(defaultsFor(space), what, key, value);
+  set(space.editor === "sch" ? { sheetDefaults: all } : { boardDefaults: all });
+  // What else this one has stays.
+  remembered.set(`${space.editor} ${what}`, { from: all[what], tool: "", fields });
 }
 
 /** Keepouts are for a signal layer, or for all of them if they are on the Keep-Out Layer. */
@@ -174,14 +190,14 @@ export async function showPending(space: Space, what: Placed, changed: () => voi
   if (!going || !space.choosing) return;
   const changeable = (section: Section) => ({
     ...section,
-    rows: section.rows.filter((row) => row.field && !PLACED.has(row.field.key.replace(/\d+$/, ""))),
+    rows: section.rows.filter((row) => row.field && !isPlaced(row.field.key)),
   });
   space.pending.value = {
     title: nameOf(what),
     sections: sections.map(changeable).filter((s) => s.rows.length > 0),
     set: (key, value) => {
       if (key === "Layer" && value.type === "choice" && kind !== "pad") space.setLayer(value.value);
-      else fieldsOf(space, what).set(key, value);
+      else chooseField(space, what, key, value);
       changed();
       attempt(showPending(space, what, changed));
     },

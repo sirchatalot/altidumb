@@ -7,9 +7,16 @@ const trim = (n: number, digits: number) => {
   return text === "-0" || text === "" ? "0" : text;
 };
 
+/** How many digits metric lengths have after the point, at most. */
+let metricDigits = 4;
+
+export const setMetricDigits = (digits: number) => {
+  metricDigits = digits;
+};
+
 /** A length in mils, written in the user's units. */
 export function length(mils: number, units: Units): string {
-  return units === "mm" ? `${trim(mils * 0.0254, 4)}mm` : `${trim(mils, 3)}mil`;
+  return units === "mm" ? `${trim(mils * 0.0254, metricDigits)}mm` : `${trim(mils, 3)}mil`;
 }
 
 /** Keep the tenths place while the pointer moves across whole grid units. */

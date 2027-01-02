@@ -1194,6 +1194,9 @@ export const api = {
     const hidden = [...new Uint32Array(bytes.slice(4, 4 + 4 * count))];
     return { scene: bytes.slice(4 + 4 * count), hidden };
   },
+  /** The properties that a new object has with some fields, without a document. */
+  defaultProperties: (editor: "sch" | "pcb", kind: ItemKind, fields: readonly (readonly [string, Value])[]) =>
+    invoke<Section[]>("default_properties", { editor, kind, fields }),
   previewProperties: (place: Place, edit: Edit) =>
     invoke<Section[]>("preview_properties", { place, edit }),
   /** How a panel names a board, and how large that is. */

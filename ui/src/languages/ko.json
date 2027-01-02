@@ -2267,5 +2267,13 @@
   "Ahead of Server": "서버보다 앞섬",
   "Out of date": "오래됨",
   "this file is in no Git repository": "이 파일은 Git 저장소에 없습니다",
-  "Git LFS has this revision, and Altidumb can't read it from there yet": "이 리비전은 Git LFS에 있으며 Altidumb은 아직 거기에서 읽을 수 없습니다"
+  "Git LFS has this revision, and Altidumb can't read it from there yet": "이 리비전은 Git LFS에 있으며 Altidumb은 아직 거기에서 읽을 수 없습니다",
+  "Primitive List": "프리미티브 목록",
+  "Without Permanent, what you choose with Tab while placing an object is the default for the next one.": "'고정'을 끄면 개체를 배치하면서 Tab으로 선택한 값이 다음 개체의 기본값이 됩니다.",
+  "Schematic - Defaults": "회로도 - 기본값",
+  "Permanent": "고정",
+  "Cursor Color": "커서 색상",
+  "Metric Display Precision": "미터법 표시 정밀도",
+  "Digits": "자릿수",
+  "PCB Editor - Defaults": "PCB 편집기 - 기본값"
 }

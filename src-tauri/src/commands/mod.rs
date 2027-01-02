@@ -20,13 +20,14 @@ use engine::wizard::symbol::SymbolPlan;
 use engine::{
     Annotation, BackChange, BoardRegion, BomLine, BorderChange, Change, Checks, Clipboard, Colored,
     Condition, Copied, DesignRule, Document, DrawingStart, Edit, Editor, Fact, Failed, FontSource,
-    FootprintLibraries, Group, Kind, LayerInfo, ListedComponent, ListedPart, NetColor, NetLength,
-    Netlist, ObjectClass, ObjectTable, Outcome, OutputKind, Page, Pair, PairRequest, PairRoute,
-    PartRow, PdfOptions, Personal, Picture, PinEntry, PlanePart, PolygonEntry, Preview, Printed,
-    Privacy, Project, ProjectSettings, Readiness, Replaced, Replacement, Request, Rgb, Route,
-    RuleKind, RuleSet, Section, SheetDisplay, SheetPort, SheetSymbol, Shown, Sizes, Solid,
-    StackLayer, StepModel, StepOptions, TeardropOptions, TuneRequest, Tuned, Variant, Violation,
-    back_changes, check, compile, counterpart, print, relative_name, rule_kinds, wanted,
+    FootprintLibraries, Group, ItemKind, Kind, LayerInfo, ListedComponent, ListedPart, NetColor,
+    NetLength, Netlist, NewItem, ObjectClass, ObjectTable, Outcome, OutputKind, Page, Pair,
+    PairRequest, PairRoute, PartRow, PdfOptions, Personal, Picture, PinEntry, PlanePart,
+    PolygonEntry, Preview, Printed, Privacy, Project, ProjectSettings, Readiness, Replaced,
+    Replacement, Request, Rgb, Route, RuleKind, RuleSet, Section, SheetDisplay, SheetPort,
+    SheetSymbol, Shown, Sizes, Solid, StackLayer, StepModel, StepOptions, TeardropOptions,
+    TuneRequest, Tuned, Value, Variant, Violation, back_changes, check, compile, counterpart,
+    print, relative_name, rule_kinds, wanted,
 };
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;

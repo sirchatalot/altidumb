@@ -242,6 +242,7 @@ Mils as `f64` everywhere outside of records. Records have integers of 1/10000 mi
 | `violations.ts` | Checks boards after every change, works out what is new, and draws markers |
 | `stack.ts`, `pairs.ts` | Adding, removing and moving layers of a stack; finding differential pairs by name |
 | `settings.ts` | What the user chose in Preferences. Add a field there, a default, and a line in `PreferencesDialog.tsx` |
+| `defaults.ts` | What new objects start with. `fieldsOf` in `tools/items.ts` uses it, and adds to it what is chosen with Tab |
 | `polygons.ts`, `planes.tsx` | The order polygons are poured in; choosing the net of a plane |
 | `tools.ts`, `tools/` | What happens while something is placed, moved, routed or dragged |
 | `commands.tsx` | Everything menus and keys can do, by name, and in which documents |

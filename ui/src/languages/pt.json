@@ -2267,5 +2267,13 @@
   "Ahead of Server": "À frente do servidor",
   "Out of date": "Desatualizado",
   "this file is in no Git repository": "este arquivo não está em nenhum repositório Git",
-  "Git LFS has this revision, and Altidumb can't read it from there yet": "O Git LFS tem esta revisão, e o Altidumb ainda não consegue lê-la de lá"
+  "Git LFS has this revision, and Altidumb can't read it from there yet": "O Git LFS tem esta revisão, e o Altidumb ainda não consegue lê-la de lá",
+  "Primitive List": "Lista de primitivas",
+  "Without Permanent, what you choose with Tab while placing an object is the default for the next one.": "Sem “Permanente”, o que você escolher com Tab ao posicionar um objeto será o padrão do próximo.",
+  "Schematic - Defaults": "Esquemático - Padrões",
+  "Permanent": "Permanente",
+  "Cursor Color": "Cor do cursor",
+  "Metric Display Precision": "Precisão de exibição métrica",
+  "Digits": "Dígitos",
+  "PCB Editor - Defaults": "Editor de PCB - Padrões"
 }
