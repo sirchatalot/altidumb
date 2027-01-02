@@ -20,7 +20,7 @@ import type { Space } from "./space";
 import { placeSheetSymbol } from "./tools";
 import { t } from "./language";
 
-const FILES = ["SchDoc", "PcbDoc", "SchLib", "PcbLib", "IntLib"];
+const FILES = ["SchDoc", "PcbDoc", "SchLib", "PcbLib", "IntLib", "PCBDwf"];
 
 export async function newProject() {
   const path = await askWhere({

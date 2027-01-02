@@ -12,6 +12,7 @@ import {
   closeActive,
   closeProject,
   compiledPath,
+  isLibrary,
   crossProbe,
   dialog,
   documents,
@@ -73,6 +74,7 @@ import { placePicture } from "./pictures";
 import { StepDialog } from "./StepDialog";
 import { set as setPreferences, settings } from "./settings";
 import { BodyDialog } from "./BodyDialog";
+import { importChanges, NewDrawingDialog } from "./drawings";
 import { PartsManager } from "./PartsManager";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { PinsDialog } from "./PinsDialog";
@@ -89,7 +91,7 @@ export interface Command {
   /** Works only in this kind of editor. */
   editor?: "sch" | "pcb";
   /** Works only in documents that can be changed, of this kind if one is given. */
-  edits?: true | "library" | "drawing" | "copper" | "design" | Kind;
+  edits?: true | "library" | "shapes" | "copper" | "design" | Kind | Kind[];
   /** Works only while a board is shown in 3D. */
   in3d?: true;
   /** Works without an open document. */
@@ -99,7 +101,7 @@ export interface Command {
   run: (space: Space) => void | Promise<unknown>;
 }
 
-const DESIGNS = ["PrjPcb", "SchDoc", "PcbDoc", "SchLib", "PcbLib", "IntLib"];
+const DESIGNS = ["PrjPcb", "SchDoc", "PcbDoc", "SchLib", "PcbLib", "IntLib", "PCBDwf"];
 
 async function openFiles(extensions: string[], name: string) {
   const filters = [{ name, extensions }];
@@ -646,12 +648,26 @@ export const commands: Record<string, Command> = {
   "file.open": { always: true, run: () => openFiles(DESIGNS, t("Altium designs")) },
   "file.newSheet": { always: true, run: () => newDocument("schematic") },
   "file.newBoard": { always: true, run: () => newDocument("board") },
+  "file.newDrawing": { always: true, run: () => void (dialog.value = <NewDrawingDialog />) },
   "file.newSymbols": { always: true, run: () => newDocument("symbolLibrary") },
   "file.newFootprints": { always: true, run: () => newDocument("footprintLibrary") },
   "file.newProject": { always: true, run: newProject },
   "file.import": { always: true, run: importDesign },
   "project.addSheet": { always: true, run: () => addNew("Sheet1", "SchDoc") },
   "project.addBoard": { always: true, run: () => addNew("PCB1", "PcbDoc") },
+  "project.addDrawing": { always: true, run: () => void (dialog.value = <NewDrawingDialog joins />) },
+  "draft.import": { edits: "drawing", run: importChanges },
+  "draft.addSheet": { edits: "drawing", run: (space) => change(space, () => ({ type: "addSheet" })) },
+  "draft.removeSheet": { edits: "drawing", run: (space) => change(space, () => ({ type: "removeSheet" })) },
+  "draft.assemblyView": { edits: "drawing", run: tools.placeSimple("assemblyView") },
+  "draft.fabricationView": { edits: "drawing", run: tools.placeSimple("fabricationView") },
+  "draft.drillView": { edits: "drawing", run: tools.placeSimple("drillView") },
+  "draft.drillTable": { edits: "drawing", run: tools.placeSimple("drillTable") },
+  "draft.layerStackLegend": { edits: "drawing", run: tools.placeSimple("layerStackLegend") },
+  "draft.billOfMaterials": { edits: "drawing", run: tools.placeSimple("billOfMaterials") },
+  "draft.linearDimension": { edits: "drawing", run: shape("linearDimension") },
+  "draft.callout": { edits: "drawing", run: shape("callout") },
+  "draft.note": { edits: "drawing", run: shape("note") },
   "project.addSymbols": { always: true, run: () => addNew("Schlib1", "SchLib") },
   "project.addFootprints": { always: true, run: () => addNew("PcbLib1", "PcbLib") },
   "project.addExisting": { always: true, run: addExisting },
@@ -697,7 +713,7 @@ export const commands: Record<string, Command> = {
   "route.unrouteNet": { edits: "board", run: unrouteNet },
   "route.unrouteConnection": { edits: "board", run: unrouteConnection },
   "route.unrouteComponent": { edits: "board", run: unrouteComponent },
-  "place.graphic": { edits: "schematic", run: placePicture },
+  "place.graphic": { edits: ["schematic", "drawing"], run: placePicture },
   "place.note": { edits: "schematic", run: shape("note") },
   "reports.bill": { always: true, run: showBill },
   "tools.parameterManager": { edits: "schematic", run: (space) => manageParts(space, false) },
@@ -973,19 +989,19 @@ export const commands: Record<string, Command> = {
   },
 
   "place.pin": { edits: "symbolLibrary", run: tools.placePin },
-  "place.text": { edits: "drawing", run: tools.placeText },
-  "place.line": { edits: "drawing", run: (space) => tools.placePath(space, "line") },
-  "place.polygon": { edits: "drawing", run: (space) => tools.placePath(space, "polygon") },
-  "place.bezier": { edits: "drawing", run: (space) => tools.placePath(space, "bezier") },
-  "place.rectangle": { edits: "drawing", run: shape("rectangle") },
-  "place.roundRectangle": { edits: "drawing", run: shape("roundRectangle") },
-  "place.textFrame": { edits: "drawing", run: shape("textFrame") },
+  "place.text": { edits: "shapes", run: tools.placeText },
+  "place.line": { edits: "shapes", run: (space) => tools.placePath(space, "line") },
+  "place.polygon": { edits: "shapes", run: (space) => tools.placePath(space, "polygon") },
+  "place.bezier": { edits: "shapes", run: (space) => tools.placePath(space, "bezier") },
+  "place.rectangle": { edits: "shapes", run: shape("rectangle") },
+  "place.roundRectangle": { edits: "shapes", run: shape("roundRectangle") },
+  "place.textFrame": { edits: "shapes", run: shape("textFrame") },
   "place.dimension": { edits: "board", run: tools.placeDimension },
   "place.arcEdge": { edits: "copper", run: tools.placeArcByEdge },
   "place.arc": { edits: true, run: shape("arc") },
   "place.fullCircle": { edits: true, run: shape("fullCircle") },
-  "place.ellipse": { edits: "drawing", run: shape("ellipse") },
-  "place.pie": { edits: "drawing", run: shape("pie") },
+  "place.ellipse": { edits: "shapes", run: shape("ellipse") },
+  "place.pie": { edits: "shapes", run: shape("pie") },
 
   "place.wire": { edits: "schematic", run: (space) => tools.placePath(space, "wire") },
   "place.bus": { edits: "schematic", run: (space) => tools.placePath(space, "bus") },
@@ -1127,7 +1143,7 @@ export const commands: Record<string, Command> = {
   },
   "tools.nextPart": { edits: "symbolLibrary", run: () => stepPart(1) },
   "tools.previousPart": { edits: "symbolLibrary", run: () => stepPart(-1) },
-  "tools.addParameter": { edits: "drawing", run: addParameter },
+  "tools.addParameter": { edits: "shapes", run: addParameter },
   "tools.addFootprint": { edits: "symbolLibrary", run: addFootprint },
 
   "select.all": { run: (space) => space.selectAll() },
@@ -1366,6 +1382,8 @@ async function editRules(space: Space) {
   dialog.value = <RulesDialog space={space} rules={rules} kinds={kinds} />;
 }
 
+const SHAPES_OF_DRAWINGS = new Set(["place.text", "place.line", "place.rectangle"]);
+
 export function isEnabled(name: string | undefined): boolean {
   const command = name ? commands[name] : undefined;
   if (!command) return false;
@@ -1375,16 +1393,18 @@ export function isEnabled(name: string | undefined): boolean {
   if (!space || (command.editor && command.editor !== space.editor)) return false;
   if (command.in3d && !space.camera) return false;
   if (!command.edits) return true;
-  const library = space.kind !== "schematic" && space.kind !== "board";
+  const library = isLibrary(space.kind);
   const { edits } = command;
-  const drawing = space.editor === "sch";
+  // Drawings of a board only have some of the shapes.
+  const shapes = space.editor === "sch" && (space.kind !== "drawing" || SHAPES_OF_DRAWINGS.has(name!));
   return (
     space.editable &&
     (edits === true ||
       edits === space.kind ||
       (edits === "library" && library) ||
-      (edits === "design" && !library) ||
-      (edits === "drawing" && drawing) ||
+      (Array.isArray(edits) && edits.includes(space.kind)) ||
+      (edits === "design" && !library && space.kind !== "drawing") ||
+      (edits === "shapes" && shapes) ||
       (edits === "copper" && space.editor === "pcb"))
   );
 }

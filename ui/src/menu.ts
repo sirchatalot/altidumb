@@ -9,6 +9,7 @@ import { keyName } from "./keys";
 import { shortcut } from "./keymap";
 import { bars, letterOf, popups, type Entry, type Item, type MenuSet } from "./menus";
 import { Signal } from "./signal";
+import type { Space } from "./space";
 
 export interface OpenMenu {
   items: Entry[];
@@ -33,11 +34,13 @@ window.addEventListener("pointermove", (event) => {
 /** Where the pointer was the last time it moved. */
 export const lastPlace = () => ({ ...lastPointer });
 
-export function menuSet(): MenuSet {
-  const space = active.value;
-  if (!space) return "none";
+export const menuSet = (): MenuSet => (active.value ? menuOf(active.value) : "none");
+
+/** The menus of a document, whether it is in front or not. */
+export function menuOf(space: Space): Exclude<MenuSet, "none"> {
   if (space.kind === "schematic") return "sch";
   if (space.kind === "board") return "pcb";
+  if (space.kind === "drawing") return "draft";
   return space.editor === "sch" ? "schlib" : "pcblib";
 }
 

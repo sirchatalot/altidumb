@@ -478,3 +478,25 @@ fn drawings_fit_on_paper() {
         "{counts:?}"
     );
 }
+
+#[test]
+fn drawings_have_a_page_for_each_sheet_in_its_size() {
+    let drawings = common::files_in("more/draftsman", "PCBDwf");
+    assert_eq!(drawings.len(), 2);
+    for path in drawings {
+        let document = Document::open(&path).unwrap();
+        let pdf = Pdf::read(print("A title", &[plain("One", &document)], &options()));
+        let numbers = pdf.pages();
+        assert_eq!(numbers.len(), document.pages.len());
+        for (number, page) in numbers.into_iter().zip(&document.pages) {
+            let [l, b, r, t] = page.area;
+            let [width, height] = size_of(&pdf, number);
+            let close = |a: f32, mils: f32| (a - mils * 0.072).abs() < 0.1;
+            assert!(
+                close(width, r - l) && close(height, t - b),
+                "{width} x {height}"
+            );
+            assert!(!draw(&pdf, number, 1000).words.is_empty());
+        }
+    }
+}

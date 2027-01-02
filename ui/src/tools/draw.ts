@@ -154,6 +154,12 @@ const STEPS: Partial<Record<ItemKind, { ask: string[]; draw: (points: Point[]) =
   sheetSymbol: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
   harnessConnector: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
   port: { ask: [t("First End"), t("Second End")], draw: ([a, b]) => [[a, [b[0], a[1]]]] },
+  // In drawings of a board. Points near corners and edges of a view are tied to them.
+  callout: { ask: [t("Point at the Object"), t("Place of the Text")], draw: ([a, b]) => [[a, b]] },
+  linearDimension: {
+    ask: [t("First Point to Measure"), t("Second Point to Measure"), t("Place of the Line")],
+    draw: (points) => points.slice(1).map((p, i): Line => [points[i], p]),
+  },
   fullCircle: {
     ask: [t("Center"), t("Radius")],
     draw: ([c, r]) => outline(c, distance(c, r), distance(c, r)),

@@ -2,7 +2,8 @@ import type { DockviewPanelApi } from "dockview-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type LayerInfo } from "./api";
 import { ActiveBar } from "./ActiveBar";
-import { active, attempt, documents, openPath, project, showPanel, spaceFor } from "./app";
+import { active, attempt, documents, type OpenDocument, openPath, project, showPanel, spaceFor } from "./app";
+import { run } from "./commands";
 import { openAt } from "./menu";
 import { contextMenu, type Entry } from "./menus";
 import { childSheet } from "./paths";
@@ -56,6 +57,7 @@ export function DocumentView({ path, panel }: { path: string; panel: DockviewPan
     <div className="document">
       {visible && <Canvas key={space.id} space={space} />}
       {space.editor === "pcb" && <LayerTabs space={space} />}
+      {space.kind === "drawing" && document && <SheetTabs document={document} space={space} />}
     </div>
   );
 }
@@ -238,6 +240,25 @@ function Filter({ space }: { space: Space }) {
 }
 
 const css = ([r, g, b]: LayerInfo["color"]) => `rgb(${r} ${g} ${b})`;
+
+/** The sheets of a drawing, like the tabs for the layers of a board. */
+function SheetTabs({ document, space }: { document: OpenDocument; space: Space }) {
+  const page = document.page.use();
+  return (
+    <div className="layer-tabs" role="tablist" aria-label={t("Sheets")}>
+      {document.info.pages.map((_, i) => (
+        <button key={i} role="tab" aria-selected={i === page} onClick={() => (document.page.value = i)}>
+          {t("Sheet {number}", { number: i + 1 })}
+        </button>
+      ))}
+      {space.editable && (
+        <button title={t("Add New Sheet")} aria-label={t("Add New Sheet")} onClick={() => run("draft.addSheet")}>
+          +
+        </button>
+      )}
+    </div>
+  );
+}
 
 function LayerTabs({ space }: { space: Space }) {
   space.version.use();

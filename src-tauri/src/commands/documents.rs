@@ -323,6 +323,62 @@ pub fn new_document(workspace: State<Workspace>, kind: Kind) -> Result<PathBuf> 
     workspace.create(name, extension).map_err(text)
 }
 
+/// What drawings of a board have to know about it, as it is now, saved or not.
+fn drawing_facts(
+    workspace: &Workspace,
+    board: &Path,
+    project: Option<&PathBuf>,
+    variant: Option<&str>,
+) -> Result<engine::DrawingFacts> {
+    let design = project.map(|p| compiled(workspace, p)).transpose()?;
+    let chosen = design
+        .as_ref()
+        .map(|(project, _)| variant_of(project, variant));
+    let chosen = chosen.transpose()?.flatten();
+    let netlist = design.as_ref().map(|(_, netlist)| netlist);
+    let facts = workspace.ask(board, |editor| editor.drawing_facts(netlist, chosen));
+    facts
+        .map_err(text)?
+        .flatten()
+        .ok_or_else(|| "This isn't a board".to_owned())
+}
+
+/// Starts a drawing of a board, or an empty one. Returns the name it has until it is saved.
+#[tauri::command(async)]
+pub fn new_drawing(
+    workspace: State<Workspace>,
+    start: DrawingStart,
+    board: Option<PathBuf>,
+    project: Option<PathBuf>,
+    variant: Option<String>,
+) -> Result<PathBuf> {
+    let Some(board) = board else {
+        return workspace.create("Drawing", "PCBDwf").map_err(text);
+    };
+    let facts = drawing_facts(&workspace, &board, project.as_ref(), variant.as_deref())?;
+    let names = (1..).map(|n: u32| format!("Drawing{n}.PCBDwf"));
+    let made = workspace.start(names, |path| Editor::create_drawing(path, start, facts));
+    made.map_err(text)
+}
+
+/// Brings a drawing up to date with its board.
+#[tauri::command(async)]
+pub fn import_board(
+    workspace: State<Workspace>,
+    place: Place,
+    board: PathBuf,
+    project: Option<PathBuf>,
+    variant: Option<String>,
+) -> Result<Changed> {
+    let facts = drawing_facts(&workspace, &board, project.as_ref(), variant.as_deref())?;
+    let clipboard = Clipboard::default().with_facts(facts);
+    let outcome = workspace.edit(&place.path, |editor| {
+        editor.apply(place.page, &Edit::ImportBoard, &clipboard)
+    });
+    let outcome = outcome.map_err(text)?.ok_or(READ_ONLY)?;
+    changed(workspace, place.path, outcome)
+}
+
 /// The ports of a sheet, each name once.
 #[tauri::command(async)]
 pub fn sheet_ports(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<SheetPort>> {

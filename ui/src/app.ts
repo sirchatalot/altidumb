@@ -11,6 +11,7 @@ import {
   type Change,
   type Changed,
   type DocumentInfo,
+  type DrawingStart,
   type Edit,
   type Kind,
   type OutputKind,
@@ -73,7 +74,7 @@ variant.subscribe(showLeftOut);
 /** Shows again what the document in front has from elsewhere in the project, if that is something else now. */
 async function refreshFront() {
   const space = active.value;
-  if ((space?.kind !== "schematic" && space?.kind !== "board") || !project.value) return;
+  if (!space || isLibrary(space.kind) || !project.value) return;
   if (await api.refreshDocument(space.place.path)) await space.reload(space.selectedObjects);
 }
 // A sheet shows values that its sheet symbol gives it, which may have changed on the sheet above.
@@ -102,6 +103,9 @@ export { fileName };
 export const inFolder = (folder: string, name: string) =>
   `${folder}${folder.includes("\\") ? "\\" : "/"}${name}`;
 
+/** Whether a document has components to choose from, and isn't part of a design itself. */
+export const isLibrary = (kind: Kind) => kind !== "schematic" && kind !== "board" && kind !== "drawing";
+
 export function kindOf(path: string): Kind | null {
   const kinds: Record<string, Kind> = {
     schdoc: "schematic",
@@ -109,6 +113,7 @@ export function kindOf(path: string): Kind | null {
     pcbdoc: "board",
     pcblib: "footprintLibrary",
     intlib: "integratedLibrary",
+    pcbdwf: "drawing",
   };
   return kinds[path.split(".").pop()?.toLowerCase() ?? ""] ?? null;
 }
@@ -248,7 +253,7 @@ async function showDocument(path: string): Promise<OpenDocument> {
     params: { path },
     position: { referenceGroup: documentGroup() },
   });
-  if (info.kind !== "schematic" && info.kind !== "board") showPanel("library");
+  if (isLibrary(info.kind)) showPanel("library");
   // The tab can't tell, if a panel came to the front before the page was read.
   if (info.pages.length > 0) {
     const space = await spaceFor({ path, page: 0 }, info);
@@ -452,6 +457,34 @@ export async function save(path: string, elsewhere = false): Promise<string | nu
 /** Starts a new sheet or library. */
 export async function newDocument(kind: Kind) {
   await openDocument(await api.newDocument(kind));
+}
+
+/** Starts a drawing of a board, or an empty one. Returns the name it has until it is saved. */
+export async function newDrawing(start: DrawingStart, board: string | null) {
+  const own = projectOf(board);
+  const made = await api.newDrawing(start, board, own, variantFor(own));
+  await openDocument(made);
+  return made;
+}
+
+/** The open project, if a document is in it. */
+export const projectOf = (path: string | null) =>
+  project.value?.documents.some((d) => d.path === path) ? project.value.path : null;
+
+/** The boards that a drawing can be of: those of the project, and those that are open. */
+export function boards(): string[] {
+  const own = project.value?.documents.filter((d) => d.kind === "board" && d.exists).map((d) => d.path) ?? [];
+  const open = documents.value.filter((d) => d.info.kind === "board").map((d) => d.path);
+  // The one that was looked at last comes first.
+  const front = active.value?.kind === "board" ? [active.value.place.path] : [];
+  return [...new Set([...front, ...own, ...open])];
+}
+
+export function importBoard({ place }: Space, board: string): Promise<void> {
+  return inTurn(async () => {
+    const own = projectOf(board);
+    await showChange(await api.importBoard(place, board, own, variantFor(own)));
+  });
 }
 
 export async function saveAll() {

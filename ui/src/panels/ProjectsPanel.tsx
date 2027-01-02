@@ -116,7 +116,7 @@ function ProjectFiles({ files, inside }: { files: ProjectFile[]; inside: Map<str
     <>
       <Branch label={t("Source Documents")}>
         {top.map((s) => leaf(s))}
-        {of("board").map((b) => leaf(b))}
+        {of("board", "drawing").map((b) => leaf(b))}
       </Branch>
       {libraries.length > 0 && (
         <Branch label={t("Libraries")}>
@@ -163,6 +163,7 @@ const ICONS: Record<Kind, string> = {
   board: "pcb",
   footprintLibrary: "pcb",
   integratedLibrary: "lib",
+  drawing: "pcb",
 };
 
 /** What can be done with a file, depending on whether it is open and in the project. */

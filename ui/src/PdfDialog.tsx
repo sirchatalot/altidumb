@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, type PdfColors, type PdfOptions } from "./api";
-import { attempt, dialog, fileName, inFolder, project, report, showPanel } from "./app";
+import { isLibrary, attempt, dialog, fileName, inFolder, project, report, showPanel } from "./app";
 import { Dialog } from "./dialogs";
 import { last, PAPERS, toOptions } from "./papers";
 import type { Space } from "./space";
@@ -28,7 +28,7 @@ export function PdfDialog({ space, printing = false }: { space: Space; printing?
   const open = project.value;
   // Sheets and boards that are in the project, in its order.
   const all = (open?.documents ?? [])
-    .filter((d) => d.exists && (d.kind === "schematic" || d.kind === "board"))
+    .filter((d) => d.exists && d.kind && !isLibrary(d.kind))
     .map((d) => d.path);
   const isPart = all.includes(path);
   const [whole, setWhole] = useState(isPart && !printing);

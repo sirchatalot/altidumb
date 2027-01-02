@@ -88,6 +88,7 @@ pub const DASHES: [(i32, &str); 6] = [
 // Altium has more of these two. Their names in files aren't known, and a wrong one could make a file unreadable.
 pub const TOLERANCES: [(i32, &str); 2] = [(0, "None"), (1, "Symmetric")];
 pub const PLACES: [(i32, &str); 2] = [(1, "Inside"), (2, "InsideAligned")];
+const PLACE_LABELS: [(i32, &str); 2] = [(1, "Inside"), (2, "Inside Aligned")];
 pub const UNITS: [(i32, &str); 3] = [(0, "Metric"), (1, "Imperial"), (2, "Inches")];
 /// Sizes of paper in millimeters, wide. The letters are as in the file.
 pub const PAPERS: [(&str, [f64; 2]); 11] = [
@@ -346,7 +347,7 @@ pub fn of(
                         "Text Position",
                         "place:",
                         code_of(&PLACES, &text(item, "TextPosition")),
-                        &PLACES,
+                        &PLACE_LABELS,
                     ),
             );
             let kind = code_of(&TOLERANCES, &text(item, "ToleranceType"));
@@ -590,6 +591,15 @@ fn columns(item: &Element, kind: &str) -> Section {
     section
 }
 
+/// Whether the program knows the value of a parameter by itself. Views have some of their own.
+fn is_worked_out(name: &str) -> bool {
+    crate::special::is_worked_out(&name.to_ascii_uppercase())
+        || ["BOM", "View", "VersionControl_", "SheetNumber"]
+            .iter()
+            .any(|start| name.starts_with(start))
+        || ["DocumentScale", "DocumentUnits", "SheetTotal"].contains(&name)
+}
+
 /// What Properties shows when nothing is selected.
 pub fn document(shared: &Shared, page: &Element, parameters: &[(String, String)]) -> Vec<Section> {
     let options = &shared.options;
@@ -632,10 +642,7 @@ pub fn document(shared: &Shared, page: &Element, parameters: &[(String, String)]
         .row("Sheet Color", rgb(options, "SheetColor"))
         .key("page:color");
     let mut own = Section::new("Parameters");
-    for (name, value) in parameters
-        .iter()
-        .filter(|(n, _)| !crate::special::is_worked_out(&n.to_ascii_uppercase()))
-    {
+    for (name, value) in parameters.iter().filter(|(n, _)| !is_worked_out(n)) {
         let shown = if value == "*" { "" } else { value };
         own = own
             .text(name.clone(), shown)

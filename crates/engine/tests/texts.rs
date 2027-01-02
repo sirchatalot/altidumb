@@ -56,7 +56,13 @@ fn fits(parts: &[String], text: &str) -> bool {
 }
 
 /// Sections whose rows are called what the file calls them: see `rowName` in `ui/src/language.ts`.
-const FROM_FILES: [&str; 4] = ["Parameters", "Footprints", "Pins", "Sheet Entries"];
+const FROM_FILES: [&str; 5] = [
+    "Parameters",
+    "Footprints",
+    "Pins",
+    "Sheet Entries",
+    "Columns",
+];
 
 /// Labels and choices of all properties of some objects of each kind.
 fn labels(page: &Page, found: &mut BTreeSet<String>) {
@@ -74,8 +80,8 @@ fn labels(page: &Page, found: &mut BTreeSet<String>) {
     for section in sections {
         for row in &section.rows {
             let choices = row.field.iter().flat_map(|f| &f.choices);
-            // Layers and nets have names of their own, and so have the parts of a symbol, such as 1 of 2.
-            if !matches!(&*row.name, "Layer" | "Net") {
+            // Notes are in the words of whoever wrote them. Layers and nets have names of their own, and so have the parts of a symbol, such as 1 of 2.
+            if !matches!(&*row.name, "Layer" | "Net" | "Note Item") {
                 found.extend(choices.map(|(_, name)| name.clone()));
             }
             if !FROM_FILES.contains(&&*section.title) {
@@ -123,6 +129,7 @@ fn labels_of_properties() {
     ] {
         files.extend(common::libraries(extension).into_iter().take(most));
     }
+    files.extend(common::files_in("more/draftsman", "PCBDwf"));
     let found = collect(&files, |path, found| {
         let document = Document::open(path).unwrap();
         document

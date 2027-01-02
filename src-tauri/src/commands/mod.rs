@@ -18,7 +18,7 @@ use engine::wizard::package::Package;
 use engine::wizard::symbol::SymbolPlan;
 use engine::{
     Annotation, BackChange, BoardRegion, BomLine, BorderChange, Change, Checks, Clipboard, Colored,
-    Condition, Copied, DesignRule, Document, Edit, Editor, Fact, Failed, FontSource,
+    Condition, Copied, DesignRule, Document, DrawingStart, Edit, Editor, Fact, Failed, FontSource,
     FootprintLibraries, Group, Kind, LayerInfo, ListedComponent, ListedPart, NetColor, NetLength,
     Netlist, ObjectClass, ObjectTable, Outcome, OutputKind, Page, Pair, PairRequest, PairRoute,
     PartRow, PdfOptions, Personal, Picture, PinEntry, PlanePart, PolygonEntry, Preview, Printed,

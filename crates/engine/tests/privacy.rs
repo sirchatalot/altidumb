@@ -276,3 +276,40 @@ fn pictures_and_models_inside_are_cleaned() {
     assert_eq!(own, altium::pcb::lint::step_checksum(&text).to_string());
     assert_ne!(own, sum.to_string());
 }
+
+#[test]
+fn drawings_are_looked_through_and_cleaned() {
+    let drawings = common::files_in("more/draftsman", "PCBDwf");
+    assert_eq!(drawings.len(), 2);
+    for path in drawings {
+        let bytes = std::fs::read(&path).unwrap();
+        let report = inspect(&bytes);
+        for kind in [Personal::Folder, Personal::Time, Personal::Name] {
+            assert!(report.findings.iter().any(|f| f.kind == kind), "{kind:?}");
+        }
+        let kinds = [Personal::Folder, Personal::Time, Personal::Name]
+            .into_iter()
+            .collect();
+        let cleaned = engine::clean(&bytes, &kinds).unwrap();
+        let left = inspect(&cleaned);
+        let still: Vec<_> = left
+            .findings
+            .iter()
+            .filter(|f| kinds.contains(&f.kind))
+            .map(|f| (&f.kind, &f.places))
+            .collect();
+        assert!(still.is_empty(), "{still:?}");
+        // The drawing itself is as it was.
+        let objects = |bytes: &[u8]| {
+            let editor = engine::Editor::open(&path, bytes.to_vec())
+                .unwrap()
+                .unwrap();
+            editor
+                .pages()
+                .iter()
+                .map(|p| p.objects.len())
+                .sum::<usize>()
+        };
+        assert_eq!(objects(&cleaned), objects(&bytes));
+    }
+}

@@ -142,7 +142,7 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
       <h3>{space.kind === "board" ? t("Board") : t("Document Options")}</h3>
       {space.editor === "pcb" && <BoardControls space={space} units={units} />}
       {space.kind === "schematic" && <SheetControls space={space} units={units} />}
-      <Fold title={t("General")}>
+      <Fold title={space.kind === "drawing" ? t("Grids") : t("General")}>
         <RowView name={t("Units")}>{units === "mm" ? "mm" : "mils"}</RowView>
         <RowView name={t("Visible Grid")}>{space.gridShown ? t("Shown") : t("Hidden")}</RowView>
         <RowView name={t("Snap Grid")}>{length(snap, units)}</RowView>
@@ -151,6 +151,7 @@ function PageProperties({ space, units }: { space: Space; units: Units }) {
         {nets.length > 0 && <RowView name={t("Nets")}>{nets.length}</RowView>}
       </Fold>
       {space.border && regions.map((region, i) => <RegionView key={i} region={region} units={units} />)}
+      {space.kind === "drawing" && <Sections sections={sections} space={space} units={units} set={setter(space)} />}
       <p className="hint">{t("Nothing selected")}</p>
     </div>
   );

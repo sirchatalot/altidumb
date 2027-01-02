@@ -47,6 +47,7 @@ const file = menu(
     item("&Project...", "file.newProject"),
     item("&Schematic", "file.newSheet"),
     item("P&CB", "file.newBoard"),
+    item("&Draftsman Document...", "file.newDrawing"),
     menu(
       "&Library",
       item("Schematic &Library", "file.newSymbols"),
@@ -331,6 +332,7 @@ const project = menu(
     "&Add New to Project",
     item("&Schematic", "project.addSheet"),
     item("&PCB", "project.addBoard"),
+    item("&Draftsman Document...", "project.addDrawing"),
     item("Schematic &Library", "project.addSymbols"),
     item("PCB Librar&y", "project.addFootprints"),
   ),
@@ -640,7 +642,56 @@ const empty = [
   help,
 ];
 
-export type MenuSet = "none" | "sch" | "pcb" | "schlib" | "pcblib";
+const viewDrawing = menu(
+  "&View",
+  ...zoom("sch"),
+  "-",
+  menu("Pane&ls", ...panels("sch")),
+  menu(
+    "&Grids",
+    item("Toggle &Visible Grid", "view.grid"),
+    item("Toggle S&nap Grid", "view.snap"),
+    item("&Set Snap Grid...", "grid.set"),
+  ),
+  item("Toggle &Units", "view.units"),
+);
+
+const placeDrawing = menu(
+  "&Place",
+  item("Board &Assembly View", "draft.assemblyView"),
+  item("Board &Fabrication View", "draft.fabricationView"),
+  menu(
+    "Additional &Views",
+    item("Board &Section View"),
+    item("Board &Detail View"),
+    item("&Component View"),
+    item("Drill Drawing &View", "draft.drillView"),
+  ),
+  "-",
+  item("&Drill Table", "draft.drillTable"),
+  item("&Layer Stack Legend", "draft.layerStackLegend"),
+  item("&Bill Of Materials", "draft.billOfMaterials"),
+  "-",
+  item("Linear Di&mension", "draft.linearDimension"),
+  menu("A&nnotations", item("&Callout", "draft.callout"), item("&Note", "draft.note")),
+  "-",
+  item("&Text", "place.text"),
+  item("L&ine", "place.line"),
+  item("&Rectangle", "place.rectangle"),
+  item("&Graphic...", "place.graphic"),
+);
+
+const toolsDrawing = menu(
+  "&Tools",
+  item("&Import Changes...", "draft.import"),
+  "-",
+  item("&Add New Sheet", "draft.addSheet"),
+  item("&Remove Sheet", "draft.removeSheet"),
+  "-",
+  item("&Preferences...", "tools.preferences"),
+);
+
+export type MenuSet = "none" | "sch" | "pcb" | "schlib" | "pcblib" | "draft";
 
 export const bars: Record<MenuSet, Item[]> = {
   none: empty,
@@ -688,6 +739,16 @@ export const bars: Record<MenuSet, Item[]> = {
     placeBoard,
     toolsFootprint,
     reports("pcb"),
+    windowMenu,
+    help,
+  ],
+  draft: [
+    file,
+    edit("sch"),
+    viewDrawing,
+    project,
+    placeDrawing,
+    toolsDrawing,
     windowMenu,
     help,
   ],
@@ -766,6 +827,7 @@ export const projectMenu: Entry[] = [
     "&Add New to Project",
     item("&Schematic", "project.addSheet"),
     item("&PCB", "project.addBoard"),
+    item("&Draftsman Document...", "project.addDrawing"),
     item("Schematic &Library", "project.addSymbols"),
     item("PCB Librar&y", "project.addFootprints"),
   ),

@@ -153,7 +153,7 @@ function filled(message: string): string {
 }
 
 /** Sections of properties whose rows are called what the file calls them. */
-const FROM_FILES = new Set(["Parameters", "Footprints", "Pins", "Sheet Entries"]);
+const FROM_FILES = new Set(["Parameters", "Footprints", "Pins", "Sheet Entries", "Columns"]);
 
 /** What one of the choices for a row of properties is called. Layers and nets have the names that the file gives them. */
 export const choiceName = (row: string, choice: string) =>

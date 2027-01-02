@@ -12,6 +12,7 @@ use flate2::read::ZlibDecoder;
 use serde::{Deserialize, Serialize};
 
 mod clean;
+mod drawing;
 pub use clean::clean;
 
 /// What something says.
@@ -108,6 +109,9 @@ impl Search {
     }
 
     fn file(&mut self, bytes: &[u8], place: &str, depth: usize) {
+        if let Some(package) = (depth == 0).then(|| drawing::open(bytes)).flatten() {
+            return drawing::search(self, &package);
+        }
         let whole = Contents::read(bytes.to_vec()).ok();
         let Some(contents) = whole.filter(|_| bytes.starts_with(&compound::MAGIC)) else {
             return self.data(bytes, place, depth);

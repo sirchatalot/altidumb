@@ -401,8 +401,8 @@ components, and `tests/pour.rs` for copper. Then write a test, so that it stays 
 
 ## Draftsman documents
 
-`.PCBDwf` files aren't compound files. Two samples are in `corpus/more/draftsman`. We found this out from them, and nothing reads or
-writes these files yet.
+`.PCBDwf` files aren't compound files. Two samples are in `corpus/more/draftsman`. We found this out from them, and
+from nowhere else. `altium-io/src/drawing.rs` reads and writes the blocks, and `engine/src/draftsman` the contents.
 
 - **Blocks.** A file is a row of blocks. Each begins with three numbers: flags, the length when unpacked (1 MiB, but for the
   last block), and the packed length, which is only there if bit 0 of the flags is set. Numbers have 7 bits in each byte, the
@@ -412,7 +412,14 @@ writes these files yet.
 - `Pages/Page/Items/Item` is what is on a sheet: `Text`, `Line`, `Rectangle`, `Picture`, `Note`, `Callout`, `LinearDimension`,
   and views such as `BoardAssemblyViewData`, `BoardFabricationViewData`, `DrillViewView`, `DrillTableBoardView`,
   `LayerStackLegendView` and `BillOfMaterialsView`. What came from a template has `OriginatedFromTemplate`.
-- Lengths are in 1/96 inch. Styles for fonts, lines, fills and arrows are in lists of the document, and items name them by `Id`.
+- Lengths are in 1/96 inch, and Y goes up from the lower left corner of the sheet. Positions on the board are from its origin.
+  `UseDocumentFont` means all of the document's font, also its size. Styles for fonts, lines, fills and arrows are in lists of the document, and items name them by `Id`.
 - The document has its own copy of what it shows of the board (`BoardAssemblyInformation`, `BoardLayersGeometryInformation`,
   `DrillTableInformation`, `LayerStackInformation`, `BillOfMaterialsInformation`). *Import Changes* replaces it.
+- **Anchors.** Dimensions hold on to a view by the words in `SnapId`, such as `GI|Board Outline|Line: 0, 0, 225.6, 0`: what it is, and
+  where on the board. `PointOnPage` is where the point was when the file was written.
+- **Most choices are there twice,** as a name and as a number in a field that ends in `V2`. We only know the names that the samples
+  have. Never guess one: a name that Altium doesn't know could make the file unreadable there. Leave out a number you don't know.
+- Elements have to be in Altium's order. `what_is_written_about_a_board_has_the_same_structure_as_altiums` compares ours with the
+  samples.
 - `BoardSourceName` and `SourceDocumentName` can have the whole path on the author's computer.

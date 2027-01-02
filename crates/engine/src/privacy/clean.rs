@@ -138,7 +138,7 @@ fn find(bytes: &[u8], wanted: &[u8]) -> Option<usize> {
     None
 }
 
-struct Cleaner<'a> {
+pub(super) struct Cleaner<'a> {
     kinds: &'a BTreeSet<Personal>,
     swaps: Swaps,
 }
@@ -158,6 +158,9 @@ pub fn clean(bytes: &[u8], kinds: &BTreeSet<Personal>) -> Option<Vec<u8>> {
         kinds,
         swaps: swaps(&values),
     };
+    if let Some(package) = super::drawing::open(bytes) {
+        return super::drawing::cleaned(&cleaner, package);
+    }
     if !bytes.starts_with(&compound::MAGIC) {
         return Some(cleaner.project(bytes));
     }
@@ -202,7 +205,7 @@ fn put_together(original: &CompoundFile, contents: &Contents) -> Option<Vec<u8>>
 }
 
 impl Cleaner<'_> {
-    fn has(&self, kind: Personal) -> bool {
+    pub(super) fn has(&self, kind: Personal) -> bool {
         self.kinds.contains(&kind)
     }
 
@@ -300,7 +303,7 @@ impl Cleaner<'_> {
     }
 
     /// What cameras and programs write into pictures.
-    fn pictures(&self, bytes: &mut [u8]) {
+    pub(super) fn pictures(&self, bytes: &mut [u8]) {
         let is_wanted = [Personal::Name, Personal::Position, Personal::Time]
             .iter()
             .any(|kind| self.has(*kind));
@@ -408,6 +411,16 @@ impl Cleaner<'_> {
                 *record = shape.0;
             }
         }
+    }
+
+    /// What is left of a text by this name, or `None` if it stays.
+    pub(super) fn text(&self, name: &str, text: &str) -> Option<String> {
+        if is_about_people(name) && !text.starts_with(['=', '*']) {
+            return self.has(Personal::Name).then(String::new);
+        }
+        let mut bytes = text.as_bytes().to_vec();
+        swap(&mut bytes, &self.swaps);
+        (bytes != text.as_bytes()).then(|| String::from_utf8_lossy(&bytes).into_owned())
     }
 
     fn fields(&self, fields: &mut Params, sums: &BTreeMap<u32, u32>) {

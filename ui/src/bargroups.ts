@@ -104,6 +104,18 @@ export const GROUPS: Record<Exclude<MenuSet, "none">, readonly Group[]> = {
     ["place.string"],
     ["place.body"],
   ],
+  draft: [
+    MOVE_ON_SHEETS,
+    SELECT,
+    ALIGN,
+    ["view.area"],
+    ["draft.assemblyView", "draft.fabricationView", "draft.drillView"],
+    ["draft.billOfMaterials", "draft.drillTable", "draft.layerStackLegend"],
+    ["draft.linearDimension"],
+    ["draft.callout", "draft.note"],
+    ["place.text"],
+    ["place.line", "place.rectangle", "place.graphic"],
+  ],
 };
 
 /** The item of a command in the menus, so that it has the same name on the bar. */

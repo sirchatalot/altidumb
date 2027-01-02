@@ -62,6 +62,14 @@ export const NAMES: Record<ItemKind, string> = {
   harnessConnector: t("Harness Connector"),
   harnessEntry: t("Harness Entry"),
   signalHarness: t("Signal Harness"),
+  assemblyView: t("Board Assembly View"),
+  fabricationView: t("Board Fabrication View"),
+  drillView: t("Drill Drawing View"),
+  drillTable: t("Drill Table"),
+  layerStackLegend: t("Layer Stack Legend"),
+  billOfMaterials: t("Bill Of Materials"),
+  callout: t("Callout"),
+  linearDimension: t("Linear Dimension"),
 };
 
 /** Kinds that connect to pins and wires, which attract them. */
@@ -149,6 +157,12 @@ const SINGLE = new Set<ItemKind>([
   "offSheetConnector",
   "parameterSet",
   "differentialPair",
+  "assemblyView",
+  "fabricationView",
+  "drillView",
+  "drillTable",
+  "layerStackLegend",
+  "billOfMaterials",
 ]);
 
 /** Shows the properties of the object being placed, as Tab does. */

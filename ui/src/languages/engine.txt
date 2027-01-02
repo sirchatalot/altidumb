@@ -811,3 +811,70 @@ Moved obsolete drill file to {path}
 Moved obsolete Gerber file to {path}
 Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.
 Two variant names differ only by case. Rename one before exporting.
+
+## Drawings of a board
+a drawing needs at least one sheet
+{size} mm
+{number} Border
+Add
+Back
+Bill Of Materials
+Board Assembly View
+Board Fabrication View
+Board Line
+Board Shape
+Bold
+Bottom
+Callout
+Chain
+Columns
+Component Line
+Custom Scale
+Custom Text
+Dimension Line
+Drill Drawing View
+Drill Table
+End (X/Y)
+Filled
+Font Size
+Footer
+Front
+Graphic
+Imperial
+Inside Aligned
+Italic
+Items
+Layer Stack Legend
+Layers
+Legal
+Letter
+Linear Dimension
+Lines
+Metric
+Minimum Hole Diameter
+Note Item
+Override
+Page Options
+Phantom
+Scale
+Sheet Color
+Sheet Size
+Show Designators
+Show Dual Units
+Show Footer
+Show Silkscreen
+Show Title
+Show Unit Names
+Show Zones
+Shown
+Source Text
+Start (X/Y)
+Stitch
+Symmetric
+Tabloid
+Template
+Text Position
+Title
+Tolerance Type
+Top
+View Side

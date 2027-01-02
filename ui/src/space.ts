@@ -462,15 +462,20 @@ export class Space {
     });
   }
 
+  /** Whether there is a sheet of paper with a size of its own. */
+  private get hasSheet() {
+    return this.kind === "schematic" || this.kind === "drawing";
+  }
+
   private paper(): [number, number, number] {
     // Symbols have no sheet of their own, so the whole design space is the paper.
-    return this.kind === "schematic" ? [0.44, 0.44, 0.44] : [1, 0.988, 0.972];
+    return this.hasSheet ? [0.44, 0.44, 0.44] : [1, 0.988, 0.972];
   }
 
   private grid(): Grid {
-    const area = this.kind === "schematic" ? this.info.area : null;
+    const area = this.hasSheet ? this.info.area : null;
     if (this.editor === "sch") {
-      const above = this.kind === "schematic" ? 0 : null;
+      const above = this.hasSheet ? 0 : null;
       const { sheetVisibleGrid, sheetGridStyle, sheetGridColor } = settings.value;
       return {
         above,

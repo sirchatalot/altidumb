@@ -253,6 +253,9 @@ pub fn apply(
             for (key, value) in &item.fields {
                 set_field(&mut work, placed[0] as u32, key, value)?;
             }
+            if !item.motions.is_empty() {
+                transform(&mut work, drawn, &[placed[0] as u32], &item.motions)?;
+            }
             placed
         }
         Edit::PlacePicture { corners } => {

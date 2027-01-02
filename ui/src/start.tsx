@@ -13,7 +13,7 @@ import { settings, sheetDisplay } from "./settings";
 import "dockview-react/dist/styles/dockview.css";
 import "./style.css";
 
-const DESIGN = /\.(prjpcb|schdoc|pcbdoc|schlib|pcblib|intlib)$/i;
+const DESIGN = /\.(prjpcb|schdoc|pcbdoc|schlib|pcblib|intlib|pcbdwf)$/i;
 
 window.addEventListener("keydown", handleKey);
 // Windows only passes on a pinch if it may zoom the whole window: see src-tauri/tauri.windows.conf.json. So that is

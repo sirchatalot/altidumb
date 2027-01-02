@@ -12,7 +12,8 @@ export type Kind =
   | "symbolLibrary"
   | "board"
   | "footprintLibrary"
-  | "integratedLibrary";
+  | "integratedLibrary"
+  | "drawing";
 
 export type Point = [number, number];
 /** Left, bottom, right, top. */
@@ -427,7 +428,16 @@ export type ItemKind =
   | "blanket"
   | "harnessConnector"
   | "harnessEntry"
-  | "signalHarness";
+  | "signalHarness"
+  // In drawings of a board, along with lines, rectangles, texts and notes.
+  | "assemblyView"
+  | "fabricationView"
+  | "drillView"
+  | "drillTable"
+  | "layerStackLegend"
+  | "billOfMaterials"
+  | "callout"
+  | "linearDimension";
 
 export interface NewItem {
   kind: ItemKind;
@@ -448,6 +458,9 @@ export interface Arrangement {
   /** Puts objects on a grid with this many mils between its points. */
   grid?: number;
 }
+
+/** What a new drawing of a board begins with. */
+export type DrawingStart = "blank" | "fabrication" | "assembly";
 
 /** A change to a page: see crates/engine/src/edit.rs. */
 /** A linear dimension: what it measures, and where its line goes. */
@@ -472,6 +485,9 @@ export type Edit =
   /** Lines objects up, in one step. */
   | { type: "arrange"; objects: number[]; how: Arrangement }
   | { type: "route"; request: RouteRequest }
+  /** Sheets of a drawing. */
+  | { type: "addSheet" }
+  | { type: "removeSheet" }
   /** Moves a track sideways, while it stays connected. */
   | { type: "drag"; dragged: { object: number; from: Point; to: Point; conflicts: Conflicts } }
   /** Fills the polygons of some objects again, or all of them. */
@@ -1169,6 +1185,12 @@ export const api = {
   createSheet: (path: string, ports: SheetPort[]) => invoke<void>("create_sheet", { path, ports }),
   addToProject: (project: string, files: string[]) => invoke<void>("add_to_project", { project, files }),
   removeFromProject: (project: string, file: string) => invoke<void>("remove_from_project", { project, file }),
+  /** Starts a drawing of a board. */
+  newDrawing: (start: DrawingStart, board: string | null, project: string | null, variant: string | null) =>
+    invoke<string>("new_drawing", { start, board, project, variant }),
+  /** Tools, Import Changes: brings a drawing up to date with its board. */
+  importBoard: (place: Place, board: string, project: string | null, variant: string | null) =>
+    invoke<Changed>("import_board", { place, board, project, variant }),
   newDocument: (kind: Kind) => invoke<string>("new_document", { kind }),
   connection: (
     place: Place,

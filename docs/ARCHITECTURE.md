@@ -210,6 +210,12 @@ and has no font: letters are drawn as areas, and `Scene::words` says what they s
 searched. If you draw text in a new place, add its words too. A drawing that needs several sheets of paper is in the file
 once, and each page shows a part of it. Print writes such a PDF to the program's cache folder and opens it.
 
+**Draftsman documents.** `draftsman/` has them. `facts.rs` is what a drawing knows about its board: its own copy, in the file.
+`board/drawing.rs` takes the same from a board, and `import.rs` writes it into the document. So views never look at the board
+itself. `draw.rs`, `views.rs`, `tables.rs` and `notes.rs` draw a sheet, `sections.rs` has the properties, `change.rs` the edits,
+`new.rs` new objects, and `start.rs` the layouts of new documents. New elements are written as plans: short texts that
+`plan.rs` turns into XML. What a plan names has to be in a sample.
+
 **What belongs to internal planes.** `pcb/planes.rs` keeps the record of each part, the pullback lines and
 the name of the net in step. `BoardFile::apply` calls it after an edit that changes the planes
 themselves, so edits don't have to. Teardrops whose pad, via or track has changed go at the same place.

@@ -3,7 +3,7 @@ import { GROUPS, itemOf, nameOf, shownOf, used, type Group } from "./bargroups";
 import { isEnabled, run } from "./commands";
 import { keysFor } from "./keymap";
 import { t } from "./language";
-import { openAt } from "./menu";
+import { openAt, menuOf } from "./menu";
 import type { Entry, MenuSet } from "./menus";
 import { settings } from "./settings";
 import { Signal } from "./signal";
@@ -147,6 +147,16 @@ const ICONS: Record<string, ReactNode> = {
   ),
   dimension: <path d="M1 2v12M15 2v12M1 8h14M4 5 1 8l3 3M12 5l3 3-3 3" />,
   measure: <path d="M1 11 11 1l4 4L5 15zM4 8l2 2M7 5l2 2" />,
+  assembly: <path d="M1 2h14v12H1zM3 5h5v3H3zM10 5h3v6h-3zM3 10h5v2H3z" />,
+  drills: (
+    <>
+      <path d="M1 2h14v12H1z" />
+      <circle cx="5" cy="6" r="1.5" />
+      <path d="M9 4.5h3v3H9zM8 9.5l2 3H6z" />
+    </>
+  ),
+  table: <path d="M1 2h14v12H1zM1 6h14M1 10h14M6 2v12" />,
+  callout: <path d="M1 14l6-7h8M1 14l1-4M1 14l4-1M8 5h6" />,
   body: <path d="M8 1l6 3v8l-6 3-6-3V4zM2 4l6 3 6-3M8 7v8" />,
 };
 
@@ -232,6 +242,15 @@ const ICON_OF: Record<string, string> = {
   "place.dimension": "dimension",
   "reports.measure": "measure",
   "place.body": "body",
+  "draft.assemblyView": "assembly",
+  "draft.fabricationView": "track",
+  "draft.drillView": "drills",
+  "draft.billOfMaterials": "table",
+  "draft.drillTable": "table",
+  "draft.layerStackLegend": "layers",
+  "draft.linearDimension": "dimension",
+  "draft.callout": "callout",
+  "draft.note": "note",
 };
 
 /** How long a button is held down before its menu opens, in milliseconds. */
@@ -246,8 +265,7 @@ export function ActiveBar({ space }: { space: Space }) {
   // What is selected decides which commands can be used.
   space.selection.use();
   if (!space.editable || !activeBar) return null;
-  const set =
-    space.kind === "schematic" ? "sch" : space.kind === "board" ? "pcb" : space.editor === "sch" ? "schlib" : "pcblib";
+  const set = menuOf(space);
   return (
     <div className="active-bar" role="toolbar" aria-label={t("Active Bar")}>
       {GROUPS[set].map((group) => (
