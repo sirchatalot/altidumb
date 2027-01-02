@@ -8,6 +8,7 @@ mod board;
 mod board_file;
 mod bom;
 mod check;
+mod compare;
 mod compile;
 mod connected;
 pub mod copper;
@@ -59,6 +60,7 @@ pub use board::{
 };
 pub use bom::{BomLine, ListedPart, bill_of_materials, parts_of};
 pub use check::{Mark, Violation, check};
+pub use compare::{Change as Changed, Compared, Detail, Difference, compare};
 pub use compile::{
     Channel, Netlist, PartInstance, PinInstance, ProjectNet, SheetInstance, compile,
 };
@@ -84,6 +86,7 @@ pub use privacy::{Finding, Personal, Privacy, clean, inspect};
 pub use project::{Level, Matrix, Options, Project, ProjectDocument, Scope};
 pub use project_options::{CheckLevel, ProjectSettings};
 pub use properties::{Field, Row, Section, Value};
+pub use save::replace as replace_file;
 pub use schematic::{Sheet, SheetDisplay, Shown};
 pub use sheet::smart::{
     Copied, Increment, PasteArray, PasteAs, PortWidth, SignalNames, SmartPaste, SortOrder,

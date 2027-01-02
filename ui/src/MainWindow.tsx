@@ -7,8 +7,11 @@ import {
   type IDockviewPanelProps,
 } from "dockview-react";
 import { useCallback, type ComponentType } from "react";
-import { attempt, close, closed, dialog, setAskToSave, setLayout, showPanel, sideOf } from "./app";
-import { askToSave } from "./dialogs";
+import { attempt, close, closed, dialog, setAskToSave, setAskYesNo, setLayout, showPanel, sideOf } from "./app";
+import { askToSave, askYesNo } from "./dialogs";
+import { DifferencesPanel } from "./panels/DifferencesPanel";
+import { askAboutPrograms } from "./VersionDialogs";
+import { setAskAboutPrograms } from "./versions";
 import { DocumentView } from "./DocumentView";
 import { Guard } from "./Guard";
 import { MenuBar, MenuLayer } from "./MenuBar";
@@ -45,6 +48,7 @@ const components = {
   layers: guarded(LayersPanel),
   messages: guarded(MessagesPanel),
   storage: guarded(StoragePanel),
+  differences: guarded(DifferencesPanel),
 };
 
 /** Documents ask about changes before they close. */
@@ -56,6 +60,8 @@ function Tab(props: IDockviewPanelHeaderProps) {
 }
 
 setAskToSave(askToSave);
+setAskYesNo(askYesNo);
+setAskAboutPrograms(askAboutPrograms);
 
 const theme = { ...themeAbyss, name: "altidumb", className: "dockview-theme-altidumb" };
 

@@ -1118,6 +1118,11 @@ impl Editor {
         Ok(self.library.outcome(place, &[]))
     }
 
+    /// Whether the files have the same contents, whatever can be seen of them.
+    pub(crate) fn has_same_contents(&self, other: &Self) -> bool {
+        self.package.contents().streams == other.package.contents().streams
+    }
+
     /// The file as it would be saved, checked by reading it back.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         Ok(self.package.save()?)

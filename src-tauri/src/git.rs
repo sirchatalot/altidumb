@@ -1,10 +1,13 @@
-//! What Git knows about the files of a project: their state, their revisions, and what was in one. It only reads.
+//! What Git knows about the files of a project: their state, their revisions, and what was in one. What changes a
+//! repository is in [`change`].
 //!
 //! This uses the `git` program that is installed, as it is set up there. Without one, nothing is shown.
 //!
 //! **A repository can't be trusted.** Its configuration can name programs that Git starts, even to find out what has
-//! changed, and a project that someone downloads can come with one. So everything of that kind is switched off here. If
-//! you add a command, think of what in `.git/config` could make it start something, and add it to the test.
+//! changed, and a project that someone downloads can come with one. So everything of that kind is switched off for
+//! reading. If you add a command, think of what in `.git/config` could make it start something, and add it to the test.
+
+pub mod change;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -26,6 +29,8 @@ pub enum State {
     ScheduledForAddition,
     Modified,
     ScheduledForDeletion,
+    /// Git doesn't look after it, and isn't told to ignore it.
+    Unversioned,
     Conflict,
     /// Committed, but not pushed.
     AheadOfServer,
@@ -52,6 +57,9 @@ pub struct Revision {
     /// As in `2027-01-02T10:30:00+00:00`.
     pub date: String,
     pub comment: String,
+    pub tags: Vec<String>,
+    /// The number of the one before, on the branch that it was made on. Empty for the first one.
+    pub parent: String,
     pub files: Vec<Touched>,
 }
 
@@ -61,6 +69,8 @@ pub struct Touched {
     /// From the top of the repository, with slashes, as it was called then.
     pub path: String,
     pub is_deleted: bool,
+    /// What it was called before this revision. `None` if it is new.
+    pub before: Option<String>,
 }
 
 /// Where the program is. A Mac without Apple's developer tools has a `/usr/bin/git` that only asks to install them, so
@@ -69,21 +79,7 @@ fn program() -> Option<&'static Path> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     let find = || {
         let name = if cfg!(windows) { "git.exe" } else { "git" };
-        let usual: &[&str] = if cfg!(target_os = "macos") {
-            &[
-                "/opt/homebrew/bin",
-                "/usr/local/bin",
-                "/Library/Developer/CommandLineTools/usr/bin",
-                "/Applications/Xcode.app/Contents/Developer/usr/bin",
-            ]
-        } else if cfg!(windows) {
-            &["C:\\Program Files\\Git\\cmd"]
-        } else {
-            &[]
-        };
-        let listed = std::env::var_os("PATH").unwrap_or_default();
-        let listed: Vec<_> = std::env::split_paths(&listed).collect();
-        let folders = listed.into_iter().chain(usual.iter().map(PathBuf::from));
+        let folders = folders().into_iter();
         let is_usable = |f: &PathBuf| {
             f.is_absolute() && !(cfg!(target_os = "macos") && f == Path::new("/usr/bin"))
         };
@@ -91,6 +87,62 @@ fn program() -> Option<&'static Path> {
         programs.find(|p| p.is_file())
     };
     FOUND.get_or_init(find).as_deref()
+}
+
+/// Where programs are. A program that was started from the Dock of a Mac doesn't get the folders that a terminal has, and
+/// Git looks there for Git LFS and for what keeps passwords.
+fn folders() -> Vec<PathBuf> {
+    let usual: &[&str] = if cfg!(target_os = "macos") {
+        &[
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/Library/Developer/CommandLineTools/usr/bin",
+            "/Applications/Xcode.app/Contents/Developer/usr/bin",
+        ]
+    } else if cfg!(windows) {
+        &["C:\\Program Files\\Git\\cmd"]
+    } else {
+        &[]
+    };
+    let listed = std::env::var_os("PATH").unwrap_or_default();
+    let mut folders: Vec<_> = std::env::split_paths(&listed).collect();
+    folders.extend(usual.iter().map(PathBuf::from));
+    folders
+}
+
+/// The `git` program in a folder, with what any use of it has in common.
+fn start(folder: &Path) -> Result<Command> {
+    let mut command = Command::new(program().ok_or("Git isn't installed")?);
+    // Names of files aren't patterns.
+    command.arg("-C").arg(folder);
+    command.args([
+        "--no-pager",
+        "--literal-pathspecs",
+        "-c",
+        "core.quotePath=false",
+    ]);
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_EXTERNAL_DIFF",
+    ] {
+        command.env_remove(name);
+    }
+    if let Ok(path) = std::env::join_paths(folders()) {
+        command.env("PATH", path);
+    }
+    // Nobody could answer.
+    command.env("GIT_TERMINAL_PROMPT", "0");
+    command.env("LC_ALL", "C");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Or a console appears for a moment.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    Ok(command)
 }
 
 /// A folder in a repository, and how to ask Git about it safely.
@@ -119,14 +171,12 @@ impl Git {
     }
 
     fn ask(&self, arguments: &[&str]) -> Result<Vec<u8>> {
-        let mut command = Command::new(program().ok_or("Git isn't installed")?);
-        command.arg("-C").arg(&self.folder);
-        // Names of files aren't patterns, and looking changes nothing in the repository.
-        command.args(["--no-pager", "--no-optional-locks", "--literal-pathspecs"]);
+        let mut command = start(&self.folder)?;
+        // Looking changes nothing in the repository.
+        command.arg("--no-optional-locks");
         for setting in [
             "core.fsmonitor=false",
             "core.hooksPath=",
-            "core.quotePath=false",
             "log.showSignature=false",
         ] {
             command.args(["-c", setting]);
@@ -134,26 +184,9 @@ impl Git {
         for setting in &self.without {
             command.args(["-c", setting]);
         }
-        for name in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_EXTERNAL_DIFF",
-        ] {
-            command.env_remove(name);
-        }
         // A part of a repository that isn't here isn't fetched: that could start programs, and takes a network.
         command.env("GIT_NO_LAZY_FETCH", "1");
         command.env("GIT_ALLOW_PROTOCOL", "none");
-        command.env("GIT_TERMINAL_PROMPT", "0");
-        command.env("LC_ALL", "C");
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            // Or a console appears for a moment.
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
         command.args(arguments);
         let output = command.output().map_err(|e| format!("Git: {e}"))?;
         if output.status.success() {
@@ -176,13 +209,17 @@ impl Git {
     }
 }
 
+/// Whether a setting came with the repository. Apple's Git has settings of its own, which are "unknown".
+fn is_own(scope: &str) -> bool {
+    !matches!(scope, "system" | "global" | "command" | "unknown")
+}
+
 /// Settings that take away the filters of a repository's own configuration. Those of the user stay, and so does Git LFS.
 fn harmless(list: &str) -> Vec<String> {
     let mut parts = list.split('\0');
     let mut without = Vec::new();
     while let (Some(scope), Some(setting)) = (parts.next(), parts.next()) {
         let (key, value) = setting.split_once('\n').unwrap_or((setting, ""));
-        let is_own = !matches!(scope, "system" | "global" | "command");
         let is_lfs = matches!(
             value,
             "git-lfs clean -- %f" | "git-lfs smudge -- %f" | "git-lfs filter-process"
@@ -192,7 +229,7 @@ fn harmless(list: &str) -> Vec<String> {
             && [".clean", ".smudge", ".process"]
                 .iter()
                 .any(|end| lower.ends_with(end));
-        if is_own && is_program && !is_lfs {
+        if is_own(scope) && is_program && !is_lfs {
             without.push(format!("{key}="));
             let filter = key.rsplit_once('.').map_or(key, |(filter, _)| filter);
             without.push(format!("{filter}.required=false"));
@@ -274,6 +311,8 @@ struct Seen {
     behind: u32,
     /// `None` for what Git doesn't look after. Folders end in a slash.
     files: BTreeMap<String, Option<State>>,
+    /// The branch on the server that it goes with.
+    upstream: Option<String>,
 }
 
 impl Seen {
@@ -289,6 +328,7 @@ impl Seen {
                     match rest.split_once(' ').unwrap_or_default() {
                         ("branch.oid", id) => number = id,
                         ("branch.head", name) => seen.branch = name.to_owned(),
+                        ("branch.upstream", name) => seen.upstream = Some(name.to_owned()),
                         ("branch.ab", counts) => {
                             let mut counts = counts.split(' ').map(count);
                             seen.ahead = counts.next().unwrap_or(0);
@@ -305,7 +345,8 @@ impl Seen {
                     (8, Some(State::ScheduledForAddition))
                 }
                 "u" => (9, Some(State::Conflict)),
-                "?" | "!" => (0, None),
+                "?" => (0, Some(State::Unversioned)),
+                "!" => (0, None),
                 _ => continue,
             };
             if let Some(name) = rest.splitn(before + 1, ' ').nth(before) {
@@ -324,10 +365,10 @@ impl Seen {
         }
         // Folders that are new or ignored are listed instead of what is in them.
         let mut folders = name.match_indices('/').map(|(at, _)| &name[..=at]);
-        if folders.any(|folder| self.files.contains_key(folder)) {
-            return None;
+        match folders.find_map(|folder| self.files.get(folder)) {
+            Some(state) => *state,
+            None => Some(State::NoModification),
         }
-        Some(State::NoModification)
     }
 }
 
@@ -357,10 +398,11 @@ pub fn revisions(path: &Path, whole_folder: bool) -> Result<Vec<Revision>> {
         return Ok(Vec::new());
     }
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(".");
-    let format = "--format=%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%B%x1f";
+    let format = "--format=%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%B%x1f%D%x1f%P%x1f";
     let mut arguments = vec![
         "log",
         "-z",
+        "--decorate=full",
         "--name-status",
         "--no-ext-diff",
         "-n",
@@ -378,9 +420,14 @@ pub fn revisions(path: &Path, whole_folder: bool) -> Result<Vec<Revision>> {
 }
 
 fn revision(text: &str) -> Option<Revision> {
-    let mut fields = text.splitn(6, '\u{1f}');
+    let mut fields = text.splitn(8, '\u{1f}');
     let mut next = || fields.next().map(|f| f.trim().to_owned());
     let (id, short, author, date, comment) = (next()?, next()?, next()?, next()?, next()?);
+    let names = next()?;
+    let parents = next()?;
+    let tags = names
+        .split(", ")
+        .filter_map(|n| n.strip_prefix("tag: refs/tags/"));
     let mut files = Vec::new();
     let changes = fields.next().unwrap_or_default();
     let mut words = changes
@@ -388,12 +435,15 @@ fn revision(text: &str) -> Option<Revision> {
         .map(|w| w.trim_start_matches('\n'))
         .filter(|w| !w.is_empty());
     while let Some(kind) = words.next() {
-        if kind.starts_with(['R', 'C']) {
-            words.next();
-        }
+        let other = match kind.starts_with(['R', 'C']) {
+            true => words.next(),
+            false => None,
+        };
+        let path = words.next()?;
         files.push(Touched {
-            path: words.next()?.to_owned(),
+            path: path.to_owned(),
             is_deleted: kind == "D",
+            before: (kind != "A").then(|| other.unwrap_or(path).to_owned()),
         });
     }
     Some(Revision {
@@ -402,25 +452,47 @@ fn revision(text: &str) -> Option<Revision> {
         author,
         date,
         comment,
+        tags: tags.map(str::to_owned).collect(),
+        parent: parents.split(' ').next().unwrap_or_default().to_owned(),
         files,
     })
 }
 
 /// What was in a file at a revision. `name` is from the top of the repository that `near` is in.
 pub fn contents(near: &Path, id: &str, name: &str) -> Result<Vec<u8>> {
-    // It goes into an argument, and must not become another one.
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("this isn't the number of a revision".to_owned());
-    }
+    check_id(id)?;
     let git = Git::open(near.parent().unwrap_or(near))?;
     let git = git.ok_or("this file is in no Git repository")?;
     let bytes = git.ask(&["cat-file", "blob", &format!("{id}:{name}")])?;
-    if bytes.starts_with(b"version https://git-lfs") {
-        return Err(
-            "Git LFS has this revision, and Altidumb can't read it from there yet".to_owned(),
-        );
+    if !bytes.starts_with(b"version https://git-lfs") {
+        return Ok(bytes);
     }
-    Ok(bytes)
+    large(&git, &String::from_utf8_lossy(&bytes)).ok_or_else(|| {
+        "this revision isn't on this computer. Get it with: git lfs fetch --all".into()
+    })
+}
+
+/// The number goes into an argument, and must not become another one.
+fn check_id(id: &str) -> Result<()> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("this isn't the number of a revision".to_owned());
+    }
+    Ok(())
+}
+
+/// What Git LFS keeps beside the repository for a file, if it was fetched. This starts nothing and needs no network.
+fn large(git: &Git, pointer: &str) -> Option<Vec<u8>> {
+    let id = pointer
+        .lines()
+        .find_map(|l| l.strip_prefix("oid sha256:"))?;
+    let id = id.trim();
+    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let own = git.text(&["rev-parse", "--git-common-dir"]).ok()?;
+    let folder = git.folder.join(own.trim_end_matches(['\n', '\r']));
+    let folder = folder.join("lfs/objects").join(&id[..2]);
+    std::fs::read(folder.join(&id[2..4]).join(id)).ok()
 }
 
 #[cfg(test)]
@@ -428,10 +500,10 @@ mod tests {
     use super::*;
 
     /// A new folder that is gone when the test ends.
-    struct Folder(PathBuf);
+    pub(super) struct Folder(pub PathBuf);
 
     impl Folder {
-        fn new(name: &str) -> Self {
+        pub fn new(name: &str) -> Self {
             let folder =
                 std::env::temp_dir().join(format!("altidumb-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
@@ -439,7 +511,7 @@ mod tests {
             Self(folder)
         }
 
-        fn write(&self, name: &str, text: &str) -> PathBuf {
+        pub fn write(&self, name: &str, text: &str) -> PathBuf {
             let path = self.0.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, text).unwrap();
@@ -447,7 +519,7 @@ mod tests {
         }
 
         /// Uses Git as someone would outside of this program, but without their settings.
-        fn git(&self, arguments: &[&str]) {
+        pub fn git(&self, arguments: &[&str]) {
             let mut command = Command::new(program().expect("these tests need Git"));
             command.arg("-C").arg(&self.0);
             command.args([
@@ -467,7 +539,7 @@ mod tests {
             assert!(output.status.success(), "{arguments:?}: {problem}");
         }
 
-        fn commit(&self, comment: &str) {
+        pub fn commit(&self, comment: &str) {
             self.git(&["add", "-A"]);
             self.git(&["commit", "-q", "-m", comment]);
         }
@@ -510,7 +582,7 @@ mod tests {
             Some(State::Modified),
             Some(State::ScheduledForDeletion),
             Some(State::ScheduledForAddition),
-            None,
+            Some(State::Unversioned),
             None,
             None,
             None,
@@ -584,6 +656,15 @@ mod tests {
             ["Change", "Rename", "Start\n\nWith a second paragraph"]
         );
         assert_eq!(own[0].author, "Someone");
+        let before = own.iter().map(|r| r.files[0].before.as_deref());
+        let wanted = [
+            Some("boards/new.PcbDoc"),
+            Some("boards/old name.PcbDoc"),
+            None,
+        ];
+        assert!(before.eq(wanted));
+        assert_eq!(own[0].parent, own[1].id);
+        assert_eq!(own[2].parent, "");
         assert!(own[0].id.starts_with(&own[0].short) && own[0].date.contains('T'));
         let first = &own[2];
         assert_eq!(first.files[0].path, "boards/old name.PcbDoc");
@@ -604,6 +685,22 @@ mod tests {
         folder.commit("Remove");
         let all = revisions(&folder.0.join("other.SchDoc"), true).unwrap();
         assert!(all[0].files[0].is_deleted);
+    }
+
+    #[test]
+    fn files_of_git_lfs_are_read_from_this_computer() {
+        let folder = Folder::new("lfs");
+        folder.git(&["init", "-q"]);
+        let id = "ab12".repeat(16);
+        let pointer =
+            format!("version https://git-lfs.github.com/spec/v1\noid sha256:{id}\nsize 5\n");
+        let path = folder.write("a.PcbDoc", &pointer);
+        folder.commit("First");
+        let revision = &revisions(&path, false).unwrap()[0];
+        let read = || contents(&path, &revision.id, "a.PcbDoc");
+        assert!(read().unwrap_err().contains("git lfs fetch"));
+        folder.write(&format!(".git/lfs/objects/ab/12/{id}"), "board");
+        assert_eq!(read().unwrap(), b"board");
     }
 
     #[test]

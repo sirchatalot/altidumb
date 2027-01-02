@@ -1797,3 +1797,80 @@ dialog .resize-handle {
 .defaults .values dd {
   margin: 0;
 }
+
+/* Version control. */
+.vcs.unversioned {
+  color: var(--faint);
+}
+.commit-files {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+}
+.commit-files label {
+  display: flex;
+  gap: 8px;
+}
+.commit-files .name {
+  flex: 1;
+}
+.both {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+}
+.programs {
+  max-height: 160px;
+  overflow: auto;
+  padding-left: 18px;
+}
+.storage .tag {
+  margin-right: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.differences {
+  overflow: auto;
+  height: 100%;
+  padding: 4px 8px;
+}
+.differences .legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 8px;
+}
+.differences ul {
+  margin: 0 0 4px;
+  padding-left: 24px;
+  color: var(--faint);
+}
+.differences ins {
+  text-decoration: none;
+}
+.differences .difference button {
+  text-align: left;
+}
+.legend .added {
+  background: #2ebe5a;
+}
+.legend .removed {
+  background: #e53935;
+}
+.legend .modified {
+  background: #ffaa1e;
+}
+.change.added {
+  color: #2ebe5a;
+}
+.change.removed {
+  color: #ef6b68;
+}
+.change.moved,
+.change.modified {
+  color: #ffaa1e;
+}

@@ -55,7 +55,8 @@ import { VariantsDialog } from "./VariantsDialog";
 import { variantFor } from "./variants";
 import { ProjectOptionsDialog } from "./ProjectOptionsDialog";
 import { needsLook, OrderDialog } from "./OrderDialog";
-import { refreshVersions, showStorage } from "./versions";
+import { compareWithLast, fetchRevisions, push, refreshVersions, showStorage } from "./versions";
+import { askForBranch, askToRestore, pullAndAsk, showCommit } from "./VersionDialogs";
 import { PreferencesDialog } from "./PreferencesDialog";
 import { RuleCheckDialog } from "./RuleCheckDialog";
 import { RulesDialog } from "./RulesDialog";
@@ -730,6 +731,13 @@ export const commands: Record<string, Command> = {
   "project.variants": { always: true, run: manageVariants },
   "project.options": { always: true, run: projectOptions },
   "versions.refresh": { always: true, run: refreshVersions },
+  "versions.commit": { always: true, run: () => showCommit() },
+  "versions.fetch": { always: true, run: fetchRevisions },
+  "versions.pull": { always: true, run: () => pullAndAsk() },
+  "versions.push": { always: true, run: push },
+  "versions.branch": { always: true, run: askForBranch },
+  "versions.compare": { run: (space) => compareWithLast(space.place.path) },
+  "versions.revert": { edits: true, run: (space) => askToRestore(space.place.path) },
   "versions.show": { always: true, run: () => showStorage() },
   "annotate.new": { always: true, run: () => annotate("new") },
   "annotate.all": { always: true, run: () => annotate("all") },

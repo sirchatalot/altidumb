@@ -494,6 +494,21 @@ pub fn save(
         .map_err(|e| format!("Can't save: {e}"))?
         .ok_or(READ_ONLY)?;
     let path = to.unwrap_or(path);
+    workspace.note_saved(&path);
+    workspace.refresh(&path).map_err(text)?;
+    open_document(workspace, path)
+}
+
+/// The open files, and the project, that other programs changed since they were read.
+#[tauri::command(async)]
+pub fn changed_outside(workspace: State<Workspace>) -> Vec<crate::workspace::Outside> {
+    workspace.changed_outside()
+}
+
+/// Reads a file again, without the changes that aren't saved.
+#[tauri::command(async)]
+pub fn reload_document(workspace: State<Workspace>, path: PathBuf) -> Result<DocumentReply> {
+    workspace.reload(&path).map_err(text)?;
     workspace.refresh(&path).map_err(text)?;
     open_document(workspace, path)
 }

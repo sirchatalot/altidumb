@@ -882,4 +882,46 @@ View Side
 
 ## Version control
 this file is in no Git repository
-Git LFS has this revision, and Altidumb can't read it from there yet
+Git isn't installed
+Git: {problem}
+this revision isn't on this computer. Get it with: git lfs fetch --all
+this isn't the number of a revision
+This repository would start a program that you haven't allowed: {program}
+A merge was begun in another program. Finish it there, or take it back
+The server has newer revisions. Pull first
+Git doesn't know your name and address
+Choose at least one file to commit
+A commit needs a comment
+{name} hasn't changed any more. Look again
+{name} can't be the name of a tag
+{name} can't be the name of a branch
+there is no branch {name}
+This branch isn't on the server yet. Push it first
+The server has newer revisions of files with changes that aren't committed. Commit or revert them first: {files}
+The last revision is on no branch. Make one first
+This repository has no server to push to
+
+## Differences between revisions
+Added
+Added Pins
+Board Cutouts
+Design Rules
+Df
+Dk
+Enabled
+Footprint Description
+Layer Stack
+Library Components
+Material
+Moved
+Objects
+Priority
+Pullback
+Quantity
+Removed
+Removed Pins
+Rule
+Scope 1
+Scope 2
+Position
+Bill of Materials

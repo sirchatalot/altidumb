@@ -4,7 +4,9 @@ import { popups } from "./menus";
 import type { ObjectSnap, Space } from "./space";
 import { coordinate, length } from "./units";
 import { plural, t } from "./language";
-import { showStorage, versions } from "./versions";
+import { attempt } from "./app";
+import { openBranchMenu } from "./VersionDialogs";
+import { versions } from "./versions";
 
 const OBJECT_SNAP_LABELS: Record<ObjectSnap, string> = {
   all: t("Snap: All Layers"),
@@ -38,7 +40,14 @@ function Branch() {
   const counts = `${ahead > 0 ? ` \u2191${ahead}` : ""}${behind > 0 ? ` \u2193${behind}` : ""}`;
   const title = t("Branch {branch}. Revisions to push: {ahead}. Revisions to pull: {behind}.", { branch, ahead, behind });
   return (
-    <button className="branch" title={title} onClick={() => showStorage()}>
+    <button
+      className="branch"
+      title={title}
+      onClick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        attempt(openBranchMenu({ x: box.right, y: box.top }), t("Version Control"));
+      }}
+    >
       {branch}
       {counts}
     </button>

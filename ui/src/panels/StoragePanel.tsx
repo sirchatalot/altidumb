@@ -1,21 +1,35 @@
 // The files of the project with what Git says about them, and their revisions.
 
 import { useEffect, useState } from "react";
-import { api, type Revision } from "../api";
+import { api, type Revision, type Touched } from "../api";
 import { attempt, documents, fileName, project } from "../app";
 import { language, t } from "../language";
 import { openAt } from "../menu";
+import type { Entry } from "../menus";
+import { pathOf } from "../revisions";
 import { settings } from "../settings";
 import { Signal } from "../signal";
 import type { Sorting } from "../sorting";
-import { inStorage, openRevision, refreshVersions, STATES, versions, versionsRead } from "../versions";
+import {
+  compareRevisions,
+  compareWithLast,
+  fetchRevisions,
+  inStorage,
+  openRevision,
+  push,
+  refreshVersions,
+  STATES,
+  versions,
+  versionsRead,
+} from "../versions";
+import { askForTag, askToRestore, CAN_COMPARE, isCommitted, pullAndAsk, showCommit } from "../VersionDialogs";
 import { Table, type Column } from "./Table";
 
 const filesBy = new Signal<Sorting>({ column: t("File"), down: false });
 const revisionsBy = new Signal<Sorting>({ column: t("Date Modified"), down: true });
 
-/** What this program can open. */
-const CAN_OPEN = /\.(SchDoc|PcbDoc|SchLib|PcbLib|PCBDwf)$/i;
+const TITLE = t("Storage Manager");
+const entry = (label: string, act: () => Promise<unknown>): Entry => ({ label, act: () => void attempt(act(), TITLE) });
 
 export function StoragePanel() {
   const open = project.use();
@@ -53,11 +67,27 @@ export function StoragePanel() {
           sorting={filesBy}
           isChosen={(path) => path === chosen}
           choose={(path) => (inStorage.value = path)}
+          onDoubleClick={(path) => {
+            if (isCommitted(path) && CAN_COMPARE.test(path)) attempt(compareWithLast(path), TITLE);
+          }}
+          onContextMenu={(path, event) => {
+            inStorage.value = path;
+            openAt(fileEntries(path), { x: event.clientX, y: event.clientY });
+          }}
         />
       </section>
-      <Revisions path={chosen} isWhole={isWhole} />
+      <Revisions path={chosen} isWhole={isWhole} paths={paths} />
     </div>
   );
+}
+
+/** What can be done with a file and its last revision. */
+export function fileEntries(path: string): Entry[] {
+  const items = [entry(t("Commit..."), () => showCommit(path))];
+  if (!isCommitted(path)) return items;
+  if (CAN_COMPARE.test(path)) items.push(entry(t("Compare with Last Revision"), () => compareWithLast(path)));
+  items.push(entry(t("Revert to Last Revision..."), () => askToRestore(path)));
+  return items;
 }
 
 const when = (date: string) => new Date(date).toLocaleString(language());
@@ -67,10 +97,51 @@ const COLUMNS: Column<Revision>[] = [
   { name: t("Date Modified"), key: (r) => Date.parse(r.date), view: (r) => when(r.date) },
   { name: t("Revision"), key: (r) => r.short },
   { name: t("Author"), key: (r) => r.author },
-  { name: t("Comment"), key: (r) => r.comment.split("\n")[0] },
+  {
+    name: t("Comment"),
+    key: (r) => r.comment.split("\n")[0],
+    view: (r) => (
+      <>
+        {r.tags.map((tag) => (
+          <span key={tag} className="tag">
+            {tag}
+          </span>
+        ))}
+        {r.comment.split("\n")[0]}
+      </>
+    ),
+  },
 ];
 
-function Revisions({ path, isWhole }: { path: string; isWhole: boolean }) {
+/** What can be done with a file as it was at a revision. `own` is where it is now, if it still is. */
+function revisionEntries(near: string, own: string | null, revision: Revision, file: Touched | undefined): Entry[] {
+  const items: Entry[] = [];
+  const at = { id: revision.id, name: file?.path ?? "" };
+  if (file && !file.is_deleted) {
+    const { before } = file;
+    if (CAN_COMPARE.test(file.path)) {
+      items.push(entry(t("Open"), () => openRevision(near, at.id, at.name)));
+      if (own) items.push(entry(t("Compare with Current"), () => compareRevisions(own, at)));
+      if (before) {
+        const place = own ?? near.replace(/[^\\/]*$/, "") + file.path.split("/").pop();
+        const earlier = { id: revision.parent, name: before };
+        items.push(entry(t("Compare with Previous Revision"), () => compareRevisions(place, earlier, at)));
+      }
+    }
+    if (own) items.push(entry(t("Revert to This Revision..."), () => askToRestore(own, at)));
+    items.push("-");
+  }
+  items.push(entry(t("Add Tag..."), () => askForTag(near, revision.id)));
+  return items;
+}
+
+interface RevisionsProps {
+  path: string;
+  isWhole: boolean;
+  paths: string[];
+}
+
+function Revisions({ path, isWhole, paths }: RevisionsProps) {
   const read = versionsRead.use();
   const [found, setFound] = useState<{ path: string; list: Revision[] } | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -89,13 +160,19 @@ function Revisions({ path, isWhole }: { path: string; isWhole: boolean }) {
   const revision = list.find((r) => r.id === chosen) ?? list[0];
   const show = (r: Revision, name: string) => attempt(openRevision(path, r.id, name), t("Storage Manager"));
   // Of a file there is only one to open.
-  const only = (r: Revision) => (isWhole ? undefined : r.files.find((f) => !f.is_deleted && CAN_OPEN.test(f.path)));
+  const only = (r: Revision) => (isWhole ? undefined : r.files[0]);
   return (
     <>
       <section className="objects">
         <h4>
           {t("VCS Revisions")}
-          <button onClick={() => attempt(refreshVersions(), t("Storage Manager"))}>{t("Refresh")}</button>
+          <span className="actions">
+            <button onClick={() => attempt(showCommit(), TITLE)}>{t("Commit...")}</button>
+            <button onClick={() => attempt(fetchRevisions(), TITLE)}>{t("Fetch")}</button>
+            <button onClick={() => attempt(pullAndAsk(), TITLE)}>{t("Pull")}</button>
+            <button onClick={() => attempt(push(), TITLE)}>{t("Push")}</button>
+            <button onClick={() => attempt(refreshVersions(), TITLE)}>{t("Refresh")}</button>
+          </span>
         </h4>
         <Table
           label={t("VCS Revisions")}
@@ -105,15 +182,14 @@ function Revisions({ path, isWhole }: { path: string; isWhole: boolean }) {
           sorting={revisionsBy}
           isChosen={(r) => r.id === revision?.id}
           choose={(r) => setChosen(r.id)}
-          text={(r) => `${r.comment} ${r.author} ${r.short}`}
+          text={(r) => `${r.comment} ${r.author} ${r.short} ${r.tags.join(" ")}`}
           onDoubleClick={(r) => {
             const file = only(r);
-            if (file) void show(r, file.path);
+            if (file && !file.is_deleted && CAN_COMPARE.test(file.path)) void show(r, file.path);
           }}
           onContextMenu={(r, event) => {
-            const file = only(r);
             setChosen(r.id);
-            if (file) openAt([{ label: t("Open"), act: () => show(r, file.path) }], { x: event.clientX, y: event.clientY });
+            openAt(revisionEntries(path, isWhole ? null : path, r, only(r)), { x: event.clientX, y: event.clientY });
           }}
         />
       </section>
@@ -122,8 +198,15 @@ function Revisions({ path, isWhole }: { path: string; isWhole: boolean }) {
           <p>{revision.comment}</p>
           <ul>
             {revision.files.map((file) => (
-              <li key={file.path} className={file.is_deleted ? "gone" : ""}>
-                {!file.is_deleted && CAN_OPEN.test(file.path) ? (
+              <li
+                key={file.path}
+                className={file.is_deleted ? "gone" : ""}
+                onContextMenu={(event) => {
+                  const own = isWhole ? pathOf(file.path, paths) : path;
+                  openAt(revisionEntries(path, own, revision, file), { x: event.clientX, y: event.clientY });
+                }}
+              >
+                {!file.is_deleted && CAN_COMPARE.test(file.path) ? (
                   <button onClick={() => show(revision, file.path)}>{file.path}</button>
                 ) : (
                   file.path

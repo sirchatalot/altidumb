@@ -68,7 +68,7 @@ still connect to another net.
 | Task | For | Size | Where | First checks |
 |---|---|---|---|---|
 | The Active Bar, the rest: Selection Filter, styles of power ports, Slice Polygon Pour (which doesn't exist yet), and choosing what is on it | [#43](https://github.com/sirchatalot/altidumb/issues/43) | S to M | `bargroups.ts`, `ActiveBar.tsx` | Groups open when their button is held down or right-clicked, and remember the command used last. Hiding the bar ([#55](https://github.com/sirchatalot/altidumb/issues/55)) is in Preferences, *System - General* |
-| Git, the rest: committing chosen files, reverting, comparing two revisions in the window, fetching and pushing, tags, revisions that are kept by Git LFS | [#44](https://github.com/sirchatalot/altidumb/issues/44) | L | `src-tauri/src/git.rs`, `ui/src/versions.ts`, `StoragePanel.tsx` | Reading works: states in the Projects panel, the branch in the status bar, and the revisions in the Storage Manager, which open read-only. Anything that writes needs its own safeguards for unsaved changes. A repository can't be trusted: see the top of `git.rs` before you add a command |
+| Git, the rest: resolving a merge that another program began, changing who commits, comparing whole projects at once | [#44](https://github.com/sirchatalot/altidumb/issues/44) | M | `src-tauri/src/git/change.rs`, `ui/src/versions.ts`, `VersionDialogs.tsx` | Everything else of the request works. Read the rules under [Version control](ARCHITECTURE.md#version-control) before you add something that writes |
 
 ### Other user reports
 

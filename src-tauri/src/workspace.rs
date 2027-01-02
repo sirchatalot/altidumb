@@ -1,10 +1,16 @@
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use engine::special::Context;
-use engine::{Clipboard, Document, Editor, Kind, Page, Project, Result, SheetDisplay};
+use engine::{
+    Clipboard, Difference, Document, Editor, Kind, Page, Project, Result, SheetDisplay, compare,
+};
+use serde::Serialize;
 
 /// A file that has been read.
 #[derive(Clone)]
@@ -14,6 +20,43 @@ struct Open {
     editor: Option<Arc<Mutex<Editor>>>,
 }
 
+/// How a file was when it was read or saved here.
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp {
+    time: Option<SystemTime>,
+    size: u64,
+    contents: u64,
+}
+
+impl Stamp {
+    fn of(path: &Path, bytes: &[u8]) -> Self {
+        let mut hasher = DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        let time = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        Self {
+            time,
+            size: bytes.len() as u64,
+            contents: hasher.finish(),
+        }
+    }
+}
+
+/// A file that another program changed or removed since.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Outside {
+    pub path: PathBuf,
+    pub is_gone: bool,
+}
+
+/// What differs between two states of a document that is shown now.
+#[derive(Serialize)]
+pub struct Compared {
+    pub path: PathBuf,
+    pub differences: Vec<Difference>,
+    /// Whether the files differ in something that isn't listed.
+    pub has_more: bool,
+}
+
 /// A number for a drawing, and the page that it is of.
 type Sent = (u32, Arc<Page>);
 
@@ -21,6 +64,8 @@ type Sent = (u32, Arc<Page>);
 #[derive(Default)]
 pub struct Workspace {
     files: Mutex<HashMap<PathBuf, Open>>,
+    /// Of those files, and of the project.
+    stamps: Mutex<HashMap<PathBuf, Stamp>>,
     /// The project that is open. Others can list the same files, and have other parameters.
     project: Mutex<Option<PathBuf>>,
     clipboard: Mutex<Clipboard>,
@@ -46,7 +91,12 @@ impl Workspace {
         // Not locked while reading, so that other documents stay usable.
         let mut editor = match Kind::of(path) {
             Some(Kind::IntegratedLibrary) | None => None,
-            Some(_) => Editor::open(path, std::fs::read(path)?)?,
+            Some(_) => {
+                let bytes = std::fs::read(path)?;
+                let stamp = Stamp::of(path, &bytes);
+                lock(&self.stamps).insert(path.to_owned(), stamp);
+                Editor::open(path, bytes)?
+            }
         };
         let current = lock(&self.project).clone();
         let project = current.as_ref().and_then(|p| Project::open(p).ok());
@@ -147,6 +197,107 @@ impl Workspace {
         Ok(())
     }
 
+    /// Notes that a file is as it was left here.
+    pub fn note_saved(&self, path: &Path) {
+        let bytes = std::fs::read(path);
+        let mut stamps = lock(&self.stamps);
+        match bytes {
+            Ok(bytes) => stamps.insert(path.to_owned(), Stamp::of(path, &bytes)),
+            Err(_) => stamps.remove(path),
+        };
+    }
+
+    /// Which of the files that are open, and of the project, other programs changed.
+    pub fn changed_outside(&self) -> Vec<Outside> {
+        let stamps: Vec<_> = lock(&self.stamps)
+            .iter()
+            .map(|(p, s)| (p.clone(), *s))
+            .collect();
+        let changed = stamps.into_iter().filter_map(|(path, stamp)| {
+            let Ok(about) = std::fs::metadata(&path) else {
+                return Some(Outside {
+                    path,
+                    is_gone: true,
+                });
+            };
+            if about.len() == stamp.size && about.modified().ok() == stamp.time {
+                return None;
+            }
+            // Git and others also write what was there before.
+            let now = Stamp::of(&path, &std::fs::read(&path).ok()?);
+            if now.contents == stamp.contents {
+                lock(&self.stamps).insert(path, now);
+                return None;
+            }
+            Some(Outside {
+                path,
+                is_gone: false,
+            })
+        });
+        let mut changed: Vec<_> = changed.collect();
+        changed.sort_by(|a, b| a.path.cmp(&b.path));
+        changed
+    }
+
+    /// Reads a file again. If that fails, it stays as it is here.
+    pub fn reload(&self, path: &Path) -> Result<()> {
+        let before = lock(&self.files).remove(path);
+        let stamp = lock(&self.stamps).get(path).copied();
+        let read = self.file(path).map(drop);
+        if let (Err(_), Some(before)) = (&read, before) {
+            lock(&self.files).insert(path.to_owned(), before);
+            lock(&self.stamps).extend(stamp.map(|s| (path.to_owned(), s)));
+        }
+        read
+    }
+
+    /// A document as it was at another time, with what it gets from the project now. So only its own changes differ.
+    fn earlier(&self, path: &Path, bytes: Vec<u8>) -> Result<Editor> {
+        let mut editor = Editor::open(path, bytes)?.ok_or(engine::Error::UnknownKind)?;
+        let project = lock(&self.project).clone();
+        let project = project.and_then(|p| Project::open(&p).ok());
+        if let Some(project) = project.filter(|p| p.lists(path)) {
+            editor.set_context(self.context(path, &project))?;
+        }
+        editor.set_display(*lock(&self.display))?;
+        Ok(editor)
+    }
+
+    /// Shows what differs between an earlier state of a file and a later one, under a name that no file has. Without a
+    /// later one it is compared with how it is here, saved or not.
+    pub fn compare(
+        &self,
+        name: &Path,
+        path: &Path,
+        before: Vec<u8>,
+        after: Option<Vec<u8>>,
+    ) -> Result<Compared> {
+        let before = self.earlier(path, before)?;
+        let found = match after {
+            Some(after) => compare(&before, &self.earlier(path, after)?),
+            None => {
+                let editor = self.file(path)?.editor;
+                let editor = editor.ok_or(engine::Error::UnknownKind)?;
+                let editor = lock(&editor);
+                compare(&before, &editor)
+            }
+        }?;
+        let document = Document {
+            path: name.to_owned(),
+            ..found.document
+        };
+        let file = Open {
+            document: Arc::new(document),
+            editor: None,
+        };
+        lock(&self.files).insert(name.to_owned(), file);
+        Ok(Compared {
+            path: name.to_owned(),
+            differences: found.differences,
+            has_more: found.has_more,
+        })
+    }
+
     /// Reads a file, or returns it if it was read before.
     pub fn open(&self, path: &Path) -> Result<Arc<Document>> {
         Ok(self.file(path)?.document)
@@ -242,6 +393,7 @@ impl Workspace {
     /// Forgets a file, so that opening it again reads it again.
     pub fn close(&self, path: &Path) {
         lock(&self.files).remove(path);
+        lock(&self.stamps).remove(path);
         lock(&self.sent).retain(|(own, _), _| own != path);
     }
 
@@ -249,6 +401,12 @@ impl Workspace {
     pub fn set_project(&self, project: Option<&Project>) -> Result<()> {
         let path = project.map(|p| p.path.clone());
         let before = std::mem::replace(&mut *lock(&self.project), path.clone());
+        if let Some(before) = &before {
+            lock(&self.stamps).remove(before);
+        }
+        if let Some(path) = &path {
+            self.note_saved(path);
+        }
         if before != path {
             self.set_variant(None);
         }
@@ -320,6 +478,68 @@ mod tests {
         );
         workspace.set_display(SheetDisplay::default()).unwrap();
         assert_eq!(shape_count(), without);
+    }
+
+    #[test]
+    fn notices_what_other_programs_change() {
+        let folder = std::env::temp_dir().join(format!("altidumb-outside-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("Sheet.SchDoc");
+        let workspace = Workspace::default();
+        let new = workspace.create("Sheet", "SchDoc").unwrap();
+        workspace
+            .edit(&new, |editor| editor.save(Some(&path)))
+            .unwrap();
+        workspace.note_saved(&path);
+        assert_eq!(workspace.changed_outside(), []);
+        let wire = r#"{"type":"place","item":{"kind":"wire","points":[[0,0],[1000,0]],"motions":[],"fields":[]}}"#;
+        let wire: Edit = serde_json::from_str(wire).unwrap();
+        let mut other = Editor::open(&path, std::fs::read(&path).unwrap())
+            .unwrap()
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        other.apply(0, &wire, &Clipboard::default()).unwrap();
+        other.save(None).unwrap();
+        let outside = |is_gone| {
+            let path = path.clone();
+            vec![Outside { path, is_gone }]
+        };
+        assert_eq!(workspace.changed_outside(), outside(false));
+        let count = || workspace.open(&path).unwrap().pages[0].objects.len();
+        let old = count();
+        workspace.reload(&path).unwrap();
+        assert_eq!(count(), old + 1);
+        assert_eq!(workspace.changed_outside(), []);
+
+        // The same contents at another time are no change.
+        let now = std::fs::read(&path).unwrap();
+        let later = SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::write(&path, &now).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(later).unwrap();
+        assert_eq!(workspace.changed_outside(), []);
+
+        // What can't be read leaves the document as it is.
+        std::fs::write(&path, "<<<<<<< damaged").unwrap();
+        assert!(workspace.reload(&path).is_err());
+        assert_eq!(count(), old + 1);
+        assert_eq!(workspace.changed_outside(), outside(false));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(workspace.changed_outside(), outside(true));
+
+        // An earlier state beside how it is here.
+        let name = Path::new("[Compare 1a2b3c4] Sheet.SchDoc");
+        let found = workspace
+            .compare(name, &path, before.clone(), None)
+            .unwrap();
+        let kinds: Vec<_> = found.differences.iter().map(|d| &*d.kind).collect();
+        assert_eq!(kinds, ["Wire"]);
+        assert!(workspace.edit(name, |_| Ok(())).unwrap().is_none());
+        let found = workspace
+            .compare(name, &path, before.clone(), Some(before))
+            .unwrap();
+        assert!(found.differences.is_empty() && !found.has_more);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

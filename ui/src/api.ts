@@ -1084,6 +1084,8 @@ export type VersionState =
   | "scheduledForAddition"
   | "modified"
   | "scheduledForDeletion"
+  /** Git doesn't look after it, and isn't told to ignore it. */
+  | "unversioned"
   | "conflict"
   | "aheadOfServer"
   | "outOfDate";
@@ -1103,8 +1105,63 @@ export interface Revision {
   author: string;
   date: string;
   comment: string;
+  tags: string[];
+  /** The number of the one before. Empty for the first one. */
+  parent: string;
   /** What it changed, by paths from the top of the repository. */
-  files: { path: string; is_deleted: boolean }[];
+  files: Touched[];
+}
+
+export interface Touched {
+  path: string;
+  is_deleted: boolean;
+  /** What it was called before this revision, unless it is new. */
+  before: string | null;
+}
+
+/** A file at a revision, by what it was called then. */
+export interface Earlier {
+  id: string;
+  name: string;
+}
+
+export interface Repository {
+  branch: string;
+  isDetached: boolean;
+  branches: { name: string; isOnServer: boolean }[];
+  hasServer: boolean;
+  /** Who commits, if Git knows. */
+  author: string | null;
+  files: { path: string; name: string; state: VersionState }[];
+}
+
+export type Side = "own" | "server";
+
+export type Pulled =
+  | { type: "nothing" | "done" }
+  /** Somebody has to say which ones to keep. The revisions are for comparing them. */
+  | { type: "choose"; files: string[]; own: string; server: string };
+
+export type ChangeKind = "added" | "removed" | "moved" | "modified";
+
+/** What differs between two revisions of a document. */
+export interface RevisionDifference {
+  heading: string;
+  change: ChangeKind;
+  page: number;
+  kind: string;
+  name: string;
+  details: { part: [kind: string, name: string] | null; name: string; before: Value | null; after: Value | null }[];
+  objects: number[];
+  area: Rect | null;
+}
+
+export interface Compared {
+  /** The name of the document that shows both. */
+  path: string;
+  differences: RevisionDifference[];
+  /** Whether the files differ in something that isn't listed. */
+  has_more: boolean;
 }
 
 async function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -1127,6 +1184,28 @@ export const api = {
   revisions: (path: string, wholeFolder: boolean) => invoke<Revision[]>("revisions", { path, wholeFolder }),
   /** Opens a file as it was. `near` is any file of the repository. Returns the name that the document has here. */
   openRevision: (near: string, id: string, name: string) => invoke<string>("open_revision", { near, id, name }),
+  /** Shows what changed in a file between two revisions, or up to how it is here now. `path` is where it is, or was. */
+  compareRevisions: (path: string, before: Earlier, after: Earlier | null) =>
+    invoke<Compared>("compare_revisions", { path, before, after }),
+  /** What a repository could start if something is changed in it. The commands below need all of it in `allowed`. */
+  repositoryPrograms: (near: string) => invoke<{ root: string; list: string[] }>("repository_programs", { near }),
+  repository: (near: string) => invoke<Repository>("repository", { near }),
+  commitFiles: (near: string, names: string[], message: string, author: [string, string] | null, allowed: string[]) =>
+    invoke<void>("commit_files", { near, names, message, author, allowed }),
+  tagRevision: (near: string, id: string, name: string, message: string, allowed: string[]) =>
+    invoke<void>("tag_revision", { near, id, name, message, allowed }),
+  switchBranch: (near: string, name: string, isNew: boolean, allowed: string[]) =>
+    invoke<void>("switch_branch", { near, name, isNew, allowed }),
+  fetchRevisions: (near: string, allowed: string[]) => invoke<void>("fetch_revisions", { near, allowed }),
+  pullRevisions: (near: string, choices: Record<string, Side>, allowed: string[]) =>
+    invoke<Pulled>("pull_revisions", { near, choices, allowed }),
+  pushRevisions: (near: string, allowed: string[]) => invoke<void>("push_revisions", { near, allowed }),
+  restoreRevision: (path: string, before: Earlier, allowed: string[]) =>
+    invoke<void>("restore_revision", { path, before, allowed }),
+  /** The open files, and the project, that other programs changed since they were read. */
+  changedOutside: () => invoke<{ path: string; is_gone: boolean }[]>("changed_outside"),
+  /** Reads a file again, without the changes that aren't saved. */
+  reloadDocument: (path: string) => invoke<DocumentInfo>("reload_document", { path }),
   /** The options of a project, and those of a new one. */
   projectSettings: (path: string) =>
     invoke<[ProjectSettings, ProjectSettings]>("project_settings", { path }),

@@ -628,7 +628,8 @@ impl Page {
         sections
     }
 
-    fn sections(&self, object: u32) -> Vec<Section> {
+    /// Properties without the choices of large menus.
+    pub(crate) fn sections(&self, object: u32) -> Vec<Section> {
         if self.objects.get(object as usize).is_none() {
             return Vec::new();
         }

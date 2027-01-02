@@ -85,6 +85,12 @@ impl Shape {
         self
     }
 
+    /// Numbers that are the same for shapes that are at the same place and look the same, but for their colors.
+    pub fn form(&self) -> [u32; 7] {
+        // So that -0 is 0.
+        self.values.map(|v| (v + 0.0).to_bits())
+    }
+
     /// Shifts this shape by `(dx, dy)` in scene coordinates.
     pub fn translate(&mut self, dx: f32, dy: f32) {
         self.values[0] += dx;

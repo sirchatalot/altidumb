@@ -96,6 +96,7 @@ const panels = (editor: "sch" | "pcb"): Entry[] => [
   item("&Projects", "panel.projects"),
   item("P&roperties", "panel.properties"),
   item("&Storage Manager", "panel.storage"),
+  item("&Differences", "panel.differences"),
   ...(editor === "pcb" ? [item("&View Configuration", "panel.layers")] : []),
 ];
 
@@ -327,6 +328,15 @@ const view = (editor: "sch" | "pcb", library = false): Item =>
 
 const versions = menu(
   "&History & Version Control",
+  item("&Commit...", "versions.commit"),
+  item("&Fetch", "versions.fetch"),
+  item("P&ull", "versions.pull"),
+  item("&Push", "versions.push"),
+  "-",
+  item("New &Branch...", "versions.branch"),
+  item("Compare with &Last Revision", "versions.compare"),
+  item("Re&vert to Last Revision...", "versions.revert"),
+  "-",
   item("&Refresh", "versions.refresh"),
   item("&Storage Manager", "versions.show"),
 );

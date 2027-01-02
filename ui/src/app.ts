@@ -425,11 +425,87 @@ async function showChange({ document: info, page, objects }: Changed) {
   void attempt(watch(space));
 }
 
+/** Shows a document again after all of it changed, and not by an edit. */
+function showAgain(info: DocumentInfo): Promise<void> {
+  const page = documents.value.find((d) => d.path === info.path)?.page.value ?? 0;
+  forget(info.path);
+  // As with a document that is opened, later checks only show what wasn't wrong before.
+  forgetViolations(info.path);
+  return showChange({ document: info, page: Math.max(0, Math.min(page, info.pages.length - 1)), objects: [] });
+}
+
+/** Reads a document from its file again. Changes that aren't saved are lost. */
+export const reread = (path: string) => inTurn(async () => showAgain(await api.reloadDocument(path)));
+
+/** Opens a document that was made under a name that may be open already. */
+export async function openAnew(path: string): Promise<void> {
+  const isOpen = documents.value.some((d) => d.path === path);
+  await openDocument(path);
+  if (isOpen) await inTurn(async () => showAgain(await api.openDocument(path)));
+}
+
+/** Files that the user knows about: what they have here isn't what is on the disk. */
+const warned = new Set<string>();
+let noticing: Promise<void> | null = null;
+
+/** Reads again what other programs changed. What has changes here stays, and the user hears of it once. */
+export function noticeOutside(): Promise<void> {
+  noticing ??= notice().finally(() => (noticing = null));
+  return noticing;
+}
+
+async function notice() {
+  const found = await api.changedOutside();
+  const paths = new Set(found.map((f) => f.path));
+  for (const path of warned) if (!paths.has(path)) warned.delete(path);
+  for (const { path, is_gone: isGone } of found) {
+    const document = documents.value.find((d) => d.path === path);
+    const isProject = path === project.value?.path;
+    if (!document && !isProject) {
+      // It was only read for what others show of it.
+      await api.closeDocument(path);
+      continue;
+    }
+    const isChanged = document?.info.state?.modified ?? false;
+    if (!isGone && !isChanged) {
+      await attempt(isProject ? reopenProject() : reread(path), fileName(path));
+      continue;
+    }
+    if (warned.has(path)) continue;
+    warned.add(path);
+    const text = isGone
+      ? t("The file isn't there any more. Another program moved or deleted it.")
+      : t("Another program changed the file, and it has changes here that aren't saved. Saving asks which one to keep.");
+    report({ kind: "Warning", text, source: fileName(path) });
+    showPanel("messages");
+  }
+}
+
+/** Whether a file may be written: not without asking if somebody else changed it since it was read. */
+async function mayReplace(path: string): Promise<boolean> {
+  const found = (await api.changedOutside()).find((f) => f.path === path);
+  if (!found || found.is_gone) return true;
+  const question = t("Another program changed {name} since it was opened here. Save over it? The other version goes to the History folder.", { name: fileName(path) });
+  return askYesNo(t("Save"), question);
+}
+
+/** Asks about changes that aren't saved, before something is done with the files. Returns false if the user cancels. */
+export async function askAboutChanges(isWanted: (path: string) => boolean): Promise<boolean> {
+  await queue;
+  for (const { path, name, info } of documents.value) {
+    if (!info.state?.modified || info.state.is_new || !isWanted(path)) continue;
+    const answer = await askToSave(name);
+    if (answer === null || (answer && !(await save(path)))) return false;
+  }
+  return true;
+}
+
 /** Saves a document, asking where if it has to. Returns its path, or null if it wasn't saved. */
 export async function save(path: string, elsewhere = false): Promise<string | null> {
   const document = documents.value.find((d) => d.path === path);
   if (!document?.info.state) return null;
   if (!elsewhere && !document.info.state.is_new) {
+    if (!(await mayReplace(path))) return null;
     update(await inTurn(() => api.save(path, null)));
     return path;
   }
@@ -542,6 +618,11 @@ export async function closeAll(): Promise<boolean> {
 let askToSave: (name: string) => Promise<boolean | null> = async () => null;
 export function setAskToSave(ask: typeof askToSave) {
   askToSave = ask;
+}
+
+let askYesNo: (title: string, question: string) => Promise<boolean> = async () => false;
+export function setAskYesNo(ask: typeof askYesNo) {
+  askYesNo = ask;
 }
 
 /** Shows a page, and selects and zooms to some objects on it. */
@@ -678,6 +759,7 @@ export const PANELS = {
   layers: { title: t("View Configuration"), side: "right" },
   messages: { title: t("Messages"), side: "below" },
   storage: { title: t("Storage Manager"), side: "below" },
+  differences: { title: t("Differences"), side: "below" },
 } as const;
 
 export type PanelId = keyof typeof PANELS;

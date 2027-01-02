@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use engine::{Document, Page, Project, check, compile, rule_kinds};
+use engine::{Document, Editor, Page, Project, check, compile, rule_kinds};
 
 /// The texts of `ui/src/languages/engine.txt`, cut where something is filled in.
 struct Known(Vec<Vec<String>>);
@@ -197,6 +197,30 @@ fn what_checks_find() {
         found.extend(editor.problems().into_iter().map(|(_, text)| text));
     }));
     missing(found, 100);
+}
+
+/// What a comparison says. Two boards that have nothing in common differ in nearly everything.
+#[test]
+fn differences() {
+    let boards = common::libraries("PcbDoc");
+    let mut found = BTreeSet::new();
+    for pair in boards[..8].chunks(2) {
+        let open = |path: &Path| {
+            Editor::open(path, std::fs::read(path).unwrap())
+                .unwrap()
+                .unwrap()
+        };
+        let compared = engine::compare(&open(&pair[0]), &open(&pair[1])).unwrap();
+        for difference in compared.differences {
+            found.insert(difference.heading.to_owned());
+            found.insert(difference.kind.to_owned());
+            for detail in difference.details {
+                found.insert(detail.name);
+                found.extend(detail.part.map(|(kind, _)| kind));
+            }
+        }
+    }
+    missing(found, 40);
 }
 
 /// What `thiserror` writes for errors, which stands in the source.

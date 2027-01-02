@@ -8,6 +8,7 @@ import { recent, recentDocuments, recentProjects } from "../recent";
 import { run } from "../commands";
 import { chooseVariant, NO_VARIATIONS, variant, variants } from "../variants";
 import { menuLabel, t } from "../language";
+import { fileEntries } from "./StoragePanel";
 import { refreshVersions, showStorage, STATES, versions } from "../versions";
 
 export function ProjectsPanel() {
@@ -187,6 +188,7 @@ function menuFor(path: string, usable: boolean): Entry[] {
   if (versions.value?.files[path]) {
     const items: Entry[] = [
       entry(menuLabel("&Refresh"), refreshVersions),
+      ...fileEntries(path),
       { label: menuLabel("&Storage Manager"), act: () => showStorage(path) },
     ];
     entries.push("-", { label: menuLabel("&History & Version Control"), items });

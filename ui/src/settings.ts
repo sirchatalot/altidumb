@@ -42,6 +42,8 @@ export interface Settings {
   activeBar: boolean;
   /** Whether the Projects panel shows what Git says about files. */
   vcsStatus: boolean;
+  /** What the user lets repositories start, with the folder of each. */
+  allowedPrograms: readonly string[];
   /** Whether a click on nothing deselects everything. */
   clickClears: boolean;
   /** How routes get past what is in their way. Shift+R changes it, too. */
@@ -206,6 +208,7 @@ export const DEFAULTS: Readonly<Settings> = {
   nyanCat: true,
   activeBar: true,
   vcsStatus: true,
+  allowedPrograms: [],
   clickClears: true,
   conflicts: "walkAround",
   removeLoops: true,
@@ -368,6 +371,7 @@ export function read(text: string | null): Settings {
       (key !== "sheetGridStyle" || SHEET_GRID_STYLES.some(([style]) => style === value)) &&
       ((key !== "sheetGridColor" && key !== "cursorColor") ||
         (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value))) &&
+      (key !== "allowedPrograms" || (Array.isArray(value) && value.every((v) => typeof v === "string"))) &&
       (key !== "metricDigits" || isDigits(value)) &&
       ((key !== "sheetDefaults" && key !== "boardDefaults") || isDefaults(value)) &&
       (!isIncrementKey(key) || isIncrement(value)) &&

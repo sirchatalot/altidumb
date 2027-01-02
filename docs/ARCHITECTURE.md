@@ -280,9 +280,26 @@ export async function placeThings(space: Space) {
 ### Version control
 
 `src-tauri/src/git.rs` runs the `git` program that is installed, so that settings, credentials and large files work as they do
-elsewhere. It only reads. Its first lines say how it keeps a repository from starting programs. `ui/src/versions.ts` asks again
-when files are opened or saved, and when the window gets the focus. An old revision is a document without an editor
-(`Workspace::show_as`), so nothing can change it.
+elsewhere. That file only reads. Its first lines say how it keeps a repository from starting programs. `ui/src/versions.ts`
+asks again when files are opened or saved, and when the window gets the focus. An old revision is a document without an
+editor (`Workspace::show_as`), so nothing can change it.
+
+`git/change.rs` does everything that changes a repository. Keep to these rules when you add to it:
+
+- **A repository can't be trusted.** Git starts hooks, filters and other programs that a repository names, and a project can
+  come from anybody. `programs()` lists them, the interface asks the user once for each (`allowedFor` in `versions.ts`), and
+  every function that writes refuses to work if one isn't in `allowed`. A hook is listed with a checksum, so that it is asked
+  about again when it changes. Settings that are known to be harmless are left out: add to that list only if you are sure.
+- **Designs are never merged.** If both sides changed a design file, `pull` changes nothing and returns `Choose`.
+- **Nothing is forced.** There is no forced push, no discarded commit, and no stash.
+- **What a file had before goes to its `History` folder** when it is put back to a revision.
+- **Save first.** Functions in `versions.ts` that replace files ask about changes that aren't saved.
+
+`crates/engine/src/compare.rs` compares two states of a document. It finds which objects belong together, lists what differs,
+and makes one drawing of both states, which opens as a read-only document. `DifferencesPanel.tsx` shows the list.
+
+Other programs change files too. `Workspace::changed_outside` finds those that aren't as they were read or saved. The
+interface (`noticeOutside` in `app.ts`) reads them again, unless they have changes here. Then it warns, and asks before saving.
 
 ### Texts and languages
 
