@@ -409,7 +409,7 @@ function Sections({ sections, space, units, set }: SectionsProps) {
               set={(v) => set(row.field!, v)}
             />
           ) : (
-            <ValueView value={row.value} space={space} units={units} />
+            <ValueView value={row.value} space={space} units={units} name={row.name} choices={row.field?.choices} />
           )}
           {row.remove !== null && space.editable && (
             <button

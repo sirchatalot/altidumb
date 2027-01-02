@@ -677,6 +677,7 @@ export const PANELS = {
   properties: { title: t("Properties"), side: "right" },
   layers: { title: t("View Configuration"), side: "right" },
   messages: { title: t("Messages"), side: "below" },
+  storage: { title: t("Storage Manager"), side: "below" },
 } as const;
 
 export type PanelId = keyof typeof PANELS;

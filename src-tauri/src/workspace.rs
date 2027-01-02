@@ -135,6 +135,18 @@ impl Workspace {
         Ok(path)
     }
 
+    /// Shows what was in a file at another time, under a name that no file has. It can't be changed.
+    pub fn show_as(&self, name: &Path, bytes: Vec<u8>) -> Result<()> {
+        let mut editor = Editor::open(name, bytes)?.ok_or(engine::Error::UnknownKind)?;
+        editor.set_display(*lock(&self.display))?;
+        let file = Open {
+            document: Arc::new(editor.document()),
+            editor: None,
+        };
+        lock(&self.files).insert(name.to_owned(), file);
+        Ok(())
+    }
+
     /// Reads a file, or returns it if it was read before.
     pub fn open(&self, path: &Path) -> Result<Arc<Document>> {
         Ok(self.file(path)?.document)
@@ -308,6 +320,20 @@ mod tests {
         );
         workspace.set_display(SheetDisplay::default()).unwrap();
         assert_eq!(shape_count(), without);
+    }
+
+    #[test]
+    fn old_revisions_cant_be_changed() {
+        let workspace = Workspace::default();
+        let sheet = Editor::create("Sheet.SchDoc".as_ref()).unwrap();
+        let name = Path::new("[Revision 1a2b3c4] Sheet.SchDoc");
+        workspace.show_as(name, sheet.to_bytes().unwrap()).unwrap();
+        assert_eq!(workspace.open(name).unwrap().pages.len(), 1);
+        // So nothing can be edited, saved or asked to be saved.
+        assert!(workspace.edit(name, |_| Ok(())).unwrap().is_none());
+        assert!(!workspace.has_changes());
+        workspace.close(name);
+        assert!(workspace.open(name).is_err());
     }
 
     #[test]

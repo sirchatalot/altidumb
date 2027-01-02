@@ -1,6 +1,7 @@
 //! The application window and the commands its interface uses.
 
 mod commands;
+mod git;
 pub mod mcp;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -86,6 +87,9 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::documents::save,
             commands::documents::new_document,
             commands::documents::new_drawing,
+            commands::versions::version_status,
+            commands::versions::revisions,
+            commands::versions::open_revision,
             commands::documents::import_board,
             commands::documents::make_library,
             commands::projects::create_project,

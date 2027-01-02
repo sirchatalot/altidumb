@@ -243,6 +243,75 @@ canvas:focus-visible {
   background: #8a6fb5;
 }
 
+/* What Git says about a file, at the right edge. */
+.vcs {
+  position: sticky;
+  right: 0;
+  margin-left: auto;
+  padding: 0 4px;
+  background: var(--panel);
+  font-weight: 700;
+}
+.vcs.noModification {
+  color: #6fbf73;
+}
+.vcs.scheduledForAddition,
+.vcs.aheadOfServer {
+  color: #6fb3ff;
+}
+.vcs.modified,
+.vcs.outOfDate {
+  color: #ffb74d;
+}
+.vcs.scheduledForDeletion,
+.vcs.conflict {
+  color: #ff7b72;
+}
+.storage {
+  display: grid;
+  grid-template-columns: minmax(200px, 3fr) minmax(260px, 5fr) minmax(160px, 3fr);
+  height: 100%;
+}
+.storage > section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+/* Long names give way to the status. */
+.storage > section:first-child table {
+  width: 100%;
+  table-layout: fixed;
+}
+.storage > section:first-child th:last-child {
+  width: 45%;
+}
+.storage > section:first-child td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.storage h4 {
+  justify-content: space-between;
+}
+.storage .revision {
+  overflow: auto;
+  padding: 4px 8px;
+}
+.storage .revision p {
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+.storage .revision ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.storage .revision .gone {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
 .properties h3 {
   margin: 0;
   padding: 7px 10px;

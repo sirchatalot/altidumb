@@ -20,6 +20,7 @@ import { MessagesPanel } from "./panels/MessagesPanel";
 import { NavigatorPanel } from "./panels/NavigatorPanel";
 import { ProjectsPanel } from "./panels/ProjectsPanel";
 import { PropertiesPanel } from "./panels/PropertiesPanel";
+import { StoragePanel } from "./panels/StoragePanel";
 import { keepSizes } from "./sizes";
 import { StatusBar } from "./StatusBar";
 
@@ -43,6 +44,7 @@ const components = {
   properties: guarded(PropertiesPanel),
   layers: guarded(LayersPanel),
   messages: guarded(MessagesPanel),
+  storage: guarded(StoragePanel),
 };
 
 /** Documents ask about changes before they close. */

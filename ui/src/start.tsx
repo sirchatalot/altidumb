@@ -1,3 +1,4 @@
+import { watchVersions } from "./versions";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -96,6 +97,7 @@ async function start() {
     ? new URLSearchParams(location.search).getAll("open")
     : [];
   for (const path of [...paths, ...given]) await openPath(path);
+  watchVersions();
   if (measure) await benchmark();
 }
 

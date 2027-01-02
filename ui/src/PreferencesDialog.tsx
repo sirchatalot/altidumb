@@ -182,6 +182,11 @@ const PAGES: PageOf[] = [
     ),
   },
   {
+    name: t("System - Projects Panel"),
+    keys: ["vcsStatus"],
+    show: ({ flag }) => flag("vcsStatus", t("Show VCS status")),
+  },
+  {
     name: t("System - Mouse Wheel Configuration"),
     keys: [...WHEEL.map((action) => action.key), "trackpad", "pinch", "pinchSpeed"],
     show: ({ flag, now, change }) => (

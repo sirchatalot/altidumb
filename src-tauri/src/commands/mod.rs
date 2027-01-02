@@ -5,6 +5,7 @@ pub mod documents;
 pub mod output;
 pub mod pages;
 pub mod projects;
+pub mod versions;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

@@ -276,6 +276,13 @@ export async function placeThings(space: Space) {
 }
 ```
 
+### Version control
+
+`src-tauri/src/git.rs` runs the `git` program that is installed, so that settings, credentials and large files work as they do
+elsewhere. It only reads. Its first lines say how it keeps a repository from starting programs. `ui/src/versions.ts` asks again
+when files are opened or saved, and when the window gets the focus. An old revision is a document without an editor
+(`Workspace::show_as`), so nothing can change it.
+
 ### Texts and languages
 
 The interface is in English, Australian English, German, Spanish, French, Brazilian Portuguese, Ukrainian, Chinese, Japanese and Korean. The English

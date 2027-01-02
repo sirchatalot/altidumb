@@ -1078,6 +1078,35 @@ export interface Found {
   name: string;
 }
 
+/** The states that Altium has for files under version control. */
+export type VersionState =
+  | "noModification"
+  | "scheduledForAddition"
+  | "modified"
+  | "scheduledForDeletion"
+  | "conflict"
+  | "aheadOfServer"
+  | "outOfDate";
+
+export interface VersionStatus {
+  branch: string;
+  /** How many revisions haven't been pushed, and how many haven't been pulled. */
+  ahead: number;
+  behind: number;
+  /** By path. A file that Git doesn't look after isn't here. */
+  files: Partial<Record<string, VersionState>>;
+}
+
+export interface Revision {
+  id: string;
+  short: string;
+  author: string;
+  date: string;
+  comment: string;
+  /** What it changed, by paths from the top of the repository. */
+  files: { path: string; is_deleted: boolean }[];
+}
+
 async function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   if (import.meta.env.DEV && !isTauri()) {
     // In a browser during development: see src-tauri/examples/bridge.rs.
@@ -1092,6 +1121,12 @@ async function invoke<T>(command: string, args: Record<string, unknown> = {}): P
 export const api = {
   openProject: (path: string) => invoke<Project>("open_project", { path }),
   closeProject: () => invoke<void>("close_project"),
+  /** What Git says about some files, or nothing if the first is in no repository. */
+  versionStatus: (paths: string[]) => invoke<VersionStatus | null>("version_status", { paths }),
+  /** The revisions of a file, or of everything in its folder, the latest first. */
+  revisions: (path: string, wholeFolder: boolean) => invoke<Revision[]>("revisions", { path, wholeFolder }),
+  /** Opens a file as it was. `near` is any file of the repository. Returns the name that the document has here. */
+  openRevision: (near: string, id: string, name: string) => invoke<string>("open_revision", { near, id, name }),
   /** The options of a project, and those of a new one. */
   projectSettings: (path: string) =>
     invoke<[ProjectSettings, ProjectSettings]>("project_settings", { path }),

@@ -55,6 +55,7 @@ import { VariantsDialog } from "./VariantsDialog";
 import { variantFor } from "./variants";
 import { ProjectOptionsDialog } from "./ProjectOptionsDialog";
 import { needsLook, OrderDialog } from "./OrderDialog";
+import { refreshVersions, showStorage } from "./versions";
 import { PreferencesDialog } from "./PreferencesDialog";
 import { RuleCheckDialog } from "./RuleCheckDialog";
 import { RulesDialog } from "./RulesDialog";
@@ -728,6 +729,8 @@ export const commands: Record<string, Command> = {
   "project.differences": { always: true, run: showDifferences },
   "project.variants": { always: true, run: manageVariants },
   "project.options": { always: true, run: projectOptions },
+  "versions.refresh": { always: true, run: refreshVersions },
+  "versions.show": { always: true, run: () => showStorage() },
   "annotate.new": { always: true, run: () => annotate("new") },
   "annotate.all": { always: true, run: () => annotate("all") },
   "annotate.reset": { always: true, run: () => annotate("reset") },

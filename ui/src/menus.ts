@@ -95,6 +95,7 @@ const panels = (editor: "sch" | "pcb"): Entry[] => [
   ...(editor === "sch" ? [item("&Navigator", "panel.navigator")] : [item("P&CB", "panel.pcb")]),
   item("&Projects", "panel.projects"),
   item("P&roperties", "panel.properties"),
+  item("&Storage Manager", "panel.storage"),
   ...(editor === "pcb" ? [item("&View Configuration", "panel.layers")] : []),
 ];
 
@@ -324,6 +325,12 @@ const view = (editor: "sch" | "pcb", library = false): Item =>
     item("Toggle &Units", "view.units"),
   );
 
+const versions = menu(
+  "&History & Version Control",
+  item("&Refresh", "versions.refresh"),
+  item("&Storage Manager", "versions.show"),
+);
+
 const project = menu(
   "Proje&ct",
   item("Valida&te PCB Project", "project.validate"),
@@ -342,6 +349,7 @@ const project = menu(
   item("Show &Differences...", "project.differences"),
   "-",
   item("&Variants...", "project.variants"),
+  versions,
   item("Project &Options...", "project.options"),
 );
 
@@ -837,6 +845,7 @@ export const projectMenu: Entry[] = [
   item("Show &Differences...", "project.differences"),
   item("&Variants...", "project.variants"),
   item("&Bill of Materials", "reports.bill"),
+  versions,
   item("Project &Options...", "project.options"),
   "-",
   item("&Close Project", "file.closeProject"),

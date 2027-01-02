@@ -8,6 +8,7 @@ import { recent, recentDocuments, recentProjects } from "../recent";
 import { run } from "../commands";
 import { chooseVariant, NO_VARIATIONS, variant, variants } from "../variants";
 import { menuLabel, t } from "../language";
+import { refreshVersions, showStorage, STATES, versions } from "../versions";
 
 export function ProjectsPanel() {
   const open = project.use();
@@ -38,6 +39,7 @@ export function ProjectsPanel() {
       {open && (
         <Branch
           label={fileName(open.path)}
+          mark={<StateMark path={open.path} />}
           strong
           onContextMenu={(event) => openAt(projectMenu, { x: event.clientX, y: event.clientY })}
         >
@@ -138,19 +140,21 @@ function ProjectFiles({ files, inside }: { files: ProjectFile[]; inside: Map<str
 
 interface BranchProps {
   label: string;
+  mark?: ReactNode;
   strong?: boolean;
   closed?: boolean;
   onContextMenu?: (event: MouseEvent) => void;
   children: ReactNode;
 }
 
-function Branch({ label, strong, closed, onContextMenu, children }: BranchProps) {
+function Branch({ label, mark, strong, closed, onContextMenu, children }: BranchProps) {
   const [open, setOpen] = useState(!closed);
   return (
     <div role="treeitem" aria-expanded={open}>
       <div className={`row${strong ? " strong" : ""}`} onClick={() => setOpen(!open)} onContextMenu={onContextMenu}>
         <span className="fold">{open ? "\u25be" : "\u25b8"}</span>
         {label}
+        {mark}
       </div>
       {open && <div className="inside">{children}</div>}
     </div>
@@ -180,7 +184,26 @@ function menuFor(path: string, usable: boolean): Entry[] {
   // One that was never saved has no place that a project could name.
   const isSaved = /[\\/]/.test(path);
   if (own && !isInProject && isSaved) entries.push("-", entry(menuLabel("&Add to Project"), () => addTo(own.path, [path])));
+  if (versions.value?.files[path]) {
+    const items: Entry[] = [
+      entry(menuLabel("&Refresh"), refreshVersions),
+      { label: menuLabel("&Storage Manager"), act: () => showStorage(path) },
+    ];
+    entries.push("-", { label: menuLabel("&History & Version Control"), items });
+  }
   return entries[0] === "-" ? entries.slice(1) : entries;
+}
+
+/** What Git says about a file. Nothing for one that it doesn't look after. */
+function StateMark({ path }: { path: string }) {
+  const state = versions.use()?.files[path];
+  if (!state) return null;
+  const { name, mark } = STATES[state];
+  return (
+    <span className={`vcs ${state}`} title={name} aria-label={name}>
+      {mark}
+    </span>
+  );
 }
 
 interface LeafProps {
@@ -206,6 +229,7 @@ function Leaf({ path, name, kind, exists, children }: LeafProps) {
       >
         <i className={`file ${kind ? ICONS[kind] : ""}`} />
         {name}
+        <StateMark path={path} />
       </div>
       {children && <div className="inside">{children}</div>}
     </div>

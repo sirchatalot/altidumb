@@ -879,3 +879,7 @@ Title
 Tolerance Type
 Top
 View Side
+
+## Version control
+this file is in no Git repository
+Git LFS has this revision, and Altidumb can't read it from there yet

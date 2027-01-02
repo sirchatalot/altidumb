@@ -39,6 +39,8 @@ export interface Settings {
   nyanCat: boolean;
   /** Whether the Active Bar is at the top of the design space. */
   activeBar: boolean;
+  /** Whether the Projects panel shows what Git says about files. */
+  vcsStatus: boolean;
   /** Whether a click on nothing deselects everything. */
   clickClears: boolean;
   /** How routes get past what is in their way. Shift+R changes it, too. */
@@ -193,6 +195,7 @@ export const DEFAULTS: Readonly<Settings> = {
   sounds: false,
   nyanCat: true,
   activeBar: true,
+  vcsStatus: true,
   clickClears: true,
   conflicts: "walkAround",
   removeLoops: true,

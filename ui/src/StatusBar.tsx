@@ -4,6 +4,7 @@ import { popups } from "./menus";
 import type { ObjectSnap, Space } from "./space";
 import { coordinate, length } from "./units";
 import { plural, t } from "./language";
+import { showStorage, versions } from "./versions";
 
 const OBJECT_SNAP_LABELS: Record<ObjectSnap, string> = {
   all: t("Snap: All Layers"),
@@ -16,6 +17,7 @@ export function StatusBar() {
   return (
     <footer className="status-bar">
       {space ? <Status space={space} /> : <span className="prompt">{t("Idle state - ready for command")}</span>}
+      <Branch />
       <button
         onClick={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
@@ -25,6 +27,21 @@ export function StatusBar() {
         {t("Panels")}
       </button>
     </footer>
+  );
+}
+
+/** The branch of the project's repository, and how many revisions it is ahead of the server and behind it. */
+function Branch() {
+  const known = versions.use();
+  if (!known) return null;
+  const { branch, ahead, behind } = known;
+  const counts = `${ahead > 0 ? ` \u2191${ahead}` : ""}${behind > 0 ? ` \u2193${behind}` : ""}`;
+  const title = t("Branch {branch}. Revisions to push: {ahead}. Revisions to pull: {behind}.", { branch, ahead, behind });
+  return (
+    <button className="branch" title={title} onClick={() => showStorage()}>
+      {branch}
+      {counts}
+    </button>
   );
 }
 
