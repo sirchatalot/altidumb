@@ -51,6 +51,11 @@ const MOST_STEPS: usize = 200_000;
 const MOST_TRIANGLES: usize = 8_000_000;
 /// Records from a surface to its color. Real ones have about ten.
 const MOST_IN_STYLE: usize = 200;
+/// Points around a face, and those around all faces. A file can name the same edge again and again.
+const MOST_IN_FACE: usize = 1_000_000;
+const MOST_POINTS: usize = 50_000_000;
+/// Steps from a solid to its shells. Real ones have a few.
+const MOST_TO_SHELLS: usize = 100_000;
 
 /// Reads a model. `None` if there is nothing to draw in it.
 pub fn read(text: &[u8]) -> Option<Model> {
@@ -72,6 +77,8 @@ pub fn read(text: &[u8]) -> Option<Model> {
         parts: 0,
         steps: 0,
         triangles: 0,
+        patch_of: HashMap::new(),
+        points: 0,
     };
     reader.assemble();
     let mut model = reader.model;
@@ -243,6 +250,10 @@ struct Reader<'a> {
     steps: usize,
     /// Those that were worked out, and those that were placed.
     triangles: usize,
+    /// The place of each color among the patches.
+    patch_of: HashMap<Option<[u8; 4]>, usize>,
+    /// Points around faces so far.
+    points: usize,
 }
 
 /// What belongs together without being moved, and what it is put together from.
@@ -278,6 +289,16 @@ impl Reader<'_> {
         }
         let links = records.with(&["SHAPE_REPRESENTATION_RELATIONSHIP"]);
         let mut placed = Vec::new();
+        // For each group the one that it was added to, which is itself at first.
+        let mut joined: Vec<usize> = (0..shapes.len()).collect();
+        fn whole(joined: &mut [usize], mut group: usize) -> usize {
+            while joined[group] != group {
+                // Each time the way gets shorter.
+                joined[group] = joined[joined[group]];
+                group = joined[group];
+            }
+            group
+        }
         for (id, link) in &links {
             let shape = link.part("REPRESENTATION_RELATIONSHIP");
             let values = shape.unwrap_or(link.values());
@@ -290,11 +311,12 @@ impl Reader<'_> {
                 placed.push((*id, one, other, transform));
             } else if let (Some(&a), Some(&b)) = (group_of.get(&one), group_of.get(&other)) {
                 // Two descriptions of the same thing.
-                group_of
-                    .values_mut()
-                    .filter(|g| **g == b)
-                    .for_each(|g| *g = a);
+                let [a, b] = [a, b].map(|g| whole(&mut joined, g));
+                joined[b] = a;
             }
+        }
+        for group in group_of.values_mut() {
+            *group = whole(&mut joined, *group);
         }
         let mut groups: HashMap<usize, Group> = HashMap::new();
         let mut known = HashSet::new();
@@ -448,13 +470,13 @@ impl Reader<'_> {
                 self.model.missing += 1;
                 return;
             }
-            let found = self.model.patches.iter().position(|p| p.color == *color);
-            let patch = found.unwrap_or_else(|| {
-                self.model.patches.push(Patch {
+            let patches = &mut self.model.patches;
+            let patch = *self.patch_of.entry(*color).or_insert_with(|| {
+                patches.push(Patch {
                     color: *color,
                     ..Patch::default()
                 });
-                self.model.patches.len() - 1
+                patches.len() - 1
             });
             let patch = &mut self.model.patches[patch];
             for (at, normal) in triangles.iter().flatten() {
@@ -470,8 +492,9 @@ impl Reader<'_> {
 
     fn solid(&mut self, solid: u32) -> Drawn {
         let mut drawn = Drawn::new();
+        let mut place_of: HashMap<Option<[u8; 4]>, usize> = HashMap::new();
         let own = self.colors.get(&solid).copied();
-        for (shell, is_reversed) in self.shells(solid, 0) {
+        for (shell, is_reversed) in self.shells(solid, 0, &mut 0) {
             let of_shell = self.colors.get(&shell).copied().or(own);
             let faces = self.geometry.records.get(shell);
             let faces: Vec<_> = faces.iter().flat_map(|s| s.value(1).references()).collect();
@@ -490,23 +513,28 @@ impl Reader<'_> {
                     });
                 }
                 let color = self.colors.get(&face).copied().or(of_shell);
-                match drawn.iter_mut().find(|d| d.0 == color) {
-                    Some(d) => d.1.extend(triangles),
-                    None => drawn.push((color, triangles)),
-                }
+                let place = *place_of.entry(color).or_insert_with(|| {
+                    drawn.push((color, Vec::new()));
+                    drawn.len() - 1
+                });
+                drawn[place].1.extend(triangles);
             }
         }
         drawn
     }
 
     /// The shells of a solid, and whether each is turned inside out.
-    fn shells(&self, item: u32, depth: usize) -> Vec<(u32, bool)> {
+    fn shells(&self, item: u32, depth: usize, steps: &mut usize) -> Vec<(u32, bool)> {
+        *steps += 1;
+        if *steps > MOST_TO_SHELLS {
+            return Vec::new();
+        }
         let Some(record) = self.geometry.records.get(item).filter(|_| depth < 4) else {
             return Vec::new();
         };
-        let of = |ids: Vec<u32>| {
+        let mut of = |ids: Vec<u32>| {
             ids.into_iter()
-                .flat_map(|i| self.shells(i, depth + 1))
+                .flat_map(|i| self.shells(i, depth + 1, steps))
                 .collect()
         };
         match record.name() {
@@ -560,9 +588,16 @@ impl Reader<'_> {
                         false => Box::new(edge.iter().rev()),
                     };
                     // The last one is the first of the next edge.
-                    points.extend(along.take(edge.len() - 1));
+                    points.extend(along.take(edge.len().saturating_sub(1)));
+                    if points.len() > MOST_IN_FACE {
+                        return None;
+                    }
                 }
             }
+        }
+        self.points += points.len();
+        if self.points > MOST_POINTS {
+            return None;
         }
         points.dedup();
         if !bound.value(2).is_true() {

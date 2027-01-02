@@ -385,6 +385,28 @@ fn models_have_limits() {
         }
     }
     read((w.text.clone() + &groups).as_bytes());
+
+    // Many shapes that are the same, each joined to the next one.
+    let mut same = String::new();
+    for i in 0..60_000 {
+        let (shape, link) = (100_000 + i, 200_000 + i);
+        same += &format!("#{shape}=SHAPE_REPRESENTATION('',($),$);");
+        let next = shape + 1;
+        same += &format!("#{link}=SHAPE_REPRESENTATION_RELATIONSHIP('','',#{shape},#{next});");
+    }
+    let started = std::time::Instant::now();
+    let joined = read((w.text.clone() + &same).as_bytes()).unwrap();
+    assert_eq!(joined.faces, good.faces);
+    // It took minutes when each was compared with all others.
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+
+    // A solid whose shells are itself, a thousand times at each level.
+    let own = ["#9100"; 1000].join(",");
+    let shells = format!(
+        "#9100=BREP_WITH_VOIDS('',#9100,({own}));#9101=SHAPE_REPRESENTATION('',(#9100),$);"
+    );
+    let read_again = read((w.text.clone() + &shells).as_bytes()).unwrap();
+    assert_eq!(read_again.faces, good.faces);
 }
 
 /// How a part is where Altium's outline and height have it.

@@ -1,11 +1,11 @@
 //! Pages for schematic sheets and symbols.
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::Read;
 use std::sync::Arc;
 
 use altium::render::sch::{SchStyle, render_component_with_style, render_document_with_style};
 use altium::render::{CoordTransform, SchItem};
+use altium::sch::binary::Budget;
 use altium::sch::{Component, Document, Implementation, Library, Parameter, Pin};
 use altium::{Coord, CoordPoint, CoordRect};
 use altium_io::{Layout, Records};
@@ -328,10 +328,11 @@ fn attach_pictures(document: &mut Document) {
     let Some(records) = Records::parse(Layout::Blocks, storage) else {
         return;
     };
+    let mut budget = Budget::default();
     let files: BTreeMap<_, _> = records
         .items
         .iter()
-        .filter_map(|r| picture(&r.blocks.first()?.data))
+        .filter_map(|r| picture(&r.blocks.first()?.data, &mut budget))
         .collect();
     let on_sheet = document.images.iter_mut();
     let in_parts = document.components.iter_mut().flat_map(|c| &mut c.images);
@@ -343,20 +344,14 @@ fn attach_pictures(document: &mut Document) {
 }
 
 /// Splits a stored picture into its file name and contents.
-fn picture(data: &[u8]) -> Option<(String, Vec<u8>)> {
-    /// Far more than any real picture; stops a damaged file from filling the memory.
-    const LIMIT: u64 = 256 << 20;
+fn picture(data: &[u8], budget: &mut Budget) -> Option<(String, Vec<u8>)> {
     let (&0xD0, rest) = data.split_first()? else {
         return None;
     };
     let (&length, rest) = rest.split_first()?;
     let (name, rest) = rest.split_at_checked(length.into())?;
     let packed = rest.get(4..)?;
-    let mut contents = Vec::new();
-    flate2::read::ZlibDecoder::new(packed)
-        .take(LIMIT)
-        .read_to_end(&mut contents)
-        .ok()?;
+    let contents = budget.unpack(packed).ok()?;
     Some((altium::encoding::decode_utf8_or_1252(name), contents))
 }
 

@@ -74,6 +74,7 @@ pub(crate) fn build_models(
     mut get_stream: impl FnMut(usize) -> Option<Vec<u8>>,
 ) -> Result<Vec<Model3d>> {
     let mut models = Vec::new();
+    let mut budget = crate::sch::binary::Budget::default();
     for i in 0.. {
         let Some(compressed) = get_stream(i) else {
             break;
@@ -109,7 +110,7 @@ pub(crate) fn build_models(
             }
         }
         if !compressed.is_empty() {
-            let step = crate::sch::binary::zlib_decompress(&compressed)?;
+            let step = budget.unpack(&compressed)?;
             match String::from_utf8(step) {
                 Ok(s) => model.step_data = s,
                 Err(e) => {

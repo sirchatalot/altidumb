@@ -365,6 +365,31 @@ pub fn unpack(input: &[u8], largest: u64) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// What the streams of a file may need together when they are unpacked. Each can be within its own limit, and a file
+/// can still have thousands of them.
+#[derive(Debug)]
+pub struct Budget {
+    left: u64,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self::new(4 * LARGEST_UNPACKED)
+    }
+}
+
+impl Budget {
+    pub fn new(left: u64) -> Self {
+        Self { left }
+    }
+
+    pub fn unpack(&mut self, input: &[u8]) -> Result<Vec<u8>> {
+        let out = unpack(input, self.left.min(LARGEST_UNPACKED))?;
+        self.left -= out.len() as u64;
+        Ok(out)
+    }
+}
+
 /// Compress to zlib using the default level (level 6) — matches what real
 /// Altium emits (`78 9c` zlib magic) for `PinTextData` / `PinFrac` /
 /// `Storage` per-entry blocks. `Compression::best` produces `78 da` which
@@ -400,6 +425,7 @@ where
     let mut br = BinaryReader::new(Cursor::new(data))?;
     // Skip the header parameter block.
     br.skip_block()?;
+    let mut budget = Budget::default();
     while br.has_more()? {
         let (_flags, size) = br.read_block_header()?;
         if size == 0 {
@@ -427,7 +453,7 @@ where
         let mut compressed = vec![0u8; compressed_size as usize];
         br.read_exact(&mut compressed)?;
         // Skip corrupted entries rather than aborting the whole stream.
-        if let Ok(decoded) = zlib_decompress(&compressed) {
+        if let Ok(decoded) = budget.unpack(&compressed) {
             visit(&name, &decoded)?;
         }
         let consumed = br.position()? - block_start;
@@ -482,6 +508,10 @@ mod tests {
         let packed = zlib_compress(&[7; 5000]).unwrap();
         assert_eq!(unpack(&packed, 5000).unwrap().len(), 5000);
         assert!(unpack(&packed, 4999).is_err());
+        // Three of them are too much together.
+        let mut budget = Budget::new(12_000);
+        assert!(budget.unpack(&packed).is_ok() && budget.unpack(&packed).is_ok());
+        assert!(budget.unpack(&packed).is_err());
     }
 
 

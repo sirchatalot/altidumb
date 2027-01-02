@@ -7,6 +7,9 @@ use std::borrow::Cow;
 
 /// Deeper than this, a file is damaged. It keeps reading it from using up the stack.
 const DEEPEST: usize = 200;
+/// Elements, texts and ends of elements. The largest drawing that we know has 7 million. Each needs far more memory
+/// than it has letters.
+const MOST_NODES: usize = 24_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Node<'a> {
@@ -150,7 +153,12 @@ impl<'a> Element<'a> {
         let mut done: Option<Self> = None;
         let mut open: Vec<Self> = Vec::new();
         let mut at = 0;
+        let mut count = 0;
         while at < text.len() {
+            count += 1;
+            if count > MOST_NODES {
+                return None;
+            }
             let rest = &text[at..];
             let node = if rest.starts_with('<') {
                 let (found, length) = tag(rest)?;

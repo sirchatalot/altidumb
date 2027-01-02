@@ -46,6 +46,7 @@ use serde::{Deserialize, Serialize};
 use crate::compound::CompoundFile;
 use crate::diagnostic::Diagnostic;
 use crate::error::{Error, Result};
+use crate::sch::binary::Budget;
 use crate::{pcb, sch};
 
 /// First eight bytes of every OLE compound file. Used as a fallback magic-byte
@@ -158,12 +159,13 @@ impl IntegratedLibrary {
         }
         let extension = storage.to_ascii_lowercase();
         let mut sources = Vec::new();
+        let mut budget = Budget::default();
         for entry in cf.list_children(storage)? {
             if !entry.is_stream || !entry.name.to_ascii_lowercase().ends_with(&extension) {
                 continue;
             }
             let packed = cf.read_stream(format!("{storage}/{}", entry.name))?;
-            if let Ok(source) = decompress_library_bytes(&packed)
+            if let Ok(source) = decompress_library_bytes(&packed, &mut budget)
                 && is_good(&source)
             {
                 sources.push(source);
@@ -787,6 +789,7 @@ where
     } else {
         "pcblib"
     };
+    let mut budget = Budget::default();
     for entry in entries {
         let path = format!("/{}/{}", storage_name, entry.name);
         if !entry.is_stream {
@@ -798,7 +801,7 @@ where
         }
         consumed.push(path.clone());
         let bytes = cf.read_stream(format!("{storage_name}/{}", entry.name))?;
-        let decompressed = match decompress_library_bytes(&bytes) {
+        let decompressed = match decompress_library_bytes(&bytes, &mut budget) {
             Ok(v) => v,
             Err(e) => {
                 diagnostics.push(Diagnostic::warning_in(
@@ -836,7 +839,7 @@ where
     Ok(())
 }
 
-fn decompress_library_bytes(data: &[u8]) -> Result<Vec<u8>> {
+fn decompress_library_bytes(data: &[u8], budget: &mut Budget) -> Result<Vec<u8>> {
     if data.is_empty() {
         return Err(Error::corrupt("empty library stream"));
     }
@@ -846,7 +849,7 @@ fn decompress_library_bytes(data: &[u8]) -> Result<Vec<u8>> {
             "unsupported library compression flag {flag:#x} (expected {FLAG_ZLIB:#x})"
         )));
     }
-    crate::sch::binary::zlib_decompress(&data[1..])
+    budget.unpack(&data[1..])
         .map_err(|e| Error::corrupt(format!("zlib decompression failed: {e}")))
 }
 

@@ -107,6 +107,7 @@ impl Models {
         let own: Vec<_> = own.collect();
         // Some take longer than all others together, so each thread takes the next one.
         let next = AtomicUsize::new(0);
+        let triangles = AtomicUsize::new(0);
         let found = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
             for _ in 0..4.min(own.len()) {
@@ -114,6 +115,12 @@ impl Models {
                     while let Some((id, packed)) = own.get(next.fetch_add(1, Ordering::Relaxed)) {
                         let text = unpack(packed, LARGEST_UNPACKED / 2).ok();
                         let model = text.and_then(|text| step::read(&text));
+                        // All of them are in the memory at once.
+                        let more = model.iter().flat_map(|m| &m.patches);
+                        let more = more.map(|p| p.points.len() / 3).sum();
+                        if triangles.fetch_add(more, Ordering::Relaxed) > MOST_TRIANGLES {
+                            continue;
+                        }
                         if let (Some(model), Ok(mut found)) = (model, found.lock()) {
                             found.push((id.to_string(), model));
                         }
@@ -124,6 +131,9 @@ impl Models {
         found.into_inner().unwrap_or_default()
     }
 }
+
+/// Of all models of a board together. Each needs about 70 bytes, here and in the window.
+const MOST_TRIANGLES: usize = 20_000_000;
 
 /// Bodies of this type have a STEP model. Others are an outline with a height, or a simple shape.
 pub(super) const WITH_MODEL: i32 = 1;
