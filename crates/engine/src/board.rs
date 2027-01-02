@@ -51,6 +51,7 @@ mod ready;
 mod route;
 mod rules;
 mod sections;
+mod seen;
 mod soldering;
 mod solid;
 mod spacing;
@@ -604,8 +605,9 @@ impl PageContent for Board {
         page: &Page,
         stack: &[pcb::StackLayer],
         variant: Option<&Variant>,
+        sides: &[String],
     ) -> Option<crate::draftsman::Facts> {
-        Some(self.drawing(page, stack, variant))
+        Some(self.drawing(page, stack, variant, sides))
     }
 
     fn matching(&self, page: &Page, scope: &str) -> Result<Vec<u32>, String> {

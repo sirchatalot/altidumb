@@ -17,7 +17,7 @@ use std::rc::Rc;
 use curves::Geometry;
 use faces::Corner;
 use records::{Record, Records, Value};
-pub use space::{Frame, Point};
+pub use space::{Frame, Point, cross, dot, minus, unit};
 
 /// Triangles of one color. Positions are in mils.
 #[derive(Debug, Clone, Default, PartialEq)]

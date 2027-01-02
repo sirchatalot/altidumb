@@ -224,12 +224,13 @@ pub(crate) trait PageContent: Send + Sync {
         crate::Output::default()
     }
 
-    /// What drawings of a board have to know about it.
+    /// What drawings of a board have to know about it, and what it looks like from the sides of isometric views.
     fn drawing(
         &self,
         _: &Page,
         _: &[crate::StackLayer],
         _: Option<&crate::Variant>,
+        _: &[String],
     ) -> Option<crate::draftsman::Facts> {
         None
     }

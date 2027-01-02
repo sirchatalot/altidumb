@@ -1,5 +1,7 @@
 //! Checks what views of the board look like. The numbers come from two PDF files that Altium made of the sample drawings.
 
+use std::path::Path;
+
 use altium_io::xml::Element;
 use scene::{Color, Scene};
 
@@ -7,7 +9,7 @@ use super::canvas::MIL;
 use super::draw::{self, Shared};
 use super::tests::{DRAWINGS, now, open};
 use super::values::{set, set_color};
-use super::{Facts, PAGES, element, needed, shared};
+use super::{Contour, Facts, PAGES, PartKind, around, element, needed, placing, shared};
 use crate::edit::FieldValue;
 use crate::special::Scope;
 use crate::{Clipboard, Edit, Editor};
@@ -510,4 +512,106 @@ fn notes_and_the_legend_are_where_altium_put_them() {
     let lines = level_lines(DRAWINGS[1]);
     let under = |l: &&[f64; 3]| (l[0] - (816.0 - 225.59)).abs() < 0.5 && (l[1] - 235.3).abs() < 0.5;
     assert!(lines.iter().any(|l| under(&l)));
+}
+
+/// A board whose parts have 3D models.
+fn with_models(sides: &[&str]) -> Facts {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let path = corpus.join("lorabug/PCBFireflyCaseV4.PcbDoc");
+    let board = Editor::open(&path, std::fs::read(&path).unwrap());
+    let sides: Vec<String> = sides.iter().map(|s| (*s).to_owned()).collect();
+    let facts = board.unwrap().unwrap().drawing_facts(None, None, &sides);
+    facts.unwrap()
+}
+
+#[test]
+fn parts_look_like_their_models() {
+    let facts = with_models(&[]);
+    assert!(facts.projections.is_empty());
+    let kind_of = |name: &str| {
+        let has = |k: &&PartKind| k.parts.iter().any(|p| p.designator == name);
+        facts.kinds.iter().find(has).unwrap()
+    };
+    // A header of 2 by 10 pins: one outline with all of them, and lines for its contacts.
+    let header = kind_of("P3");
+    assert_eq!(header.bodies.len(), 1);
+    assert!(
+        header.bodies[0].points.len() >= 84,
+        "{}",
+        header.bodies[0].points.len()
+    );
+    assert!(header.details.len() > 100);
+    // From the side, it stands on the board, and is as wide as it is from above.
+    let part = header.parts.iter().find(|p| p.designator == "P3").unwrap();
+    let size = |contours: &[Contour]| {
+        let all = contours.iter().flat_map(|c| c.points.iter().copied());
+        around(all).unwrap()
+    };
+    let (flat, place) = (size(&header.bodies), placing(part));
+    let flat = place.bounds(flat);
+    for (side, axis) in [(0, 0), (1, 1), (2, 0), (3, 1)] {
+        let [l, b, r, t] = size(&part.sides[side].contours);
+        let wide = flat[axis + 2] - flat[axis];
+        assert!((r - l - wide).abs() < 0.1, "{side}: {} and {wide}", r - l);
+        assert!((l + part.at[axis] - flat[axis]).abs() < 0.1, "{side}");
+        assert!(b > -1.0 && t > 5.0, "{side}: {b} to {t}");
+        assert!(!part.sides[side].details.is_empty());
+    }
+}
+
+#[test]
+fn isometric_views_are_calculated_from_the_board() {
+    let facts = with_models(&["ISOTop", "ISOBack", "Nowhere"]);
+    let sides: Vec<_> = facts.projections.iter().map(|p| p.side.as_str()).collect();
+    assert_eq!(sides, ["ISOTop", "ISOBack"]);
+    let mut drawing = Editor::create_drawing(
+        Path::new("New.PCBDwf"),
+        crate::DrawingStart::Assembly,
+        with_models(&[]),
+    )
+    .unwrap();
+    let nothing = Clipboard::default();
+    let item = crate::NewItem {
+        kind: crate::ItemKind::IsometricView,
+        points: vec![[500.0, 500.0]],
+        motions: Vec::new(),
+        fields: Vec::new(),
+    };
+    drawing.apply(0, &Edit::Place { item }, &nothing).unwrap();
+    let object = drawing.pages()[0].objects.len() as u32 - 1;
+    let set = Edit::Set {
+        objects: vec![object],
+        record: None,
+        key: "isometric:ViewSide".to_owned(),
+        value: FieldValue::Choice(3),
+    };
+    drawing.apply(0, &set, &nothing).unwrap();
+    assert_eq!(drawing.sides_drawn(), ["ISOBack"]);
+    let count = |editor: &Editor| {
+        let pages = editor.pages();
+        let shapes = pages[0].scene.layers.iter().flat_map(|l| &l.shapes);
+        shapes.filter(|s| s.object == object).count()
+    };
+    let is_empty = |editor: &Editor| {
+        let pages = editor.pages();
+        let mut words = pages[0].scene.words.iter();
+        words.any(|w| w.text.contains("Import Changes"))
+    };
+    assert!(is_empty(&drawing));
+    let lines = facts.projections[1].lines.len();
+    let clipboard = Clipboard::default().with_facts(facts.clone());
+    // Twice, because the second time replaces what is there.
+    for _ in 0..2 {
+        drawing.apply(0, &Edit::ImportBoard, &clipboard).unwrap();
+        assert!(!is_empty(&drawing));
+        assert!(count(&drawing) >= lines, "{} {lines}", count(&drawing));
+        let read = Facts::read(|name| element(drawing.package(), name));
+        assert_eq!(read.projections.len(), 2);
+        for (read, made) in read.projections.iter().zip(&facts.projections) {
+            assert_eq!(
+                (&read.side, read.lines.len()),
+                (&made.side, made.lines.len())
+            );
+        }
+    }
 }

@@ -1,19 +1,22 @@
 //! Brings a drawing up to date with its board: *Import Changes*.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use altium_io::xml::Element;
 
 use super::canvas::around;
 use super::facts::{
-    BomRow, Contour, Curve, Edge, Facts, Hole, Pad, Part, PartKind, Shape, StackRow,
+    BomRow, Contour, Curve, Edge, Facts, Hole, Pad, Part, PartKind, Projection, Shape, StackRow,
 };
 use super::plan::{element as planned, elements};
-use super::values::{At, bounds, group, leaf, nil, paint, text, written, xy};
+use super::values::{At, bounds, group, leaf, nil, paint, set, text, written, xy};
 use super::{SOURCES, element, put};
 use crate::edit::Transaction;
 use crate::library::Outcomes;
 use crate::{Netlist, Page, StackLayer, Variant};
+
+/// Where the document has pictures of its board.
+const PICTURES: &str = "BoardProjectionInformation";
 
 /// What a board says now, with the parts and parameters of its project if it is in one.
 pub fn facts_of(
@@ -21,8 +24,9 @@ pub fn facts_of(
     stack: &[StackLayer],
     netlist: Option<&Netlist>,
     variant: Option<&Variant>,
+    sides: &[String],
 ) -> Option<Facts> {
-    let mut facts = page.content.drawing(page, stack, variant)?;
+    let mut facts = page.content.drawing(page, stack, variant, sides)?;
     let mut rows: BTreeMap<Vec<(String, String)>, Vec<String>> = BTreeMap::new();
     let listed = netlist.map(crate::parts_of).unwrap_or_default();
     let mut known: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
@@ -91,11 +95,62 @@ pub fn update(transaction: &mut Transaction, facts: &Facts) -> Outcomes<()> {
         debug_assert!(SOURCES.contains(&&*part.name));
         put(transaction, &part);
     }
+    if !facts.projections.is_empty() {
+        let old = element(transaction.package, PICTURES);
+        put(transaction, &pictures(old, &facts.projections));
+    }
     Ok(())
 }
 
-/// Altium draws parts after their 3D models, and this program after the boxes around them. What Altium has drawn
-/// stays for the parts that are still the same.
+/// The sides from which isometric views of a document show its board, each once.
+pub fn sides_of(package: &altium_io::Package) -> Vec<String> {
+    let pages = element(package, super::PAGES);
+    let items = pages.iter().flat_map(Element::children);
+    let items = items
+        .filter_map(|p| p.at("Items"))
+        .flat_map(Element::children);
+    let views = items.filter(|i| super::draw::kind_of(i) == "BoardProjectionViewData");
+    let sides: BTreeSet<String> = views.map(|v| text(v, "ViewSide")).collect();
+    sides.into_iter().collect()
+}
+
+/// Puts views without hidden lines in the place of those from the same sides. Everything else stays: realistic
+/// pictures, and the parts that Altium has drawn.
+fn pictures(old: Option<Element<'static>>, all: &[Projection]) -> Element<'static> {
+    const PAIR: &str = "KeyValuePairOfstringBoardAssemblyProjectionDataA8rmZfqX";
+    // New documents have the element without anything in it.
+    let old = old.filter(|o| o.at("ProjectionData").is_some());
+    let mut made = old.unwrap_or_else(|| {
+        planned(&format!(
+            "{PICTURES}{{BoardOrigin{{X=0;Y=0}};ComponentProjections;LastUpdate=0001-01-01T00:00:00;MbaProjections~;\
+             ProjectionData@generic;RealisticBitmaps}}"
+        ))
+    });
+    let Some(list) = made.at_mut("ProjectionData") else {
+        return made;
+    };
+    list.remove(|pair| all.iter().any(|p| text(pair, "key") == p.side));
+    for one in all {
+        let [l, b, r, t] = one.area;
+        let bound = vec![
+            size("Height", t - b),
+            size("Width", r - l),
+            size("X", l),
+            size("Y", b),
+        ];
+        let mut pair = planned(&format!("a:{PAIR}{{a:key;a:value}}"));
+        set(&mut pair, "key", &one.side);
+        if let Some(value) = pair.at_mut("value") {
+            value.push(group("Bound", bound));
+            value.push(many("DrawingLines", one.lines.iter().map(drawing_line)));
+        }
+        list.push(pair);
+    }
+    made
+}
+
+/// What Altium has drawn after 3D models stays for the parts that are still the same. Boxes from a part without a model
+/// don't, if there is one now.
 fn with_models(new: &Facts, old: &Facts) -> Facts {
     let mut facts = new.clone();
     for kind in &mut facts.kinds {
@@ -112,6 +167,9 @@ fn with_models(new: &Facts, old: &Facts) -> Facts {
             continue;
         };
         if a.iter().zip(b).any(|(a, b)| (a - b).abs() > 1.0) {
+            continue;
+        }
+        if before.details.is_empty() && !before.is_layered && !kind.details.is_empty() {
             continue;
         }
         kind.bodies.clone_from(&before.bodies);
@@ -228,6 +286,10 @@ fn contour(contour: &Contour) -> Element<'static> {
     )
 }
 
+fn drawing_line([from, to]: &Edge) -> Element<'static> {
+    group("DrawingLineData", vec![xy("End", *to), xy("Start", *from)])
+}
+
 /// The outline of a body, as it is for one direction.
 fn projection(
     name: &str,
@@ -245,23 +307,13 @@ fn projection(
             ],
         )
     };
-    let line = |[from, to]: &Edge| {
-        let flat = |name: &str| leaf(name, "0");
-        let inside = vec![
-            xy("End", *to),
-            flat("EndZ"),
-            xy("Start", *from),
-            flat("StartZ"),
-        ];
-        group("DrawingLineData", inside)
-    };
     group(
         name,
         vec![
             leaf("ComponentRotationX", "0"),
             size("ComponentRotationZ", degrees),
             many("Contours", contours.iter().map(one)),
-            many("DetailLines", details.iter().map(line)),
+            many("DetailLines", details.iter().map(drawing_line)),
         ],
     )
 }

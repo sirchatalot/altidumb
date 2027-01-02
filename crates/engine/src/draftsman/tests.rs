@@ -85,7 +85,11 @@ pub fn now() -> Facts {
     let project = crate::Project::open(&sample("PCB-PiDP11IOExpander.PrjPcb")).unwrap();
     let netlist = crate::compile(&project, |path| Document::open(path).ok().map(Arc::new));
     open("PiDP11IOExpander.PcbDoc")
-        .drawing_facts(Some(&netlist), project.variants.first())
+        .drawing_facts(
+            Some(&netlist),
+            project.variants.first(),
+            &["ISOTop".to_owned()],
+        )
         .unwrap()
 }
 

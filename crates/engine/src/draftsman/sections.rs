@@ -95,6 +95,14 @@ pub const SIDES: [(i32, &str); 6] = [
     (4, "Front"),
     (5, "Back"),
 ];
+/// The directions of isometric views, as files have them.
+pub const ISOMETRIC: [(i32, &str); 4] = [
+    (0, "ISOTop"),
+    (1, "ISOBottom"),
+    (2, "ISOFront"),
+    (3, "ISOBack"),
+];
+const ISOMETRIC_LABELS: [(i32, &str); 4] = [(0, "Top"), (1, "Bottom"), (2, "Front"), (3, "Back")];
 const SHAPES: [(i32, &str); 2] = [(0, "Circle"), (1, "Rectangle")];
 pub const TURNS: [(i32, &str); 4] = [(0, "0°"), (1, "90°"), (2, "180°"), (3, "270°")];
 pub const ACROSS: [(i32, &str); 3] = [(0, "Left"), (1, "Center"), (2, "Right")];
@@ -347,9 +355,16 @@ pub fn of(
             if kind == "ComponentViewData" {
                 general = general.text("Component", text(item, "ComponentDesignator"));
             }
-            if item.at("ViewSide").is_some() {
-                general = general.text("View Side", text(item, "ViewSide"));
-            }
+            let side = text(item, "ViewSide");
+            let code = |names: &[(i32, &str)]| names.iter().find(|(_, n)| *n == side).map(|n| n.0);
+            general = match (code(&SIDES), code(&ISOMETRIC)) {
+                (Some(code), _) => general.choice("View Side", "side:ViewSide", code, &SIDES),
+                (_, Some(code)) => {
+                    general.choice("View Side", "isometric:ViewSide", code, &ISOMETRIC_LABELS)
+                }
+                _ if side.is_empty() => general,
+                _ => general.text("View Side", side.clone()),
+            };
             general = scale_row(general, item, "Scale");
             if kind == "BoardDetailViewData" {
                 let shape = whole(item, "Shape").unwrap_or(0) as i32;
@@ -395,6 +410,12 @@ pub fn of(
                 .key("length:Width")
                 .row("Height", length(item, "Height"))
                 .key("length:Height");
+            let side = whole(item, "Settings/ViewSideDataV2").and_then(|s| i32::try_from(s).ok());
+            let has_own = !text(item, "Settings/Bitmap").is_empty();
+            if let Some(side @ 0..=1) = side.filter(|_| !has_own) {
+                let key = "code:Settings/ViewSideDataV2";
+                general = general.choice("View Side", key, side, &SIDES[..2]);
+            }
             all.push(general);
             all.push(title(
                 item,

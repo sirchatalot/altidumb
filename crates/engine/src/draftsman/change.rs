@@ -8,8 +8,8 @@ use altium_io::xml::Element;
 use super::canvas::{Filling, MIL, Placement, around};
 use super::draw::{Drawer, Shared, kind_of, quarters_of, size_of};
 use super::sections::{
-    ACROSS, DASHES, DOWN, PAPERS, PLACES, SCALES, SIDES, TOLERANCES, TURNS, UNITS, VIEW_SETTINGS,
-    layer_of, note_items,
+    ACROSS, DASHES, DOWN, ISOMETRIC, PAPERS, PLACES, SCALES, SIDES, TOLERANCES, TURNS, UNITS,
+    VIEW_SETTINGS, layer_of, note_items,
 };
 use super::styles::{self, THICKNESSES, new_fill, new_letters, new_line};
 use super::values::{
@@ -1094,6 +1094,11 @@ fn set_field(work: &mut Work, object: u32, key: &str, value: &FieldValue) -> Out
                 _ => Some(code),
             };
             choose(item, "ViewSide", name, code);
+        }
+        // These have no numbers.
+        ("isometric", _) => {
+            let (_, name) = named(&ISOMETRIC, value).ok_or_else(bad)?;
+            set(item, "ViewSide", name);
         }
         ("turn", _) => turn_view(item, i64::from(named(&TURNS, value).ok_or_else(bad)?.0)),
         ("across", _) => {

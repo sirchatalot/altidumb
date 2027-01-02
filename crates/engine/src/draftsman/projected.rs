@@ -183,7 +183,7 @@ impl<'a> Drawer<'a> {
     /// The board with its parts, seen from above one of its corners.
     pub fn isometric_view(&mut self, item: &Element<'static>) {
         let (Some(view), Some(seen)) = (self.start(item), self.projected(item, "")) else {
-            self.unknown(item, "not in this file");
+            self.unknown(item, "use Tools » Import Changes to calculate it");
             return;
         };
         let line = self.shared.styles.line(item, "BoardShapeLineStyleId");
@@ -238,19 +238,86 @@ impl<'a> Drawer<'a> {
         let found = photos.max_by_key(|p| (p.variant == variant, p.width));
         let data =
             super::draw::picture(&own).or_else(|| Some(Arc::unwrap_or_clone(found?.data.clone())));
-        let Some(data) = data else {
-            self.unknown(item, "not in this file");
-            return;
-        };
+        // Something to click on.
         self.canvas
             .rectangle(space, Filling::Solid([255, 255, 255, 1]));
-        self.canvas.picture(space, 0, data);
+        match data {
+            Some(data) => self.canvas.picture(space, 0, data),
+            None if matches!(side, 0 | 1) => self.board_in_colors(space, side == 1),
+            None => {
+                self.unknown(item, "not in this file");
+                return;
+            }
+        }
         let side = match side {
             0 => "Top",
             1 => "Bottom",
             _ => "Custom",
         };
         self.title(item, space, &[("ViewSide", side.to_owned())]);
+    }
+
+    /// The board as it is made, flat, for when there is no picture of it.
+    fn board_in_colors(&mut self, [l, b, r, t]: [f64; 4], is_bottom: bool) {
+        const MASK: [u8; 4] = [22, 98, 54, 255];
+        const COVERED: [u8; 4] = [38, 128, 74, 255];
+        const BARE: [u8; 4] = [212, 178, 92, 255];
+        const INK: [u8; 4] = [245, 245, 245, 255];
+        const BODY: [u8; 4] = [72, 74, 78, 255];
+        const EDGE: [u8; 4] = [30, 31, 33, 255];
+        let facts = &self.shared.facts;
+        let area = facts.area;
+        let scale = ((r - l) / (area[2] - area[0])).min((t - b) / (area[3] - area[1]));
+        if !(scale.is_finite() && scale > 0.0) {
+            return;
+        }
+        let loose = Placement::scaled(if is_bottom { -scale } else { scale }, scale);
+        let [left, low, right, high] = loose.bounds(area);
+        let middle = [(l + r - left - right) / 2.0, (b + t - low - high) / 2.0];
+        let place = loose.then(Placement::moved(middle));
+        self.canvas.place = place;
+        let mut rings = vec![facts.outline.clone()];
+        rings.extend(facts.cutouts.iter().cloned());
+        self.canvas.area(&rings, Filling::Solid(MASK));
+        let last = i64::from(is_bottom);
+        let things = |id: i64| {
+            let art = facts.art.iter().find(move |a| a.id == id);
+            art.into_iter().flat_map(|a| &a.things)
+        };
+        for thing in things(1 + 31 * last) {
+            for (shapes, paint) in [(&thing.copper, COVERED), (&thing.gaps, MASK)] {
+                shapes.iter().for_each(|shape| self.shape(shape, paint));
+            }
+        }
+        for (id, paint) in [(37 + last, BARE), (33 + last, INK)] {
+            for shape in things(id).flat_map(|t| &t.copper) {
+                self.shape(shape, paint);
+            }
+        }
+        let paper = color(&self.shared.options, "SheetColor").unwrap_or([255; 4]);
+        for hole in &facts.holes {
+            self.shape(&hole.shape, paper);
+        }
+        let stroke = Stroke {
+            width: 0.3,
+            color: EDGE,
+            dash: Vec::new(),
+        };
+        for kind in &facts.kinds {
+            for part in &kind.parts {
+                if part.is_bottom != is_bottom || facts.left_out.contains(&part.designator) {
+                    continue;
+                }
+                self.canvas.place = placing(part).then(place);
+                for contour in kind.bodies.iter().filter(|c| c.width <= 0.0) {
+                    let ring = std::slice::from_ref(&contour.points);
+                    self.canvas.area(ring, Filling::Solid(BODY));
+                    self.contour(contour, &stroke);
+                }
+                self.edges(&kind.details, &stroke);
+            }
+        }
+        self.canvas.place = Placement::NONE;
     }
 
     /// The regions of a board, each filled as its stack of layers is.

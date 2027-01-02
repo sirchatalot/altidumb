@@ -1,14 +1,18 @@
 //! What a drawing of a board has to know about it, for Draftsman documents.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::fabrication::{Plotter, TEXT};
 use super::gerber::{Form, Mark};
-use super::{Board, Item, layers, solid};
+use super::seen::{self, Eye, Mesh};
+use super::solid::{self, Solid};
+use super::{Board, Item, layers};
 use crate::copper::{At, Outline};
 use crate::draftsman::{
-    Art, Contour, Drawn, Facts, Hole, MIL, Pad, Part, PartKind, Placement, Shape, StackRow, arc,
-    around, placing,
+    Art, Contour, Drawn, Facts, Hole, Look, MIL, Pad, Part, PartKind, Placement, Projection, Shape,
+    StackRow, arc, around, placing, ring_of,
 };
 use crate::pcb::{LayerKind, StackLayer};
 use crate::{Page, Variant};
@@ -165,6 +169,7 @@ impl Board {
         page: &Page,
         stack: &[StackLayer],
         variant: Option<&Variant>,
+        sides: &[String],
     ) -> Facts {
         let frame = Frame { datum: page.datum };
         let plotter = Plotter { board: self, page };
@@ -190,7 +195,7 @@ impl Board {
             holes: self.drilled(page, frame, stack),
             ..Facts::default()
         };
-        self.place_parts(page, frame, &mut facts);
+        self.place_parts(page, frame, &mut facts, sides);
         for (number, item) in self.items.iter().enumerate() {
             let Item::Component(i) = *item else { continue };
             let name = &page.objects[number].name;
@@ -348,7 +353,7 @@ impl Board {
     }
 
     /// Finds the kinds of components, and where there is one of each.
-    fn place_parts(&self, page: &Page, frame: Frame, facts: &mut Facts) {
+    fn place_parts(&self, page: &Page, frame: Frame, facts: &mut Facts, sides: &[String]) {
         // Everything of each component, by its object number.
         let mut members: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
         for (i, object) in page.objects.iter().enumerate() {
@@ -356,7 +361,8 @@ impl Board {
                 members.entry(owner).or_default().push(i);
             }
         }
-        let bodies = solid::solid(self).bodies;
+        let solid = solid::solid(self);
+        let bodies = &solid.bodies;
         let plotter = Plotter { board: self, page };
         let copper = super::all_copper(&self.parts, &self.items, &page.objects);
         let mut faces: BTreeMap<u32, &Outline> = BTreeMap::new();
@@ -506,6 +512,220 @@ impl Board {
                     facts.kinds.push(kind);
                 }
             }
+        }
+        self.draw_models(frame, &solid, page, facts, sides);
+    }
+
+    /// Draws parts after their 3D models, and the whole board from some sides.
+    fn draw_models(
+        &self,
+        frame: Frame,
+        solid: &Solid,
+        page: &Page,
+        facts: &mut Facts,
+        sides: &[String],
+    ) {
+        let shapes = Shapes::of(self, frame, solid, facts.thickness);
+        let mut own: BTreeMap<&str, Vec<&Mesh>> = BTreeMap::new();
+        for (body, mesh) in solid.bodies.iter().zip(&shapes.bodies) {
+            let name = page.objects[body.object as usize].name.as_str();
+            own.entry(name).or_default().push(mesh);
+        }
+        let thickness = facts.thickness;
+        let has_model: BTreeSet<&str> = solid
+            .bodies
+            .iter()
+            .filter(|b| b.model.is_some())
+            .map(|b| page.objects[b.object as usize].name.as_str())
+            .collect();
+        // Kinds with many lines take a while, so that each thread takes the next one.
+        let next = AtomicUsize::new(0);
+        let kinds: Vec<Mutex<&mut PartKind>> = facts.kinds.iter_mut().map(Mutex::new).collect();
+        std::thread::scope(|scope| {
+            for _ in 0..4.min(kinds.len()) {
+                scope.spawn(|| {
+                    while let Some(kind) = kinds.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let Ok(mut kind) = kind.lock() else { return };
+                        draw_kind(&mut kind, thickness, |name| {
+                            own.get(name).filter(|_| has_model.contains(name))
+                        });
+                    }
+                });
+            }
+        });
+        let all: Vec<&Mesh> = shapes.all().collect();
+        for side in sides {
+            let Some(eye) = Eye::isometric(side) else {
+                continue;
+            };
+            if let Some(seen) = seen::look(&all, &eye, false) {
+                facts.projections.push(Projection {
+                    side: side.clone(),
+                    designator: String::new(),
+                    area: seen.area,
+                    lines: seen.lines,
+                });
+            }
+        }
+    }
+}
+
+/// Everything on a board as 3D shapes, in the units of drawings. The top of the board is at a height of 0.
+struct Shapes {
+    board: Mesh,
+    /// One for each body, in the same order.
+    bodies: Vec<Mesh>,
+}
+
+impl Shapes {
+    fn of(board: &Board, frame: Frame, solid: &Solid, thickness: f64) -> Self {
+        let ids: BTreeSet<&str> = solid
+            .bodies
+            .iter()
+            .filter_map(|b| Some(b.model.as_ref()?.id.as_str()))
+            .collect();
+        let ids: Vec<String> = ids.into_iter().map(str::to_owned).collect();
+        let models = board.parts.models.read(&ids);
+        let models: BTreeMap<String, Mesh> = models
+            .into_iter()
+            .filter_map(|(id, model)| {
+                let points = model
+                    .patches
+                    .iter()
+                    .flat_map(|p| p.points.as_chunks::<3>().0);
+                let corner = |p: [f32; 3]| p.map(|v| f64::from(v) / MIL);
+                Some((id, Mesh::new(points.map(|t| t.map(corner)))?))
+            })
+            .collect();
+        let flat = |shape: &solid::Flat, heights: [f64; 2]| {
+            let pairs = |list: &[f32]| -> Vec<At> {
+                let pairs = list.as_chunks::<2>().0;
+                frame.all(&pairs.iter().map(|p| p.map(f64::from)).collect::<Vec<_>>())
+            };
+            let rings: Vec<Vec<At>> = shape.rings.iter().map(|r| pairs(r)).collect();
+            let triangles = pairs(&shape.triangles);
+            Mesh::prism(&rings, triangles.as_chunks::<3>().0, heights)
+        };
+        let body = |body: &solid::Body| {
+            // Heights go down from the lower side there.
+            let (low, high) = (body.low / MIL, body.high / MIL);
+            let heights = if body.is_bottom {
+                [-thickness - high, -thickness - low]
+            } else {
+                [low, high]
+            };
+            let model = body.model.as_ref();
+            let model = model.and_then(|m| Some((models.get(&m.id)?, m.frame)));
+            let Some((mesh, [x, y, z, at])) = model else {
+                return flat(&body.shape, heights);
+            };
+            let [left, up] = frame.at([at[0], at[1]]);
+            let from = if body.is_bottom { -thickness } else { 0.0 };
+            let middle = [left, up, at[2] / MIL + from];
+            mesh.placed(|p| [0, 1, 2].map(|i| middle[i] + p[0] * x[i] + p[1] * y[i] + p[2] * z[i]))
+        };
+        let mut own = flat(&solid.board, [-thickness, 0.0]);
+        // Holes of parts and for screws, but not those of vias.
+        for item in &board.items {
+            let Item::Pad(i) = *item else { continue };
+            let pad = &board.parts.pads[i];
+            let Some((size, angle, corner)) = super::hole_of(pad) else {
+                continue;
+            };
+            let at = frame.at([pad.location.x.to_mils(), pad.location.y.to_mils()]);
+            let size = size.map(|v| f64::from(v) / MIL);
+            let (sin, cos) = f64::from(angle).sin_cos();
+            let mut ring = ring_of(&(at, size, [cos, sin], f64::from(corner) / MIL));
+            ring.extend(ring.first().copied());
+            for height in [0.0, -thickness] {
+                let ring: Vec<_> = ring.iter().map(|[x, y]| [*x, *y, height]).collect();
+                own.mark(&ring);
+            }
+        }
+        Self {
+            board: own,
+            bodies: solid.bodies.iter().map(body).collect(),
+        }
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Mesh> {
+        std::iter::once(&self.board).chain(&self.bodies)
+    }
+}
+
+/// Draws a kind of part after the 3D models that it has, from above and from the four sides.
+fn draw_kind<'a>(
+    kind: &mut PartKind,
+    thickness: f64,
+    shapes: impl Fn(&str) -> Option<&'a Vec<&'a Mesh>>,
+) {
+    const X: [f64; 3] = [1.0, 0.0, 0.0];
+    const Y: [f64; 3] = [0.0, 1.0, 0.0];
+    const Z: [f64; 3] = [0.0, 0.0, 1.0];
+    let opposite = |v: [f64; 3]| v.map(|v| -v);
+    let Some((first, meshes)) = kind
+        .parts
+        .first()
+        .and_then(|p| Some((p, shapes(&p.designator)?)))
+    else {
+        return;
+    };
+    let Some(back) = placing(first).back() else {
+        return;
+    };
+    // From below for those on the bottom, but not turned over, as positions are always those from above.
+    let eye = Eye::new(X, Y, if first.is_bottom { opposite(Z) } else { Z });
+    let around = |line: [At; 2]| line.map(|p| back.apply(p));
+    let seen = seen::look(meshes, &eye, true).filter(|s| !s.outlines.is_empty());
+    if let Some(seen) = seen {
+        let ring = |r: Vec<At>| Contour {
+            points: r.into_iter().map(|p| back.apply(p)).collect(),
+            width: 0.0,
+        };
+        kind.bodies = seen.outlines.into_iter().map(ring).collect();
+        kind.details = seen.lines.into_iter().map(around).collect();
+    }
+    let mut known: Vec<(f64, bool, [Look; 4])> = Vec::new();
+    for part in &mut kind.parts {
+        let same = known.iter().find(|(degrees, is_bottom, _)| {
+            (degrees - part.degrees).abs() < 1e-6 && *is_bottom == part.is_bottom
+        });
+        if let Some((.., looks)) = same {
+            part.sides.clone_from(looks);
+            continue;
+        }
+        let Some(meshes) = shapes(&part.designator) else {
+            continue;
+        };
+        // All of them are as one sees them from the front or the right, through the board.
+        let eyes = [(X, opposite(Y)), (Y, X), (X, Y), (Y, opposite(X))];
+        let mut looks = [0, 1, 2, 3].map(|i| {
+            let (right, near) = eyes[i];
+            let eye = Eye::new(right, Z, near);
+            // Heights are from the side of the board that it is on.
+            let from = if part.is_bottom { thickness } else { 0.0 };
+            let middle = part.at[i % 2];
+            let put = |[x, y]: At| [x - middle, y + from];
+            let ring = |r: Vec<At>| Contour {
+                points: r.into_iter().map(put).collect(),
+                width: 0.0,
+            };
+            let Some(seen) = seen::look(meshes, &eye, i < 2) else {
+                return Look::default();
+            };
+            Look {
+                contours: seen.outlines.into_iter().map(ring).collect(),
+                details: seen.lines.into_iter().map(|l| l.map(put)).collect(),
+                is_layered: false,
+            }
+        });
+        // From the other side, an outline is the same.
+        for i in [0, 1] {
+            looks[i + 2].contours = looks[i].contours.clone();
+        }
+        if looks.iter().all(|l| !l.contours.is_empty()) {
+            part.sides.clone_from(&looks);
+            known.push((part.degrees, part.is_bottom, looks));
         }
     }
 }

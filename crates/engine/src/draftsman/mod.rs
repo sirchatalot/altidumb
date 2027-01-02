@@ -48,8 +48,10 @@ pub(crate) use canvas::{MIL, Placement, around};
 pub use change::CopiedDrawing;
 pub use facts::Facts;
 use facts::SOURCES;
-pub(crate) use facts::{Art, Contour, Drawn, Hole, Pad, Part, PartKind, Shape, StackRow, arc};
-pub use import::facts_of;
+pub(crate) use facts::{
+    Art, Contour, Drawn, Hole, Look, Pad, Part, PartKind, Projection, Shape, StackRow, arc, ring_of,
+};
+pub use import::{facts_of, sides_of};
 pub use new::Start;
 pub(crate) use start::fill;
 pub(crate) use views::placing;

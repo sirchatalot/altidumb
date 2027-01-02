@@ -784,13 +784,20 @@ impl Editor {
     }
 
     /// What drawings of this board have to know about it, with its project if it has one. `None` if it is no board.
+    /// `sides` are those of its isometric views: see [`Self::sides_drawn`].
     pub fn drawing_facts(
         &self,
         netlist: Option<&crate::Netlist>,
         variant: Option<&crate::Variant>,
+        sides: &[String],
     ) -> Option<crate::DrawingFacts> {
         let stack = self.stack().unwrap_or_default();
-        crate::draftsman::facts_of(self.pages().first()?, &stack, netlist, variant)
+        crate::draftsman::facts_of(self.pages().first()?, &stack, netlist, variant, sides)
+    }
+
+    /// The sides from which isometric views in this drawing show the board.
+    pub fn sides_drawn(&self) -> Vec<String> {
+        crate::draftsman::sides_of(&self.package)
     }
 
     pub(crate) fn package(&self) -> &Package {

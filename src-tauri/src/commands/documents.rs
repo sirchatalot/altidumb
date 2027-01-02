@@ -368,6 +368,7 @@ fn drawing_facts(
     board: &Path,
     project: Option<&PathBuf>,
     variant: Option<&str>,
+    sides: &[String],
 ) -> Result<engine::DrawingFacts> {
     let design = project.map(|p| compiled(workspace, p)).transpose()?;
     let chosen = design
@@ -375,7 +376,7 @@ fn drawing_facts(
         .map(|(project, _)| variant_of(project, variant));
     let chosen = chosen.transpose()?.flatten();
     let netlist = design.as_ref().map(|(_, netlist)| netlist);
-    let facts = workspace.ask(board, |editor| editor.drawing_facts(netlist, chosen));
+    let facts = workspace.ask(board, |editor| editor.drawing_facts(netlist, chosen, sides));
     facts
         .map_err(text)?
         .flatten()
@@ -394,7 +395,13 @@ pub fn new_drawing(
     let Some(board) = board else {
         return workspace.create("Drawing", "PCBDwf").map_err(text);
     };
-    let facts = drawing_facts(&workspace, &board, project.as_ref(), variant.as_deref())?;
+    let facts = drawing_facts(
+        &workspace,
+        &board,
+        project.as_ref(),
+        variant.as_deref(),
+        &[],
+    )?;
     let names = (1..).map(|n: u32| format!("Drawing{n}.PCBDwf"));
     let made = workspace.start(names, |path| Editor::create_drawing(path, start, facts));
     made.map_err(text)
@@ -409,7 +416,15 @@ pub fn import_board(
     project: Option<PathBuf>,
     variant: Option<String>,
 ) -> Result<Changed> {
-    let facts = drawing_facts(&workspace, &board, project.as_ref(), variant.as_deref())?;
+    let sides = workspace.ask(&place.path, Editor::sides_drawn);
+    let sides = sides.map_err(text)?.unwrap_or_default();
+    let facts = drawing_facts(
+        &workspace,
+        &board,
+        project.as_ref(),
+        variant.as_deref(),
+        &sides,
+    )?;
     let clipboard = Clipboard::default().with_facts(facts);
     let outcome = workspace.edit(&place.path, |editor| {
         editor.apply(place.page, &Edit::ImportBoard, &clipboard)
