@@ -235,6 +235,7 @@ struct Found {
     id: String,
     comment: String,
     footprint: String,
+    kind: i32,
     /// The net of each pad by its number. Several pads can have one number.
     pads: Vec<(String, Option<usize>)>,
 }
@@ -249,6 +250,7 @@ impl Board<'_> {
                 designator: get("SOURCEDESIGNATOR"),
                 id: get("SOURCEUNIQUEID"),
                 footprint: get("PATTERN"),
+                kind: get("COMPONENTKIND").parse().unwrap_or(0),
                 ..Found::default()
             });
         }
@@ -276,7 +278,7 @@ impl Board<'_> {
         Ok(found)
     }
 
-    fn net_names(&mut self) -> Outcomes<Vec<String>> {
+    pub(super) fn net_names(&mut self) -> Outcomes<Vec<String>> {
         let nets = self.list(NETS)?.items.iter();
         let name = |r: &Record| r.params().and_then(|p| p.get("NAME")).unwrap_or_default();
         Ok(nets.map(name).collect())
@@ -346,8 +348,9 @@ impl Board<'_> {
             designator: found[component].designator.clone(),
         };
         let mut changes = Vec::new();
-        for (component, _) in found.iter().enumerate() {
-            if !matches.contains(&Some(component)) {
+        for (component, old) in found.iter().enumerate() {
+            // Graphical ones don't take part in this, here or on sheets.
+            if !matches.contains(&Some(component)) && old.kind != GRAPHICAL {
                 changes.push(Change::RemoveComponent {
                     target: target(component),
                 });
@@ -594,7 +597,7 @@ impl Board<'_> {
         Ok(true)
     }
 
-    fn add_net(&mut self, name: &str) -> Outcomes<()> {
+    pub(super) fn add_net(&mut self, name: &str) -> Outcomes<()> {
         let keepout = if self.is_newer()? {
             "KEEPOUT=FALSE|"
         } else {
@@ -749,7 +752,8 @@ impl Board<'_> {
         bounds.unwrap_or([0.0; 4])
     }
 
-    pub(super) fn add_component(
+    /// Adds the record of a component, without any of its objects.
+    pub(super) fn add_component_record(
         &mut self,
         wanted: &Wanted,
         footprint: &LibraryFootprint,
@@ -800,7 +804,17 @@ impl Board<'_> {
         let component = list.items.len();
         list.items.push(Record::from_params(&fields));
         self.add_guid(COMPONENT, component);
+        Ok(component)
+    }
 
+    pub(super) fn add_component(
+        &mut self,
+        wanted: &Wanted,
+        footprint: &LibraryFootprint,
+        [x, y]: [f64; 2],
+    ) -> Outcomes<usize> {
+        let newer = self.is_newer()?;
+        let component = self.add_component_record(wanted, footprint, [x, y])?;
         let [left, bottom, _, top] = bounds(&footprint.things);
         let name = self.label(true, &wanted.designator, [x + left, y + top + 10.0])?;
         let comment = self.label(false, &wanted.comment, [x + left, y + bottom - 70.0])?;

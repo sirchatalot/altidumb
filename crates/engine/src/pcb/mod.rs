@@ -11,6 +11,7 @@ mod compare;
 mod contour;
 mod copy;
 pub(crate) mod dimension;
+mod import;
 mod library;
 mod lists;
 mod outline;
@@ -46,14 +47,15 @@ use crate::symbol::{Motion, unique_id};
 
 pub(crate) use array::{ARRAYS, corners, margins};
 pub use array::{BoardArray, relative_name};
-pub(crate) use contour::Contour;
+pub(crate) use contour::{Contour, Corner};
 pub use copy::PasteOptions;
 pub(crate) use copy::{CopiedComponent, CopiedThing};
 pub use dimension::NewDimension;
+pub(crate) use import::{Imported, ImportedPart, ImportedPolygon, Wired, filled};
 pub use pair::Pair;
 pub(crate) use planes::EDGE;
-pub(crate) use polygon::CopiedPolygon;
 pub use polygon::PolygonEntry;
+pub(crate) use polygon::{CopiedPolygon, region_of};
 pub use regions::{BendingLine, BoardRegion};
 pub(crate) use room::KIND as ROOM_RULE;
 pub use room::ObjectClass;
@@ -563,8 +565,8 @@ impl<'a> Board<'a> {
 
     // Texts.
 
-    /// The texts of strings, by the number their records have.
-    fn wide_texts(&self) -> Vec<(u32, String)> {
+    /// The texts that don't fit into records, by their numbers, as they are in the file.
+    fn packed_texts(&self) -> Vec<(u32, &[u8])> {
         let bytes = match self.streams.get(TEXTS) {
             Some(changed) => changed,
             None => match self.package.contents().streams.get(TEXTS) {
@@ -582,23 +584,33 @@ impl<'a> Board<'a> {
             let Some((text, after)) = after.split_at_checked(taken) else {
                 break;
             };
-            let (units, _) = text.as_chunks::<2>();
-            let units: Vec<_> = units.iter().map(|u| u16::from_le_bytes(*u)).collect();
-            let text = String::from_utf16_lossy(&units);
-            found.push((word(0), text.trim_end_matches('\0').to_owned()));
+            found.push((word(0), text));
             rest = after;
         }
         found
     }
 
+    /// The texts of strings, by the number their records have.
+    fn wide_texts(&self) -> Vec<(u32, String)> {
+        let texts = self.packed_texts().into_iter();
+        texts
+            .map(|(number, text)| (number, Self::unpacked(text)))
+            .collect()
+    }
+
+    fn unpacked(text: &[u8]) -> String {
+        let (units, _) = text.as_chunks::<2>();
+        let units: Vec<_> = units.iter().map(|u| u16::from_le_bytes(*u)).collect();
+        let text = String::from_utf16_lossy(&units);
+        text.trim_end_matches('\0').to_owned()
+    }
+
     fn text(&self, shape: &Shape) -> Option<String> {
         let number = shape.wide_text().and_then(|n| u32::try_from(n).ok());
         let wide = number.and_then(|n| {
-            let texts = self.wide_texts();
-            texts
-                .into_iter()
-                .find(|(i, _)| *i == n)
-                .map(|(_, text)| text)
+            let texts = self.packed_texts();
+            let own = texts.into_iter().find(|(i, _)| *i == n);
+            own.map(|(_, text)| Self::unpacked(text))
         });
         wide.or_else(|| shape.narrow_text())
     }
@@ -606,25 +618,28 @@ impl<'a> Board<'a> {
     /// Gives a string another text, under a number of its own.
     fn set_text(&mut self, shape: &mut Shape, text: &str) {
         shape.set_narrow_text(text);
-        let texts = self.wide_texts();
+        let texts = self.packed_texts();
         let number = texts.iter().map(|(i, _)| i + 1).max().unwrap_or(0);
-        let streams = &self.package.contents().streams;
-        let old = self.streams.get(TEXTS).or_else(|| streams.get(TEXTS));
-        let mut bytes = old.cloned().unwrap_or_default();
+        let count = texts.len() as u32 + 1;
         let units: Vec<u8> = text
             .encode_utf16()
             .chain([0])
             .flat_map(u16::to_le_bytes)
             .collect();
+        if !self.streams.contains_key(TEXTS) {
+            let old = self.package.contents().streams.get(TEXTS).cloned();
+            self.streams
+                .insert(TEXTS.to_owned(), old.unwrap_or_default());
+        }
+        let bytes = self.streams.entry(TEXTS.to_owned()).or_default();
         bytes.extend(number.to_le_bytes());
         bytes.extend((units.len() as u32).to_le_bytes());
         if units.len() > 2 {
             bytes.extend(units);
         }
-        self.streams.insert(TEXTS.to_owned(), bytes);
         self.streams.insert(
             "/WideStrings6/Header".to_owned(),
-            (texts.len() as u32 + 1).to_le_bytes().to_vec(),
+            count.to_le_bytes().to_vec(),
         );
         shape.set_wide_text(number as i32);
     }

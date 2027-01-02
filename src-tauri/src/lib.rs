@@ -87,6 +87,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::documents::new_document,
             commands::documents::make_library,
             commands::projects::create_project,
+            commands::projects::import_kicad,
             commands::documents::create_file,
             commands::documents::sheet_ports,
             commands::projects::part_rows,

@@ -77,6 +77,22 @@ A sheet is in two streams, because harnesses have their own. `sheet::Sheet` has 
 harnesses last. On a page, their record numbers are marked (`sheet::HARNESS`), and `Sheet::place_of` turns
 them into places in the list.
 
+**Designs from KiCad.** `kicad/` reads KiCad 6 and later, from its published description only. `nodes.rs` reads the
+brackets, `settings.rs` the project, and `names.rs` turns KiCad's marks in names into Altium's. What can't be kept is
+counted as a `Loss` and told in Messages.
+
+- *Sheets:* `project.rs` finds all sheets, and `sheet.rs` and `symbol.rs` draw them with the records that the editor makes
+  as well. KiCad gives the parts of a sheet other designators each time the sheet is used, so each use becomes a file.
+  Bundles such as `USB{DP DM}` become harnesses, with their connectors in a column beside the sheet. Symbols of supplies and
+  global labels become power ports, which connect everywhere.
+- *Boards:* `board.rs` makes `pcb::Imported`: finished records with their nets by name. `pcb/import.rs` puts those into an
+  empty board in one go. Drawings on copper have no net in KiCad, so what touches is joined and gets the net of its pad.
+  Silkscreen and spacing rules get KiCad's limits, because those of an empty board would find what nobody asked for.
+- *Together:* the sheets are compiled first. The board then gets their names for nets and their ids of parts, so that
+  *Update PCB Document* has nothing to do. `tests/kicad.rs` checks that. It is the best test there is of both halves.
+
+Altium's ports connect at **both** ends. Where the far end of an imported port would touch something, the port is longer.
+
 **Boards.** `board/page.rs` makes the page of a board or footprint, and `board.rs` says what is on it. `board/lists.rs` reads
 the records, `board/draw.rs` draws them, `board/outlines.rs` has them as plain geometry, and `board/sections.rs` is what Properties says. `copper.rs` is all copper as
 plain geometry in mils, with an `Index` for finding neighbours, `groups` for what is connected and

@@ -97,6 +97,10 @@ project more/pi-mx8 OV-Tech-GmbH/Pi.MX8 25bef74335cf939554c54e5a5aa8ff00191458be
 # CC BY 4.0. A user found it slow to edit.
 project more/titan jsloan256/titan 015399f62680a524f9cd8b7144e4a87863364a6e
 
+sha() {
+    (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1
+}
+
 # archive NAME URL SHA256
 # Only the Altium files of a zip file. These come from the projects' own servers, which may be down, and one test
 # has to do without them then.
@@ -113,7 +117,7 @@ archive() {
         rm -f "$zip"
         return
     fi
-    sum=$( (sha256sum "$zip" 2>/dev/null || shasum -a 256 "$zip") | cut -d' ' -f1)
+    sum=$(sha "$zip")
     if [ "$sum" != "$3" ]; then
         echo "more/$1: the file at $2 isn't the one we know" >&2
         rm -f "$zip"
@@ -147,6 +151,42 @@ archive foxbms-slave $foxbms/slave-18-ltc-ltc6813-1-v1.1.6.zip \
     8a6535879f220aa4181776dd2c52f9ca16fe5dd3586ba09530a3356ed8c03495
 archive foxbms-interface $foxbms/interface-ltc-ltc6820-v1.0.3.zip \
     3e33c296218f3005bd7c151064928b873d29327b4cea16c6ba10aea6b6168d4e
+
+# KiCad projects, for importing them. Cynthion has the licence CERN-OHL-P 2.0, and the baseboard Apache 2.0.
+fetch kicad/cynthion https://github.com/greatscottgadgets/cynthion-hardware.git \
+    40cbd9df5fc5237e8046e6e7c6f387bdbd8d226e \
+    '*.kicad_pcb' '*.kicad_sch' '*.kicad_pro' '*.kicad_sym' '/LICENSE*'
+fetch kicad/jetson https://github.com/antmicro/jetson-nano-baseboard.git \
+    d8d0b2d71ab4cc4bcdb204a09f78be40d4c8cda3 \
+    '*.kicad_pcb' '*.kicad_sch' '*.kicad_pro' '/LICENSE*'
+
+# A board with Draftsman documents. BSD-2-Clause. Git only has pointers to these files, so they are fetched one by one.
+expander=https://media.githubusercontent.com/media/sstallion/PCB-PiDP11IOExpander/d97b81645091da8404661b37f75e4872c1788f79
+plain=https://raw.githubusercontent.com/sstallion/PCB-PiDP11IOExpander/d97b81645091da8404661b37f75e4872c1788f79
+single() {
+    dest="$corpus/more/draftsman/$(basename "$1")"
+    if [ -e "$dest" ] && [ "$(sha "$dest")" = "$2" ]; then return; fi
+    mkdir -p "$corpus/more/draftsman"
+    echo "Fetching more/draftsman/$(basename "$1")"
+    curl -sSfL -o "$dest" "$1"
+    if [ "$(sha "$dest")" != "$2" ]; then
+        rm -f "$dest"
+        echo "$1 isn't the file it was" >&2
+        exit 1
+    fi
+}
+single $expander/PiDP11IOExpander_Assembly.PCBDwf \
+    4def7c99163b06d43f66af0395adab2e2220245b9b7959b206eca032d9bab1de
+single $expander/PiDP11IOExpander_Fabrication.PCBDwf \
+    973fe49867cb7fa4ade210609e5533910c2db6732a5009ba868031b6a53e3b04
+single $expander/PiDP11IOExpander.PcbDoc \
+    1ff7234670ec5e20092d23ecf0cd5e7380e842ef7efff2b5cb992f53f84c9c69
+single $expander/PiDP11IOExpander.SchDoc \
+    8555c4ece52cebd911b6152bd211d4e8b7dc59f003fc5a031e1c7d525ff4325d
+single $plain/PCB-PiDP11IOExpander.PrjPcb \
+    ede24d715cf83b91bb0d0e86a0f747d315de0f036bb9309a6e7e29c451e6a359
+single $plain/LICENSE.txt \
+    e674987b814a916942827f069fbee613ea36fa6a922c4fc006c28b2d8398c902
 
 # The tests inherited from altiumrs look for a testdata/ directory.
 [ -e "$root/testdata" ] || ln -s corpus/altiumsharp/TestData "$root/testdata"

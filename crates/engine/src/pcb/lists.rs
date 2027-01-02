@@ -49,14 +49,23 @@ impl Board<'_> {
 
     /// The same, for a kind that is known by its number in the list.
     pub(super) fn add_guid_as(&mut self, number: u8, at: usize) {
-        let Some(mut bytes) = self.current(GUIDS).cloned().filter(|b| !b.is_empty()) else {
+        let path = data(GUIDS);
+        // The list is long, and this happens for every new object, so it is only copied once.
+        if !self.streams.contains_key(&path) {
+            let Some(old) = self.package.contents().streams.get(&path) else {
+                return;
+            };
+            self.streams.insert(path.clone(), old.clone());
+        }
+        let Some(bytes) = self.streams.get_mut(&path).filter(|b| !b.is_empty()) else {
             return;
         };
         bytes.extend([number, 0, 0, 0]);
         bytes.extend((at as u32).to_le_bytes());
         bytes.extend(guid());
-        let count = bytes.len() / ENTRY;
-        self.replace(GUIDS, bytes, count);
+        let count = (bytes.len() / ENTRY) as u32;
+        let header = count.to_le_bytes().to_vec();
+        self.streams.insert(format!("/{GUIDS}/Header"), header);
     }
 
     pub(super) fn follow_guids(&mut self, kind: u8, gone: &BTreeSet<usize>) {

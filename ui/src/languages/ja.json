@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "古いガーバーファイルを {path} に移動しました",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "回路図の部品番号が重複しています: {names}。基板を更新する前に修正するか、番号を振り直してください。",
   "Two variant names differ only by case. Rename one before exporting.": "大文字と小文字だけが異なるバリアント名があります。エクスポートする前に一方の名前を変更してください。",
-  "Resume Placement": "配置を再開"
+  "Resume Placement": "配置を再開",
+  "Import Wizard...": "インポートウィザード...",
+  "KiCad Design Files": "KiCad 設計ファイル",
+  "Import to": "インポート先",
+  "Pictures left out: {count}": "省略した画像: {count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "KiCad が別のファイルに保存しているため省略した 3D モデル: {count}",
+  "Objects left out, because there is no layer for them: {count}": "対応するレイヤーがないため省略したオブジェクト: {count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "対応する禁止領域がないため省略したルール領域: {count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "パッドと領域に変換した独自形状のパッド: {count}",
+  "Texts that have another font now: {count}": "フォントが変わったテキスト: {count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "これは KiCad 5 以前で保存されています。KiCad 6 以降で開いて保存し、もう一度インポートしてください",
+  "Tables left out: {count}": "省略した表: {count}",
+  "Parts left out, because their symbol is missing: {count}": "シンボルがないため省略した部品: {count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "この KiCad プロジェクトの隣に基板 (.kicad_pcb) も回路図 (.kicad_sch) もありません",
+  "the sheet {name} can't be read": "シート {name} を読み取れません",
+  "the sheets of this project contain each other": "このプロジェクトのシートは互いを含んでいます"
 }

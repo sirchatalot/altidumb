@@ -146,6 +146,14 @@ pub(crate) fn layout(text: &str, height: f32) -> Option<Strokes> {
     Some(Strokes { lines })
 }
 
+/// How wide a line of text is. Letters that aren't in the font count as wide ones.
+pub(crate) fn width(text: &str, height: f64) -> f64 {
+    let letters = text
+        .chars()
+        .map(|l| glyph(l).map_or(4.0, |(width, _)| width) + GAP);
+    f64::from((letters.sum::<f32>() - GAP).max(0.0) / HEIGHT) * height
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

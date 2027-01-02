@@ -1156,6 +1156,7 @@ export const api = {
     invoke<void>("copy", { place, objects, without }),
   /** Makes a library from the parts of sheets or of a board, and returns its name. */
   makeLibrary: (documents: string[], name: string) => invoke<string>("make_library", { documents, name }),
+  importKicad: (from: string, to: string) => invoke<[path: string, notes: string[]]>("import_kicad", { from, to }),
   createProject: (path: string) => invoke<string>("create_project", { path }),
   /** Writes an empty document, unless there is a file. */
   createFile: (path: string) => invoke<void>("create_file", { path }),

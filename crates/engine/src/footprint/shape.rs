@@ -527,6 +527,13 @@ impl Shape {
         }
     }
 
+    /// Moves the copper of a pad away from its hole, on all layers. Given as for a pad that isn't turned.
+    pub(crate) fn set_hole_offset(&mut self, [x, y]: [f64; 2]) {
+        let stack = self.stack_mut();
+        fill_ints(stack, stack::X_OFFSETS, raw(x));
+        fill_ints(stack, stack::Y_OFFSETS, raw(y));
+    }
+
     fn set_corner(&mut self, percent: u8) {
         let stack = self.stack_mut();
         stack[stack::CORNERS].fill(percent);

@@ -398,3 +398,21 @@ written from the folder of the project, with backslashes. `project_files.rs` add
 The best tool is comparison. Find two records in the samples that differ in only one way, or the
 same footprint placed twice, and look at which bytes differ. `pcb/compare.rs` does this for whole
 components, and `tests/pour.rs` for copper. Then write a test, so that it stays true.
+
+## Draftsman documents
+
+`.PCBDwf` files aren't compound files. Two samples are in `corpus/more/draftsman`. We found this out from them, and nothing reads or
+writes these files yet.
+
+- **Blocks.** A file is a row of blocks. Each begins with three numbers: flags, the length when unpacked (1 MiB, but for the
+  last block), and the packed length, which is only there if bit 0 of the flags is set. Numbers have 7 bits in each byte, the
+  lowest first, and a set top bit says that more follows. Packed data is a plain LZ4 block.
+- **Contents.** Unpacked, it is one XML text in UTF-8, as .NET's `DataContract` writes it: a `Document` whose elements are in
+  a fixed order, with `i:type` for the kind of an item and `i:nil` for nothing.
+- `Pages/Page/Items/Item` is what is on a sheet: `Text`, `Line`, `Rectangle`, `Picture`, `Note`, `Callout`, `LinearDimension`,
+  and views such as `BoardAssemblyViewData`, `BoardFabricationViewData`, `DrillViewView`, `DrillTableBoardView`,
+  `LayerStackLegendView` and `BillOfMaterialsView`. What came from a template has `OriginatedFromTemplate`.
+- Lengths are in 1/96 inch. Styles for fonts, lines, fills and arrows are in lists of the document, and items name them by `Id`.
+- The document has its own copy of what it shows of the board (`BoardAssemblyInformation`, `BoardLayersGeometryInformation`,
+  `DrillTableInformation`, `LayerStackInformation`, `BillOfMaterialsInformation`). *Import Changes* replaces it.
+- `BoardSourceName` and `SourceDocumentName` can have the whole path on the author's computer.

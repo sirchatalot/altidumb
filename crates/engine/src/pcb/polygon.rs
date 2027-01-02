@@ -399,6 +399,15 @@ fn hatched(
 
 /// A region of poured copper.
 fn poured(polygon: usize, layer: i32, number: usize, area: &Area) -> Outcomes<Thing> {
+    let mut thing = region_of(layer, area)?;
+    let shape = &mut thing.shape;
+    shape.change_params(|p| p.set("SUBPOLYINDEX", &number.to_string()));
+    set_link(shape, super::IN_POLYGON, Some(polygon));
+    Ok(thing)
+}
+
+/// A region with holes.
+pub(crate) fn region_of(layer: i32, area: &Area) -> Outcomes<Thing> {
     let outline = area.first().ok_or(Fault::Points)?;
     let item = NewItem {
         kind: ItemKind::Region,
@@ -408,7 +417,6 @@ fn poured(polygon: usize, layer: i32, number: usize, area: &Area) -> Outcomes<Th
     };
     let mut thing = build(&item)?;
     let shape = &mut thing.shape;
-    shape.change_params(|p| p.set("SUBPOLYINDEX", &number.to_string()));
     let holes = &area[1..];
     let count = u16::try_from(holes.len()).map_err(|_| Fault::Points)?;
     shape.put(HOLES, &count.to_le_bytes());
@@ -419,6 +427,5 @@ fn poured(polygon: usize, layer: i32, number: usize, area: &Area) -> Outcomes<Th
             data.extend(f64::from(raw(*value)).to_le_bytes());
         }
     }
-    set_link(&mut thing.shape, super::IN_POLYGON, Some(polygon));
     Ok(thing)
 }

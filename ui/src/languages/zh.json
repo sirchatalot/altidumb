@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "已将过时的 Gerber 文件移至 {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "原理图中有重复的位号：{names}。请在更新 PCB 前修正或重新编号。",
   "Two variant names differ only by case. Rename one before exporting.": "两个变体名称仅大小写不同。请在导出前重命名其中一个。",
-  "Resume Placement": "继续放置"
+  "Resume Placement": "继续放置",
+  "Import Wizard...": "导入向导...",
+  "KiCad Design Files": "KiCad 设计文件",
+  "Import to": "导入到",
+  "Pictures left out: {count}": "已省略的图片：{count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "已省略的 3D 模型（KiCad 将其保存在其他文件中）：{count}",
+  "Objects left out, because there is no layer for them: {count}": "因没有对应的层而省略的对象：{count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "因没有对应的禁布区而省略的规则区域：{count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "已变为焊盘加区域的自定义形状焊盘：{count}",
+  "Texts that have another font now: {count}": "字体已更改的文本：{count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "此文件由 KiCad 5 或更早版本保存。请在 KiCad 6 或更高版本中打开并保存，然后重新导入",
+  "Tables left out: {count}": "已省略的表格：{count}",
+  "Parts left out, because their symbol is missing: {count}": "因缺少符号而省略的元件：{count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "此 KiCad 工程旁没有电路板 (.kicad_pcb) 或原理图 (.kicad_sch)",
+  "the sheet {name} can't be read": "无法读取图纸 {name}",
+  "the sheets of this project contain each other": "此工程的图纸相互包含"
 }

@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "이전 Gerber 파일을 {path}(으)로 옮겼습니다",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "회로도에 중복된 부품 번호가 있습니다: {names}. PCB를 업데이트하기 전에 수정하거나 번호를 다시 지정하세요.",
   "Two variant names differ only by case. Rename one before exporting.": "두 변형 이름이 대소문자로만 구분됩니다. 내보내기 전에 하나의 이름을 변경하세요.",
-  "Resume Placement": "배치 재개"
+  "Resume Placement": "배치 재개",
+  "Import Wizard...": "가져오기 마법사...",
+  "KiCad Design Files": "KiCad 설계 파일",
+  "Import to": "가져올 위치",
+  "Pictures left out: {count}": "제외된 그림: {count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "KiCad가 다른 파일에 보관하므로 제외된 3D 모델: {count}",
+  "Objects left out, because there is no layer for them: {count}": "해당 레이어가 없어 제외된 개체: {count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "해당하는 금지 영역이 없어 제외된 규칙 영역: {count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "패드와 영역으로 바뀐 사용자 정의 모양 패드: {count}",
+  "Texts that have another font now: {count}": "글꼴이 바뀐 텍스트: {count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "KiCad 5 이하에서 저장된 파일입니다. KiCad 6 이상에서 열어 저장한 다음 다시 가져오세요",
+  "Tables left out: {count}": "제외된 표: {count}",
+  "Parts left out, because their symbol is missing: {count}": "심벌이 없어 제외된 부품: {count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "이 KiCad 프로젝트 옆에 보드(.kicad_pcb)나 회로도(.kicad_sch)가 없습니다",
+  "the sheet {name} can't be read": "시트 {name}을(를) 읽을 수 없습니다",
+  "the sheets of this project contain each other": "이 프로젝트의 시트가 서로를 포함합니다"
 }

@@ -74,7 +74,7 @@ fn text(bytes: &[u8]) -> String {
 }
 
 /// The text record of a pin.
-fn pin_record(item: &Item, looks: &Params) -> Option<Params> {
+pub(crate) fn pin_record(item: &Item, looks: &Params) -> Option<Params> {
     let pin: Pin = item.pin()?;
     let [x, y, length] = pin::fractions(&item.extras);
     let whole = |units: i16, rest: i32| i32::from(units) * pin::UNIT + rest;
@@ -251,7 +251,7 @@ pub(crate) fn apply_part_fields(
 }
 
 /// Every pin on a sheet owns a hidden parameter that identifies it.
-fn pin_id(pin: &Params, owner: usize) -> Item {
+pub(crate) fn pin_id(pin: &Params, owner: usize) -> Item {
     let mut p = Params::parse(b"|RECORD=41\0");
     p.set("OwnerIndex", &owner.to_string());
     p.set("OwnerPartId", "-1");

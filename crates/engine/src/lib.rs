@@ -18,6 +18,7 @@ mod find;
 mod footprint;
 mod footprint_library;
 mod handles;
+pub mod kicad;
 mod layers;
 mod library;
 mod net_color;

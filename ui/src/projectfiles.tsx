@@ -3,7 +3,17 @@
 import { open, save as askWhere } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 import { api } from "./api";
-import { active, attempt, dialog, openPath, project, reopenProject } from "./app";
+import {
+  active,
+  attempt,
+  dialog,
+  openPath,
+  project,
+  reopenProject,
+  report,
+  showPanel,
+  type Message,
+} from "./app";
 import { Dialog } from "./dialogs";
 import { fileName, folderOf } from "./paths";
 import type { Space } from "./space";
@@ -19,6 +29,26 @@ export async function newProject() {
   });
   if (!path) return;
   await openPath(await api.createProject(path));
+}
+
+/** Altium's Import Wizard, for the one kind of design that can be imported. */
+export async function importDesign() {
+  const from = await open({
+    title: t("KiCad Design Files"),
+    filters: [{ name: t("KiCad Design Files"), extensions: ["kicad_pro", "kicad_pcb", "kicad_sch"] }],
+  });
+  if (typeof from !== "string") return;
+  const name = fileName(from).replace(/\.[^.]*$/, "");
+  const to = await askWhere({
+    title: t("Import to"),
+    defaultPath: `${folderOf(from)}${name}.PrjPcb`,
+    filters: [{ name: t("PCB projects"), extensions: ["PrjPcb"] }],
+  });
+  if (!to) return;
+  const [path, notes] = await api.importKicad(from, to);
+  await openPath(path);
+  report(...notes.map((text): Message => ({ kind: "Info", text, source: fileName(path) })));
+  if (notes.length > 0) showPanel("messages");
 }
 
 function current() {

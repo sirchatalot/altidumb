@@ -14,7 +14,7 @@ use altium_io::{Layout, Params, Record, Records};
 
 pub use model::{Stance, StepModel};
 pub(crate) use new::{build, guid, guid_text};
-pub(crate) use shape::{Shape, mil, region_layer_name, scientific};
+pub(crate) use shape::{ROUND, ROUNDED_RECTANGLE, Shape, mil, region_layer_name, scientific};
 
 use crate::edit::{Fault, FieldValue};
 use crate::library::{Outcomes, Streams};

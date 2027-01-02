@@ -76,6 +76,18 @@ pub enum Fault {
     ReadOnly,
     #[error("a component needs its designator and comment, but they can be hidden")]
     Required,
+    #[error(
+        "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again"
+    )]
+    OldKicad,
+    #[error("there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project")]
+    NothingFromKicad,
+    #[error("the sheet {0} can't be read")]
+    NoSheet(String),
+    #[error("the sheets of this project contain each other")]
+    SheetsInCircles,
+    #[error("{0} is there already. Choose another name")]
+    ThereAlready(String),
     #[error("nothing has been copied")]
     NothingCopied,
     #[error("sheet entries go on a sheet symbol")]

@@ -73,6 +73,7 @@ const file = menu(
     // Not in Altium.
     item("Page for &Soldering by Hand", "output.soldering"),
   ),
+  item("Import Wizard...", "file.import"),
   menu("&Export", item("&STEP 3D...", "file.exportStep")),
   item("Smart P&DF...", "file.smartPdf"),
   // Not in Altium.

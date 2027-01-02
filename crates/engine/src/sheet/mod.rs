@@ -28,7 +28,7 @@ use links::set_path;
 pub(crate) use links::{Ties, useful_wires};
 pub(crate) use new::build;
 pub(crate) use new::{new_sheet, set_field, set_parameter};
-pub(crate) use part::{LibraryPart, apply_part_fields, font_in, from_library};
+pub(crate) use part::{LibraryPart, apply_part_fields, font_in, from_library, pin_id, pin_record};
 pub use pictures::Picture;
 pub use replace::{Identifiers, Replaced, Replacement};
 pub use values::{PartRow, PartValue};

@@ -432,7 +432,7 @@ pub(super) fn grown(outline: &Outline, by: f64, precision: f64, into: &mut Vec<R
 }
 
 /// Merges areas that may overlap. Holes go the other way around than outlines.
-pub(super) fn merged(rings: &[Ring]) -> Vec<Area> {
+pub(crate) fn merged(rings: &[Ring]) -> Vec<Area> {
     remembered("merged", &[rings], || {
         rings.to_vec().simplify_shape(FillRule::NonZero)
     })
@@ -501,7 +501,7 @@ pub(super) fn merged_in_order(rings: &[Ring]) -> Vec<Area> {
     combined(&first, &others, OverlayRule::Union)
 }
 
-pub(super) fn combined(a: &[Area], b: &[Area], rule: OverlayRule) -> Vec<Area> {
+pub(crate) fn combined(a: &[Area], b: &[Area], rule: OverlayRule) -> Vec<Area> {
     // Where one area ends and the next begins matters as well: an area's first ring is the outer one.
     let count = |areas: &[Area]| areas.iter().map(Vec::len).collect::<Vec<_>>();
     let what = format!("{rule:?} {:?} {:?}", count(a), count(b));

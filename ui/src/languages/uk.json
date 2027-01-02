@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "Застарілий файл Gerber переміщено до {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Повторювані позначення на схемі: {names}. Виправте їх або змініть нумерацію перед оновленням плати.",
   "Two variant names differ only by case. Rename one before exporting.": "Назви двох варіантів відрізняються лише регістром літер. Перейменуйте один із них перед експортом.",
-  "Resume Placement": "Продовжити розміщення"
+  "Resume Placement": "Продовжити розміщення",
+  "Import Wizard...": "Майстер імпорту...",
+  "KiCad Design Files": "Файли проєктів KiCad",
+  "Import to": "Імпортувати до",
+  "Pictures left out: {count}": "Пропущені зображення: {count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "Пропущені 3D-моделі, бо KiCad зберігає їх в інших файлах: {count}",
+  "Objects left out, because there is no layer for them: {count}": "Пропущені об'єкти, бо для них немає шару: {count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "Пропущені області правил, бо немає відповідної забороненої зони: {count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "Майданчики власної форми, які тепер є майданчиками з областями: {count}",
+  "Texts that have another font now: {count}": "Тексти, які тепер мають інший шрифт: {count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "файл збережено в KiCad 5 або старішій версії. Відкрийте його в KiCad 6 або новішій, збережіть та імпортуйте знову",
+  "Tables left out: {count}": "Пропущені таблиці: {count}",
+  "Parts left out, because their symbol is missing: {count}": "Пропущені компоненти, бо бракує їхнього символу: {count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "поруч із цим проєктом KiCad немає ні плати (.kicad_pcb), ні схеми (.kicad_sch)",
+  "the sheet {name} can't be read": "не вдається прочитати аркуш {name}",
+  "the sheets of this project contain each other": "аркуші цього проєкту містять один одного"
 }

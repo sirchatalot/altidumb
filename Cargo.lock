@@ -1030,8 +1030,10 @@ dependencies = [
  "flate2",
  "i_overlay",
  "lyon_tessellation",
+ "png 0.17.16",
  "scene",
  "serde",
+ "serde_json",
  "thiserror 2.0.24",
  "tiny-skia",
 ]

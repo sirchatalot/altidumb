@@ -654,7 +654,21 @@ Square holes are drilled round
 The track is too short
 Something else is too close
 
+## What is different after an import
+Pictures left out: {count}
+3D models left out, because KiCad keeps them in other files: {count}
+Objects left out, because there is no layer for them: {count}
+Rule areas left out, because there is no keepout like them: {count}
+Pads with a custom shape that are pads with regions now: {count}
+Texts that have another font now: {count}
+Tables left out: {count}
+Parts left out, because their symbol is missing: {count}
+
 ## Why something can't be done
+this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again
+there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project
+the sheet {name} can't be read
+the sheets of this project contain each other
 Altidumb can't open this kind of file
 a board's shape needs tracks and arcs that meet end to end, all the way around
 this board has several regions with their own layer stacks. Its shape can't be changed yet

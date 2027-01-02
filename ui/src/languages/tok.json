@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "lipu Gerber pi kepeken ala li tawa {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "nimi sama li lon sitelen: {names}. o pona e nimi anu o nanpa sin e ijo lon tenpo pini pi ante lipu PCB.",
   "Two variant names differ only by case. Rename one before exporting.": "nimi tu li ante tan suli sitelen taso. o ante e nimi wan lon tenpo pini pi pana lipu.",
-  "Resume Placement": "o awen pana e ijo"
+  "Resume Placement": "o awen pana e ijo",
+  "Import Wizard...": "ilo pi kama jo...",
+  "KiCad Design Files": "lipu pali pi ilo KiCad",
+  "Import to": "o pana lon",
+  "Pictures left out: {count}": "sitelen li kama ala: {count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "sijelo 3D li kama ala tan ni: ilo KiCad li awen e ona lon lipu ante: {count}",
+  "Objects left out, because there is no layer for them: {count}": "ijo li kama ala tan ni: sinpin ona li lon ala: {count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "ma lawa li kama ala tan ni: ma weka sama li lon ala: {count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "lupa pi sijelo ante li lupa li ma lon tenpo ni: {count}",
+  "Texts that have another font now: {count}": "toki li jo e sitelen nimi ante lon tenpo ni: {count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "ilo KiCad 5 anu ilo pi majuna mute li awen e ni. o open e ona kepeken ilo KiCad 6 anu ilo sin, o awen e ona, o kama jo sin e ona",
+  "Tables left out: {count}": "lipu leko li kama ala: {count}",
+  "Parts left out, because their symbol is missing: {count}": "ilo li kama ala tan ni: sitelen ona li lon ala: {count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "supa (.kicad_pcb) en sitelen (.kicad_sch) li lon ala poka pi kulupu lipu KiCad ni",
+  "the sheet {name} can't be read": "mi ken ala lukin e lipu {name}",
+  "the sheets of this project contain each other": "lipu pi kulupu ni li lon insa pi lipu ante ona"
 }

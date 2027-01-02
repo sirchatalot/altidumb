@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "Ancien fichier Gerber déplacé vers {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Repères en double dans le schéma : {names}. Corrigez-les ou renumérotez-les avant de mettre à jour le circuit imprimé.",
   "Two variant names differ only by case. Rename one before exporting.": "Seule la casse distingue deux noms de variantes. Renommez une variante avant l’exportation.",
-  "Resume Placement": "Reprendre le placement"
+  "Resume Placement": "Reprendre le placement",
+  "Import Wizard...": "Assistant d'importation...",
+  "KiCad Design Files": "Fichiers de conception KiCad",
+  "Import to": "Importer vers",
+  "Pictures left out: {count}": "Images omises : {count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "Modèles 3D omis, car KiCad les conserve dans d'autres fichiers : {count}",
+  "Objects left out, because there is no layer for them: {count}": "Objets omis, car aucune couche ne leur correspond : {count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "Zones de règles omises, car aucune zone interdite ne leur correspond : {count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "Pastilles de forme personnalisée devenues des pastilles avec régions : {count}",
+  "Texts that have another font now: {count}": "Textes qui ont maintenant une autre police : {count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "ce fichier a été enregistré avec KiCad 5 ou une version antérieure. Ouvrez-le dans KiCad 6 ou une version plus récente, enregistrez-le et importez-le à nouveau",
+  "Tables left out: {count}": "Tableaux omis : {count}",
+  "Parts left out, because their symbol is missing: {count}": "Composants omis, car leur symbole est manquant : {count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "il n'y a ni carte (.kicad_pcb) ni schéma (.kicad_sch) à côté de ce projet KiCad",
+  "the sheet {name} can't be read": "la feuille {name} est illisible",
+  "the sheets of this project contain each other": "les feuilles de ce projet se contiennent mutuellement"
 }

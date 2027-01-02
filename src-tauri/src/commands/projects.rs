@@ -341,6 +341,19 @@ pub fn create_project(mut path: PathBuf) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Makes a project from one of KiCad. Returns where it is, and what is different now.
+#[tauri::command(async)]
+pub fn import_kicad(from: PathBuf, mut to: PathBuf) -> Result<(PathBuf, Vec<String>)> {
+    let has_extension = to
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("PrjPcb"));
+    if !has_extension {
+        to.as_mut_os_string().push(".PrjPcb");
+    }
+    let notes = engine::kicad::import(&from, &to).map_err(text)?;
+    Ok((to, notes))
+}
+
 /// The parts of sheets with their parameters and footprints.
 #[tauri::command(async)]
 pub fn part_rows(

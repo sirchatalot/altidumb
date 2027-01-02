@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "Arquivo Gerber obsoleto movido para {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Designadores duplicados no esquema: {names}. Corrija ou renumere os componentes antes de atualizar a placa.",
   "Two variant names differ only by case. Rename one before exporting.": "Dois nomes de variantes diferem apenas no uso de maiúsculas e minúsculas. Renomeie uma delas antes de exportar.",
-  "Resume Placement": "Retomar posicionamento"
+  "Resume Placement": "Retomar posicionamento",
+  "Import Wizard...": "Assistente de importação...",
+  "KiCad Design Files": "Arquivos de projeto do KiCad",
+  "Import to": "Importar para",
+  "Pictures left out: {count}": "Imagens omitidas: {count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "Modelos 3D omitidos, porque o KiCad os guarda em outros arquivos: {count}",
+  "Objects left out, because there is no layer for them: {count}": "Objetos omitidos, porque não há uma camada para eles: {count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "Áreas de regras omitidas, porque não há uma área proibida equivalente: {count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "Pads com forma própria que agora são pads com regiões: {count}",
+  "Texts that have another font now: {count}": "Textos que agora têm outra fonte: {count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "isto foi salvo pelo KiCad 5 ou anterior. Abra no KiCad 6 ou mais recente, salve e importe de novo",
+  "Tables left out: {count}": "Tabelas omitidas: {count}",
+  "Parts left out, because their symbol is missing: {count}": "Componentes omitidos, porque falta o símbolo: {count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "não há uma placa (.kicad_pcb) nem um esquemático (.kicad_sch) ao lado deste projeto do KiCad",
+  "the sheet {name} can't be read": "não é possível ler a folha {name}",
+  "the sheets of this project contain each other": "as folhas deste projeto contêm umas às outras"
 }

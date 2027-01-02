@@ -18,6 +18,8 @@ separately.
 The Rust tests need sample files in `corpus/`: run `scripts/fetch-corpus.sh` once. They come from
 AltiumSharp and five real projects, all MIT licensed and pinned to a commit.
 
+KiCad projects are in `corpus/kicad`, for `tests/kicad.rs`. They have other open licences, which the script names.
+
 Large boards are in `corpus/more`. Only `tests/more_samples.rs` uses them, and `tests/board_shape.rs` the flexible one,
 unless `ALL_SAMPLES=1` is set.
 

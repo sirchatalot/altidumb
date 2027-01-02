@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "Moved obsolete Gerber file to {path}",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.",
   "Two variant names differ only by case. Rename one before exporting.": "Two variant names differ only by case. Rename one before exporting.",
-  "Resume Placement": "Resume Placement"
+  "Resume Placement": "Resume Placement",
+  "Import Wizard...": "Import Wizard...",
+  "KiCad Design Files": "KiCad Design Files",
+  "Import to": "Import to",
+  "Pictures left out: {count}": "Pictures left out: {count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "3D models left out, because KiCad keeps them in other files: {count}",
+  "Objects left out, because there is no layer for them: {count}": "Objects left out, because there is no layer for them: {count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "Rule areas left out, because there is no keepout like them: {count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "Pads with a custom shape that are pads with regions now: {count}",
+  "Texts that have another font now: {count}": "Texts that have another font now: {count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again",
+  "Tables left out: {count}": "Tables left out: {count}",
+  "Parts left out, because their symbol is missing: {count}": "Parts left out, because their symbol is missing: {count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project",
+  "the sheet {name} can't be read": "the sheet {name} can't be read",
+  "the sheets of this project contain each other": "the sheets of this project contain each other"
 }

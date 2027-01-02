@@ -2148,5 +2148,20 @@
   "Moved obsolete Gerber file to {path}": "Veraltete Gerber-Datei nach {path} verschoben",
   "Duplicate schematic designators found: {names}. Fix or annotate them before updating the PCB.": "Doppelte Referenzbezeichner im Schaltplan: {names}. Vor der Leiterplattenaktualisierung korrigieren oder neu nummerieren.",
   "Two variant names differ only by case. Rename one before exporting.": "Zwei Variantennamen unterscheiden sich nur in der Groß- und Kleinschreibung. Benennen Sie vor dem Export eine Variante um.",
-  "Resume Placement": "Platzierung fortsetzen"
+  "Resume Placement": "Platzierung fortsetzen",
+  "Import Wizard...": "Import-Assistent...",
+  "KiCad Design Files": "KiCad-Designdateien",
+  "Import to": "Importieren nach",
+  "Pictures left out: {count}": "Weggelassene Bilder: {count}",
+  "3D models left out, because KiCad keeps them in other files: {count}": "Weggelassene 3D-Modelle, weil KiCad sie in anderen Dateien speichert: {count}",
+  "Objects left out, because there is no layer for them: {count}": "Weggelassene Objekte, weil es keine Lage für sie gibt: {count}",
+  "Rule areas left out, because there is no keepout like them: {count}": "Weggelassene Regelbereiche, weil es keinen entsprechenden Sperrbereich gibt: {count}",
+  "Pads with a custom shape that are pads with regions now: {count}": "Pads mit eigener Form, die jetzt Pads mit Regionen sind: {count}",
+  "Texts that have another font now: {count}": "Texte, die jetzt eine andere Schriftart haben: {count}",
+  "this was saved by KiCad 5 or older. Open it in KiCad 6 or newer, save it, and import it again": "die Datei wurde mit KiCad 5 oder älter gespeichert. Öffnen Sie sie in KiCad 6 oder neuer, speichern Sie sie und importieren Sie sie erneut",
+  "Tables left out: {count}": "Weggelassene Tabellen: {count}",
+  "Parts left out, because their symbol is missing: {count}": "Weggelassene Bauteile, weil ihr Symbol fehlt: {count}",
+  "there is no board (.kicad_pcb) or schematic (.kicad_sch) beside this KiCad project": "neben diesem KiCad-Projekt gibt es weder eine Platine (.kicad_pcb) noch einen Schaltplan (.kicad_sch)",
+  "the sheet {name} can't be read": "das Blatt {name} kann nicht gelesen werden",
+  "the sheets of this project contain each other": "die Blätter dieses Projekts enthalten sich gegenseitig"
 }
