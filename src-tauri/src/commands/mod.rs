@@ -68,11 +68,22 @@ fn open(workspace: &Workspace, path: &Path) -> Result<Arc<Document>> {
 /// Compiles a project from its sheets as they are now, saved or not. The project can also be a
 /// sheet that is in none.
 pub(crate) fn compiled(workspace: &Workspace, path: &Path) -> Result<(Project, Netlist)> {
+    compiled_from(workspace, path, |_| true)
+}
+
+/// The same without the sheets that may not be read.
+pub(crate) fn compiled_from(
+    workspace: &Workspace,
+    path: &Path,
+    may_read: impl Fn(&Path) -> bool,
+) -> Result<(Project, Netlist)> {
     let project = match Kind::of(path) {
         Some(Kind::Schematic) => Project::of_sheet(path),
         _ => Project::open(path).map_err(|e| format!("Can't open the project: {e}"))?,
     };
-    let netlist = compile(&project, |sheet| workspace.open(sheet).ok());
+    let netlist = compile(&project, |sheet| {
+        may_read(sheet).then(|| workspace.open(sheet).ok())?
+    });
     Ok((project, netlist))
 }
 

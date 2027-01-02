@@ -3,7 +3,7 @@
 use super::*;
 
 /// Objects of the same kind as one, that have some properties in common with it.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn similar(
     workspace: State<Workspace>,
     place: Place,
@@ -15,7 +15,7 @@ pub fn similar(
 }
 
 /// The pins of a symbol in a library, and how many parts it has.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn pins(workspace: State<Workspace>, place: Place) -> Result<(Vec<PinEntry>, usize)> {
     let pins = workspace.ask(&place.path, |editor| {
         let pins = editor.pins(place.page)?;
@@ -25,7 +25,7 @@ pub fn pins(workspace: State<Workspace>, place: Place) -> Result<(Vec<PinEntry>,
 }
 
 /// Lists objects with their properties: all of a page, or some.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn list_objects(
     workspace: State<Workspace>,
     place: Place,
@@ -72,7 +72,7 @@ pub struct NetEntry {
     color: NetColor,
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply> {
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
@@ -130,7 +130,7 @@ pub fn page_info(workspace: State<Workspace>, place: Place) -> Result<PageReply>
 
 /// The drawing: a number for it, whether it is only what changed since the one with the number `known`, and then what
 /// [`scene::Scene::encode_since`] or [`scene::Scene::encode`] writes.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn page_scene(workspace: State<Workspace>, place: Place, known: u32) -> Result<Response> {
     let document = place.open(&workspace)?;
     let page = &document.pages[place.page];
@@ -186,7 +186,7 @@ pub fn select_area(
 }
 
 /// Objects that a line of two points touches, or that a line of more goes around, maybe only among some.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn select_by_line(
     workspace: State<Workspace>,
     place: Place,
@@ -217,7 +217,7 @@ pub fn select_among(
 }
 
 /// Objects of some kinds, with their names.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn named(
     workspace: State<Workspace>,
     place: Place,
@@ -228,7 +228,7 @@ pub fn named(
 }
 
 /// Finds what one of the commands of the Select menu selects.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn select_group(
     workspace: State<Workspace>,
     place: Place,
@@ -288,7 +288,7 @@ pub struct Description {
     sides: usize,
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn describe(
     workspace: State<Workspace>,
     place: Place,
@@ -344,7 +344,7 @@ pub fn describe(
     })
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn net_objects(workspace: State<Workspace>, place: Place, net: String) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
     let nets = &*document.pages[place.page].nets;
@@ -361,7 +361,7 @@ pub struct Found {
 }
 
 /// Looks for text in the names of objects. `*` and `?` stand for any letters, as in Altium.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn find_text(
     workspace: State<Workspace>,
     text: String,
@@ -400,7 +400,7 @@ pub fn find_text(
 }
 
 /// The texts of sheets that Replace Text would change, with the sheet of each.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn replaceable(
     workspace: State<Workspace>,
     how: Replacement,
@@ -454,7 +454,7 @@ pub struct Probe {
 }
 
 /// Finds an object on the other side of the design: from a sheet on a board, and back.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn cross_probe(
     workspace: State<Workspace>,
     place: Place,
@@ -484,7 +484,7 @@ pub fn cross_probe(
 }
 
 /// What stands for some objects on another page.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn counterparts(
     workspace: State<Workspace>,
     place: Place,

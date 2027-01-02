@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::commands::{Result, compiled};
+use crate::commands::{Result, compiled_from};
 use crate::workspace::Workspace;
 
 /// Versions of the protocol that work the same way for what is used here, newest first.
@@ -31,10 +31,104 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const USUAL: usize = 100;
 const MOST: usize = 2000;
 
+/// What an agent may do. What it reads can talk it into something else than its user wants.
+#[derive(Debug, Default)]
+pub struct Access {
+    may_write: bool,
+    /// It has to stay in these, if there are any. Links in them are followed already.
+    folders: Vec<PathBuf>,
+}
+
+impl Access {
+    /// Reads `--write` and `--folder PATH`, which can be there several times.
+    pub fn of(arguments: &[String]) -> Result<Self> {
+        let mut access = Self::default();
+        let mut arguments = arguments.iter();
+        while let Some(argument) = arguments.next() {
+            match argument.as_str() {
+                "--write" => access.may_write = true,
+                "--folder" => {
+                    let folder = arguments.next().ok_or("--folder needs a path after it")?;
+                    let found = Path::new(folder).canonicalize().ok().filter(|f| f.is_dir());
+                    let found = found.ok_or_else(|| format!("There is no folder {folder}"))?;
+                    access.folders.push(found);
+                }
+                other => return Err(format!("Altidumb doesn't know the option {other}")),
+            }
+        }
+        Ok(access)
+    }
+
+    /// Whether a file is in one of the folders, wherever links lead.
+    fn is_inside(&self, path: &Path) -> bool {
+        if self.folders.is_empty() {
+            return true;
+        }
+        // What doesn't exist yet will be in the folder that it names.
+        let real = path.canonicalize().ok().or_else(|| {
+            // A link that leads nowhere would be followed when something is written there.
+            if path.symlink_metadata().is_ok() {
+                return None;
+            }
+            Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
+        });
+        real.is_some_and(|real| self.folders.iter().any(|f| real.starts_with(f)))
+    }
+
+    /// Checks a path that an agent names.
+    fn check(&self, path: &Path, will_change: bool) -> Result<()> {
+        if !path.is_absolute() {
+            return Err("The path has to be absolute".into());
+        }
+        if Kind::of(path).is_none() && !is_project(path) {
+            return Err("This only works for design files and projects".into());
+        }
+        if will_change && self.folders.is_empty() {
+            return Err(
+                "Changes need a folder to stay in. The user has to add --folder and its path after --write"
+                    .into(),
+            );
+        }
+        // Opening a file on another computer can send it the user's name and a proof of the password.
+        if !self.is_allowed(path) {
+            let folders: Vec<_> = self
+                .folders
+                .iter()
+                .map(|f| f.display().to_string())
+                .collect();
+            return Err(match folders.is_empty() {
+                true => "Files on other computers only work in a folder that the user names with --folder".into(),
+                false => format!("This is outside of what Altidumb may use: {}", folders.join(", ")),
+            });
+        }
+        Ok(())
+    }
+
+    fn is_allowed(&self, path: &Path) -> bool {
+        // Not even asking there whether a file exists, unless the user named a folder on that computer.
+        let other = share_of(path);
+        let is_known = other.is_none() || self.folders.iter().any(|f| share_of(f) == other);
+        is_known && self.is_inside(path)
+    }
+}
+
+/// The computer and the share that a path is on, if it isn't this one. Windows also writes them with `?\UNC` before.
+fn share_of(path: &Path) -> Option<String> {
+    let path = path.to_string_lossy().to_lowercase().replace('\\', "/");
+    let rest = path.strip_prefix("//")?;
+    let rest = match rest.strip_prefix("?/") {
+        // Such as `C:`.
+        Some(own) => own.strip_prefix("unc/")?,
+        None => rest,
+    };
+    let names = rest.split('/').filter(|n| !n.is_empty()).take(2);
+    Some(names.collect::<Vec<_>>().join("/"))
+}
+
 /// Answers until there is no more input.
-pub fn serve(input: impl BufRead, mut output: impl Write, may_write: bool) -> std::io::Result<()> {
+pub fn serve(input: impl BufRead, mut output: impl Write, access: Access) -> std::io::Result<()> {
     let mut server = Server {
-        may_write,
+        access,
         ..Server::default()
     };
     for line in input.split(b'\n') {
@@ -68,8 +162,16 @@ struct Server {
     /// Owning `.PrjPcb` files seen so far and their bytes, so external parameter changes refresh
     /// cached documents even on coarse-mtime filesystems.
     project_bytes: HashMap<PathBuf, Vec<u8>>,
-    may_write: bool,
+    access: Access,
 }
+
+/// Tools that write files.
+const CHANGING: [&str; 4] = [
+    "edit",
+    "add_footprint",
+    "add_symbol",
+    "set_project_parameters",
+];
 
 /// What a tool gives back.
 enum Reply {
@@ -243,7 +345,7 @@ impl Server {
                 })
             }
             Some("ping") => json!({}),
-            Some("tools/list") => json!({"tools": tools(self.may_write)}),
+            Some("tools/list") => json!({"tools": tools(self.access.may_write)}),
             Some("tools/call") => {
                 let name = parameters.get("name").and_then(Value::as_str);
                 let arguments = parameters.get("arguments").cloned();
@@ -280,6 +382,16 @@ impl Server {
     }
 
     fn call(&mut self, name: &str, arguments: Value) -> Result<Reply> {
+        let will_change = CHANGING.contains(&name);
+        if will_change && !self.access.may_write {
+            return Err("This server may only read. It has to be started with --write".into());
+        }
+        // For every tool, so that no new one can forget it.
+        for path in ["path", "board"] {
+            if let Some(path) = arguments.get(path).and_then(Value::as_str) {
+                self.access.check(Path::new(path), will_change)?;
+            }
+        }
         let data = match name {
             "open" => self.overview(&read::<OfFile>(arguments)?.path)?,
             "list_objects" => self.objects(&read(arguments)?)?,
@@ -290,26 +402,20 @@ impl Server {
             "draw" => return self.draw(&read(arguments)?).map(Reply::Picture),
             "personal_information" => {
                 let path = read::<OfFile>(arguments)?.path;
-                // An agent can be talked into reading other files of the user.
-                if Kind::of(&path).is_none() && !is_project(&path) {
-                    return Err("This only works for design files and projects".into());
-                }
                 is_usual(&path)?;
                 let bytes =
                     std::fs::read(&path).map_err(|e| format!("Can't read the file: {e}"))?;
                 json!(inspect(&bytes))
             }
-            "edit" if self.may_write => self.edit(&read(arguments)?)?,
-            "set_project_parameters" if self.may_write => {
-                self.set_project_parameters(&read(arguments)?)?
-            }
-            "add_footprint" if self.may_write => {
+            "edit" => self.edit(&read(arguments)?)?,
+            "set_project_parameters" => self.set_project_parameters(&read(arguments)?)?,
+            "add_footprint" => {
                 let asked: NewFootprint = read(arguments)?;
                 let design = asked.footprint.design()?;
                 let measured = json!(asked.footprint.measured());
                 return self.add(&asked.path, "PcbLib", design, asked.replace, measured);
             }
-            "add_symbol" if self.may_write => {
+            "add_symbol" => {
                 let NewSymbol {
                     path,
                     replace,
@@ -318,9 +424,6 @@ impl Server {
                 let count = symbol.pins.len();
                 let design = plan_of(symbol).design()?;
                 return self.add(&path, "SchLib", design, replace, json!({"pins": count}));
-            }
-            "edit" | "add_footprint" | "add_symbol" | "set_project_parameters" => {
-                return Err("This server may only read. It has to be started with --write".into());
             }
             _ => return Err(format!("There is no tool called {name}")),
         };
@@ -391,7 +494,10 @@ impl Server {
         if is_project(path) {
             self.use_project(path)?;
         }
-        let found = compiled(&self.workspace, path);
+        is_usual(path)?;
+        // A project can list sheets that are somewhere else.
+        let access = &self.access;
+        let found = compiled_from(&self.workspace, path, |sheet| access.is_inside(sheet));
         self.remember();
         found
     }
@@ -1017,7 +1123,16 @@ mod tests {
     fn talk(may_write: bool, messages: &[Value]) -> Vec<Value> {
         let input: String = messages.iter().map(|m| format!("{m}\n")).collect();
         let mut output = Vec::new();
-        serve(input.as_bytes(), &mut output, may_write).unwrap();
+        let access = Access {
+            may_write,
+            // Changes need one.
+            folders: if may_write {
+                vec![std::env::temp_dir().canonicalize().unwrap()]
+            } else {
+                Vec::new()
+            },
+        };
+        serve(input.as_bytes(), &mut output, access).unwrap();
         let output = String::from_utf8(output).unwrap();
         output
             .lines()
@@ -1051,11 +1166,92 @@ mod tests {
         let mut input = b"\xff\xfe\n".to_vec();
         input.extend(br#"{"jsonrpc": "2.0", "id": 5, "method": "ping"}"#);
         let mut output = Vec::new();
-        serve(&input[..], &mut output, false).unwrap();
+        serve(&input[..], &mut output, Access::default()).unwrap();
         let output = String::from_utf8(output).unwrap();
         assert!(
             output.lines().nth(1).unwrap().contains("\"id\":5"),
             "{output}"
+        );
+    }
+
+    /// A folder with a library in it, one beside it, and a link from one to the other.
+    #[test]
+    #[cfg(unix)]
+    fn it_stays_in_its_folder() {
+        let base = std::env::temp_dir().join(format!("altidumb-folder-{}", std::process::id()));
+        let (own, other) = (base.join("own"), base.join("other"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        for folder in [&own, &other] {
+            let path = folder.join("Parts.SchLib");
+            Editor::create(&path).unwrap().save(Some(&path)).unwrap();
+        }
+        std::os::unix::fs::symlink(other.join("Parts.SchLib"), own.join("Link.SchLib")).unwrap();
+        std::os::unix::fs::symlink(other.join("New.SchLib"), own.join("Nowhere.SchLib")).unwrap();
+        let arguments =
+            |list: &[&str]| -> Vec<String> { list.iter().map(|a| (*a).into()).collect() };
+        let folder = own.to_str().unwrap();
+        let ask = |options: &[&str], name: &str, path: &Path| {
+            let access = Access::of(&arguments(options)).unwrap();
+            let symbol = json!({"name": "A", "pins": [{"number": "1"}]});
+            let message = call(name, json!({"path": path, "symbol": symbol}));
+            let mut output = Vec::new();
+            serve(format!("{message}\n").as_bytes(), &mut output, access).unwrap();
+            let answer: Value = serde_json::from_slice(&output).unwrap();
+            let words = answer["result"]["content"][0]["text"].as_str().unwrap();
+            (answer["result"]["isError"] != true, words.to_owned())
+        };
+        let reads = ["--folder", folder];
+        assert!(ask(&reads, "open", &own.join("Parts.SchLib")).0);
+        let outside = [
+            other.join("Parts.SchLib"),
+            own.join("../other/Parts.SchLib"),
+            own.join("Link.SchLib"),
+            own.join("Nowhere.SchLib"),
+            PathBuf::from("Parts.SchLib"),
+            PathBuf::from("//server/share/Parts.SchLib"),
+        ];
+        let writes = ["--write", "--folder", folder];
+        for path in &outside {
+            for (options, tool) in [(&reads[..], "open"), (&writes[..], "add_symbol")] {
+                let (is_done, words) = ask(options, tool, path);
+                assert!(!is_done, "{tool} {}: {words}", path.display());
+            }
+        }
+        assert!(!other.join("New.SchLib").exists());
+        let (is_done, words) = ask(&writes, "add_symbol", &own.join("Made.SchLib"));
+        assert!(is_done, "{words}");
+        // Without a folder there is nothing to stay in.
+        let (is_done, words) = ask(&["--write"], "add_symbol", &own.join("More.SchLib"));
+        assert!(!is_done && words.contains("--folder"), "{words}");
+        assert!(!own.join("More.SchLib").exists());
+        assert!(!ask(&[], "open", Path::new("//server/share/Parts.SchLib")).0);
+        for wrong in [&["--folder"][..], &["--folder", "/none"], &["--wirte"]] {
+            assert!(Access::of(&arguments(wrong)).is_err(), "{wrong:?}");
+        }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn files_on_other_computers_are_recognized() {
+        let of = |path: &str| share_of(Path::new(path));
+        for path in [
+            r"\\Server\Share\a.PcbDoc",
+            "//server/share/a.PcbDoc",
+            r"\\?\UNC\server\share\b\a.PcbDoc",
+        ] {
+            assert_eq!(of(path).as_deref(), Some("server/share"), "{path}");
+        }
+        for path in [
+            r"C:\work\a.PcbDoc",
+            r"\\?\C:\work\a.PcbDoc",
+            "/work/a.PcbDoc",
+        ] {
+            assert_eq!(of(path), None, "{path}");
+        }
+        assert_ne!(
+            of(r"\\other\share\a.PcbDoc"),
+            of(r"\\server\share\a.PcbDoc")
         );
     }
 
@@ -1081,7 +1277,7 @@ mod tests {
         assert_eq!(answers[2]["error"]["code"], -32601);
         assert!(names(&talk(true, &[list])[0]).contains(&"edit".to_owned()));
         let mut output = Vec::new();
-        serve(&b"nonsense\n"[..], &mut output, false).unwrap();
+        serve(&b"nonsense\n"[..], &mut output, Access::default()).unwrap();
         assert!(String::from_utf8(output).unwrap().contains("-32700"));
     }
 
@@ -1439,7 +1635,7 @@ mod tests {
 
         // A second `open` in read-only mode picks up an external change to `.PrjPcb` on disk.
         let mut server = Server {
-            may_write: false,
+            access: Access::default(),
             ..Server::default()
         };
         let first = server

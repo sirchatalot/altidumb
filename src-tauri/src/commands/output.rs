@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn bill_of_materials(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -14,7 +14,7 @@ pub fn bill_of_materials(
 }
 
 /// Writes the bill of materials where the user chose to.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn export_bill(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -39,7 +39,7 @@ pub struct Made {
 
 /// Makes files for manufacturers. As in Altium, they go to a folder beside the project, or beside the
 /// board if it is open on its own.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn make_output(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -403,7 +403,7 @@ fn pdf_of(
 }
 
 /// Smart PDF: writes sheets and boards among the outputs of the project or beside the document.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn export_pdf(
     workspace: State<Workspace>,
     paths: Vec<PathBuf>,
@@ -427,7 +427,7 @@ pub fn export_pdf(
 }
 
 /// Shows sheets and boards in the system's program for PDFs, which has the printers.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn print_documents<R: Runtime>(
     app: AppHandle<R>,
     workspace: State<Workspace>,
@@ -479,7 +479,7 @@ fn open_outside(file: &Path) -> std::io::Result<()> {
 
 /// What files say about people and their computers, as they are on the disk. That is what somebody gets who
 /// is sent them.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn personal_information(paths: Vec<PathBuf>) -> Vec<(PathBuf, Option<Privacy>)> {
     let own = |path: PathBuf| {
         let found = std::fs::read(&path)
@@ -492,7 +492,7 @@ pub fn personal_information(paths: Vec<PathBuf>) -> Vec<(PathBuf, Option<Privacy
 
 /// Writes copies of files into a folder, without what was chosen, and says what they still tell. The files themselves
 /// stay as they are.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn clean_copies(
     paths: Vec<PathBuf>,
     folder: PathBuf,
@@ -535,7 +535,7 @@ pub fn clean_copies(
 }
 
 /// Writes a board as a STEP file. Returns what isn't in it as it should be.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn export_step(
     workspace: State<Workspace>,
     place: Place,

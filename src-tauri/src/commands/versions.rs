@@ -5,20 +5,20 @@ use crate::git::{self, change};
 use crate::workspace::Compared;
 
 /// The states of files that are in the repository of the first one. `None` if that is in none.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn version_status(paths: Vec<PathBuf>) -> Result<Option<git::Status>> {
     git::status(&paths)
 }
 
 /// The revisions of a file, or of everything in its folder.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn revisions(path: PathBuf, whole_folder: bool) -> Result<Vec<git::Revision>> {
     git::revisions(&path, whole_folder)
 }
 
 /// Opens a file as it was at a revision, and returns the name of that document. It can't be changed. `near` is any file
 /// of the repository, and `name` what the file was called then, from the top of the repository.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn open_revision(
     workspace: State<Workspace>,
     near: PathBuf,
@@ -47,7 +47,7 @@ pub struct Earlier {
 }
 
 /// Shows what changed in a file from one revision to another one, or to how it is now. `path` is where it is now, or was.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn compare_revisions(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -69,18 +69,18 @@ pub fn compare_revisions(
 
 /// What the repository could start, if something is changed in it. The other commands only work if all of it is in their
 /// `allowed`, which the user has to have seen.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn repository_programs(near: PathBuf) -> Result<change::Programs> {
     change::programs(&near)
 }
 
 /// What can be committed, and which branches there are.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn repository(near: PathBuf) -> Result<change::Repository> {
     change::repository(&near)
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn commit_files(
     near: PathBuf,
     names: BTreeSet<String>,
@@ -91,7 +91,7 @@ pub fn commit_files(
     change::commit(&near, &names, &message, author.as_ref(), &allowed)
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn tag_revision(
     near: PathBuf,
     id: String,
@@ -102,7 +102,7 @@ pub fn tag_revision(
     change::tag(&near, &id, &name, &message, &allowed)
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn switch_branch(
     near: PathBuf,
     name: String,
@@ -112,12 +112,12 @@ pub fn switch_branch(
     change::switch(&near, &name, is_new, &allowed)
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn fetch_revisions(near: PathBuf, allowed: Vec<String>) -> Result<()> {
     change::fetch(&near, &allowed)
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn pull_revisions(
     near: PathBuf,
     choices: BTreeMap<String, change::Side>,
@@ -126,13 +126,13 @@ pub fn pull_revisions(
     change::pull(&near, &choices, &allowed)
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn push_revisions(near: PathBuf, allowed: Vec<String>) -> Result<()> {
     change::push(&near, &allowed)
 }
 
 /// Puts a file back to what it was at a revision.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn restore_revision(path: PathBuf, before: Earlier, allowed: Vec<String>) -> Result<()> {
     change::restore(&path, &before.id, &before.name, &allowed)
 }

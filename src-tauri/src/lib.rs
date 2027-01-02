@@ -9,14 +9,58 @@ mod menu;
 mod quit;
 mod workspace;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+
 use tauri::Runtime;
+use tauri::ipc::Invoke;
 use workspace::Workspace;
+
+/// Commands that are short, and have to be done before those that come after them.
+const AT_ONCE: [&str; 5] = [
+    "close_document",
+    "close_project",
+    "finish_benchmark",
+    "set_variant",
+    "startup",
+];
+
+/// Does commands on other threads than the window's, so that it stays usable. If a command panics, others go on, and
+/// whoever asked gets an error: without this, a panic ends the program, or nobody ever hears of it. So commands
+/// themselves are plain functions with `#[tauri::command]`.
+fn guarded<R: Runtime>(
+    handler: impl Fn(Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    let handler = Arc::new(handler);
+    move |invoke| {
+        let handler = handler.clone();
+        let is_at_once = AT_ONCE.contains(&invoke.message.command());
+        let work = move || {
+            let resolver = invoke.resolver.clone();
+            match catch_unwind(AssertUnwindSafe(|| handler(invoke))) {
+                Ok(true) => {}
+                Ok(false) => resolver.reject("There is no such command"),
+                Err(_) => resolver.reject(MISTAKE),
+            }
+        };
+        if is_at_once {
+            work();
+        } else {
+            tauri::async_runtime::spawn(async move { work() });
+        }
+        true
+    }
+}
+
+/// What somebody reads if a command panicked.
+const MISTAKE: &str =
+    "Altidumb made a mistake with this. Your documents are as they were before. Please report it";
 
 /// The app without its window, so that tests can use its commands too.
 pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
         .manage(Workspace::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guarded(tauri::generate_handler![
             commands::projects::open_project,
             commands::projects::close_project,
             commands::projects::project_settings,
@@ -144,7 +188,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::pages::counterparts,
             commands::startup,
             commands::finish_benchmark,
-        ])
+        ]))
 }
 
 pub fn run() {
@@ -159,4 +203,52 @@ pub fn run() {
     builder
         .run(tauri::generate_context!())
         .expect("could not start Altidumb");
+}
+
+#[cfg(test)]
+mod tests {
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+    use tauri::webview::InvokeRequest;
+
+    use super::*;
+
+    #[tauri::command]
+    fn breaks(how: &str) -> String {
+        assert!(how != "badly", "a test that panics");
+        let is_first_thread = std::thread::current().name() == Some("main");
+        format!("{how} {is_first_thread}")
+    }
+
+    /// One command that goes wrong must not end the others, and somebody has to hear of it (#75).
+    #[test]
+    fn a_panic_is_an_error() {
+        let app = mock_builder()
+            .invoke_handler(guarded(tauri::generate_handler![breaks]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default());
+        let window = window.build().unwrap();
+        let own = if cfg!(windows) {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        };
+        let ask = |command: &str, how: &str| {
+            let request = InvokeRequest {
+                cmd: command.to_owned(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: own.parse().unwrap(),
+                body: InvokeBody::from(serde_json::json!({"how": how})),
+                headers: tauri::http::HeaderMap::default(),
+                invoke_key: INVOKE_KEY.to_owned(),
+            };
+            let answer = get_ipc_response(&window, request);
+            answer.map(|body| body.deserialize::<String>().unwrap())
+        };
+        assert_eq!(ask("breaks", "badly"), Err(MISTAKE.into()));
+        assert_eq!(ask("breaks", "not"), Ok("not false".to_owned()));
+        assert_eq!(ask("other", "not"), Err("There is no such command".into()));
+    }
 }

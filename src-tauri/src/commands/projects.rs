@@ -17,7 +17,7 @@ pub struct ProjectFile {
     kind: Option<Kind>,
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn open_project(workspace: State<Workspace>, path: PathBuf) -> Result<ProjectReply> {
     open_in(&workspace, path)
 }
@@ -47,13 +47,13 @@ pub fn close_project(workspace: State<Workspace>) -> Result<()> {
 }
 
 /// The options of a project, and those of a new one.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn project_settings(path: PathBuf) -> Result<(ProjectSettings, ProjectSettings)> {
     let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
     Ok((project.settings(), Project::of_sheet(&path).settings()))
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn set_project_settings(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -81,20 +81,20 @@ pub(super) fn variant_of<'a>(
         .ok_or_else(|| format!("The project has no variant called {name}"))
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn project_variants(path: PathBuf) -> Result<Vec<Variant>> {
     let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
     Ok(project.variants)
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn set_project_variants(path: PathBuf, variants: Vec<Variant>) -> Result<()> {
     let saved = Project::save_variants(&path, &variants);
     saved.map_err(|e| format!("Can't change the project: {e}"))
 }
 
 /// The parts of a project, for choosing what variants do with them.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn project_parts(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<ListedPart>> {
     let (_, netlist) = compiled(&workspace, &path)?;
     Ok(engine::parts_of(&netlist))
@@ -102,7 +102,7 @@ pub fn project_parts(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<L
 
 /// The parts on a sheet or board that a variant leaves out. On a sheet, only those that are left out wherever
 /// it is used.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn not_fitted(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -154,7 +154,7 @@ fn footprints(workspace: &Workspace, project: &Project) -> FootprintLibraries {
 }
 
 /// Lists what would have to change on a board to match the project's schematic.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn compare_board(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -204,7 +204,7 @@ fn problems(
 }
 
 /// Says why each of the changes that were chosen can't be made, if so. Some need others that may not be chosen.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn check_changes(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -216,7 +216,7 @@ pub fn check_changes(
 }
 
 /// Makes some of those changes, as one step.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn update_board(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -238,7 +238,7 @@ pub fn update_board(
 
 /// The nets of a page that are drawn in their own colors. Those of a sheet are in its project, and some may
 /// have been chosen since that was written.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn colored_nets(
     workspace: State<Workspace>,
     place: Place,
@@ -264,7 +264,7 @@ pub fn colored_nets(
 
 /// The names that the net of an object on a sheet has in the project. There can be several, if the sheet is
 /// used more than once, or if it is a bus.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn project_nets(
     workspace: State<Workspace>,
     project: PathBuf,
@@ -276,14 +276,14 @@ pub fn project_nets(
 }
 
 /// Gives nets of a project's sheets colors, or takes them away.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn set_net_colors(path: PathBuf, colors: Vec<(String, Option<Rgb>)>) -> Result<()> {
     let saved = Project::save_net_colors(&path, &colors);
     saved.map_err(|e| format!("Can't change the project: {e}"))
 }
 
 /// Takes the colors away from all nets on a project's sheets.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn clear_net_colors(path: PathBuf) -> Result<()> {
     let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
     let all = project.net_colors.into_iter().map(|(name, _)| (name, None));
@@ -291,7 +291,7 @@ pub fn clear_net_colors(path: PathBuf) -> Result<()> {
 }
 
 /// Lists what a project's rules don't allow.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn validate(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<Violation>> {
     let (project, netlist) = compiled(&workspace, &path)?;
     Ok(check(&project.options, &netlist))
@@ -305,7 +305,7 @@ pub struct Annotated {
 }
 
 /// Works out new designators for a project, and leaves changing the sheets to the interface.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn annotate(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -325,7 +325,7 @@ pub struct Sheet {
 }
 
 /// Reads schematic sheets and says which sheets they contain. Files that can't be read have none.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn hierarchy(workspace: State<Workspace>, paths: Vec<PathBuf>) -> Vec<Sheet> {
     let children = |path: &Path| {
         let Ok(document) = workspace.open(path) else {
@@ -347,7 +347,7 @@ pub fn hierarchy(workspace: State<Workspace>, paths: Vec<PathBuf>) -> Vec<Sheet>
 }
 
 /// Writes a project that has no files yet.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn create_project(mut path: PathBuf) -> Result<PathBuf> {
     // Some save dialogs return exactly what was typed, even with an extension filter.
     if !path
@@ -368,7 +368,7 @@ pub fn create_project(mut path: PathBuf) -> Result<PathBuf> {
 }
 
 /// Makes a project from one of KiCad. Returns where it is, and what is different now.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn import_kicad(from: PathBuf, mut to: PathBuf) -> Result<(PathBuf, Vec<String>)> {
     let has_extension = to
         .extension()
@@ -381,7 +381,7 @@ pub fn import_kicad(from: PathBuf, mut to: PathBuf) -> Result<(PathBuf, Vec<Stri
 }
 
 /// The parts of sheets with their parameters and footprints.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn part_rows(
     workspace: State<Workspace>,
     paths: Vec<PathBuf>,
@@ -393,13 +393,13 @@ pub fn part_rows(
     rows.collect()
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn add_to_project(project: PathBuf, files: Vec<PathBuf>) -> Result<()> {
     Project::add_files(&project, &files).map_err(text)
 }
 
 /// Takes a file out of a project, and leaves it on the disk.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn remove_from_project(project: PathBuf, file: PathBuf) -> Result<()> {
     Project::remove_file(&project, &file).map_err(text)
 }

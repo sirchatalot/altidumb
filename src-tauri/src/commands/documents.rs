@@ -53,7 +53,7 @@ impl EditState {
     }
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn open_document(workspace: State<Workspace>, path: PathBuf) -> Result<DocumentReply> {
     let document = open(&workspace, &path)?;
     let state = workspace.ask(&path, EditState::of).map_err(text)?;
@@ -98,7 +98,7 @@ pub(super) fn changed(
     })
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn edit(
     workspace: State<Workspace>,
     place: Place,
@@ -115,7 +115,7 @@ pub fn edit(
 }
 
 /// Takes back a change, or makes it again. Gives nothing if there is none.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn step(workspace: State<Workspace>, path: PathBuf, back: bool) -> Result<Option<Changed>> {
     let outcome = workspace
         .edit(
@@ -138,7 +138,7 @@ fn previewed(workspace: &Workspace, place: &Place, edit: &Edit) -> Result<Previe
 
 /// Draws what a change would add or alter. Before the drawing, which is packed like a page's, come
 /// the number of objects it replaces, and those.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn preview(workspace: State<Workspace>, place: Place, edit: Edit) -> Result<Response> {
     let preview = previewed(&workspace, &place, &edit)?;
     let count = preview.hidden.len() as u32;
@@ -151,7 +151,7 @@ pub fn preview(workspace: State<Workspace>, place: Place, edit: Edit) -> Result<
 }
 
 /// The properties of what a change would add.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn preview_properties(
     workspace: State<Workspace>,
     place: Place,
@@ -161,7 +161,7 @@ pub fn preview_properties(
 }
 
 /// The properties that a new object has with some fields. It needs no document, because Preferences don't belong to one.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn default_properties(
     editor: String,
     kind: ItemKind,
@@ -200,7 +200,7 @@ fn defaults_of(editor: &str, kind: ItemKind, fields: &[(String, Value)]) -> Resu
 }
 
 /// Chooses what is shown of a library's symbols.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn show(workspace: State<Workspace>, place: Place, shown: Shown) -> Result<Changed> {
     let done = workspace.edit(&place.path, |editor| editor.show(shown));
     done.map_err(text)?.ok_or(READ_ONLY)?;
@@ -212,7 +212,7 @@ pub fn show(workspace: State<Workspace>, place: Place, shown: Shown) -> Result<C
 }
 
 /// Copies objects, or the whole component if none are given.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn copy(
     workspace: State<Workspace>,
     place: Place,
@@ -248,7 +248,7 @@ pub fn connection(
 }
 
 /// Other objects that change shape when some are dragged with their wires.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn followers(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Result<Vec<u32>> {
     let find = |editor: &Editor| editor.followers(&objects);
     let found = workspace.ask(&place.path, find).map_err(text)?;
@@ -256,7 +256,7 @@ pub fn followers(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -
 }
 
 /// Chooses a symbol from a library, for placing it on a sheet.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn choose_part(workspace: State<Workspace>, place: Place) -> Result<()> {
     if Kind::of(&place.path) == Some(Kind::IntegratedLibrary) {
         workspace.set_part(Editor::integrated_part(&place.path, place.page).map_err(text)?);
@@ -277,7 +277,7 @@ pub struct Available {
 }
 
 /// Lists the symbols or footprints of some libraries, and of those in a folder.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn available_components(
     workspace: State<Workspace>,
     mut paths: Vec<PathBuf>,
@@ -306,7 +306,7 @@ pub fn available_components(
 }
 
 /// Chooses a footprint from a library, for placing it on a board.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn choose_footprint(workspace: State<Workspace>, library: PathBuf, name: String) -> Result<()> {
     let found = FootprintLibraries::new([library]).find(&name, "");
     let found = found.ok_or_else(|| format!("Footprint not found: {name}"))?;
@@ -315,7 +315,7 @@ pub fn choose_footprint(workspace: State<Workspace>, library: PathBuf, name: Str
 }
 
 /// Chooses a STEP file, for placing it as a 3D body. Returns its name.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn choose_model(workspace: State<Workspace>, path: PathBuf) -> Result<String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let contents = std::fs::read(&path).map_err(|e| format!("Can't read {name}: {e}"))?;
@@ -327,7 +327,7 @@ pub fn choose_model(workspace: State<Workspace>, path: PathBuf) -> Result<String
 }
 
 /// The contents of a file with a picture, which the window can read in any format.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn read_picture(path: PathBuf) -> Result<Response> {
     const KINDS: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "svg"];
     let ending = path.extension().and_then(|e| e.to_str());
@@ -340,7 +340,7 @@ pub fn read_picture(path: PathBuf) -> Result<Response> {
 }
 
 /// Chooses a picture for placing it on a sheet: a bitmap in base64, and the name of its file.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn choose_picture(workspace: State<Workspace>, name: String, bitmap: String) -> Result<()> {
     let bitmap = base64::engine::general_purpose::STANDARD.decode(bitmap);
     let picture = Picture::new(&name, bitmap.map_err(text)?);
@@ -350,7 +350,7 @@ pub fn choose_picture(workspace: State<Workspace>, name: String, bitmap: String)
 }
 
 /// Starts a document, and returns the name it has until it is saved.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn new_document(workspace: State<Workspace>, kind: Kind) -> Result<PathBuf> {
     let (name, extension) = match kind {
         Kind::Schematic => ("Sheet", "SchDoc"),
@@ -384,7 +384,7 @@ fn drawing_facts(
 }
 
 /// Starts a drawing of a board, or an empty one. Returns the name it has until it is saved.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn new_drawing(
     workspace: State<Workspace>,
     start: DrawingStart,
@@ -408,7 +408,7 @@ pub fn new_drawing(
 }
 
 /// Brings a drawing up to date with its board.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn import_board(
     workspace: State<Workspace>,
     place: Place,
@@ -434,21 +434,21 @@ pub fn import_board(
 }
 
 /// The ports of a sheet, each name once.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn sheet_ports(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<SheetPort>> {
     let ports = workspace.ask(&path, Editor::sheet_ports).map_err(text)?;
     ports.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// The sheet symbol that an object is, or belongs to.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn sheet_symbol(workspace: State<Workspace>, place: Place, object: u32) -> Result<SheetSymbol> {
     let symbol = workspace.ask(&place.path, |sheet| sheet.sheet_symbol(object));
     symbol.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// Writes a sheet with these ports. A file that is there already isn't replaced.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn create_sheet(path: PathBuf, ports: Vec<SheetPort>) -> Result<()> {
     create(&path, |sheet| {
         let edit = Edit::AddPorts { ports };
@@ -469,13 +469,13 @@ fn create(path: &Path, work: impl FnOnce(&mut Editor) -> engine::Result<()>) -> 
 }
 
 /// Writes an empty document. A file that is there already isn't replaced.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn create_file(path: PathBuf) -> Result<()> {
     create(&path, |_| Ok(()))
 }
 
 /// Makes a library from the parts of sheets or of a board. Returns the name it has until it is saved.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn make_library(
     workspace: State<Workspace>,
     documents: Vec<PathBuf>,
@@ -498,7 +498,7 @@ pub fn make_library(
 }
 
 /// Saves a document, under another name if one is given.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn save(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -515,13 +515,13 @@ pub fn save(
 }
 
 /// The open files, and the project, that other programs changed since they were read.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn changed_outside(workspace: State<Workspace>) -> Vec<crate::workspace::Outside> {
     workspace.changed_outside()
 }
 
 /// Reads a file again, without the changes that aren't saved.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn reload_document(workspace: State<Workspace>, path: PathBuf) -> Result<DocumentReply> {
     workspace.reload(&path).map_err(text)?;
     workspace.refresh(&path).map_err(text)?;
@@ -535,7 +535,7 @@ pub fn set_variant(workspace: State<Workspace>, name: Option<String>) {
 }
 
 /// Brings what a document shows of others up to date. Says whether the window has to draw it again.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn refresh_document(workspace: State<Workspace>, path: PathBuf) -> Result<bool> {
     workspace.refresh(&path).map_err(text)
 }
@@ -587,7 +587,7 @@ fn designed(kind: &str, design: Design, goals: Option<Goals>) -> Result<Designed
     })
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn design_footprint(package: Package) -> Result<Designed> {
     designed(
         "Wizard.PcbLib",
@@ -596,13 +596,13 @@ pub fn design_footprint(package: Package) -> Result<Designed> {
     )
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn design_symbol(plan: SymbolPlan) -> Result<Designed> {
     designed("Wizard.SchLib", plan.design()?, None)
 }
 
 /// Applies schematic display preferences (such as Display Cross-Overs) to open and future sheets.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn set_schematic_display(workspace: State<Workspace>, display: SheetDisplay) -> Result<()> {
     workspace.set_display(display).map_err(text)
 }

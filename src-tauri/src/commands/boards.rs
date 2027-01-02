@@ -3,7 +3,7 @@
 use super::*;
 
 /// Checks a board against its design rules.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn check_rules(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -18,14 +18,14 @@ pub fn check_rules(
 }
 
 /// Which kinds of design rule are checked, if the board says so.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn rule_sets(workspace: State<Workspace>, path: PathBuf) -> Result<Option<Checks>> {
     let document = workspace.open(&path).map_err(text)?;
     Ok(document.pages.first().and_then(|p| p.checks()))
 }
 
 /// The design rules of a board, and the kinds of rule there are.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn rules(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -35,21 +35,21 @@ pub fn rules(
 }
 
 /// How many objects a rule's scope applies to. The error is the part that isn't understood.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn matching(workspace: State<Workspace>, place: Place, scope: String) -> Result<usize> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].matching(&scope)?.len())
 }
 
 /// The layer stack of a board, from the top.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn stack(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<StackLayer>> {
     let stack = workspace.ask(&path, Editor::stack).map_err(text)?;
     stack.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// What a Component Rule Check finds, with the page of each component.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn component_problems(
     workspace: State<Workspace>,
     path: PathBuf,
@@ -59,19 +59,19 @@ pub fn component_problems(
 }
 
 /// What there is on a board.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn board_information(workspace: State<Workspace>, place: Place) -> Result<Vec<Fact>> {
     Ok(place.open(&workspace)?.pages[place.page].facts())
 }
 
 /// What to look at before a board is ordered.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn before_order(workspace: State<Workspace>, place: Place) -> Result<Readiness> {
     Ok(place.open(&workspace)?.pages[place.page].readiness())
 }
 
 /// How long the tracks and arcs among some objects are together, in mils, and how many there are.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn length_of(
     workspace: State<Workspace>,
     place: Place,
@@ -81,7 +81,7 @@ pub fn length_of(
 }
 
 /// The nearest points of the copper of two objects.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn nearest(
     workspace: State<Workspace>,
     place: Place,
@@ -101,14 +101,14 @@ pub fn board_regions(workspace: State<Workspace>, place: Place) -> Result<Vec<Bo
 }
 
 /// The corners of a board's border, and then the middle of each side.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn border(workspace: State<Workspace>, place: Place) -> Result<Vec<[f64; 2]>> {
     let border = workspace.ask(&place.path, Editor::border).map_err(text)?;
     border.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// Points around the border as it would be after a change.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn border_after(
     workspace: State<Workspace>,
     place: Place,
@@ -119,21 +119,21 @@ pub fn border_after(
 }
 
 /// The classes of objects of a board.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn classes(workspace: State<Workspace>, path: PathBuf) -> Result<Vec<ObjectClass>> {
     let classes = workspace.ask(&path, Editor::classes).map_err(text)?;
     classes.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// The sizes of teardrops that a board has in its file.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn teardrop_options(workspace: State<Workspace>, path: PathBuf) -> Result<TeardropOptions> {
     let options = workspace.ask(&path, Editor::teardrop_options);
     options.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)
 }
 
 /// How many teardrops there would be, and where there can't be any.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn plan_teardrops(
     workspace: State<Workspace>,
     place: Place,
@@ -145,28 +145,28 @@ pub fn plan_teardrops(
 }
 
 /// Which of some objects are locked.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn locked(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Result<Vec<u32>> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].locked(&objects))
 }
 
 /// Finds a way for a track.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn route(workspace: State<Workspace>, place: Place, request: Request) -> Result<Route> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].route(&request))
 }
 
 /// The differential pairs of a board.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn pairs(workspace: State<Workspace>, place: Place) -> Result<Vec<Pair>> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].pairs().to_vec())
 }
 
 /// Finds ways for both nets of a pair.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn route_pair(
     workspace: State<Workspace>,
     place: Place,
@@ -177,7 +177,7 @@ pub fn route_pair(
 }
 
 /// Bends that make a connection longer, or nothing if the object can't have any.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn tune(
     workspace: State<Workspace>,
     place: Place,
@@ -188,7 +188,7 @@ pub fn tune(
 }
 
 /// The polygons of a board, or only those that some objects are or belong to.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn polygons(
     workspace: State<Workspace>,
     place: Place,
@@ -205,14 +205,14 @@ pub fn polygons(
 }
 
 /// The parts of the internal planes of a board.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn planes(workspace: State<Workspace>, place: Place) -> Result<Vec<PlanePart>> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].planes())
 }
 
 /// The part of an internal plane at a point, if the layer is one.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn plane_at(
     workspace: State<Workspace>,
     place: Place,
@@ -224,7 +224,7 @@ pub fn plane_at(
 }
 
 /// How long the tracks of each net are.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn net_lengths(workspace: State<Workspace>, place: Place) -> Result<Vec<NetLength>> {
     let document = place.open(&workspace)?;
     Ok(document.pages[place.page].net_lengths())
@@ -240,7 +240,7 @@ pub struct RouteStart {
     width: Option<f64>,
 }
 
-#[tauri::command(async)]
+#[tauri::command]
 pub fn route_start(workspace: State<Workspace>, place: Place, at: [f64; 2]) -> Result<RouteStart> {
     let document = place.open(&workspace)?;
     let page = &*document.pages[place.page];
@@ -272,7 +272,7 @@ pub fn route_start(workspace: State<Workspace>, place: Place, at: [f64; 2]) -> R
 }
 
 /// What the rules prefer for new tracks and vias.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn route_sizes(
     workspace: State<Workspace>,
     place: Place,
@@ -291,7 +291,7 @@ pub struct BoardFile {
 }
 
 /// Looks at a board that is to go into a panel.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn board_file(workspace: State<Workspace>, panel: PathBuf, path: PathBuf) -> Result<BoardFile> {
     if panel == path {
         return Err("A panel can't have itself in it".to_owned());
@@ -306,7 +306,7 @@ pub fn board_file(workspace: State<Workspace>, panel: PathBuf, path: PathBuf) ->
 }
 
 /// A board in space, with its thickness in mils.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn board_solid(workspace: State<Workspace>, place: Place) -> Result<(Solid, f64)> {
     let document = place.open(&workspace)?;
     let stack = workspace.ask(&place.path, Editor::stack).map_err(text)?;
@@ -317,7 +317,7 @@ pub fn board_solid(workspace: State<Workspace>, place: Place) -> Result<(Solid, 
 /// Models of parts, by their ids. For each: the length of its id and the id, how many colors it has, and for
 /// each of those the color, or -1 if it has none, how many corners there are, and six numbers for each: where
 /// it is and which way the surface looks. Everything takes four bytes, and the id is filled up to that.
-#[tauri::command(async)]
+#[tauri::command]
 pub fn board_models(
     workspace: State<Workspace>,
     place: Place,
