@@ -972,3 +972,4 @@ Un-Designated Part at {place}
 No ERC directive at {place} is on several nets. Move it onto one wire
 Nets "{a}" and "{b}" have names that differ only in spaces
 the History folder is a link to another place, so the previous version can't be kept there
+Altidumb made a mistake with this. Your documents are as they were before. Please report it

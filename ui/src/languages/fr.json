@@ -2398,5 +2398,6 @@
   "click a round hole or an arc of the board in a view": "cliquez sur un trou rond ou un arc de la carte dans une vue",
   "click a straight edge in a view, and for an angle a second one in another direction": "cliquez sur un bord droit dans une vue et, pour un angle, sur un deuxième dans une autre direction",
   "click inside of a view of the board": "cliquez à l'intérieur d'une vue de la carte",
-  "click a part in an assembly view": "cliquez sur un composant dans une vue d'assemblage"
+  "click a part in an assembly view": "cliquez sur un composant dans une vue d'assemblage",
+  "Altidumb made a mistake with this. Your documents are as they were before. Please report it": "Altidumb a fait une erreur avec cette commande. Vos documents sont restés comme avant. Merci de la signaler"
 }

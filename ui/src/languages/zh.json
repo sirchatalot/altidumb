@@ -2398,5 +2398,6 @@
   "click a round hole or an arc of the board in a view": "请在视图中单击圆孔或电路板的圆弧",
   "click a straight edge in a view, and for an angle a second one in another direction": "请在视图中单击一条直边；要标注角度，请再单击一条方向不同的直边",
   "click inside of a view of the board": "请在电路板视图内单击",
-  "click a part in an assembly view": "请在装配视图中单击一个元件"
+  "click a part in an assembly view": "请在装配视图中单击一个元件",
+  "Altidumb made a mistake with this. Your documents are as they were before. Please report it": "Altidumb 在执行此操作时出错。您的文档仍保持原样。请向我们报告此错误"
 }

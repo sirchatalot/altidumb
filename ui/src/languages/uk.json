@@ -2398,5 +2398,6 @@
   "click a round hole or an arc of the board in a view": "клацніть круглий отвір або дугу плати на виді",
   "click a straight edge in a view, and for an angle a second one in another direction": "клацніть прямий край на виді, а для кута ще один в іншому напрямку",
   "click inside of a view of the board": "клацніть усередині виду плати",
-  "click a part in an assembly view": "клацніть компонент на виді складання"
+  "click a part in an assembly view": "клацніть компонент на виді складання",
+  "Altidumb made a mistake with this. Your documents are as they were before. Please report it": "Altidumb припустився тут помилки. Ваші документи залишилися такими, як були. Будь ласка, повідомте про неї"
 }

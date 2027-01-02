@@ -113,7 +113,8 @@ pub struct Part {
     pub parameters: Vec<(String, String)>,
     /// Its bodies from the front, the right, the back and the left, as the width and the height of each point. They
     /// are turned already, but not at the place of the component. All are as one sees them through the board from the
-    /// front or from the right. Heights start at the side of the board that the part is on, and always go up.
+    /// front or from the right. Heights start at the side of the board that the part is on. At the
+    /// bottom they go below zero.
     pub sides: [Look; 4],
     /// Where its designator is on the silkscreen and on the assembly drawing, from the origin of the board: where the
     /// letters start, how high they are, and how far they are turned.

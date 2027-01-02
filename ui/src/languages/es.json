@@ -2398,5 +2398,6 @@
   "click a round hole or an arc of the board in a view": "haga clic en un orificio redondo o un arco de la placa en una vista",
   "click a straight edge in a view, and for an angle a second one in another direction": "haga clic en un borde recto de una vista y, para un ángulo, en otro con distinta dirección",
   "click inside of a view of the board": "haga clic dentro de una vista de la placa",
-  "click a part in an assembly view": "haga clic en un componente de una vista de montaje"
+  "click a part in an assembly view": "haga clic en un componente de una vista de montaje",
+  "Altidumb made a mistake with this. Your documents are as they were before. Please report it": "Altidumb cometió un error con esto. Sus documentos están como antes. Por favor, infórmenos del error"
 }

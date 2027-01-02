@@ -2398,5 +2398,6 @@
   "click a round hole or an arc of the board in a view": "ビュー内の丸い穴または基板の円弧をクリックしてください",
   "click a straight edge in a view, and for an angle a second one in another direction": "ビュー内の直線の辺をクリックしてください。角度の場合は、向きの異なる辺をもう 1 つクリックしてください",
   "click inside of a view of the board": "基板のビューの内側をクリックしてください",
-  "click a part in an assembly view": "組立ビュー内の部品をクリックしてください"
+  "click a part in an assembly view": "組立ビュー内の部品をクリックしてください",
+  "Altidumb made a mistake with this. Your documents are as they were before. Please report it": "Altidumb の処理中に内部エラーが起きました。ドキュメントは元のままです。このエラーをご報告ください"
 }

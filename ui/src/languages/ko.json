@@ -2398,5 +2398,6 @@
   "click a round hole or an arc of the board in a view": "뷰에서 둥근 구멍이나 보드의 호를 클릭하세요",
   "click a straight edge in a view, and for an angle a second one in another direction": "뷰에서 직선 모서리를 클릭하세요. 각도는 방향이 다른 모서리를 하나 더 클릭하세요",
   "click inside of a view of the board": "보드 뷰 안쪽을 클릭하세요",
-  "click a part in an assembly view": "조립 뷰에서 부품을 클릭하세요"
+  "click a part in an assembly view": "조립 뷰에서 부품을 클릭하세요",
+  "Altidumb made a mistake with this. Your documents are as they were before. Please report it": "Altidumb에서 이 작업 중 내부 오류가 발생했습니다. 문서는 이전 상태 그대로입니다. 이 오류를 알려 주세요"
 }
