@@ -86,7 +86,7 @@ fn every_sample_opens() {
         files.iter().map(|p| format!("{:?}", Kind::of(p))).collect();
     assert_eq!(
         kinds.len(),
-        5,
+        6,
         "some kinds of file have no sample: {kinds:?}"
     );
     let next = AtomicUsize::new(0);
