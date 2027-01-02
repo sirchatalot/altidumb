@@ -37,6 +37,8 @@ export interface Settings {
   sounds: boolean;
   /** Whether Nyan Cat occasionally flies across the window. */
   nyanCat: boolean;
+  /** Whether the Active Bar is at the top of the design space. */
+  activeBar: boolean;
   /** Whether a click on nothing deselects everything. */
   clickClears: boolean;
   /** How routes get past what is in their way. Shift+R changes it, too. */
@@ -188,6 +190,7 @@ export const DEFAULTS: Readonly<Settings> = {
   leftRightSelection: true,
   sounds: false,
   nyanCat: true,
+  activeBar: true,
   clickClears: true,
   conflicts: "walkAround",
   removeLoops: true,

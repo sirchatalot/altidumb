@@ -1109,10 +1109,23 @@ dialog .actions {
   border-radius: 3px;
 }
 .active-bar button {
+  position: relative;
   display: flex;
   padding: 5px;
   background: none;
   border: none;
+}
+/* As in Altium, a corner shows that there is more behind a button. */
+.active-bar .more {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  border: 2px solid transparent;
+  border-right-color: currentColor;
+  border-bottom-color: currentColor;
+}
+.active-bar button.unusable {
+  opacity: 0.45;
 }
 .active-bar button:hover {
   background: #5a5a5a;

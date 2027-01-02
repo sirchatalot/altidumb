@@ -80,7 +80,7 @@ function enter(menu: OpenMenu, level: number, index: number, items: Entry[], sti
 }
 
 export function isUsable(item: Item): boolean {
-  return item.act !== undefined || isEnabled(item.command);
+  return item.command === undefined ? item.act !== undefined : isEnabled(item.command);
 }
 
 export function choose(item: Item) {

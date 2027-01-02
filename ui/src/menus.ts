@@ -8,7 +8,7 @@ import { recent, recentDocuments, recentProjects } from "./recent.ts";
 export interface Item {
   label: string;
   command?: string;
-  /** What it does, if there is no command for that. */
+  /** What it does, if there is no command for that, or if there is more to do than the command. */
   act?: () => unknown;
   items?: Entry[];
 }
