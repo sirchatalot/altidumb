@@ -47,7 +47,7 @@ licensed.*
 
 Built with Rust and Tauri. **[Download it](https://github.com/sirchatalot/altidumb/releases)** for macOS,
 Windows and Linux. Available in English and 10 translations (German, Australian English, Spanish, French,
-Japanese, Korean, Portuguese, Toki Pona, Ukrainian and Chinese). The Windows version has had limited
+Japanese, Korean, Brazilian Portuguese, Toki Pona, Ukrainian and Chinese). The Windows version has had limited
 hands-on testing compared to macOS and Linux.
 
 > [!WARNING]

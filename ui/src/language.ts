@@ -10,7 +10,7 @@ export const LANGUAGES = [
   ["de", "Deutsch"],
   ["es", "Español"],
   ["fr", "Français"],
-  ["pt", "Português"],
+  ["pt", "Português (Brasil)"],
   ["uk", "Українська"],
   ["zh", "简体中文"],
   ["ja", "日本語"],
