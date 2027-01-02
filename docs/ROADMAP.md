@@ -61,7 +61,7 @@ still connect to another net.
 |---|---|---|---|---|
 | Import KiCad libraries and 3D models | [#21](https://github.com/sirchatalot/altidumb/issues/21) | M | `engine/src/kicad` | *File, Import Wizard* makes a project with sheets and board from KiCad 6 and later. Still missing: `.kicad_sym` and `.kicad_mod` files by themselves, 3D models, tables, JPEG pictures, title block drawings, and choosing layers as in Altium's wizard. KiCad lets copper touch a keepout. Altium's Clearance rule holds there too, so the rule check finds those places |
 | Draftsman, how views look: the places of captions, a variant for one view, choosing the order of layers and how much one can see through a color | [#78](https://github.com/sirchatalot/altidumb/issues/78) | M | `engine/src/draftsman/assembly.rs`, `sections.rs`, `facts.rs` | Done: copper, pads, mask, paste, silkscreen, mechanical layers, the colors of parts, outlines and edges from 3D models, all captions, parts that aren't fitted |
-| Draftsman, the rest: sections, counterholes, templates, revision tables, rigid-flex boards, bills of materials over several sheets, and shaded pictures for realistic views | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | `engine/src/draftsman`, `board/drawing.rs`, `drawings.tsx` | **Sections and counterholes:** none of 323 published drawings has such a view, so nobody here knows what Altium calls them in the file. Never guess. With a sample they are a small task: `board/seen.rs` and the view from the side have most of it |
+| Draftsman, the rest: sections, counterholes, templates, revision tables, rigid-flex boards, bills of materials over several sheets, and shaded pictures for realistic views | [#19](https://github.com/sirchatalot/altidumb/issues/19), [#80](https://github.com/sirchatalot/altidumb/issues/80) | L | `engine/src/draftsman`, `board/drawing.rs`, `drawings.tsx` | **Sections and counterholes:** none of 323 published drawings has such a view, so nobody here knows what Altium calls them in the file. Never guess. [#80](https://github.com/sirchatalot/altidumb/issues/80) asks for samples. With one they are a small task: `board/seen.rs` and the view from the side have most of it |
 | Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Done on the page *Schematic - General*: directions of pins, entries and ports, Pin Settings, Secondary increment, Include with Clipboard, Optimize Wires & Buses (for wires; it also leaves out loops back to the same wire). On *Graphical Editing*: harness color, Show Pin Designators, Auto Pan. On *PCB Editor - General*: Auto Pan without its styles Shift Accelerate, Shift Decelerate and Ballistic; cursor color and digits. *Defaults* for sheets and boards: what new objects start with, and Permanent; without saving them to a file, and without components, polygons and text styles. Next: what is missing on *Graphical Editing* (Clipboard Reference, Click Clears Selection, colors of selections), *PCB Editor - Display* (masking and highlighting) and *Interactive Routing* (where widths come from, favorites). A setting for how sheets are drawn needs a field in `SheetDisplay`, and a line in `tests/display.rs`. Where the underlying feature does not exist yet (such as Convert Cross-Junctions, Repour All Dependent Polygons After Editing, or remaining display/editing/routing options), implement that functionality too |
 
 ### From 0.9.0 onwards
@@ -70,7 +70,7 @@ still connect to another net.
 |---|---|---|---|---|
 | The Active Bar, the rest: Selection Filter, styles of power ports, Slice Polygon Pour (which doesn't exist yet), and choosing what is on it | [#43](https://github.com/sirchatalot/altidumb/issues/43) | S to M | `bargroups.ts`, `ActiveBar.tsx` | Groups open when their button is held down or right-clicked, and remember the command used last. Hiding the bar ([#55](https://github.com/sirchatalot/altidumb/issues/55)) is in Preferences, *System - General* |
 | Git, the rest: resolving a merge that another program began, changing who commits, comparing whole projects at once, a setting for where Git is ([#77](https://github.com/sirchatalot/altidumb/issues/77)) | [#44](https://github.com/sirchatalot/altidumb/issues/44) | M | `src-tauri/src/git/change.rs`, `ui/src/versions.ts`, `VersionDialogs.tsx` | Everything else of the request works. Read the rules under [Version control](ARCHITECTURE.md#version-control) before you add something that writes |
-| Scripts and add-ons: run a script on what is open, and let other programs offer components and storage | [#79](https://github.com/sirchatalot/altidumb/issues/79) | L | New; `src-tauri/src/mcp.rs` is the closest | Nothing is decided. The MCP server already has a small API over standard input and output, with a folder to stay in. A start could be to run a program on the open document with that API. Python inside the program would make downloads much larger |
+| Scripts and add-ons, in the order under [Scripts and add-ons](#scripts-and-add-ons) | [#79](https://github.com/sirchatalot/altidumb/issues/79) | L | See there | Take one part at a time. Each is of use without the next |
 
 ### Other user reports
 
@@ -82,6 +82,26 @@ still connect to another net.
 
 The drag that briefly jumped back on release ([#8](https://github.com/sirchatalot/altidumb/issues/8)) was fixed in 0.6.0.
 See [the release notes](releases/v0.6.0.md) and `ui/test/held.test.ts`.
+
+### Scripts and add-ons
+
+For [#79](https://github.com/sirchatalot/altidumb/issues/79). The MCP server already reads, checks and changes files for another program,
+with a folder to stay in. Build on its tools instead of a second interface.
+
+| | Part | Size | What to know |
+|---|---|---|---|
+| 1 | Sign in to Git servers | S | `git.rs` sets `GIT_TERMINAL_PROMPT=0`, so a server that needs a password only works with a credential helper. First say so in the message, and how to set one up. Keep no passwords |
+| 2 | Scripts on files: an example in Python that uses `altidumb mcp`, and a guide | S | Works today. It needs no new code in the program, only a promise which tools stay as they are |
+| 3 | Scripts on what is open, in the menu, with one undo step | M | The MCP server works on files on the disk. This needs the same tools on the documents of the window |
+| 4 | Component sources: a program that lists and delivers symbols and footprints | M | *Find Component* lists library files now (`find.rs`). Start with a CSV or SQLite file as the source. It must also find a component by the IDs that are in sheets and boards already |
+| 5 | Filling in parameters and the bill of materials from a source | M | After 4 |
+
+**An add-on is a program that somebody else wrote**, and can do all that the user can. A folder or a permission that Altidumb checks doesn't stop
+it. So ask before the first start, name the program, and never start one because a project says so, as with Git's programs.
+
+**Not planned for now:** Python inside the program, which would make the downloads much larger; signing in to web services; panels made
+by add-ons; syncing of projects other than with Git. Altium's own scripts (DelphiScript) would need an interpreter and Altium's whole object
+model.
 
 ## Good first tasks
 
