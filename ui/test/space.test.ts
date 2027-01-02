@@ -1046,7 +1046,7 @@ test("a second wire click highlights and deletes just the nearest segment (#56)"
   }
 });
 
-test("hidden and dimmed tracks cannot get a live outline in Single Layer Mode (#39)", () => {
+test("a net under the pointer gets its outline on muted layers too, and not on hidden ones (#39, #65)", () => {
   const space = board();
   space.layers.push({ id: 85, shown: true, used: true, group: "other" });
   const layer = (id: number) => space.styles().find((item: { id: number }) => item.id === id);
@@ -1055,8 +1055,12 @@ test("hidden and dimmed tracks cannot get a live outline in Single Layer Mode (#
     assert.equal(layer(1).live, true);
     assert.equal(layer(85).live, true);
     assert.equal(layer(85).tint, 0);
-    assert.ok(!layer(32)?.live);
-    if (mode === "hide") assert.equal(layer(32), undefined);
+    if (mode === "hide") {
+      assert.equal(layer(32), undefined);
+    } else {
+      assert.equal(layer(32).live, true);
+      assert.ok(layer(32).tint > 0, "its copper stays muted");
+    }
   }
   space.singleLayer = "off";
   assert.equal(layer(32).live, true);

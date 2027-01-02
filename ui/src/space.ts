@@ -543,7 +543,8 @@ export class Space {
         if (this.singleLayer === "off" || l.id === 0 || plain(l.id)) return [{ id: l.id, opacity: 1, tint: 0, colored: own, unlit, live, bright }];
         if (this.singleLayer === "hide") return [];
         const tint = this.singleLayer === "gray" ? 1 : 2;
-        return [{ id: l.id, opacity: 1, tint, colored: false, unlit, bright }];
+        // The outline goes around all of a net, also on the layers that are muted (#65).
+        return [{ id: l.id, opacity: 1, tint, colored: false, unlit, live, bright }];
       });
   }
 

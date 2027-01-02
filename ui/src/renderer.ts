@@ -91,7 +91,7 @@ void main() {
     float cross = length(at) < 4.5 ? min(abs(at.x - at.y), abs(at.x + at.y)) * 0.7 : 9.0;
     color = mix(vec3(0.0, 1.0, 0.0), color * 0.6, clamp(min(ring, cross) - 0.2, 0.0, 1.0));
   }
-  if (live == 2) color = mix(color, vec3(1.0), 0.3);
+  if (live == 2 && tint == 0) color = mix(color, vec3(1.0), 0.3);
   if (live == 0 && dim > 0.0 && (state & 12u) == 0u && !(lit && (state & ${HIGHLIGHTED}u) != 0u)) {
     if (darken) color *= 1.0 - dim;
     else alpha *= 1.0 - dim;
@@ -190,7 +190,7 @@ void main() {
     color = mix(vec3(0.0, 1.0, 0.0), color * 0.6, clamp(min(ring, cross) - 0.2, 0.0, 1.0));
   }
   if (live == 1) color = vec3(1.0);
-  if (live == 2) color = mix(color, vec3(1.0), 0.3);
+  if (live == 2 && tint == 0) color = mix(color, vec3(1.0), 0.3);
   if (live == 0 && dim > 0.0 && (state & 12u) == 0u && !(lit && (state & ${HIGHLIGHTED}u) != 0u)) {
     if (darken) color *= 1.0 - dim;
     else alpha *= 1.0 - dim;
@@ -294,7 +294,7 @@ void main() {
     color = mix(vec3(0.0, 1.0, 0.0), color * 0.6, clamp(min(ring, cross) - 0.2, 0.0, 1.0));
   }
   if (live == 1) color = vec3(1.0);
-  if (live == 2) color = mix(color, vec3(1.0), 0.3);
+  if (live == 2 && tint == 0) color = mix(color, vec3(1.0), 0.3);
   if (live == 0 && dim > 0.0 && (state & 12u) == 0u && !(lit && (state & ${HIGHLIGHTED}u) != 0u)) {
     if (darken) color *= 1.0 - dim;
     else alpha *= 1.0 - dim;
