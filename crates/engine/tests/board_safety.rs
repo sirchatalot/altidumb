@@ -345,6 +345,41 @@ fn copper_text_blocks_routing_and_shorts_but_only_on_its_own_layer() {
     }
 }
 
+/// A polygon that is poured over a letter in copper has to leave it free.
+#[test]
+fn polygons_keep_away_from_copper_text() {
+    for (layer, gap) in [(1, 10.), (32, 25.)] {
+        let mut e = with_nets();
+        rule(&mut e, "Clearance", &[("GAP", gap)]);
+        let [left, bottom, right, top] = letter(&mut e, layer);
+        let (low, high) = ([left - 200., bottom - 200.], [right + 200., top + 200.]);
+        let area = [low, [high[0], low[1]], high, [low[0], high[1]]];
+        place(
+            &mut e,
+            ItemKind::PolygonPour,
+            &area,
+            &[("Layer", Choice(layer))],
+        );
+        let page = &e.pages()[0];
+        let text = page.find("Text", "I").unwrap();
+        let (own, poured): (Vec<_>, Vec<_>) =
+            page.copper().iter().partition(|piece| piece.object == text);
+        assert!(!own.is_empty() && !poured.is_empty());
+        let apart = own.iter().flat_map(|a| {
+            let all = poured.iter();
+            all.map(|b| a.outline.distance(&b.outline, 1000.))
+        });
+        let apart = apart.fold(f64::MAX, f64::min);
+        assert!(
+            (gap - 0.01..gap + 1.).contains(&apart),
+            "{apart} on {layer}"
+        );
+        for kind in ["Clearance", "ShortCircuit"] {
+            assert!(violations(&e, kind).is_empty(), "{kind} on {layer}");
+        }
+    }
+}
+
 #[test]
 fn copper_text_respects_keepouts_and_board_edges() {
     for layer in [1, 32] {
