@@ -860,6 +860,7 @@ Phantom
 Scale
 Sheet Color
 Sheet Size
+Show Additional Data
 Show Designators
 Show Dual Units
 Show Footer
@@ -868,6 +869,9 @@ Show Title
 Show Unit Names
 Show Zones
 Shown
+Through-Hole
+SMD
+Silkscreen Color
 Source Text
 Start (X/Y)
 Stitch

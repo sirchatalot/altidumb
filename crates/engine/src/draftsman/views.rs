@@ -1,15 +1,15 @@
-//! Views of the board: its parts, its copper and its holes, from any side.
+//! Views of the board: where they are, its copper and its holes. `assembly.rs` has those with its parts.
 
 use altium_io::xml::Element;
 use scene::Color;
 
-use super::canvas::{Align, Filling, LINE, Placement, Stroke, around};
+use super::canvas::{Filling, Placement, Stroke, around};
 use super::draw::{Drawer, ViewPlace, kind_of, named_scale, scale_of};
 use super::facts::{Contour, Part, PartKind, Shape, ring_of};
 use super::sections::layer_of;
 use super::styles::BLACK;
 use super::tables::{drill_groups, drill_symbol};
-use super::values::{At, color, flag, number, point, text, whole};
+use super::values::{At, color, flag, point, text, whole};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -33,6 +33,17 @@ impl Side {
         }
     }
 
+    /// How far a view from the side is turned. They are unfolded around the view from the top, so the top side of the
+    /// board is always next to that. Altium's PDF files show it for the front and the right. The others follow from it.
+    fn unfolded(self) -> f64 {
+        match self {
+            Self::Top | Self::Bottom | Self::Front => 0.0,
+            Self::Right => 90.0,
+            Self::Back => 180.0,
+            Self::Left => 270.0,
+        }
+    }
+
     /// Whether what goes right on the board goes left on the paper.
     fn is_mirrored(self) -> bool {
         matches!(self, Self::Bottom | Self::Back | Self::Left)
@@ -40,7 +51,7 @@ impl Side {
 }
 
 /// How the outline of a part is found if its view doesn't say: the first of these that it has.
-fn edges(kind: &PartKind, source: &str) -> Vec<Contour> {
+pub fn edges(kind: &PartKind, source: &str) -> Vec<Contour> {
     let boxed = || {
         let points = kind.pads.iter().flat_map(|p| rings(&p.shape)).flatten();
         let all = kind
@@ -57,7 +68,8 @@ fn edges(kind: &PartKind, source: &str) -> Vec<Contour> {
         "AssemblyDrawing" => [&kind.assembly, &kind.bodies, &kind.silkscreen],
         "Silkscreen" => [&kind.silkscreen, &kind.bodies, &kind.assembly],
         "BoundingBox" => [&[], &[], &[]],
-        _ => [&kind.bodies, &kind.assembly, &kind.silkscreen],
+        // As Altium documents its own choice. What is drawn for assembly only helps if there is nothing better.
+        _ => [&kind.bodies, &kind.silkscreen, &kind.assembly],
     };
     let found = order
         .into_iter()
@@ -84,7 +96,7 @@ pub fn placing(part: &Part) -> Placement {
 }
 
 /// Where a part is from the side. What is on the bottom hangs upside down below the board.
-fn standing(part: &Part, along: f64, thickness: f64) -> Placement {
+pub fn standing(part: &Part, along: f64, thickness: f64) -> Placement {
     if part.is_bottom {
         Placement::scaled(1.0, -1.0).then(Placement::moved([along, -thickness]))
     } else {
@@ -114,6 +126,7 @@ impl Drawer<'_> {
         };
         let scale = scale_of(item, "Scale");
         let turn = whole(item, "RotationV2").map_or(0.0, |q| q.rem_euclid(4) as f64 * 90.0);
+        let turn = turn + side.unfolded();
         let mirror = if side.is_mirrored() { -scale } else { scale };
         let loose = Placement::scaled(mirror, scale).then(Placement::turned(turn));
         let corner = loose.bounds(space);
@@ -174,7 +187,7 @@ impl Drawer<'_> {
         found
     }
 
-    fn start(&mut self, item: &Element<'static>) -> Option<ViewPlace> {
+    pub fn start(&mut self, item: &Element<'static>) -> Option<ViewPlace> {
         let place = self.view_place(item)?;
         self.canvas.place = place.place;
         // Something to click on, where nothing is drawn.
@@ -186,14 +199,14 @@ impl Drawer<'_> {
         Some(place)
     }
 
-    fn board_edge(&mut self, stroke: &Stroke) {
+    pub fn board_edge(&mut self, stroke: &Stroke) {
         let facts = &self.shared.facts;
         for ring in std::iter::once(&facts.outline).chain(&facts.cutouts) {
             self.canvas.ring(ring, stroke);
         }
     }
 
-    fn shape(&mut self, shape: &Shape, paint: Color) {
+    pub fn shape(&mut self, shape: &Shape, paint: Color) {
         for area in &shape.areas {
             self.canvas.area(area, Filling::Solid(paint));
         }
@@ -210,223 +223,18 @@ impl Drawer<'_> {
         }
     }
 
-    fn outlined(&mut self, shape: &Shape, stroke: &Stroke) {
+    pub fn outlined(&mut self, shape: &Shape, stroke: &Stroke) {
         for ring in rings(shape) {
             self.canvas.ring(&ring, stroke);
         }
     }
 
-    fn contour(&mut self, contour: &Contour, stroke: &Stroke) {
+    pub fn contour(&mut self, contour: &Contour, stroke: &Stroke) {
         if contour.width > 0.0 {
             self.canvas.line(&contour.points, stroke);
         } else {
             self.canvas.ring(&contour.points, stroke);
         }
-    }
-
-    pub fn assembly_view(&mut self, item: &Element<'static>) {
-        let Some(view) = self.start(item) else { return };
-        let shared = self.shared;
-        let facts = &shared.facts;
-        let side = Side::of(&text(item, "ViewSide"));
-        let edge = shared.styles.line(item, "BoardShapeLineStyleId");
-        let line = shared.styles.line(item, "ComponentLineStyleId");
-        let is_flat = matches!(side, Side::Top | Side::Bottom);
-        if is_flat {
-            self.board_edge(&edge);
-            let least = match text(item, "HoleDisplayMode").as_str() {
-                "None" => f64::MAX,
-                "All" => 0.0,
-                _ => number(item, "MinimumHoleDiameter").unwrap_or(0.0),
-            };
-            for hole in facts.holes.iter().filter(|h| h.size >= least) {
-                self.outlined(&hole.shape, &line);
-            }
-        } else {
-            let [l, b, r, t] = facts.area;
-            let (from, to) = if matches!(side, Side::Front | Side::Back) {
-                (l, r)
-            } else {
-                (b, t)
-            };
-            self.canvas.frame([from, -facts.thickness, to, 0.0], &edge);
-        }
-        let settings = item
-            .at("ComponentDisplaySettings")
-            .into_iter()
-            .flat_map(Element::children);
-        let settings: Vec<_> = settings.collect();
-        let usual = item.at("DefaultComponentDisplaySettings");
-        let elements = item
-            .at("ElementItems")
-            .into_iter()
-            .flat_map(Element::children);
-        let elements: Vec<_> = elements.collect();
-        let shows_left_out = text(&shared.options, "NonFittedComponentDisplayMode") != "Hide";
-        for kind in &facts.kinds {
-            for part in &kind.parts {
-                let own = settings
-                    .iter()
-                    .find(|s| text(s, "ComponentDesignator") == part.designator);
-                let own = own.copied().or(usual);
-                let element = elements.iter().find(|e| {
-                    kind_of(e) == "BoardComponentElementItemData"
-                        && text(e, "Designator") == part.designator
-                });
-                let hidden = own.is_some_and(|s| text(s, "ShowComponent") == "false")
-                    || element.is_some_and(|e| text(e, "IsShow") == "false");
-                if hidden || (is_flat && part.is_bottom != (side == Side::Bottom)) {
-                    continue;
-                }
-                let is_left_out = facts.left_out.contains(&part.designator);
-                if is_left_out && !shows_left_out {
-                    continue;
-                }
-                if !is_flat {
-                    self.part_from_side(part, side, &view, &line);
-                    continue;
-                }
-                let source = element.map(|e| text(e, "GeometrySource"));
-                let source = source.or_else(|| own.map(|s| text(s, "ComponentGeometrySource")));
-                self.part_from_above(
-                    item,
-                    kind,
-                    part,
-                    &source.unwrap_or_default(),
-                    &view,
-                    &line,
-                    is_left_out,
-                );
-                let caption = element.and_then(|e| e.at("DesignatorData"));
-                let is_named = match (caption, own) {
-                    (Some(caption), _) => flag(caption, "IsShow"),
-                    (None, Some(own)) => flag(own, "ShowDesignator"),
-                    (None, None) => true,
-                };
-                if is_named {
-                    self.caption(item, kind, part, caption, &view);
-                }
-            }
-        }
-        let special = [
-            ("ViewSide", text(item, "ViewSide")),
-            ("ViewScale", named_scale(view.scale)),
-        ];
-        self.title(item, view.area, &special);
-    }
-
-    fn part_from_side(&mut self, part: &Part, side: Side, view: &ViewPlace, line: &Stroke) {
-        let (contours, along) = match side {
-            Side::Front | Side::Back => (&part.front, part.at[0]),
-            _ => (&part.right, part.at[1]),
-        };
-        self.canvas.place = standing(part, along, self.shared.facts.thickness).then(view.place);
-        for contour in contours {
-            self.contour(contour, line);
-        }
-        self.canvas.place = view.place;
-    }
-
-    #[allow(clippy::too_many_arguments)] // Only called from one place.
-    fn part_from_above(
-        &mut self,
-        item: &Element<'static>,
-        kind: &PartKind,
-        part: &Part,
-        source: &str,
-        view: &ViewPlace,
-        line: &Stroke,
-        is_left_out: bool,
-    ) {
-        self.canvas.place = placing(part).then(view.place);
-        let more = item.at("ViewComponentDisplaySettingsData");
-        for pad in &kind.pads {
-            let (shows, paint) = match pad.is_smd {
-                true => ("ShowSmdPads", "SmdPadsColor"),
-                false => ("ShowThroughHolePads", "ThroughHolePadsColor"),
-            };
-            if let Some(more) = more.filter(|m| flag(m, shows)) {
-                self.shape(&pad.shape, color(more, paint).unwrap_or([0, 176, 240, 255]));
-            }
-        }
-        let edges = edges(kind, source);
-        for contour in &edges {
-            self.contour(contour, line);
-        }
-        if is_left_out
-            && let Some(space) = around(edges.iter().flat_map(|c| c.points.iter().copied()))
-        {
-            let filling = Filling::Hatch {
-                angles: [45.0, 135.0],
-                both: true,
-                gap: 6.0,
-                width: 0.5,
-                color: line.color,
-            };
-            self.canvas.rectangle(space, filling);
-        }
-        // Altium's second mode shows the silkscreen without the parts.
-        if flag(item, "ShowSilkScreen") || text(item, "SilkScreenDisplayMode") == "WithComponents" {
-            let paint = color(item, "SilkScreenColor").unwrap_or(BLACK);
-            for contour in &kind.silkscreen {
-                let stroke = Stroke {
-                    width: contour.width.max(0.2),
-                    color: paint,
-                    dash: Vec::new(),
-                };
-                self.canvas.copper(&contour.points, &stroke, true);
-            }
-        }
-        self.canvas.place = view.place;
-    }
-
-    /// The designator in the middle of a part, along its longer side.
-    fn caption(
-        &mut self,
-        item: &Element<'static>,
-        kind: &PartKind,
-        part: &Part,
-        caption: Option<&Element<'static>>,
-        view: &ViewPlace,
-    ) {
-        let points = edges(kind, "AssemblyDrawing")
-            .into_iter()
-            .flat_map(|c| c.points);
-        let Some(space) = around(points) else { return };
-        let [l, b, r, t] = placing(part).then(view.place).bounds(space);
-        let (wide, high) = (r - l, t - b);
-        let styles = &self.shared.styles;
-        let set = item.at("ViewComponentDisplaySettingsData");
-        let limit = |name: &str, usual: f64| set.and_then(|s| number(s, name)).unwrap_or(usual);
-        let mut style = match caption {
-            Some(caption) => styles.letters(caption, "FontStyle", "", "TextColor"),
-            None => styles.letters(item, "TitleFontStyleId", "", "TitleColor"),
-        };
-        // Only the font is kept with a caption. Its size follows from the space.
-        style.size = 100.0;
-        let is_upright = high > wide * 1.2;
-        let (long, short) = if is_upright {
-            (high, wide)
-        } else {
-            (wide, high)
-        };
-        let fits = (long * 0.95 / style.width(&part.designator).max(1.0))
-            .min(short / (100.0 * LINE))
-            * 100.0;
-        let [least, most] = [
-            limit("MinAutoFitFontSize", 5.0),
-            limit("MaxAutoFitFontSize", 12.0),
-        ];
-        style.size = fits.clamp(least, most.max(least));
-        let (x, y) = (f64::midpoint(l, r), f64::midpoint(b, t));
-        let down = 0.36 * style.size;
-        let (at, turn) = if is_upright {
-            ([x + down, y], 90.0)
-        } else {
-            ([x, y - down], 0.0)
-        };
-        self.canvas
-            .letters(&part.designator, &style, at, turn, Align::Middle);
     }
 
     pub fn fabrication_view(&mut self, item: &Element<'static>) {

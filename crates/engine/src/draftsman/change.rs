@@ -8,13 +8,13 @@ use altium_io::xml::Element;
 use super::canvas::{Filling, MIL, Placement, around};
 use super::draw::{Drawer, Shared, kind_of, size_of};
 use super::sections::{
-    ACROSS, DASHES, DOWN, PAPERS, PLACES, SCALES, SIDES, TOLERANCES, TURNS, UNITS, layer_of,
-    note_items,
+    ACROSS, DASHES, DOWN, PAPERS, PLACES, SCALES, SIDES, TOLERANCES, TURNS, UNITS, VIEW_SETTINGS,
+    layer_of, note_items,
 };
 use super::styles::{self, THICKNESSES, new_fill, new_letters, new_line};
 use super::values::{
-    At, choose, flag, leaf, number, point, rectangle, set, set_color, set_point, text, whole,
-    written,
+    At, choose, color, flag, leaf, number, point, rectangle, set, set_color, set_point, text,
+    whole, written,
 };
 use super::{PAGES, element, import, needed, new, put};
 use crate::align::{self, Unit};
@@ -825,7 +825,9 @@ fn set_field(work: &mut Work, object: u32, key: &str, value: &FieldValue) -> Out
         ("text", FieldValue::Text(words)) => _ = set(item, path, words),
         ("point", FieldValue::Point(at)) => _ = set_point(item, path, at.map(|v| v / MIL)),
         ("color", FieldValue::Color([r, g, b])) => {
-            set_color(item, path, [*r, *g, *b, 255]);
+            // What one can see through stays so. What can't be seen at all would be a strange result of this.
+            let old = color(item, path).map_or(255, |c| c[3]);
+            set_color(item, path, [*r, *g, *b, if old == 0 { 255 } else { old }]);
             sync_title(item);
         }
         ("title", FieldValue::Text(words)) => {
@@ -905,6 +907,26 @@ fn set_field(work: &mut Work, object: u32, key: &str, value: &FieldValue) -> Out
                 .find(|a| a.id == id)
                 .map_or([0, 0, 0, 255], |a| a.color);
             show_layer(item, id, *on, paint);
+        }
+        ("shade", FieldValue::Color([r, g, b])) => {
+            let id: i64 = path.parse().map_err(|_| bad())?;
+            let all = item
+                .at_mut("ShowedLayers")
+                .into_iter()
+                .flat_map(Element::children_mut);
+            for layer in all.filter(|l| whole(l, "V7LayerId") == Some(id)) {
+                let old = color(layer, "Color").map_or(255, |c| c[3]);
+                set_color(layer, "Color", [*r, *g, *b, old]);
+            }
+        }
+        ("more", FieldValue::Flag(on)) => {
+            let more = item.at_mut(VIEW_SETTINGS).ok_or_else(bad)?;
+            set(more, path, &on.to_string());
+            // The copper brings its pads along.
+            if path == "ShowTopology" && *on {
+                set(more, "ShowSmdPads", "true");
+                set(more, "ShowThroughHolePads", "true");
+            }
         }
         ("silkscreen", FieldValue::Flag(on)) => {
             set(item, "ShowSilkScreen", &on.to_string());

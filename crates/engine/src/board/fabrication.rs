@@ -174,6 +174,7 @@ impl Plotter<'_> {
                 .to_owned();
             let plain = |form, function| Mark {
                 net: net.clone(),
+                in_part: self.in_part(piece.object),
                 ..mark(form, function)
             };
             match self.board.items[piece.object as usize] {
@@ -198,6 +199,11 @@ impl Plotter<'_> {
         marks
     }
 
+    fn in_part(&self, object: u32) -> bool {
+        let object = self.page.objects.get(object as usize);
+        object.is_some_and(|o| o.owner.is_some())
+    }
+
     fn arc(&self, i: usize) -> Form {
         let arc = &self.board.parts.arcs[i];
         let angles = [arc.start_angle, arc.end_angle];
@@ -212,8 +218,9 @@ impl Plotter<'_> {
     /// What was drawn on a layer, besides pads and vias.
     pub(super) fn drawn(&self, layer: i32) -> Vec<Mark> {
         let parts = &self.board.parts;
-        let mut marks = Vec::new();
-        for item in &self.board.items {
+        let mut marks: Vec<Mark> = Vec::new();
+        for (object, item) in (0..).zip(&self.board.items) {
+            let known = marks.len();
             match *item {
                 Item::Track(i) => {
                     let track = &parts.tracks[i];
@@ -252,6 +259,9 @@ impl Plotter<'_> {
                 }
                 _ => {}
             }
+            for made in &mut marks[known..] {
+                made.in_part = self.in_part(object);
+            }
         }
         // Inverted texts clear their letters, which must not reach what else is there.
         let mut texts = self.texts(layer);
@@ -265,25 +275,28 @@ impl Plotter<'_> {
         let mut marks: Vec<Mark> = Vec::new();
         let mut letters: Vec<(bool, Vec<Vec<At>>)> = Vec::new();
         let mut current = None;
-        let flush = |letters: &mut Vec<(bool, Vec<Vec<At>>)>, marks: &mut Vec<Mark>| {
-            for (clear, triangles) in letters.drain(..) {
-                for mut area in triangles.simplify_shape(FillRule::NonZero) {
-                    let holes = area.split_off(1);
-                    let outline = Outline::area(area.pop().unwrap_or_default(), holes);
-                    marks.push(Mark {
-                        clear,
-                        ..mark(Form::Drawn(outline), TEXT)
-                    });
+        let flush =
+            |letters: &mut Vec<(bool, Vec<Vec<At>>)>, marks: &mut Vec<Mark>, text: Option<u32>| {
+                let in_part = text.is_some_and(|t| self.in_part(t));
+                for (clear, triangles) in letters.drain(..) {
+                    for mut area in triangles.simplify_shape(FillRule::NonZero) {
+                        let holes = area.split_off(1);
+                        let outline = Outline::area(area.pop().unwrap_or_default(), holes);
+                        marks.push(Mark {
+                            clear,
+                            in_part,
+                            ..mark(Form::Drawn(outline), TEXT)
+                        });
+                    }
                 }
-            }
-        };
+            };
         for shape in shapes.flat_map(|l| &l.shapes) {
             let item = self.board.items.get(shape.object as usize);
             if !matches!(item, Some(Item::Text(_) | Item::Dimension(_))) {
                 continue;
             }
             if current != Some(shape.object) {
-                flush(&mut letters, &mut marks);
+                flush(&mut letters, &mut marks, current);
                 current = Some(shape.object);
             }
             let clear = shape.color[..3] == [0, 0, 0];
@@ -302,11 +315,12 @@ impl Plotter<'_> {
                 let line = Outline::line(vec![place(&from), place(&to)], width.into());
                 marks.push(Mark {
                     clear,
+                    in_part: self.in_part(shape.object),
                     ..mark(Form::Drawn(line), TEXT)
                 });
             }
         }
-        flush(&mut letters, &mut marks);
+        flush(&mut letters, &mut marks, current);
         marks
     }
 
@@ -315,12 +329,15 @@ impl Plotter<'_> {
         let pieces = super::all_copper(&self.board.parts, &self.board.items, &self.page.objects);
         let mut check = Check::new(self.board, self.page);
         let openings = check.openings(&pieces, layer).into_iter();
-        let openings = openings.map(|(_, outline)| {
+        let openings = openings.map(|(object, outline)| {
             let form = match outline.holes.is_empty() && outline.points.len() <= 8 {
                 true => Form::Flash(outline.middle(), outline),
                 false => Form::Drawn(outline),
             };
-            mark(form, "")
+            Mark {
+                in_part: self.in_part(object),
+                ..mark(form, "")
+            }
         });
         openings.collect()
     }
@@ -532,7 +549,7 @@ impl Plotter<'_> {
 }
 
 /// Marks texts, so that copper layers can leave out what they get from elsewhere.
-const TEXT: &str = "Other,Text";
+pub(super) const TEXT: &str = "Other,Text";
 
 fn mark(form: Form, function: &'static str) -> Mark {
     Mark {
@@ -540,6 +557,7 @@ fn mark(form: Form, function: &'static str) -> Mark {
         function,
         net: String::new(),
         clear: false,
+        in_part: false,
     }
 }
 

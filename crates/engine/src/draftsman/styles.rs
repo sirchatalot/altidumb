@@ -58,12 +58,13 @@ pub fn filling(style: &Element) -> Filling {
     }
     let turn = number(style, "Rotation").unwrap_or(0.0);
     let width = number(style, "HatchLineThickness").unwrap_or(0.4);
-    // The patterns of ANSI have their lines 1/8 inch apart, which the scale multiplies.
+    // Measured in two PDF files that Altium made: this is how far apart the lines are along the edge of the paper.
     let scale = number(style, "HatchSpacingScale").unwrap_or(1.0).max(0.1);
+    let along = (scale + width) * 4.0 / 3.0;
     Filling::Hatch {
         angles: [45.0 + turn, 135.0 + turn],
         both: pattern.eq_ignore_ascii_case("Ansi37"),
-        gap: 1.2 * scale,
+        gap: along * std::f64::consts::FRAC_1_SQRT_2,
         width,
         color: paint,
     }
@@ -286,4 +287,25 @@ pub fn new_fill(color: Color) -> Element<'static> {
         leaf("Rotation", "0"),
     ];
     group("FillStyle", parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hatches_are_as_far_apart_as_in_altiums_own_pdf_files() {
+        // The scale and width of a pattern, and how many points its lines were apart along the edge of the paper.
+        for (scale, width, points) in [(3, 0.529_133_858, 3.529), (5, 0.377_952_756, 5.378)] {
+            let style = format!(
+                "<FillStyle><Pattern>Ansi31</Pattern><HatchSpacingScale>{scale}</HatchSpacingScale>\
+                 <HatchLineThickness>{width}</HatchLineThickness></FillStyle>"
+            );
+            let Filling::Hatch { gap, both, .. } = filling(&Element::parse(&style).unwrap()) else {
+                panic!("not a pattern");
+            };
+            let along = gap * std::f64::consts::SQRT_2 * 72.0 / 96.0;
+            assert!((along - points).abs() < 0.001 && !both, "{along}");
+        }
+    }
 }

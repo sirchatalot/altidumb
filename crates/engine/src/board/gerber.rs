@@ -14,6 +14,8 @@ pub(super) struct Mark {
     pub net: String,
     /// Whether it removes what was plotted before it.
     pub clear: bool,
+    /// Whether it belongs to a component.
+    pub in_part: bool,
 }
 
 #[derive(Debug, Clone)]

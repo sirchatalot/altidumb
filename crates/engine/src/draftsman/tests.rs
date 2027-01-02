@@ -11,7 +11,7 @@ use super::{Facts, SOURCES, around, element};
 use crate::edit::FieldValue;
 use crate::{Clipboard, Document, DrawingStart, Edit, Editor, ItemKind, Motion, NewItem};
 
-const DRAWINGS: [&str; 2] = [
+pub const DRAWINGS: [&str; 2] = [
     "PiDP11IOExpander_Assembly.PCBDwf",
     "PiDP11IOExpander_Fabrication.PCBDwf",
 ];
@@ -25,7 +25,7 @@ fn sample(name: &str) -> PathBuf {
     folder.join(name)
 }
 
-fn open(name: &str) -> Editor {
+pub fn open(name: &str) -> Editor {
     let path = sample(name);
     Editor::open(&path, std::fs::read(&path).unwrap())
         .unwrap()
@@ -45,7 +45,7 @@ fn contents(editor: &Editor) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// What the board says, with its project.
-fn now() -> Facts {
+pub fn now() -> Facts {
     let project = crate::Project::open(&sample("PCB-PiDP11IOExpander.PrjPcb")).unwrap();
     let netlist = crate::compile(&project, |path| Document::open(path).ok().map(Arc::new));
     open("PiDP11IOExpander.PcbDoc")

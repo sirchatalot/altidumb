@@ -2,7 +2,7 @@
 //!
 //! The file is one XML text, whose elements are streams here: see [`altium_io::Package`]. What isn't understood stays
 //! as it is. `facts.rs` reads the copy that a document has of its board, and `import.rs` makes a new one. `draw.rs`
-//! draws the pages with `views.rs`, `tables.rs` and `notes.rs`. `change.rs` makes changes, and `new.rs` what is new.
+//! draws the pages with `views.rs`, `assembly.rs`, `tables.rs` and `notes.rs`. `change.rs` makes changes, and `new.rs` what is new.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -17,6 +17,7 @@ use crate::library::{Editable, Outcomes, Place};
 use crate::special::{Context, Scope};
 use crate::{Kind, Object, Page, Result, Section, Shown};
 
+mod assembly;
 mod blank;
 mod canvas;
 mod change;
@@ -34,6 +35,8 @@ mod tables;
 mod tests;
 mod units;
 mod values;
+#[cfg(test)]
+mod view_tests;
 mod views;
 
 pub(crate) use canvas::{MIL, Placement, around};

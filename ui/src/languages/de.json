@@ -2362,5 +2362,9 @@
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Die Namen der Netze „{a}“ und „{b}“ unterscheiden sich nur in Leerzeichen",
   "the History folder is a link to another place, so the previous version can't be kept there": "der Ordner History ist eine Verknüpfung zu einem anderen Ort, daher kann die vorige Version dort nicht aufgehoben werden",
   "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "Git ist auf diesem Computer nicht installiert. Laden Sie es von git-scm.com, und starten Sie Altidumb dann neu",
-  "Open a project that is in a Git repository first.": "Öffnen Sie zuerst ein Projekt, das in einem Git-Repository ist."
+  "Open a project that is in a Git repository first.": "Öffnen Sie zuerst ein Projekt, das in einem Git-Repository ist.",
+  "Show Additional Data": "Zusätzliche Daten anzeigen",
+  "Through-Hole": "Durchsteckmontage",
+  "SMD": "SMD",
+  "Silkscreen Color": "Farbe des Bestückungsdrucks"
 }

@@ -109,16 +109,20 @@ impl Lettering {
         scene::text_width(self.font(), self.size, text)
     }
 
-    /// Breaks a text into lines that are no wider than `width`, at its spaces.
+    /// Breaks a text into lines that are no wider than `width`, at its spaces and between the parts of a name.
     pub fn wrapped(&self, text: &str, width: f64) -> Vec<String> {
         let mut lines = Vec::new();
         for paragraph in text.lines() {
             let mut line = String::new();
-            for word in paragraph.split_whitespace() {
+            let words = paragraph.split_whitespace().flat_map(|word| {
+                let parts = parts_of(word).into_iter().enumerate();
+                parts.map(|(i, part)| (if i == 0 { " " } else { "" }, part))
+            });
+            for (space, word) in words {
                 let longer = if line.is_empty() {
                     word.to_owned()
                 } else {
-                    format!("{line} {word}")
+                    format!("{line}{space}{word}")
                 };
                 if line.is_empty() || self.width(&longer) <= width {
                     line = longer;
@@ -142,6 +146,21 @@ impl Lettering {
         }
         lines
     }
+}
+
+/// Where a word can be broken: after a hyphen, unless it belongs to a number.
+fn parts_of(word: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut from = 0;
+    for (i, _) in word.match_indices('-').filter(|(i, _)| *i > 0) {
+        let next = word[i + 1..].chars().next();
+        if next.is_some_and(char::is_alphabetic) {
+            parts.push(&word[from..=i]);
+            from = i + 1;
+        }
+    }
+    parts.push(&word[from..]);
+    parts
 }
 
 /// Where a text is along a line or a side: at its start, its middle or its end.

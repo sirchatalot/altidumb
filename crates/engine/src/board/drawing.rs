@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::fabrication::Plotter;
+use super::fabrication::{Plotter, TEXT};
 use super::gerber::{Form, Mark};
 use super::{Board, Item, layers, solid};
 use crate::copper::{At, Outline};
@@ -59,6 +59,7 @@ impl Frame {
     fn drawn(self, mark: &Mark) -> Drawn {
         let (kind, shape) = match &mark.form {
             Form::Flash(_, outline) => ("Pad", self.shape(outline)),
+            Form::Drawn(outline) if mark.function == TEXT => ("Text", self.shape(outline)),
             Form::Drawn(outline) if outline.filled => ("Region", self.shape(outline)),
             Form::Drawn(outline) => ("Track", self.shape(outline)),
             Form::Arc(center, radius, [from, to], width) => {
@@ -83,7 +84,7 @@ impl Frame {
         };
         Drawn {
             kind: kind.to_owned(),
-            in_component: false,
+            in_component: mark.in_part,
             copper,
             gaps,
         }

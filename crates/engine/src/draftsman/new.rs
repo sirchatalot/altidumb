@@ -479,9 +479,9 @@ pub fn item(
                  MinimumHoleDiameter=5.6692913385826778;ProjectionInformation~;ShowNoBom=false;ShowSilkScreen=false;\
                  ShowedLayers;SilkScreenColor@media#000000;SilkScreenDisplayMode=None;UseProjection=false;\
                  ViewComponentDisplaySettingsData{{ComponentCaptionSource=Designator;FontStyleId=0;\
-                 MaxAutoFitFontSize=12;MinAutoFitFontSize=5;ShowMaska=false;ShowPasta=false;ShowSmdPads=false;\
+                 MaskaColor@media#800080;MaxAutoFitFontSize=12;MinAutoFitFontSize=5;PastaColor@media#808080;ShowMaska=false;ShowPasta=false;ShowSmdPads=false;\
                  ShowThroughHolePads=false;ShowTopology=false;SmdPadsColor@media#00B0F0;\
-                 ThroughHolePadsColor@media#92D050;UseDocumentFontForDesignators=true;Variant=Document}};\
+                 ThroughHolePadsColor@media#92D050;TopologyColor@media#FF0000;UseDocumentFontForDesignators=true;Variant=Document}};\
                  ViewSide=Top;ViewSideV2=0",
                 view("=ViewSide View")
             );

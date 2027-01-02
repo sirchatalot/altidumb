@@ -48,10 +48,14 @@ itself wrote into the samples:
 | Do harnesses connect what they should? | Draw them on new sheets and compile those. Compare their records with those of the samples | `harnesses.rs` |
 | Does changing a project leave the rest alone? | Change options of all sample projects, compare line by line, and change them back | `check.rs` |
 | Do variants leave out the right parts? | Compare with the pick and place list that Altium made for one | `variants.rs` |
+| Do drawings look right? | Compare with what Altium wrote into two samples, and with numbers measured in the PDF files that it made of them | `engine/src/draftsman/tests.rs`, `view_tests.rs` |
 | Are routes legal? | Check against every piece of copper without the router's index, then with the rule check | `route.rs` |
 
 `PICTURES=/some/folder cargo test -p engine --test fabrication` writes the compared drawings: gray is in
 both, red only in ours, blue only in Altium's.
+
+The [release of the Draftsman samples](https://github.com/sstallion/PCB-PiDP11IOExpander/releases/tag/RevA) has the PDF files that
+Altium made of them. To compare by eye, draw ours with `cargo run -p engine --example draw -- FILE.PCBDwf OUT.png`.
 
 ## Writing a good test
 

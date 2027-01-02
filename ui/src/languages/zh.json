@@ -2362,5 +2362,9 @@
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "网络名称“{a}”和“{b}”仅空格不同",
   "the History folder is a link to another place, so the previous version can't be kept there": "History 文件夹是指向其他位置的链接，因此无法在其中保留上一版本",
   "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "此计算机上未安装 Git。请从 git-scm.com 获取，然后重新启动 Altidumb",
-  "Open a project that is in a Git repository first.": "请先打开位于 Git 仓库中的工程。"
+  "Open a project that is in a Git repository first.": "请先打开位于 Git 仓库中的工程。",
+  "Show Additional Data": "显示附加数据",
+  "Through-Hole": "通孔",
+  "SMD": "SMD",
+  "Silkscreen Color": "丝印颜色"
 }

@@ -12,7 +12,7 @@ use super::styles::filling;
 use super::values::{At, color, flag, number, point, text, whole};
 
 /// Space on both sides of what is in a cell, and above and below it.
-const PAD: [f64; 2] = [5.0, 2.0];
+const PAD: f64 = 3.0;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Cell {
@@ -41,8 +41,9 @@ struct Table<'a> {
 impl Table<'_> {
     fn widths(&self) -> Vec<f64> {
         let width = |(i, column): (usize, &Column)| {
+            // What a file says is the width between the lines.
             if column.width > 0.0 {
-                return column.width;
+                return column.width + self.line.width;
             }
             let cells = self.rows.iter().filter_map(|row| row.get(i));
             let widest = cells.map(|cell| match cell {
@@ -52,7 +53,7 @@ impl Table<'_> {
                     .fold(0.0, f64::max),
                 Cell::Symbol(_, size) => *size,
             });
-            widest.fold(self.letters.width(&column.title), f64::max) + 2.0 * PAD[0]
+            widest.fold(self.letters.width(&column.title), f64::max) + 10.0 + self.line.width
         };
         self.columns.iter().enumerate().map(width).collect()
     }
@@ -73,7 +74,7 @@ impl Table<'_> {
             .map(|row| {
                 let cells = row.iter().zip(&widths);
                 let cells = cells.map(|(cell, width)| match cell {
-                    Cell::Text(text) => (self.letters.wrapped(text, width - 2.0 * PAD[0]), None),
+                    Cell::Text(text) => (self.letters.wrapped(text, width - 2.0 * PAD), None),
                     Cell::Symbol(symbol, size) => (Vec::new(), Some((*symbol, *size))),
                 });
                 cells.collect()
@@ -87,10 +88,14 @@ impl Table<'_> {
                 .max()
                 .unwrap_or(1)
                 .max(1);
-            lines as f64 * step + 2.0 * PAD[1]
+            let symbols = row.iter().filter_map(|(_, symbol)| *symbol);
+            let symbol = symbols.map(|(_, size)| size + 8.0).fold(0.0, f64::max);
+            // Measured in PDF files that Altium made: between the lines there is only the text.
+            (lines as f64 * step).max(symbol) + self.line.width
         };
         let heights: Vec<f64> = rows.iter().map(height).collect();
-        let [left, bottom] = at;
+        // The lines are inside of what the table takes up.
+        let [left, bottom] = at.map(|v| v + self.line.width / 2.0);
         let top = bottom + heights.iter().sum::<f64>();
         let mut middles = Vec::new();
         let mut y = top;
@@ -103,7 +108,7 @@ impl Table<'_> {
             }
             let mut x = left;
             for (((lines, symbol), width), column) in row.iter().zip(&widths).zip(&self.columns) {
-                let space = [x + PAD[0], low, x + width - PAD[0], y];
+                let space = [x + PAD, low, x + width - PAD, y];
                 if let Some((symbol, size)) = symbol {
                     let middle = [x + width / 2.0, f64::midpoint(low, y)];
                     drill_symbol(canvas, *symbol, middle, size.min(height - 2.0), &self.line);

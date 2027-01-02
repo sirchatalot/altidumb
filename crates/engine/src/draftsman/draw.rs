@@ -12,6 +12,8 @@ use super::units::Units;
 use super::values::{color, flag, number, point, rectangle, text, whole};
 use crate::special::Scope;
 
+const GREY: scene::Color = [128, 128, 128, 255];
+
 /// What all pages of a document share.
 pub struct Shared {
     pub facts: Facts,
@@ -275,8 +277,43 @@ impl Drawer<'_> {
             "DrillTableBoardView" => self.drill_table(item),
             "LayerStackLegendView" => self.stack_legend(item),
             "BillOfMaterialsView" => self.bill_of_materials(item),
-            _ => {}
+            _ => self.unknown(item),
         }
+    }
+
+    /// Says that there is something that can't be drawn yet, so that nobody takes the sheet for complete.
+    fn unknown(&mut self, item: &Element<'static>) {
+        let known = rectangle(item, "Rect").map(|[x, y, w, h]| [x, y, x + w, y + h]);
+        let space = known.or_else(|| {
+            let [x, y] = point(item, "Location")?;
+            // A view of the board is about as large as the board.
+            let [l, b, r, t] = self.shared.facts.area;
+            let scale = scale_of(item, "Scale");
+            let size = [(r - l) * scale, (t - b) * scale].map(|v| v.clamp(150.0, 2000.0));
+            Some([x, y, x + size[0], y + size[1]])
+        });
+        let Some(space) = space else { return };
+        let stroke = Stroke {
+            width: 0.75,
+            color: GREY,
+            dash: vec![6.0, 4.0],
+        };
+        // Something to click on.
+        self.canvas
+            .rectangle(space, Filling::Solid([255, 255, 255, 1]));
+        self.canvas.frame(space, &stroke);
+        let style = Lettering {
+            family: "Arial".to_owned(),
+            size: 10.0,
+            bold: false,
+            italic: false,
+            underlined: false,
+            color: GREY,
+        };
+        let words = [spaced(kind_of(item)), "not supported yet".to_owned()];
+        self.canvas
+            .lines(&words, &style, space, Align::Middle, Align::Middle);
+        self.title(item, space, &[("ViewSide", text(item, "ViewSide"))]);
     }
 
     pub fn fill(&mut self, item: &Element, path: &str, space: [f64; 4]) {
@@ -350,6 +387,18 @@ impl Drawer<'_> {
         self.canvas.place = Placement::NONE;
         self.canvas.letters(&shown, &style, at, 0.0, Align::Start);
     }
+}
+
+/// The name of a kind in words: `BoardSectionViewData` is a Board Section View.
+fn spaced(kind: &str) -> String {
+    let mut words = String::new();
+    for letter in kind.strip_suffix("Data").unwrap_or(kind).chars() {
+        if letter.is_uppercase() && !words.is_empty() {
+            words.push(' ');
+        }
+        words.push(letter);
+    }
+    words
 }
 
 /// A picture from its text, if it is of a kind that can be shown.

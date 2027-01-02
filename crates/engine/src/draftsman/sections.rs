@@ -88,6 +88,9 @@ pub const DASHES: [(i32, &str); 6] = [
 // Altium has more of these two. Their names in files aren't known, and a wrong one could make a file unreadable.
 pub const TOLERANCES: [(i32, &str); 2] = [(0, "None"), (1, "Symmetric")];
 pub const PLACES: [(i32, &str); 2] = [(1, "Inside"), (2, "InsideAligned")];
+/// Where a view with parts has most of its settings.
+pub const VIEW_SETTINGS: &str = "ViewComponentDisplaySettingsData";
+const FIRST_MECHANICAL: i64 = 57;
 const PLACE_LABELS: [(i32, &str); 2] = [(1, "Inside"), (2, "Inside Aligned")];
 pub const UNITS: [(i32, &str); 3] = [(0, "Metric"), (1, "Imperial"), (2, "Inches")];
 /// Sizes of paper in millimeters, wide. The letters are as in the file.
@@ -282,14 +285,24 @@ pub fn of(
                     shared,
                     "ComponentLineStyleId",
                 ));
-                let shows = Section::new("Components")
+                let mut shows = Section::new("Components")
                     .flag("Show Silkscreen", flag(item, "ShowSilkScreen"))
-                    .key("silkscreen:")
+                    .key("silkscreen:");
+                if flag(item, "ShowSilkScreen") {
+                    shows = shows
+                        .row("Silkscreen Color", rgb(item, "SilkScreenColor"))
+                        .key("color:SilkScreenColor");
+                }
+                let shows = shows
                     .flag("Show Designators", shows_designators(item))
                     .key("designators:")
                     .row("Minimum Hole Diameter", length(item, "MinimumHoleDiameter"))
                     .key("length:MinimumHoleDiameter");
                 all.push(shows);
+                if matches!(text(item, "ViewSide").as_str(), "Top" | "Bottom") {
+                    all.push(more_data(item));
+                    all.push(layers(item, shared));
+                }
             }
         }
         "DrillTableBoardView" | "LayerStackLegendView" | "BillOfMaterialsView" => {
@@ -508,20 +521,60 @@ pub fn layer_of(item: &Element) -> i64 {
         .unwrap_or(1)
 }
 
-/// The layers that can be shown together.
+/// What a view with parts can show of the board besides them, with what it is called in the file.
+const MORE: [(&str, &str, &str); 5] = [
+    ("Topology", "ShowTopology", "TopologyColor"),
+    ("SMD", "ShowSmdPads", "SmdPadsColor"),
+    (
+        "Through-Hole",
+        "ShowThroughHolePads",
+        "ThroughHolePadsColor",
+    ),
+    ("Mask", "ShowMaska", "MaskaColor"),
+    // "Paste" alone is the command, and would be translated as that.
+    ("Paste Mask", "ShowPasta", "PastaColor"),
+];
+
+fn more_data(item: &Element) -> Section {
+    let mut section = Section::new("Show Additional Data");
+    let Some(more) = item.at(VIEW_SETTINGS) else {
+        return section;
+    };
+    for (label, shows, paint) in MORE {
+        let on = flag(more, shows);
+        section = section.flag(label, on).key(&format!("more:{shows}"));
+        if on && more.at(paint).is_some() {
+            section = section
+                .row("Color", rgb(more, paint))
+                .key(&format!("color:{VIEW_SETTINGS}/{paint}"));
+        }
+    }
+    section
+}
+
+/// The layers that can be shown together. Views with parts have their own settings for all but the mechanical ones.
 fn layers(item: &Element, shared: &Shared) -> Section {
     let mut section = Section::new("Layers");
-    for art in shared.facts.art.iter().filter(|a| !a.things.is_empty()) {
-        let on = item
-            .at("ShowedLayers")
-            .into_iter()
-            .flat_map(Element::children);
-        let on = on
-            .into_iter()
-            .any(|l| whole(l, "V7LayerId") == Some(art.id) && flag(l, "Visible"));
+    let has_parts = kind_of(item) == "BoardAssemblyViewData";
+    let shown = item
+        .at("ShowedLayers")
+        .into_iter()
+        .flat_map(Element::children);
+    let shown: Vec<_> = shown.collect();
+    for art in &shared.facts.art {
+        if art.things.is_empty() || has_parts && art.id < FIRST_MECHANICAL {
+            continue;
+        }
+        let own = shown.iter().find(|l| whole(l, "V7LayerId") == Some(art.id));
+        let own = own.filter(|l| flag(l, "Visible"));
         section = section
-            .flag(&art.name, on)
+            .flag(&art.name, own.is_some())
             .key(&format!("shown:{}", art.id));
+        if let Some(own) = own.filter(|_| has_parts) {
+            section = section
+                .row("Color", rgb(own, "Color"))
+                .key(&format!("shade:{}", art.id));
+        }
     }
     section
 }

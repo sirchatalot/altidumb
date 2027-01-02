@@ -426,6 +426,15 @@ from nowhere else. `altium-io/src/drawing.rs` reads and writes the blocks, and `
   where on the board. `PointOnPage` is where the point was when the file was written.
 - **Most choices are there twice,** as a name and as a number in a field that ends in `V2`. We only know the names that the samples
   have. Never guess one: a name that Altium doesn't know could make the file unreadable there. Leave out a number you don't know.
+- **Views with parts** (`BoardAssemblyViewData`). `ViewComponentDisplaySettingsData` says which copper (`ShowTopology`), pads, solder
+  mask (`ShowMaska`) and paste (`ShowPasta`) are shown, each with its color. `A` is how much a color covers. The mask is drawn where it
+  is, so its layer's shapes are left out. `ShowedLayers` has the mechanical layers. The first is in front.
+- `SilkScreenDisplayMode` is `None`, `WithComponents`, or something else for silkscreen that belongs to no part. No sample has
+  that one, so we read it but don't write it. `InComponent` in the layer's shapes tells which belong to a part.
+- `NonFittedComponentDisplayMode` is `MeshBox` in the samples. We take `Hide` and `Cross` from the words in Altium's documentation.
+- **Patterns.** The lines of a `FillStyle` repeat every (`HatchSpacingScale` + `HatchLineThickness`) × 4/3 units, measured along the edge
+  of the paper. This comes from Altium's PDF files of both samples.
+- Altium only stores the shapes of layers that a view shows. To show another one, turn it on and use *Import Changes*.
 - Elements have to be in Altium's order. `what_is_written_about_a_board_has_the_same_structure_as_altiums` compares ours with the
   samples.
 - `BoardSourceName` and `SourceDocumentName` can have the whole path on the author's computer.
