@@ -772,12 +772,44 @@ fn every_kind_can_be_placed() {
     ] {
         assert!(place(&mut editor, kind, points).is_err(), "{kind:?}");
     }
+    resize_the_table(&mut editor);
     let bytes = editor.to_bytes().unwrap();
     let again = Editor::open(Path::new("New.PCBDwf"), bytes)
         .unwrap()
         .unwrap();
     assert_eq!(again.pages()[0].objects.len(), count + wanted.len());
     assert_eq!(again.document().warnings, Vec::<String>::new());
+}
+
+fn resize_the_table(editor: &mut Editor) {
+    let page = editor.pages()[0].clone();
+    let is_table = |o: &u32| page.properties(*o).iter().any(|s| s.title == "Cells");
+    let object = (0..page.objects.len() as u32).find(is_table).unwrap();
+    let set = |editor: &mut Editor, key: &str, text: &str| {
+        let change = Edit::Set {
+            objects: vec![object],
+            record: None,
+            key: key.to_owned(),
+            value: FieldValue::Text(text.to_owned()),
+        };
+        editor.apply(0, &change, &Clipboard::default()).is_ok()
+    };
+    let cells = |editor: &Editor| {
+        let sections = editor.pages()[0].properties(object);
+        let cells = sections.iter().find(|s| s.title == "Cells").unwrap();
+        cells.rows.len()
+    };
+    assert_eq!(cells(editor), 9);
+    let area = bounds(editor, 0, object).unwrap();
+    assert!(set(editor, "cell:2:2", "last"));
+    assert!(set(editor, "count:rows", "5") && set(editor, "count:columns", "2"));
+    assert_eq!(cells(editor), 10);
+    let now = bounds(editor, 0, object).unwrap();
+    assert!(close(now[0], area[0], 1.0) && close(now[3], area[3], 1.0));
+    assert!(now[1] < area[1] - 1.0 && now[2] < area[2] - 1.0);
+    for wrong in ["0", "-1", "two", "100000", "18446744073709551615"] {
+        assert!(!set(editor, "count:rows", wrong), "{wrong}");
+    }
 }
 
 #[test]

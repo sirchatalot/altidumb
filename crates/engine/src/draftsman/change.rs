@@ -8,13 +8,13 @@ use altium_io::xml::Element;
 use super::canvas::{Filling, MIL, Placement, around};
 use super::draw::{Drawer, Shared, kind_of, quarters_of, size_of};
 use super::sections::{
-    ACROSS, DASHES, DOWN, ISOMETRIC, PAPERS, PLACES, SCALES, SIDES, TOLERANCES, TURNS, UNITS,
-    VIEW_SETTINGS, layer_of, note_items,
+    ACROSS, DASHES, DOWN, ISOMETRIC, MOST_CELLS, PAPERS, PLACES, SCALES, SIDES, TOLERANCES, TURNS,
+    UNITS, VIEW_SETTINGS, layer_of, note_items, size_of_table,
 };
 use super::styles::{self, THICKNESSES, new_fill, new_letters, new_line};
 use super::values::{
-    At, choose, color, flag, leaf, number, point, rectangle, set, set_color, set_point, text,
-    whole, written,
+    At, bounds, choose, color, flag, leaf, number, point, rectangle, set, set_color, set_point,
+    text, whole, written,
 };
 use super::views::location_of;
 use super::{PAGES, element, import, needed, new, place, put};
@@ -1198,6 +1198,10 @@ fn set_field(work: &mut Work, object: u32, key: &str, value: &FieldValue) -> Out
             let cell = row.and_then(|r| r.children_mut().nth(column));
             set(cell.ok_or(Fault::Missing)?, "Text", words);
         }
+        ("count", FieldValue::Text(count)) => {
+            let count = count.trim().parse().map_err(|_| bad())?;
+            resize_table(item, path == "rows", count).ok_or_else(bad)?;
+        }
         ("line column", FieldValue::Flag(on)) => {
             let i: usize = path.parse().map_err(|_| bad())?;
             let column = item.at_mut("Columns").and_then(|c| c.children_mut().nth(i));
@@ -1506,4 +1510,69 @@ fn set_page(work: &mut Work, key: &str, value: &FieldValue) -> Outcomes<()> {
     set(page, "Size/Width", &written(size[0]));
     set(page, "Size/Height", &written(size[1]));
     Ok(())
+}
+
+/// Adds rows or columns to the end of a table, or takes them from there. New ones look like the last. The table grows
+/// by as much, and its upper left corner stays. `None` if there would be nothing left, or too much.
+fn resize_table(item: &mut Element<'static>, is_rows: bool, count: usize) -> Option<()> {
+    let [down, across] = size_of_table(item);
+    let (old, other) = if is_rows {
+        (down, across)
+    } else {
+        (across, down)
+    };
+    if count == 0 || old == 0 || count.checked_mul(other)? > MOST_CELLS {
+        return None;
+    }
+    /// Ends after `count`, or repeats the last without its texts.
+    fn resize(list: &mut Element<'static>, count: usize, empty: impl Fn(&mut Element<'static>)) {
+        let mut at = 0;
+        list.remove(|_| {
+            at += 1;
+            at > count
+        });
+        let Some(mut last) = list.children().last().cloned() else {
+            return;
+        };
+        empty(&mut last);
+        for _ in list.children().count()..count {
+            list.push(last.clone());
+        }
+    }
+    let clear = |cell: &mut Element<'static>| {
+        for (name, value) in [("Text", ""), ("ColumnSpan", "1"), ("RowSpan", "1")] {
+            set(cell, name, value);
+        }
+    };
+    let rows = item.at_mut("Rows")?;
+    if is_rows {
+        resize(rows, count, |row| row.children_mut().for_each(clear));
+    } else {
+        rows.children_mut()
+            .for_each(|row| resize(row, count, clear));
+    }
+    // No cell may reach further than the table does.
+    let [down, across] = if is_rows {
+        [count, across]
+    } else {
+        [down, count]
+    };
+    for (r, row) in rows.children_mut().enumerate() {
+        for (c, cell) in row.children_mut().enumerate() {
+            for (name, most) in [("RowSpan", down - r), ("ColumnSpan", across - c)] {
+                if whole(cell, name).is_some_and(|n| n > most as i64) {
+                    set(cell, name, &most.to_string());
+                }
+            }
+        }
+    }
+    let [x, y, w, h] = rectangle(item, "Rect")?;
+    let times = count as f64 / old as f64;
+    let size = if is_rows {
+        [w, h * times]
+    } else {
+        [w * times, h]
+    };
+    *item.at_mut("Rect")? = bounds("Rect", [x, y + h - size[1], size[0], size[1]]);
+    Some(())
 }

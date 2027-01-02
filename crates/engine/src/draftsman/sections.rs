@@ -133,7 +133,7 @@ const PLACE_LABELS: [(i32, &str); 4] = [
     (3, "Outside Aligned"),
 ];
 /// More cells than this are too many for a list.
-const MOST_CELLS: usize = 400;
+pub const MOST_CELLS: usize = 400;
 pub const UNITS: [(i32, &str); 3] = [(0, "Metric"), (1, "Imperial"), (2, "Inches")];
 /// Sizes of paper in millimeters, wide. The letters are as in the file.
 pub const PAPERS: [(&str, [f64; 2]); 11] = [
@@ -433,7 +433,9 @@ pub fn of(
             all.push(columns(item, kind));
         }
         "Table" => {
-            all.push(general);
+            let [down, across] = size_of_table(item).map(|n| n.to_string());
+            general = general.text("Rows", down).key("count:rows");
+            all.push(general.text("Columns", across).key("count:columns"));
             all.push(title(
                 item,
                 shared,
@@ -852,6 +854,13 @@ pub fn note_items(page: &Element) -> Vec<(String, String)> {
             (text(element, "Id"), format!("{}. {words}", i + 1))
         })
         .collect()
+}
+
+/// How many rows and columns a table has that was written by hand.
+pub fn size_of_table(item: &Element) -> [usize; 2] {
+    let rows = item.at("Rows").into_iter().flat_map(Element::children);
+    let sizes: Vec<_> = rows.map(|r| r.children().count()).collect();
+    [sizes.len(), sizes.into_iter().max().unwrap_or(0)]
 }
 
 /// The texts of a table that was written by hand, by row and column.
