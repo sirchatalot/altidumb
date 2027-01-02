@@ -74,7 +74,9 @@ impl LayerGrid {
                 (((b[1] - min_y) * inv_h).floor() as isize).clamp(0, rows as isize - 1) as usize;
             let y1 =
                 (((b[3] - min_y) * inv_h).floor() as isize).clamp(0, rows as isize - 1) as usize;
-            if (x1 - x0 + 1) * (y1 - y0 + 1) > Self::MAX_CELLS_PER_SHAPE {
+            // Where something has no place, its end can be before its beginning.
+            let is_odd = x1 < x0 || y1 < y0;
+            if is_odd || (x1 - x0 + 1) * (y1 - y0 + 1) > Self::MAX_CELLS_PER_SHAPE {
                 large.push(i);
             } else {
                 for y in y0..=y1 {

@@ -120,6 +120,13 @@ pub fn int(params: &Params, key: &str) -> i32 {
         .unwrap_or(0)
 }
 
+/// How many of something a record says it has: never more than it has fields, as each needs one. Use this for every loop
+/// over such a count, because a damaged file can say that there are billions.
+pub fn count(params: &Params, key: &str) -> i32 {
+    let most = i32::try_from(params.keys().count()).unwrap_or(i32::MAX);
+    int(params, key).clamp(0, most)
+}
+
 /// Sets a number, or removes the field for 0.
 pub fn set_int(params: &mut Params, key: &str, value: i32) {
     if value == 0 {
@@ -142,10 +149,15 @@ pub fn set_flag(params: &mut Params, key: &str, on: bool) {
     }
 }
 
+/// Places are never further out, which is 107 inches, so that the distance between two always fits. The largest sheets
+/// have 65 inches.
+pub const FURTHEST: i32 = (1 << 30) - 1;
+
 /// A length in 1/10000 mil, put together from its two fields.
 pub fn length(params: &Params, key: &str) -> i32 {
     let units = int(params, key).saturating_mul(UNIT);
-    units.saturating_add(int(params, &fraction_of(key)))
+    let length = units.saturating_add(int(params, &fraction_of(key)));
+    length.clamp(-FURTHEST, FURTHEST)
 }
 
 pub fn set_length(params: &mut Params, key: &str, value: i32) {
@@ -162,6 +174,7 @@ pub fn angle(params: &Params, key: &str) -> f64 {
     params
         .get(key)
         .and_then(|v| v.trim().parse().ok())
+        .filter(|v: &f64| v.is_finite())
         .unwrap_or(0.0)
 }
 

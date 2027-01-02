@@ -268,7 +268,8 @@ pub(crate) fn read(streams: &BTreeMap<String, Vec<u8>>) -> PadViaLibraries {
             tenting_top: flag("TEMPLATE.VIA.ISTENTING_TOP"),
             tenting_bottom: flag("TEMPLATE.VIA.ISTENTING_BOTTOM"),
             structure: int("STRUCTURETYPE").map(ViaStructure::from_raw),
-            features: (0..int("FEATURESCOUNT").unwrap_or(0))
+            // Each has a field of its own.
+            features: (0..int("FEATURESCOUNT").unwrap_or(0).min(record.len() as i32))
                 .map(|i| ViaFeature {
                     kind: int(&format!("TYPE{i}")).unwrap_or(-1),
                     side: int(&format!("SIDE{i}")).unwrap_or(-1),

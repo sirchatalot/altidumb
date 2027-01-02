@@ -203,12 +203,12 @@ impl Board {
                 facts.left_out.insert(name.clone());
             }
         }
+        // Altium leaves as much room on both sides as the tallest part is from its lowest to its highest point.
+        let tallest = facts.kinds.iter().map(|k| k.top - k.bottom);
+        let tallest = tallest.fold(0.0, f64::max);
+        facts.heights = [-thickness - tallest, tallest];
         for kind in &facts.kinds {
             for part in &kind.parts {
-                let height = |v: f64| if part.is_bottom { -thickness - v } else { v };
-                for v in [kind.top, kind.bottom].map(height) {
-                    facts.heights = [facts.heights[0].min(v), facts.heights[1].max(v)];
-                }
                 let points = kind
                     .bodies
                     .iter()

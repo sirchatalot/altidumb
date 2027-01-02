@@ -238,8 +238,8 @@ impl TextPin {
 
 /// Mils to the file's units.
 pub fn raw(mils: f64) -> i32 {
-    // Casting stops at the largest value instead of wrapping around.
-    (mils * 10_000.0).round() as i32
+    let furthest = f64::from(fields::FURTHEST);
+    (mils * 10_000.0).round().clamp(-furthest, furthest) as i32
 }
 
 fn pin_field(
@@ -552,7 +552,9 @@ impl Symbol {
 
     /// The number of parts. The file counts one more, for what all parts share.
     pub fn parts(&self) -> i32 {
-        (fields::int(&self.component(), "PartCount") - 1).max(1)
+        fields::int(&self.component(), "PartCount")
+            .saturating_sub(1)
+            .max(1)
     }
 
     /// Adds a hidden parameter after the others and returns its position.

@@ -1354,6 +1354,7 @@ impl PadShape {
             .into_iter()
             .flat_map(Node::items)
             .filter_map(|n| n.word()?.parse().ok())
+            .filter(|n: &f64| n.abs() < 1e6)
             .collect();
         let hole = match numbers[..] {
             [one] => [one; 2],

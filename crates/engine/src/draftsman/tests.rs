@@ -133,6 +133,11 @@ fn a_board_says_the_same_as_altium_wrote_down() {
         assembly.thickness
     );
 
+    // Views from the side are placed by these, and would move if they were others.
+    for (a, b) in now.heights.into_iter().zip(assembly.heights) {
+        assert!(close(a, b, 0.1), "{:?} {:?}", now.heights, assembly.heights);
+    }
+
     let key = |h: &Hole| {
         let whole = |v: f64| (v * 100.0).round() as i64;
         (

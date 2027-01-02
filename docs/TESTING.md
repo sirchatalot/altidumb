@@ -49,7 +49,12 @@ itself wrote into the samples:
 | Does changing a project leave the rest alone? | Change options of all sample projects, compare line by line, and change them back | `check.rs` |
 | Do variants leave out the right parts? | Compare with the pick and place list that Altium made for one | `variants.rs` |
 | Do drawings look right? | Compare with what Altium wrote into two samples, and with numbers measured in the PDF files that it made of them | `engine/src/draftsman/tests.rs`, `view_tests.rs` |
+| Do isometric views look the right way? | Compare the directions with those measured in Altium's files | `board/seen.rs`, `view_tests.rs` |
+| Can a file end the program? | Change values in samples of all kinds, in 3D models and in KiCad sheets, and use the results. There may be no panic, no long wait and no full memory | `tampered.rs` |
 | Are routes legal? | Check against every piece of copper without the router's index, then with the rule check | `route.rs` |
+
+After a change to how files are read, try more of them: `TAMPER_ROUNDS=300 cargo test -p engine --test tampered`. It takes about seven
+minutes. `TAMPER_FROM=300` tries others. A failure names the file and the round, for `TAMPER_ONLY`.
 
 `PICTURES=/some/folder cargo test -p engine --test fabrication` writes the compared drawings: gray is in
 both, red only in ours, blue only in Altium's.

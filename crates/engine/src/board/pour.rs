@@ -640,6 +640,9 @@ pub(super) fn pour(
     }
 }
 
+/// Lines in a hatched polygon. More of them are no pattern any more, and a damaged file can ask for billions.
+const MOST_LINES: i64 = 200_000;
+
 /// Lines in one direction across areas, at multiples of a distance from the board's origin, so that
 /// those of polygons beside each other meet.
 fn hatch_lines(areas: &[Area], degrees: f64, grid: f64) -> Vec<[At; 2]> {
@@ -655,7 +658,11 @@ fn hatch_lines(areas: &[Area], degrees: f64, grid: f64) -> Vec<[At; 2]> {
         // Where the lines cross the sides, by the number of the line.
         let first = (low / grid).ceil() as i64;
         let last = (high / grid).floor() as i64;
-        let mut crossed = vec![Vec::new(); usize::try_from(last - first + 1).unwrap_or(0)];
+        let count = last.saturating_sub(first).saturating_add(1);
+        if !(1..=MOST_LINES).contains(&count) {
+            continue;
+        }
+        let mut crossed = vec![Vec::new(); count as usize];
         for ring in &rings {
             for (i, a) in ring.iter().enumerate() {
                 let b = ring[(i + 1) % ring.len()];

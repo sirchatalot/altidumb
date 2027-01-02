@@ -550,7 +550,7 @@ fn component_type(kind: &PartKind, number: &mut usize) -> Element<'static> {
             ),
             leaf("DisplayName", &kind.name),
             leaf("FootprintId", &kind.id),
-            size("Height", kind.top),
+            size("Height", kind.top - kind.bottom),
             size("MinZ", kind.bottom),
             leaf("ModelHash", ""),
             many("Silkscreen", kind.silkscreen.iter().map(contour)),

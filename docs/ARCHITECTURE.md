@@ -216,8 +216,18 @@ once, and each page shows a part of it. Print writes such a PDF to the program's
 **Draftsman documents.** `draftsman/` has them. `facts.rs` is what a drawing knows about its board: its own copy, in the file.
 `board/drawing.rs` takes the same from a board, and `import.rs` writes it into the document. So views never look at the board
 itself. `draw.rs`, `views.rs`, `assembly.rs`, `tables.rs` and `notes.rs` draw a sheet, `sections.rs` has the properties, `change.rs` the edits,
-`new.rs` new objects, and `start.rs` the layouts of new documents. New elements are written as plans: short texts that
+`new.rs` and `place.rs` new objects, `projected.rs` detail, component, isometric and realistic views, and `start.rs` the layouts of new documents. New elements are written as plans: short texts that
 `plan.rs` turns into XML. What a plan names has to be in a sample.
+
+`board/seen.rs` draws 3D shapes as lines and leaves out what is hidden. It fills a picture of depths, and keeps the pieces of edges that
+are in front there. Parts get their outlines this way when a drawing is made or brought up to date, which takes up to some
+seconds on a large board. Isometric views are only calculated for the sides that the drawing has.
+
+**Commands of the window.** They are plain functions with `#[tauri::command]`, never `(async)`. `guarded` in `src-tauri/src/lib.rs` runs them
+beside the window, and turns a panic into an error for whoever asked. Only those in `AT_ONCE` run one after the other.
+
+**Numbers from files.** Any of them can be wrong, on purpose too. Read a count with `fields::count`, unpack with `Budget`, and give
+each loop, recursion and allocation that depends on a file a limit. `tests/tampered.rs` tries this.
 
 **What belongs to internal planes.** `pcb/planes.rs` keeps the record of each part, the pullback lines and
 the name of the net in step. `BoardFile::apply` calls it after an edit that changes the planes

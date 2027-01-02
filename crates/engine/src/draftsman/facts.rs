@@ -86,6 +86,7 @@ pub struct PartKind {
     /// See [`Look::is_layered`].
     pub is_layered: bool,
     pub pads: Vec<Pad>,
+    /// The highest and the lowest point, from the side of the board. Files have the distance between them.
     pub top: f64,
     pub bottom: f64,
     pub parts: Vec<Part>,
@@ -624,6 +625,7 @@ fn kind(element: &Element) -> PartKind {
         })
     };
     let above = together(body("AssemblyDrawingTop"));
+    let bottom = number(element, "MinZ").unwrap_or(0.0);
     PartKind {
         name: text(element, "DisplayName"),
         id: text(element, "FootprintId"),
@@ -633,8 +635,8 @@ fn kind(element: &Element) -> PartKind {
         details: above.details,
         is_layered: above.is_layered,
         pads: list("TopLayerPads").filter_map(pad).collect(),
-        top: number(element, "Height").unwrap_or(0.0),
-        bottom: number(element, "MinZ").unwrap_or(0.0),
+        top: number(element, "Height").unwrap_or(0.0) + bottom,
+        bottom,
         parts: list("Components").enumerate().filter_map(part).collect(),
     }
 }

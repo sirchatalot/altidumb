@@ -77,12 +77,16 @@ impl Motion {
     }
 
     pub fn point(self, (x, y): At) -> At {
-        let about = |center: f64, v: i32| 2 * raw(center) - v;
+        // Places at the edge of what fits stay there, and don't come back on the other side.
+        let fit = |v: i64| v.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
+        let about = |center: f64, v: i32| fit(2 * i64::from(raw(center)) - i64::from(v));
         match self {
-            Self::Move { by } => (x + raw(by[0]), y + raw(by[1])),
+            Self::Move { by } => (x.saturating_add(raw(by[0])), y.saturating_add(raw(by[1]))),
             Self::Turn { quarters, around } => {
-                let (cx, cy) = (raw(around[0]), raw(around[1]));
-                (0..quarters % 4).fold((x, y), |(x, y), _| (cx - (y - cy), cy + (x - cx)))
+                let [x, y, cx, cy] = [x, y, raw(around[0]), raw(around[1])].map(i64::from);
+                let turn = |(x, y), _| (cx - (y - cy), cy + (x - cx));
+                let (x, y) = (0..quarters % 4).fold((x, y), turn);
+                (fit(x), fit(y))
             }
             Self::Rotate { .. } => {
                 let (x, y) = self.exact((x.into(), y.into()));
@@ -97,7 +101,9 @@ impl Motion {
     fn direction(self, quarters: i32) -> i32 {
         match self {
             Self::Move { .. } => quarters,
-            Self::Turn { quarters: by, .. } => (quarters + i32::from(by)).rem_euclid(4),
+            Self::Turn { quarters: by, .. } => {
+                (quarters.rem_euclid(4) + i32::from(by)).rem_euclid(4)
+            }
             Self::FlipX { .. } if quarters % 2 == 0 => (quarters + 2) % 4,
             Self::FlipY { .. } if quarters % 2 == 1 => (quarters + 2) % 4,
             _ => quarters,
@@ -129,11 +135,11 @@ impl Motion {
     pub fn apply_to_text(self, kind: i32, params: &mut Params) {
         // Lines, areas and curves given by their corners.
         if matches!(kind, 5 | 6 | 7 | 26 | 27 | 218 | BLANKET) {
-            for i in 1..=fields::int(params, "LocationCount") {
+            for i in 1..=fields::count(params, "LocationCount") {
                 self.move_point(params, &format!("X{i}"), &format!("Y{i}"));
             }
             // Points past the fiftieth have other names, but keep counting.
-            for i in 51..=50 + fields::int(params, "ExtraLocationCount") {
+            for i in 51..=50 + fields::count(params, "ExtraLocationCount") {
                 self.move_point(params, &format!("EX{i}"), &format!("EY{i}"));
             }
             if kind == BLANKET {

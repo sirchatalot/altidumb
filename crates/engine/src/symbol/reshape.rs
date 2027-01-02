@@ -53,7 +53,7 @@ pub(super) const BLANKET: i32 = 225;
 
 /// Sets the corners of a blanket from its outline.
 pub(crate) fn put_bounds(params: &mut Params) {
-    let count = fields::int(params, "LocationCount");
+    let count = fields::count(params, "LocationCount");
     let points = (1..=count).map(|i| {
         let (x, y) = point_names(i);
         get(params, &x, &y)
@@ -108,8 +108,8 @@ impl Item {
         let corner = || get(&params, CORNER.0, CORNER.1);
         match form {
             Form::Path => {
-                let count = fields::int(&params, "LocationCount")
-                    + fields::int(&params, "ExtraLocationCount");
+                let count = fields::count(&params, "LocationCount")
+                    + fields::count(&params, "ExtraLocationCount");
                 let names = (1..=count).map(point_names);
                 names.map(|(x, y)| get(&params, &x, &y)).collect()
             }

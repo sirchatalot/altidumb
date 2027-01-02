@@ -407,8 +407,8 @@ components, and `tests/pour.rs` for copper. Then write a test, so that it stays 
 
 ## Draftsman documents
 
-`.PCBDwf` files aren't compound files. Two samples are in `corpus/more/draftsman`. We found this out from them, and
-from nowhere else. `altium-io/src/drawing.rs` reads and writes the blocks, and `engine/src/draftsman` the contents.
+`.PCBDwf` files aren't compound files. Six samples are in `corpus/more/draftsman`. We found this out from them and from
+over 300 others that people have published, and from nowhere else. `altium-io/src/drawing.rs` reads and writes the blocks, and `engine/src/draftsman` the contents.
 
 - **Blocks.** A file is a row of blocks. Each begins with three numbers: flags, the length when unpacked (1 MiB, but for the
   last block), and the packed length, which is only there if bit 0 of the flags is set. Numbers have 7 bits in each byte, the
@@ -446,4 +446,27 @@ from nowhere else. `altium-io/src/drawing.rs` reads and writes the blocks, and `
 - Altium only stores the shapes of layers that a view shows. To show another one, turn it on and use *Import Changes*.
 - Elements have to be in Altium's order. `what_is_written_about_a_board_has_the_same_structure_as_altiums` compares ours with the
   samples.
+- **Parts from the side.** `AssemblyDrawingsFront`, `…Right`, `…Back` and `…Left` have the outline of a part's body and the lines in it.
+  X is from the middle of the part. All four are as seen through the board from the front or from the right, so the back isn't
+  mirrored. Heights start at the side of the board that the part is on. For parts on the bottom they go below zero.
+- **Room in views from the side.** `Height` of a kind of part is from its lowest point (`MinZ`) to its highest. `BoardBoundsBack` and
+  `BoardBoundsRight` have room for the largest `Height` both above and below the board, in all 254 samples that have them. Views are
+  placed by these bounds.
+- **Isometric views** (`BoardProjectionViewData`) show lines that are stored in `BoardProjectionInformation/ProjectionData`, for `ISOTop`,
+  `ISOBottom`, `ISOFront` and `ISOBack`. With X and Y as on the board, Z up and the top of the board at 0, a point is at:
+
+  | View | Across | Up |
+  |---|---|---|
+  | `ISOTop` | √½ (x − z) | √⅙ (2y − x − z) |
+  | `ISOBottom` | √½ (x + z) | √⅙ (z − x − 2y) |
+  | `ISOFront` | √½ (x + y) | √⅙ (y − x + 2z) |
+  | `ISOBack` | √½ (x − y) | √⅙ (−x − y − 2z) |
+
+- **Realistic views** have a PNG, either in the view or for each side in `RealisticBitmaps`. We keep them, and make none: without
+  one, we draw the layers in color.
+- **What a dimension measures.** Round dimensions hold on to an arc by its middle, radius and angles. Angular ones say in which of the
+  four sectors between two lines they are. Older files have the turn of a view only by name, such as `Ccw90`.
+- **Older files** have a body as several outlines at different heights instead of lines. Each covers those before it. Their bill of
+  materials is a list of sorted rows.
+- **Not known:** section views and the views of counterholes. None of the samples has one, so we don't know their names.
 - `BoardSourceName` and `SourceDocumentName` can have the whole path on the author's computer.

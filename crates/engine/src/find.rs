@@ -209,7 +209,7 @@ fn symbol(package: &Package, storage: &str) -> Option<Details> {
             parameters.push((name, value));
         }
     }
-    let parts = (fields::int(&first, "PartCount") - 1).max(1);
+    let parts = fields::int(&first, "PartCount").saturating_sub(1).max(1);
     let description = first.get("ComponentDescription").unwrap_or_default();
     Some((description, parts, parameters))
 }

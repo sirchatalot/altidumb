@@ -44,7 +44,7 @@ pub(crate) fn font_in(sheet: &mut Params, library: &Params, id: i32) -> i32 {
     if wanted.iter().all(Option::is_none) {
         return 1;
     }
-    let count = fields::int(sheet, "FontIdCount");
+    let count = fields::count(sheet, "FontIdCount");
     if let Some(same) = (1..=count).find(|&i| font(sheet, i) == wanted) {
         return same;
     }

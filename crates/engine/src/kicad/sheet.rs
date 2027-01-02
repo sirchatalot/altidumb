@@ -60,7 +60,9 @@ type Spot = (i32, i32);
 
 fn spot([x, y]: At) -> Spot {
     // KiCad's own unit is much finer than what anyone can draw.
-    ((x * 100.0).round() as i32, (y * 100.0).round() as i32)
+    // Further out than any sheet reaches, but so that the distance between two places still fits.
+    let unit = |v: f64| (v * 100.0).round().clamp(-1e9, 1e9) as i32;
+    (unit(x), unit(y))
 }
 
 /// Where a place in a symbol is on the sheet.

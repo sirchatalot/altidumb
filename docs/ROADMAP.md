@@ -11,7 +11,6 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Draftsman, how views look (#78) | Claude | `draftsman-views` | 2027-01-02 | For 0.10.0 |
 
 ## First: what users ask for
 
@@ -20,7 +19,7 @@ the issue in the row. If a request belongs to a task further down, move that tas
 
 ### Fixed in 0.8.7
 
-See [the release notes](releases/v0.8.7.md). What is new in 0.9.0 is in [its own](releases/v0.9.0.md).
+See [the release notes](releases/v0.8.7.md). Later ones: [0.9.0](releases/v0.9.0.md), [0.10.0](releases/v0.10.0.md).
 
 The regression tests in `board_safety.rs`, `drc.rs` and `fabrication.rs` cover the 13 cases in
 [#63](https://github.com/sirchatalot/altidumb/issues/63), including #60 and #62. The checks now
@@ -61,8 +60,8 @@ still connect to another net.
 | Task | For | Size | Where | First checks |
 |---|---|---|---|---|
 | Import KiCad libraries and 3D models | [#21](https://github.com/sirchatalot/altidumb/issues/21) | M | `engine/src/kicad` | *File, Import Wizard* makes a project with sheets and board from KiCad 6 and later. Still missing: `.kicad_sym` and `.kicad_mod` files by themselves, 3D models, tables, JPEG pictures, title block drawings, and choosing layers as in Altium's wizard. KiCad lets copper touch a keepout. Altium's Clearance rule holds there too, so the rule check finds those places |
-| Draftsman, how views look: 3D bodies, captions other than designators and their places, the text on parts that aren't fitted, a variant for one view, choosing the order of layers and how much one can see through a color | [#78](https://github.com/sirchatalot/altidumb/issues/78) | L | `engine/src/draftsman/assembly.rs`, `sections.rs`, `facts.rs` | Done: copper, pads, mask, paste, silkscreen, mechanical layers, the cross and the pattern on parts that aren't fitted, and a note in the place of what can't be drawn. What is missing mostly needs a sample, because we don't know what the file calls it. On boards with several stacks, such as rigid-flex, the copper is always that of the top or bottom layer |
-| Draftsman, the rest: section, detail, component and realistic views; bills of materials over several sheets; templates; other kinds of dimensions, symbols and tolerances; revision tables; what a component looks like from the side, other than a box | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | `engine/src/draftsman`, `board/drawing.rs`, `drawings.tsx` | Files open, can be changed and are saved without loss. New drawings for fabrication and assembly are made from a board, and *Import Changes* brings them up to date. Objects that aren't known are kept, and a message names them. Only two samples exist, so some names of choices aren't known: see [FILE_FORMAT.md](FILE_FORMAT.md#draftsman-documents). Nobody has opened one of our files in Altium yet |
+| Draftsman, how views look: the places of captions, a variant for one view, choosing the order of layers and how much one can see through a color | [#78](https://github.com/sirchatalot/altidumb/issues/78) | M | `engine/src/draftsman/assembly.rs`, `sections.rs`, `facts.rs` | Done: copper, pads, mask, paste, silkscreen, mechanical layers, the colors of parts, outlines and edges from 3D models, all captions, parts that aren't fitted |
+| Draftsman, the rest: sections, counterholes, templates, revision tables, rigid-flex boards, bills of materials over several sheets, and shaded pictures for realistic views | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | `engine/src/draftsman`, `board/drawing.rs`, `drawings.tsx` | **Sections and counterholes:** none of 323 published drawings has such a view, so nobody here knows what Altium calls them in the file. Never guess. With a sample they are a small task: `board/seen.rs` and the view from the side have most of it |
 | Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Done on the page *Schematic - General*: directions of pins, entries and ports, Pin Settings, Secondary increment, Include with Clipboard, Optimize Wires & Buses (for wires; it also leaves out loops back to the same wire). On *Graphical Editing*: harness color, Show Pin Designators, Auto Pan. On *PCB Editor - General*: Auto Pan without its styles Shift Accelerate, Shift Decelerate and Ballistic; cursor color and digits. *Defaults* for sheets and boards: what new objects start with, and Permanent; without saving them to a file, and without components, polygons and text styles. Next: what is missing on *Graphical Editing* (Clipboard Reference, Click Clears Selection, colors of selections), *PCB Editor - Display* (masking and highlighting) and *Interactive Routing* (where widths come from, favorites). A setting for how sheets are drawn needs a field in `SheetDisplay`, and a line in `tests/display.rs`. Where the underlying feature does not exist yet (such as Convert Cross-Junctions, Repour All Dependent Polygons After Editing, or remaining display/editing/routing options), implement that functionality too |
 
 ### From 0.9.0 onwards
@@ -71,6 +70,7 @@ still connect to another net.
 |---|---|---|---|---|
 | The Active Bar, the rest: Selection Filter, styles of power ports, Slice Polygon Pour (which doesn't exist yet), and choosing what is on it | [#43](https://github.com/sirchatalot/altidumb/issues/43) | S to M | `bargroups.ts`, `ActiveBar.tsx` | Groups open when their button is held down or right-clicked, and remember the command used last. Hiding the bar ([#55](https://github.com/sirchatalot/altidumb/issues/55)) is in Preferences, *System - General* |
 | Git, the rest: resolving a merge that another program began, changing who commits, comparing whole projects at once, a setting for where Git is ([#77](https://github.com/sirchatalot/altidumb/issues/77)) | [#44](https://github.com/sirchatalot/altidumb/issues/44) | M | `src-tauri/src/git/change.rs`, `ui/src/versions.ts`, `VersionDialogs.tsx` | Everything else of the request works. Read the rules under [Version control](ARCHITECTURE.md#version-control) before you add something that writes |
+| Scripts and add-ons: run a script on what is open, and let other programs offer components and storage | [#79](https://github.com/sirchatalot/altidumb/issues/79) | L | New; `src-tauri/src/mcp.rs` is the closest | Nothing is decided. The MCP server already has a small API over standard input and output, with a folder to stay in. A start could be to run a program on the open document with that API. Python inside the program would make downloads much larger |
 
 ### Other user reports
 
@@ -178,11 +178,10 @@ Found by a tester, and all **S**:
 
 ## Known problems
 
-- **Damaged files, the rest ([#75](https://github.com/sirchatalot/altidumb/issues/75)).** The MCP server takes any folder: a
-  folder that it has to stay in would be better. The relationships in a STEP file are compared with each other, which is slow for
-  very many. Some commands still run on the main thread (`commands/pages.rs`, `documents.rs`, `boards.rs`), so a panic there can
-  end the program. Tests change few values inside valid files. `render/pcb.rs` and `libpkg.rs` in the vendored crate have no
-  limits, and aren't used.
+- **Damaged files, the rest ([#75](https://github.com/sirchatalot/altidumb/issues/75)).** `tampered.rs` changes single values. It doesn't
+  change what is packed inside boards, such as the layer stack and fonts, and it doesn't try projects, integrated libraries
+  or KiCad's boards. What was fixed for network paths on Windows couldn't be tried there. `render/pcb.rs` and `libpkg.rs` in the vendored crate
+  have no limits, and aren't used.
 - **Whether Altium accepts our files is not known.** We can't test it, and nobody should in our
   name. See [TESTING.md](TESTING.md#what-the-tests-are-based-on) for what we do instead.
 - With the List panel open, an edit fetches the whole table again. On the Novena mainboard (44,109 objects)

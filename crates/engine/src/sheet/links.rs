@@ -42,17 +42,17 @@ impl Box2d {
     }
 
     pub fn contains(self, at: At) -> bool {
-        at.0 >= self.min_x - SLACK
-            && at.0 <= self.max_x + SLACK
-            && at.1 >= self.min_y - SLACK
-            && at.1 <= self.max_y + SLACK
+        at.0 >= self.min_x.saturating_sub(SLACK)
+            && at.0 <= self.max_x.saturating_add(SLACK)
+            && at.1 >= self.min_y.saturating_sub(SLACK)
+            && at.1 <= self.max_y.saturating_add(SLACK)
     }
 
     fn overlaps(self, other: Self) -> bool {
-        self.min_x - SLACK <= other.max_x
-            && self.max_x + SLACK >= other.min_x
-            && self.min_y - SLACK <= other.max_y
-            && self.max_y + SLACK >= other.min_y
+        self.min_x.saturating_sub(SLACK) <= other.max_x
+            && self.max_x.saturating_add(SLACK) >= other.min_x
+            && self.min_y.saturating_sub(SLACK) <= other.max_y
+            && self.max_y.saturating_add(SLACK) >= other.min_y
     }
 }
 
@@ -93,7 +93,7 @@ impl PointGrid {
 }
 
 pub(super) fn near(a: At, b: At) -> bool {
-    (a.0 - b.0).abs() <= SLACK && (a.1 - b.1).abs() <= SLACK
+    a.0.abs_diff(b.0) <= SLACK as u32 && a.1.abs_diff(b.1) <= SLACK as u32
 }
 
 /// Whether something only tells about the wire it is on, such as its name. Pins and the like are what wires are for.
@@ -103,8 +103,9 @@ pub(super) fn is_mark(kind: i32) -> bool {
 
 /// Whether a point is on a line, away from its ends.
 pub(super) fn inside(at: At, from: At, to: At) -> bool {
-    let (dx, dy) = (f64::from(to.0 - from.0), f64::from(to.1 - from.1));
-    let (px, py) = (f64::from(at.0 - from.0), f64::from(at.1 - from.1));
+    let apart = |a: i32, b: i32| f64::from(a) - f64::from(b);
+    let (dx, dy) = (apart(to.0, from.0), apart(to.1, from.1));
+    let (px, py) = (apart(at.0, from.0), apart(at.1, from.1));
     let length = dx.hypot(dy).max(1.0);
     let along = (px * dx + py * dy) / length;
     let away = (dx * py - dy * px).abs() / length;
@@ -127,7 +128,7 @@ pub(super) fn entry_point(symbol: &Params, entry: &Params) -> Option<At> {
 /// The points of a wire or bus.
 pub(super) fn path(params: &Params) -> Vec<At> {
     let at = |key: String| fields::length(params, &key);
-    let count = fields::int(params, "LocationCount");
+    let count = fields::count(params, "LocationCount");
     (1..=count)
         .map(|i| (at(format!("X{i}")), at(format!("Y{i}"))))
         .collect()
@@ -927,17 +928,17 @@ impl Sheet {
         let mut next = 0;
         let mut out = Vec::new();
         for at in places {
-            while next < lines.len() && lines[next].0 - SLACK <= at.0 {
+            while next < lines.len() && lines[next].0.saturating_sub(SLACK) <= at.0 {
                 let (_, max_x, min_y, max_y, a, b) = lines[next];
-                if max_x + SLACK >= at.0 {
+                if max_x.saturating_add(SLACK) >= at.0 {
                     active.push((max_x, min_y, max_y, a, b));
                 }
                 next += 1;
             }
-            active.retain(|&(max_x, ..)| max_x + SLACK >= at.0);
+            active.retain(|&(max_x, ..)| max_x.saturating_add(SLACK) >= at.0);
             let mut ends = spot_grid.near_ids(at).count();
             for &(_, min_y, max_y, a, b) in &active {
-                if at.1 < min_y - SLACK || at.1 > max_y + SLACK {
+                if at.1 < min_y.saturating_sub(SLACK) || at.1 > max_y.saturating_add(SLACK) {
                     continue;
                 }
                 let touching = usize::from(near(a, at)) + usize::from(near(b, at));
@@ -1489,7 +1490,7 @@ pub(crate) fn simplify(points: Vec<At>) -> Vec<At> {
 }
 
 pub(super) fn set_path(params: &mut Params, points: &[At]) {
-    for i in 1..=fields::int(params, "LocationCount") {
+    for i in 1..=fields::count(params, "LocationCount") {
         for key in ["X", "Y"] {
             params.remove(&format!("{key}{i}"));
             params.remove(&format!("{key}{i}_Frac"));

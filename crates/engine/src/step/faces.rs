@@ -330,7 +330,9 @@ impl Mesh {
             [a[0].max(b[0]), a[1].max(b[1])]
         });
         let size = [0, 1].map(|i| (high[i] - low[i]).max(1e-12) / 1000.0);
-        if !size.iter().all(|s| s.is_finite()) {
+        // `min` and `max` leave out what is no number.
+        let is_fine = all().chain([size]).flatten().all(f64::is_finite);
+        if !is_fine {
             return None;
         }
         let shown = |p: Place| {

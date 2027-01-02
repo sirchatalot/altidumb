@@ -723,7 +723,8 @@ fn remap_record_indices(body: &[u8], bases: &PrimBases) -> Vec<u8> {
 fn parse_union_names(data: &[u8]) -> Option<Vec<(u32, Vec<u8>)>> {
     let count = stream_u32(data, 0)?;
     let mut off = 4usize;
-    let mut entries = Vec::with_capacity(count);
+    // No more room than the names can need, as the count can be wrong.
+    let mut entries = Vec::with_capacity(count.min(data.len() / 8));
     for _ in 0..count {
         let id = stream_u32(data, off)? as u32;
         let len = stream_u32(data, off + 4)?;
@@ -845,7 +846,7 @@ fn merge_side_streams(
             // entries for PrimitiveParameters, records for
             // UniqueIDPrimitiveInformation) — the merged header is the sum.
             let header =
-                stream_header_count(out, storage) + stream_header_count(sub, storage);
+                stream_header_count(out, storage).wrapping_add(stream_header_count(sub, storage));
             set_stream(out, storage, data, header);
         }
     }

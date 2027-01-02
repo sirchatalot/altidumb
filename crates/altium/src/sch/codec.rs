@@ -22,6 +22,9 @@ use crate::dto::sch as dto;
 use crate::enums::{PinElectricalType, PinOrientation, PowerPortStyle, TextJustification};
 use crate::parameter::{ParameterMap, format_bool_long};
 
+/// Parts of a component. Each is drawn, and a damaged file can say that there are billions.
+const MOST_PARTS: i32 = 1_000;
+
 // Component (record 1)
 
 pub fn component_apply_record(component: &mut Component, params: &ParameterMap) {
@@ -36,7 +39,7 @@ pub fn component_apply_record(component: &mut Component, params: &ParameterMap) 
     component.lib_reference = d.lib_reference.clone();
     component.description = d.component_description.clone();
     // PARTCOUNT in binary includes part 0 (common); user-facing count is N-1.
-    component.part_count = (d.part_count - 1).max(0);
+    component.part_count = d.part_count.saturating_sub(1).clamp(0, MOST_PARTS);
     component.display_mode_count = d.display_mode_count;
     component.display_mode = d.display_mode;
     component.orientation = d.orientation;

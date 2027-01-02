@@ -5,7 +5,7 @@ projects, sheets, boards and libraries, check them, look at pictures of them, an
 To work on Altidumb's own code instead, see [AGENTS.md](../AGENTS.md).
 
 It is in the program itself, and needs nothing else. It talks over standard input and output, opens no window and no
-network connection, and only reads files that the agent names, and those that belong to them. **What it reads goes to your agent, and so to whoever runs
+network connection, and only reads design files and projects: those that the agent names, and those that belong to them. **What it reads goes to your agent, and so to whoever runs
 the model.**
 
 ## Setting it up
@@ -37,7 +37,27 @@ Other programs have a file for it, mostly like this:
 }
 ```
 
-**It can only read, unless you add `--write` after `mcp`.** Then there is also a tool that changes files. Each change is
+### What an agent can reach
+
+Text in a file can talk an agent into something that you don't want. So say where it may work, and give it no more than it needs:
+
+| After `mcp` | The agent can |
+|---|---|
+| nothing | read design files and projects anywhere on this computer |
+| `--folder /path/to/projects` | read only in this folder and those inside it. Repeat it for more folders |
+| `--write --folder /path/to/projects` | also change files there |
+
+**To let it change files, add both `--write` and `--folder`.** Before 0.10.0, `--write` was enough. Links that lead out of a folder are
+refused, and so are sheets of a project that are outside of it: parts and nets are then incomplete, and the agent is told so. To
+use files on another computer, name their folder.
+
+For Claude Code on macOS:
+
+```sh
+claude mcp add altidumb -- /Applications/Altidumb.app/Contents/MacOS/altidumb mcp --write --folder ~/Projects
+```
+
+With `--write` there are also tools that change files. Each change is
 saved at once, and the version before goes to the `History` folder beside the file. Don't let an agent change a file that is
 open in Altidumb or elsewhere: whoever saves last wins.
 

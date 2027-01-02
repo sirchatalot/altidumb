@@ -35,7 +35,7 @@ impl Header {
     }
 
     fn names(&self) -> Vec<String> {
-        let count = fields::int(&self.params, "CompCount").max(0);
+        let count = fields::count(&self.params, "CompCount");
         (0..count)
             .filter_map(|i| self.params.get(&format!("LibRef{i}")))
             .collect()
@@ -43,7 +43,7 @@ impl Header {
 
     /// Lists the symbols again. `details` gives each one's description and number of parts.
     fn list(&mut self, symbols: &[(String, String, i32)]) {
-        let old = fields::int(&self.params, "CompCount").max(0);
+        let old = fields::count(&self.params, "CompCount");
         for i in 0..old {
             for key in ["LibRef", "CompDescr", "PartCount"] {
                 self.params.remove(&format!("{key}{i}"));
@@ -135,7 +135,7 @@ impl Format for Symbols {
             listed.push((
                 entry.name.clone(),
                 first.get("ComponentDescription").unwrap_or_default(),
-                (fields::int(&first, "PartCount") - 1).max(1),
+                fields::int(&first, "PartCount").saturating_sub(1).max(1),
             ));
         }
         let old: Vec<_> = header
@@ -147,7 +147,7 @@ impl Format for Symbols {
                     .params
                     .get(&format!("CompDescr{i}"))
                     .unwrap_or_default();
-                let parts = fields::int(&header.params, &format!("PartCount{i}")) - 1;
+                let parts = fields::int(&header.params, &format!("PartCount{i}")).saturating_sub(1);
                 (name, description, parts.max(1))
             })
             .collect();

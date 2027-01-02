@@ -150,6 +150,8 @@ impl Outline {
 
     /// A turned rectangle with rounded corners.
     pub fn rounded(center: At, size: At, degrees: f64, corner: f64) -> Self {
+        // Sizes in damaged files can be below zero.
+        let size = size.map(|v| v.max(0.0));
         let corner = corner.clamp(0.0, size[0].min(size[1]) / 2.0);
         let half = [size[0] / 2.0 - corner, size[1] / 2.0 - corner];
         let (sin, cos) = degrees.to_radians().sin_cos();
