@@ -137,6 +137,23 @@ copies the ending of an existing one (`Shape::match_version`), so that it fits t
 - Every component has a designator and a comment text (flags at bytes 41 and 40 of the record). The
   comment comes first in older files, and second in newer ones.
 
+### Fonts in boards
+
+Boards have the TrueType fonts of their texts in `/EmbeddedFonts6/Data`, one after the other. `/EmbeddedFonts6/Header` is how
+many there are, as a `u32`. Each has:
+
+| What | How |
+|---|---|
+| Full name, family and style, such as `Arial Bold`, `Arial` and `Bold` | Three texts. Each is a `u32` with its length in bytes, then UTF-16 with a zero at the end |
+| Bold, italic, and one that is always 1 | A byte each |
+| Size of what follows | `u32` |
+| The font | A zlib stream with a TrueType file |
+
+**An empty text has the length 2, but nothing follows it.** One sample has that, for the style of Arial Black.
+
+This accounts for every byte of the 92 fonts in 37 sample boards. We write them back as they are, and don't use them yet. The
+fonts belong to their makers: never commit one, and use it only for the board that has it.
+
 ### Keepouts
 
 Tracks, arcs, fills and regions with the flag `0x200` keep something out: of their layer, or of all if
