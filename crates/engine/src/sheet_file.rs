@@ -262,7 +262,7 @@ fn change(
                 .iter()
                 .map(|[x, y]| (raw(*x), raw(*y)))
                 .collect();
-            let pieces = sheet::trim_wire_overlaps(sheet, &points);
+            let pieces = sheet::useful_wires(sheet, &points);
             if pieces.is_empty() {
                 Vec::new()
             } else {
@@ -280,7 +280,7 @@ fn change(
                 sheet.add(groups)
             }
         }
-        Edit::Place { item } => sheet.add(vec![sheet::build(item)?]),
+        Edit::Place { item } | Edit::PlaceAsDrawn { item } => sheet.add(vec![sheet::build(item)?]),
         Edit::PlacePart {
             part,
             motions,

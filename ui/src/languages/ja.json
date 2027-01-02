@@ -2091,6 +2091,7 @@
   "Cartesian Grid Editor...": "直交グリッドエディタ...",
   "Schematic - General": "回路図 - 一般",
   "Display Cross-Overs": "交差ジャンプを表示",
+  "Optimize Wires & Buses": "ワイヤとバスを最適化",
   "Pin Direction": "ピンの方向",
   "Sheet Entry Direction": "シートエントリの方向",
   "Port Direction": "ポートの方向",

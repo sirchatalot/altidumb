@@ -2091,6 +2091,7 @@
   "Cartesian Grid Editor...": "직교 그리드 편집기...",
   "Schematic - General": "회로도 - 일반",
   "Display Cross-Overs": "교차점 점프 표시",
+  "Optimize Wires & Buses": "와이어 및 버스 최적화",
   "Pin Direction": "핀 방향",
   "Sheet Entry Direction": "시트 엔트리 방향",
   "Port Direction": "포트 방향",

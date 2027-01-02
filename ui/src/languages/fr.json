@@ -2091,6 +2091,7 @@
   "Cartesian Grid Editor...": "Éditeur de grille cartésienne...",
   "Schematic - General": "Schéma - Général",
   "Display Cross-Overs": "Afficher les ponts de croisement",
+  "Optimize Wires & Buses": "Optimiser les fils et les bus",
   "Pin Direction": "Direction des broches",
   "Sheet Entry Direction": "Direction des entrées de feuille",
   "Port Direction": "Direction des ports",

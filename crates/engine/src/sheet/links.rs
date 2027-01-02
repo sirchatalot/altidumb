@@ -734,10 +734,46 @@ impl View {
     }
 }
 
+/// The parts of a new wire that connect something, as *Optimize Wires & Buses* keeps them (#57).
+///
+/// What lies on another wire is left out, and so is a way from a wire back to the same wire, unless
+/// something else is connected to it.
+pub(crate) fn useful_wires(sheet: &Sheet, points: &[At]) -> Vec<Vec<At>> {
+    let view = View::of(sheet);
+    let mut pieces = trim_wire_overlaps(&view, points);
+    pieces.retain(|piece| !is_idle_loop(&view, piece));
+    pieces
+}
+
+/// Whether a wire only goes from one wire back to the same one.
+fn is_idle_loop(view: &View, piece: &[At]) -> bool {
+    let wires = view.wires();
+    let [from, to] = ends(piece);
+    let mut hosts = wires.iter().filter(|(_, w)| on(w, from) && on(w, to));
+    let Some((host, own)) = hosts.next() else {
+        return false;
+    };
+    let is_new = |at: At| on(piece, at) && !on(own, at);
+    let meets_wire = wires.iter().filter(|(i, _)| i != host).any(|(_, other)| {
+        other.iter().any(|at| is_new(*at)) || piece.iter().any(|at| is_new(*at) && on(other, *at))
+    });
+    let meets_other = (0..view.records.len()).any(|i| {
+        let record = &view.records[i];
+        let at = |x, y| (fields::length(record, x), fields::length(record, y));
+        match view.kinds[i] {
+            kind::JUNCTION => is_new(at("Location.X", "Location.Y")),
+            kind::BUS_ENTRY => {
+                is_new(at("Location.X", "Location.Y")) || is_new(at("Corner.X", "Corner.Y"))
+            }
+            _ => view.hot_spots(i).into_iter().any(is_new),
+        }
+    });
+    !meets_wire && !meets_other
+}
+
 /// Subtracts collinear segments already covered by existing wires on the sheet so retracing or
 /// branching off an existing wire never creates duplicate segments or spurious junction dots (#57).
-pub(crate) fn trim_wire_overlaps(sheet: &Sheet, points: &[At]) -> Vec<Vec<At>> {
-    let view = View::of(sheet);
+fn trim_wire_overlaps(view: &View, points: &[At]) -> Vec<Vec<At>> {
     let existing: Vec<(At, At)> = view
         .wires()
         .into_iter()

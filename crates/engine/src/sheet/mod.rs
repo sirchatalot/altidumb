@@ -25,7 +25,7 @@ use altium_io::{Layout, Package, Params, Record, Records};
 pub(crate) use held::{Before, Crossings};
 pub use hierarchy::{SheetPort, SheetSymbol};
 use links::set_path;
-pub(crate) use links::{Ties, trim_wire_overlaps};
+pub(crate) use links::{Ties, useful_wires};
 pub(crate) use new::build;
 pub(crate) use new::{new_sheet, set_field, set_parameter};
 pub(crate) use part::{LibraryPart, apply_part_fields, font_in, from_library};
@@ -63,6 +63,7 @@ pub(crate) mod kind {
     pub const SHEET_NAME: i32 = 32;
     pub const SHEET_FILE: i32 = 33;
     pub const DESIGNATOR: i32 = 34;
+    pub const BUS_ENTRY: i32 = 37;
     pub const PARAMETER: i32 = 41;
     pub const PARAMETER_SET: i32 = 43;
     pub const HARNESS_CONNECTOR: i32 = 215;

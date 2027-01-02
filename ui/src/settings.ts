@@ -79,6 +79,8 @@ export interface Settings {
   resetDesignatorsOnPaste: boolean;
   /** Whether unconnected schematic wires draw cross-over hops where they cross. */
   displayCrossOvers: boolean;
+  /** Whether wires that connect nothing new are left out. */
+  optimizeWires: boolean;
   /** Whether the shapes of pins, sheet entries and ports show their direction. */
   pinDirection: boolean;
   sheetEntryDirection: boolean;
@@ -214,6 +216,7 @@ export const DEFAULTS: Readonly<Settings> = {
   alwaysDrag: true,
   resetDesignatorsOnPaste: true,
   displayCrossOvers: false,
+  optimizeWires: true,
   pinDirection: true,
   sheetEntryDirection: true,
   portDirection: true,

@@ -515,6 +515,7 @@ export type Edit =
   | { type: "reshape"; object: number; handle: number; to: Point }
   | { type: "delete"; objects: number[] }
   | { type: "place"; item: NewItem }
+  | { type: "placeAsDrawn"; item: NewItem }
   | { type: "paste"; motions: Motion[]; resetDesignators?: boolean }
   | { type: "pasteSpecial"; motions: Motion[]; how: PasteOptions }
   | { type: "placeComponent"; designator: string; comment: string; motions: Motion[]; side: boolean }

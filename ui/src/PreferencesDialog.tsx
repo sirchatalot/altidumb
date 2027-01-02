@@ -207,6 +207,7 @@ const PAGES: PageOf[] = [
     name: t("Schematic - General"),
     keys: [
       "displayCrossOvers",
+      "optimizeWires",
       "pinDirection",
       "sheetEntryDirection",
       "portDirection",
@@ -225,6 +226,7 @@ const PAGES: PageOf[] = [
       <>
         <h4>{t("Options")}</h4>
         {flag("displayCrossOvers", t("Display Cross-Overs"))}
+        {flag("optimizeWires", t("Optimize Wires & Buses"))}
         {flag("pinDirection", t("Pin Direction"))}
         {flag("sheetEntryDirection", t("Sheet Entry Direction"))}
         {flag("portDirection", t("Port Direction"))}

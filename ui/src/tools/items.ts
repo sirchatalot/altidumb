@@ -129,7 +129,9 @@ export function placing(space: Space, what: Placed, points: Point[], motions: Mo
   if (space.editor === "pcb" && kind !== "pad" && kind !== "via") {
     fields.set("Layer", { type: "choice", value: space.currentLayer });
   }
-  return { type: "place", item: { kind, points, motions, fields: [...fields] } };
+  const item = { kind, points, motions, fields: [...fields] };
+  const asDrawn = kind === "wire" && !settings.value.optimizeWires;
+  return { type: asDrawn ? "placeAsDrawn" : "place", item };
 }
 
 /** Kinds that hang from the pointer while they are placed. */

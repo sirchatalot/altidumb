@@ -1430,6 +1430,59 @@ fn retracing_and_branching_wires_avoids_spurious_junctions_and_off_grid_wire_sna
     assert_eq!(objects(&sheet.pages()[0], "Junction").len(), 1);
 }
 
+/// A wire that leaves a wire and comes back to it is left out, unless something else is connected to it (#57).
+#[test]
+fn loops_that_connect_nothing_new_are_left_out() {
+    let none = Clipboard::default();
+    let item = |kind, points: &[[f64; 2]]| NewItem {
+        kind,
+        points: points.to_vec(),
+        motions: Vec::new(),
+        fields: Vec::new(),
+    };
+    let wire = |points: &[[f64; 2]]| item(ItemKind::Wire, points);
+    let around = wire(&[
+        [1200.0, 1000.0],
+        [1200.0, 1500.0],
+        [1800.0, 1500.0],
+        [1800.0, 1000.0],
+    ]);
+    // The wires and dots on a sheet with a straight wire and something else, after drawing around.
+    let after = |others: &[NewItem], drawn: &dyn Fn(NewItem) -> Edit| {
+        let mut sheet = Editor::create(Path::new("Loop.SchDoc")).unwrap();
+        let line = wire(&[[1000.0, 1000.0], [2000.0, 1000.0]]);
+        for item in [line].iter().chain(others).cloned() {
+            sheet.apply(0, &Edit::Place { item }, &none).unwrap();
+        }
+        let before = objects(&sheet.pages()[0], "Wire").len();
+        sheet.apply(0, &drawn(around.clone()), &none).unwrap();
+        let page = &sheet.pages()[0];
+        (
+            objects(page, "Wire").len() - before,
+            objects(page, "Junction").len(),
+        )
+    };
+    let optimized = |item| Edit::Place { item };
+    let as_drawn = |item| Edit::PlaceAsDrawn { item };
+    assert_eq!(after(&[], &optimized), (0, 0));
+    assert_eq!(after(&[], &as_drawn), (1, 2));
+    // What is on the wire itself doesn't need the loop, and neither does a wire that only crosses it.
+    let label = |x, y| item(ItemKind::NetLabel, &[[x, y]]);
+    assert_eq!(after(&[label(1500.0, 1000.0)], &optimized), (0, 0));
+    let crossing = wire(&[[1500.0, 1200.0], [1500.0, 1800.0]]);
+    assert_eq!(after(&[crossing], &optimized), (0, 0));
+    // Each of these is connected to the loop.
+    assert_eq!(after(&[label(1500.0, 1500.0)], &optimized).0, 1);
+    let power = item(ItemKind::PowerPort, &[[1200.0, 1300.0]]);
+    assert_eq!(after(&[power], &optimized).0, 1);
+    let ends_there = wire(&[[1500.0, 1500.0], [1500.0, 1800.0]]);
+    assert_eq!(after(&[ends_there], &optimized), (1, 3));
+    let at_corner = wire(&[[1000.0, 1500.0], [1200.0, 1500.0]]);
+    assert_eq!(after(&[at_corner], &optimized).0, 1);
+    let entry = item(ItemKind::BusEntry, &[[1800.0, 1300.0], [1900.0, 1400.0]]);
+    assert_eq!(after(&[entry], &optimized).0, 1);
+}
+
 /// Reset Parts Designators On Paste resets pasted designators to `prefix?` (#53), Smart Paste
 /// skips existing designators when auto-numbering (#54), and duplicate_designators flags conflicts (#52).
 #[test]

@@ -2091,6 +2091,7 @@
   "Cartesian Grid Editor...": "Редактор декартової сітки...",
   "Schematic - General": "Схема - Загальні",
   "Display Cross-Overs": "Показувати дуги перетину",
+  "Optimize Wires & Buses": "Оптимізувати проводи та шини",
   "Pin Direction": "Напрямок виводів",
   "Sheet Entry Direction": "Напрямок входів аркуша",
   "Port Direction": "Напрямок портів",

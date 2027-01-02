@@ -2091,6 +2091,7 @@
   "Cartesian Grid Editor...": "笛卡尔网格编辑器...",
   "Schematic - General": "原理图 - 常规",
   "Display Cross-Overs": "显示交叉跳线",
+  "Optimize Wires & Buses": "优化导线和总线",
   "Pin Direction": "引脚方向",
   "Sheet Entry Direction": "图纸入口方向",
   "Port Direction": "端口方向",

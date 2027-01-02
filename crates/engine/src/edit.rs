@@ -357,6 +357,10 @@ pub enum Edit {
     Place {
         item: NewItem,
     },
+    /// Adds a wire just as it was drawn, also where it connects nothing new: *Optimize Wires & Buses* is off.
+    PlaceAsDrawn {
+        item: NewItem,
+    },
     /// Adds what was last copied, after moving or turning it.
     Paste {
         motions: Vec<Motion>,
@@ -500,7 +504,7 @@ impl Edit {
             Self::Arrange { .. } => "Align",
             Self::Reshape { .. } => "Reshape",
             Self::Delete { .. } => "Delete",
-            Self::Place { .. } => "Place",
+            Self::Place { .. } | Self::PlaceAsDrawn { .. } => "Place",
             Self::Paste { .. } | Self::PasteSpecial { .. } => "Paste",
             Self::PasteArray { .. } => "Paste Array",
             Self::BreakWire { .. } => "Break Wire",
