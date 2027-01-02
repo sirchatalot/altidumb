@@ -2351,5 +2351,15 @@
   "Removed Pins": "削除されたピン",
   "Scope 1": "スコープ 1",
   "Scope 2": "スコープ 2",
-  "Position": "位置"
+  "Position": "位置",
+  "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.": "次のシートは読み取れないため、その部品とネットが欠けてしまいます: {files}。修復するか、プロジェクトから外してください。",
+  "Parts without a designator: {places}. Give them one before updating the PCB.": "デジグネータのない部品: {places}。PCB を更新する前に付けてください。",
+  "There is no net {net}": "ネット {net} はありません",
+  "{name} isn't on the board": "{name} は基板上にありません",
+  "The footprint of {name} has no pad {pad}": "{name} のフットプリントにパッド {pad} がありません",
+  "The sheet {name} isn't there": "シート {name} がありません",
+  "The sheet {name} can't be read": "シート {name} を読み取れません",
+  "Un-Designated Part at {place}": "{place} にデジグネータのない部品があります",
+  "No ERC directive at {place} is on several nets. Move it onto one wire": "{place} の No ERC ディレクティブは複数のネット上にあります。1 本のワイヤ上に移動してください",
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "ネット名「{a}」と「{b}」は空白だけが異なります"
 }

@@ -582,3 +582,15 @@ fn every_use_of_a_sheet_has_nets_of_its_own() {
         assert!(found.starts_with(&format!("{expected} NetR1")), "{found}");
     }
 }
+
+/// Channels in channels are a thousand times a thousand sheets. Compiling has to end, and to say that something is missing (#75).
+#[test]
+fn channels_in_channels_have_a_limit() {
+    let sheets = [
+        "Top: Middle=Repeat(A,1,900)",
+        "Middle: Channel=Repeat(B,1,900)",
+    ];
+    let found = channels(&Options::default(), &sheets);
+    assert!(found.sheets.len() <= 20_000, "{}", found.sheets.len());
+    assert!(engine::incomplete(&found).is_some());
+}

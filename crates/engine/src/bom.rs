@@ -98,7 +98,7 @@ pub fn bill_of_materials(netlist: &Netlist, variant: Option<&Variant>) -> Vec<Bo
         // Parts of one component share a designator. Those without a number are all different.
         let name = part.designator.clone();
         let mut order = natural(&name);
-        if designator(component).contains('?') {
+        if is_unnumbered(component) {
             order.push((part.id.clone(), 0));
         }
         lines.entry(key).or_default().insert((order, name));
@@ -134,6 +134,12 @@ pub struct ListedPart {
     pub parameters: Vec<(String, String)>,
 }
 
+/// Whether it still needs a number, or has lost its designator. Several of those are several components.
+fn is_unnumbered(component: &Component) -> bool {
+    let name = designator(component);
+    name.contains('?') || name.trim().is_empty()
+}
+
 /// Every component of a project once.
 pub fn parts_of(netlist: &Netlist) -> Vec<ListedPart> {
     let mut seen = BTreeSet::new();
@@ -148,9 +154,14 @@ pub fn parts_of(netlist: &Netlist) -> Vec<ListedPart> {
         let Some((_, component)) = component else {
             continue;
         };
-        // The parts of one component on a sheet instance share a designator.
+        // The parts of one component on a sheet instance share a designator. Those without a number are all different.
+        let id = if is_unnumbered(component) {
+            &*part.id
+        } else {
+            ""
+        };
         if NOT_IN_BOM.contains(&component.component_kind)
-            || !seen.insert((part.sheet, &part.designator))
+            || !seen.insert((part.sheet, &part.designator, id))
         {
             continue;
         }

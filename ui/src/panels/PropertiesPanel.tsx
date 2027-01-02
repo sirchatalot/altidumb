@@ -588,7 +588,10 @@ function TextInput(props: {
   const { name, text, accept } = props;
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
+  // Leaving the field comes before the next drawing, so `typed` would still have what was given up (#69).
+  const isGivenUp = useRef(false);
   const finish = () => {
+    if (isGivenUp.current) return;
     if (typed !== null && (typed !== text || props.multiple) && accept(typed) === false) {
       setWrong(true);
       return;
@@ -612,7 +615,9 @@ function TextInput(props: {
         } else if (event.key === "Escape") {
           setTyped(null);
           setWrong(false);
+          isGivenUp.current = true;
           event.currentTarget.blur();
+          isGivenUp.current = false;
         }
       }}
     />

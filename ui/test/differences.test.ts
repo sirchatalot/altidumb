@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BackChange, Change, Comparison } from "../src/api.ts";
-import { canGo, ordersOf, rowsOf, type Direction } from "../src/differences.ts";
+import { boardOrder, canGo, ordersOf, problemsOf, rowsOf, type Direction } from "../src/differences.ts";
 
 const target = (component: number, designator: string) => ({ component, designator });
 const changes: Change[] = [
@@ -51,4 +51,21 @@ test("only what a sheet can take over goes there", () => {
   const rows = rowsOf({ ...found, back: [back("comment", [0, 1], "No"), back("pins", [3, 4], null)] });
   assert.deepEqual(rows.map((row) => canGo(row, "schematic")), [false, true, false]);
   assert.ok(rows.every((row) => canGo(row, "board") && canGo(row, "none")));
+});
+
+test("a change that needs one that is switched off has a problem, and so has what needs that (#71)", async () => {
+  const orders = changes.map((change) => boardOrder("/a/Main.PcbDoc", { change, problem: null }));
+  orders[0].problem = "Footprint not found";
+  // The third needs the second, and the fourth the third.
+  const check = (asked: Change[]) =>
+    Promise.resolve(
+      asked.map((change) => {
+        const at = changes.indexOf(change);
+        return at >= 2 && at <= 3 && !asked.includes(changes[at - 1]) ? `needs ${at - 1}` : null;
+      }),
+    );
+  const of = (off: number[]) => problemsOf(orders, (index) => !off.includes(index) && !orders[index].problem, check);
+  assert.deepEqual(await of([]), ["Footprint not found", null, null, null, null]);
+  assert.deepEqual(await of([1]), ["Footprint not found", null, "needs 1", "needs 2", null]);
+  assert.deepEqual(await of([0, 1, 2, 3, 4]), ["Footprint not found", null, null, null, null]);
 });

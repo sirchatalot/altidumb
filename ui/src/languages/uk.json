@@ -2351,5 +2351,15 @@
   "Removed Pins": "Вилучені виводи",
   "Scope 1": "Область 1",
   "Scope 2": "Область 2",
-  "Position": "Положення"
+  "Position": "Положення",
+  "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.": "Ці аркуші не вдається прочитати, тож бракувало б їхніх компонентів і ланцюгів: {files}. Відновіть їх або вилучіть із проєкту.",
+  "Parts without a designator: {places}. Give them one before updating the PCB.": "Компоненти без позначення: {places}. Дайте їм позначення, перш ніж оновлювати плату.",
+  "There is no net {net}": "Немає ланцюга {net}",
+  "{name} isn't on the board": "{name} немає на платі",
+  "The footprint of {name} has no pad {pad}": "Посадкове місце {name} не має площадки {pad}",
+  "The sheet {name} isn't there": "Аркуша {name} немає",
+  "The sheet {name} can't be read": "Аркуш {name} не вдається прочитати",
+  "Un-Designated Part at {place}": "Компонент без позначення в {place}",
+  "No ERC directive at {place} is on several nets. Move it onto one wire": "Директива No ERC у {place} лежить на кількох ланцюгах. Перемістіть її на один провід",
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Назви ланцюгів «{a}» і «{b}» відрізняються лише пробілами"
 }

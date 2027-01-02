@@ -36,7 +36,6 @@ use std::io::{Cursor, Write};
 use std::path::Path;
 
 use flate2::Compression;
-use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 #[cfg(feature = "async")]
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -847,13 +846,8 @@ fn decompress_library_bytes(data: &[u8]) -> Result<Vec<u8>> {
             "unsupported library compression flag {flag:#x} (expected {FLAG_ZLIB:#x})"
         )));
     }
-    use std::io::Read;
-    let mut decoder = ZlibDecoder::new(&data[1..]);
-    let mut out = Vec::new();
-    decoder
-        .read_to_end(&mut out)
-        .map_err(|e| Error::corrupt(format!("zlib decompression failed: {e}")))?;
-    Ok(out)
+    crate::sch::binary::zlib_decompress(&data[1..])
+        .map_err(|e| Error::corrupt(format!("zlib decompression failed: {e}")))
 }
 
 fn compress_library_bytes(data: &[u8]) -> Result<Vec<u8>> {

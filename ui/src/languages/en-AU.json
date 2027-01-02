@@ -2351,5 +2351,15 @@
   "Removed Pins": "Removed Pins",
   "Scope 1": "Scope 1",
   "Scope 2": "Scope 2",
-  "Position": "Position"
+  "Position": "Position",
+  "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.": "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.",
+  "Parts without a designator: {places}. Give them one before updating the PCB.": "Parts without a designator: {places}. Give them one before updating the PCB.",
+  "There is no net {net}": "There is no net {net}",
+  "{name} isn't on the board": "{name} isn't on the board",
+  "The footprint of {name} has no pad {pad}": "The footprint of {name} has no pad {pad}",
+  "The sheet {name} isn't there": "The sheet {name} isn't there",
+  "The sheet {name} can't be read": "The sheet {name} can't be read",
+  "Un-Designated Part at {place}": "Un-Designated Part at {place}",
+  "No ERC directive at {place} is on several nets. Move it onto one wire": "No ERC directive at {place} is on several nets. Move it onto one wire",
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Nets \"{a}\" and \"{b}\" have names that differ only in spaces"
 }

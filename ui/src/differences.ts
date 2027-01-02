@@ -206,3 +206,24 @@ export function byHeading<T extends { heading: string }>(items: T[]): [string, [
   });
   return [...groups];
 }
+
+/**
+ * What is wrong with each line of a change order, or null. Lines that were switched off count for nothing, so those that need
+ * them get a problem (#71). `check` asks about changes of the board.
+ */
+export async function problemsOf(
+  orders: Order[],
+  isOn: (index: number) => boolean,
+  check: (changes: Change[]) => Promise<(string | null)[]>,
+): Promise<(string | null)[]> {
+  const asked = orders.flatMap((order, index) => (isOn(index) && order.change ? [index] : []));
+  const problems = orders.map((order) => order.problem);
+  if (asked.length === 0) return problems;
+  const found = await check(asked.map((index) => orders[index].change!));
+  // What can't be made is missing for the others, too. Each round leaves out at least one more.
+  const failed = new Set(asked.filter((_, at) => found[at] !== null));
+  asked.forEach((index, at) => (problems[index] = found[at]));
+  if (failed.size === 0) return problems;
+  const rest = await problemsOf(orders, (index) => isOn(index) && !failed.has(index), check);
+  return rest.map((problem, index) => (failed.has(index) ? problems[index] : problem));
+}

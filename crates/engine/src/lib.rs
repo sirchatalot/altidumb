@@ -77,9 +77,9 @@ pub use footprint::{Stance, StepModel};
 pub use net_color::{Colored, NetColor, Rgb};
 pub use pcb::{
     BendingLine, BoardArray, BoardRegion, Change, Checks, DesignRule, FootprintLibraries,
-    LayerKind, NewDimension, ObjectClass, OutlineTracks, Pair, PasteOptions, PolygonEntry,
-    RuleField, RuleKind, StackLayer, Target, Wanted, duplicate_designators, relative_name,
-    rule_kinds, wanted,
+    LayerKind, LibraryFootprint, NewDimension, ObjectClass, OutlineTracks, Pair, PasteOptions,
+    PolygonEntry, RuleField, RuleKind, StackLayer, Target, Wanted, duplicate_designators,
+    incomplete, obstacle, relative_name, rule_kinds, wanted,
 };
 pub use print::{PaperChoice, PdfColors, PdfOptions, Printed, print};
 pub use privacy::{Finding, Personal, Privacy, clean, inspect};

@@ -76,6 +76,12 @@ pub(crate) fn compiled(workspace: &Workspace, path: &Path) -> Result<(Project, N
     Ok((project, netlist))
 }
 
+/// The same for what would be wrong without all sheets, such as a bill of materials.
+pub(crate) fn complete(workspace: &Workspace, path: &Path) -> Result<(Project, Netlist)> {
+    let (project, netlist) = compiled(workspace, path)?;
+    engine::incomplete(&netlist).map_or(Ok((project, netlist)), Err)
+}
+
 fn text(error: impl std::fmt::Display) -> String {
     let error = error.to_string();
     let mut letters = error.chars();

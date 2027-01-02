@@ -8,7 +8,7 @@ pub fn bill_of_materials(
     path: PathBuf,
     variant: Option<String>,
 ) -> Result<Vec<BomLine>> {
-    let (project, netlist) = compiled(&workspace, &path)?;
+    let (project, netlist) = complete(&workspace, &path)?;
     let variant = variant_of(&project, variant.as_deref())?;
     Ok(engine::bill_of_materials(&netlist, variant))
 }
@@ -21,7 +21,7 @@ pub fn export_bill(
     variant: Option<String>,
     to: PathBuf,
 ) -> Result<()> {
-    let (project, netlist) = compiled(&workspace, &path)?;
+    let (project, netlist) = complete(&workspace, &path)?;
     let variant = variant_of(&project, variant.as_deref())?;
     let table = BomLine::to_csv(&engine::bill_of_materials(&netlist, variant));
     // Without the mark at the start, Excel would not read it as UTF-8.

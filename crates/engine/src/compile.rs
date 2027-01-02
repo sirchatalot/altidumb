@@ -21,6 +21,8 @@ use crate::{Document, Page, Project};
 
 /// Sheets inside sheets inside sheets stop here, in case one contains itself.
 pub(crate) const DEEPEST: usize = 32;
+/// How many sheets a project can have with all their channels. Channels in channels would otherwise take forever (#75).
+const MOST_SHEETS: usize = 20_000;
 
 type At = (i32, i32);
 
@@ -28,6 +30,9 @@ type At = (i32, i32);
 pub struct Netlist {
     /// The sheets as files, each once.
     pub documents: Vec<(PathBuf, Arc<Document>)>,
+    /// Sheets of the project that aren't there, and those that can't be read. What is on them is missing everywhere else.
+    pub missing: Vec<PathBuf>,
+    pub unreadable: Vec<PathBuf>,
     /// Path of the owning `.PrjPcb` file, if the project came from one.
     pub project_path: Option<PathBuf>,
     /// Project parameters from the `.PrjPcb` file.
@@ -483,14 +488,22 @@ impl<'a> Facts<'a> {
 /// Compiles the sheets of a project. `open` gives the documents, so that changes that aren't saved
 /// count.
 pub fn compile(project: &Project, open: impl Fn(&Path) -> Option<Arc<Document>>) -> Netlist {
-    let schematics = project
-        .documents
-        .iter()
-        .filter(|d| d.exists && d.kind == Some(crate::Kind::Schematic));
-    let documents = schematics.filter_map(|d| Some((d.path.clone(), open(&d.path)?)));
-    let documents: Vec<_> = documents
-        .filter(|(_, d)| d.pages.first().is_some_and(|p| p.content.sheet().is_some()))
-        .collect();
+    let schematics = project.documents.iter();
+    let schematics = schematics.filter(|d| d.kind == Some(crate::Kind::Schematic));
+    let (mut documents, mut missing, mut unreadable) = (Vec::new(), Vec::new(), Vec::new());
+    for sheet in schematics {
+        let path = sheet.path.clone();
+        if !sheet.exists {
+            missing.push(path);
+            continue;
+        }
+        let is_sheet =
+            |d: &Arc<Document>| d.pages.first().is_some_and(|p| p.content.sheet().is_some());
+        match open(&path).filter(is_sheet) {
+            Some(document) => documents.push((path, document)),
+            None => unreadable.push(path),
+        }
+    }
     let sheets = documents.iter().filter_map(|(path, document)| {
         let page: &Page = document.pages.first()?;
         Some((path.clone(), Facts::of(page, page.content.sheet()?)))
@@ -509,6 +522,10 @@ pub fn compile(project: &Project, open: impl Fn(&Path) -> Option<Arc<Document>>)
         bundles: Groups::default(),
     };
     let (sheets, parts, nets) = compiler.run();
+    // What is left out has to be known, or a board would lose its parts.
+    if sheets.len() >= MOST_SHEETS {
+        unreadable.extend(documents.iter().map(|(path, _)| path.clone()));
+    }
     let project_path = project
         .path
         .extension()
@@ -516,6 +533,8 @@ pub fn compile(project: &Project, open: impl Fn(&Path) -> Option<Arc<Document>>)
         .then(|| project.path.clone());
     Netlist {
         documents,
+        missing,
+        unreadable,
         project_path,
         project_parameters: project.parameters.clone(),
         scope,
@@ -741,7 +760,7 @@ impl Compiler<'_> {
         repeat: Option<i32>,
         room: String,
     ) {
-        if ids.len() > DEEPEST {
+        if ids.len() > DEEPEST || self.sheets.len() >= MOST_SHEETS {
             return;
         }
         let instance = self.sheets.len();

@@ -164,7 +164,10 @@ from a component. Both give a `Clipboard` that `Editor::library_of` pastes into 
 its file goes along in `Carried`: 3D models, and what the numbers of fonts mean.
 
 **Schematic to board.** `pcb/sync.rs`: `wanted` says what a board should have according to the
-netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them.
+netlist, `Board::compare` finds the differences, and `Board::synchronize` makes them. Synchronizing skips what it can't do, so
+always ask `Editor::problems_of` first, with exactly the changes that were chosen. A netlist lacks what is on sheets that can't
+be read: ask `obstacle` before you change a board by it, and `incomplete` (`commands::complete` in the program) before you make
+anything else of it.
 
 **Copying on boards.** `pcb/copy.rs` copies objects with all that other lists say about them, and components
 with their 3D models. It also places components by hand.

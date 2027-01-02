@@ -473,6 +473,9 @@ impl Server {
             found.ok_or_else(|| format!("The project has no variant called {name}"))
         };
         let variant = asked.variant.as_ref().map(find).transpose()?;
+        if let Some(problem) = engine::incomplete(&netlist) {
+            return Err(problem);
+        }
         let lines = bill_of_materials(&netlist, variant);
         Ok(json!({"billOfMaterials": lines, "parts": parts_of(&netlist)}))
     }
@@ -526,6 +529,9 @@ impl Server {
     fn compare(&mut self, asked: &Compare) -> Result<Value> {
         let (project, netlist) = self.netlist(&asked.path)?;
         self.document(&asked.board)?;
+        if let Some(obstacle) = engine::obstacle(&netlist) {
+            return Err(obstacle);
+        }
         let wanted = wanted(&project.options, &netlist);
         let changes = self.workspace.ask(&asked.board, |editor| {
             let mut changes = editor.compare_with(&wanted)?;

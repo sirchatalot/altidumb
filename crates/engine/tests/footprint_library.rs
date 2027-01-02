@@ -547,3 +547,26 @@ fn a_new_library_can_be_saved_and_read() {
 fn handles_are_where_objects_are() {
     for_each(common::handles_hold);
 }
+
+/// Labels are drawn over everything, so those of two pads in one place would be on top of each other (#66).
+#[test]
+fn only_the_upper_pad_of_two_has_a_label() {
+    let mut editor = Editor::create(Path::new("New.PcbLib")).unwrap();
+    let clipboard = Clipboard::default();
+    for (at, designator) in [([0.0, 0.0], "PA"), ([0.0, 0.0], "SH"), ([200.0, 0.0], "1")] {
+        let item = engine::NewItem {
+            kind: ItemKind::Pad,
+            points: vec![at],
+            motions: Vec::new(),
+            fields: vec![("Designator".into(), Value::Text(designator.into()))],
+        };
+        editor.apply(0, &Edit::Place { item }, &clipboard).unwrap();
+    }
+    let page = editor.pages()[0].clone();
+    let labels = page.scene.layers.iter().filter(|l| l.id == 83);
+    let labelled = labels.flat_map(|l| &l.shapes).map(|s| s.object);
+    let labelled: std::collections::BTreeSet<_> = labelled.collect();
+    let names = labelled.iter().map(|o| &*page.objects[*o as usize].name);
+    assert_eq!(page.objects.iter().filter(|o| o.kind == "Pad").count(), 3);
+    assert_eq!(names.collect::<Vec<_>>(), ["SH", "1"]);
+}

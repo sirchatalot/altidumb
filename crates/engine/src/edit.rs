@@ -823,6 +823,15 @@ impl Editor {
         Ok(crate::pcb::Board::new(&self.package).compare(wanted)?)
     }
 
+    /// Why each of some changes to a board can't be made, if so. `footprints` are for those that need one, in their order.
+    pub fn problems_of(
+        &self,
+        changes: &[crate::pcb::Change],
+        footprints: &[Option<crate::pcb::LibraryFootprint>],
+    ) -> Result<Vec<Option<String>>> {
+        Ok(crate::pcb::Board::new(&self.package).problems(changes, footprints)?)
+    }
+
     /// Lists the nets that have another color on a project's sheets, which [`Project`](crate::Project)
     /// has.
     pub fn compare_colors(

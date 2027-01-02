@@ -27,6 +27,13 @@ pub struct LibraryFootprint {
     pub(crate) models: BTreeMap<String, Model>,
 }
 
+impl LibraryFootprint {
+    pub(crate) fn has_pad(&self, number: &str) -> bool {
+        let mut shapes = self.things.iter().map(|t| &t.shape);
+        shapes.any(|s| s.kind() == super::kind::PAD && s.number() == number)
+    }
+}
+
 struct Library {
     file: String,
     /// The library, or those inside an integrated library.

@@ -365,3 +365,57 @@ fn options_of_real_projects_can_be_changed() {
     }
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+/// Where wires only cross, nobody can tell which net a directive is for. It hid the mistakes of both (#73).
+#[test]
+fn a_directive_on_two_nets_excuses_neither() {
+    let label = |x, y, text: &str| numbered(ItemKind::NetLabel, [x, y], "Text", text);
+    let of = |marks: &[[f64; 2]]| {
+        let mut items = vec![
+            item(ItemKind::Wire, &[[1000.0, 2000.0], [3000.0, 2000.0]], &[]),
+            item(ItemKind::Wire, &[[2000.0, 1000.0], [2000.0, 3000.0]], &[]),
+            label(1200.0, 2000.0, "DATA"),
+            label(1500.0, 2000.0, "CLK"),
+            label(2000.0, 1200.0, "HIGH"),
+            label(2000.0, 1500.0, "LOW"),
+        ];
+        items.extend(marks.iter().map(|at| item(ItemKind::NoErc, &[*at], &[])));
+        let found = drawn(&[("A.SchDoc", items)]);
+        let has = |text: &str| found.iter().any(|f| f.contains(text));
+        let names = |a: &str| {
+            found
+                .iter()
+                .any(|f| f.contains("multiple names") && f.contains(a))
+        };
+        (names("DATA"), names("HIGH"), has("is on several nets"))
+    };
+    assert_eq!(of(&[]), (true, true, false));
+    assert_eq!(of(&[[2000.0, 2000.0]]), (true, true, true));
+    assert_eq!(of(&[[2500.0, 2000.0]]), (false, true, false));
+    assert_eq!(of(&[[2000.0, 2500.0]]), (true, false, false));
+}
+
+/// `DATA` and `DATA ` look the same, and are two nets on the board (#72).
+#[test]
+fn names_that_differ_only_in_spaces_are_found() {
+    let of = |names: [&str; 2]| {
+        let wire = |y: f64| item(ItemKind::Wire, &[[1000.0, y], [3000.0, y]], &[]);
+        let label = |y, text: &str| numbered(ItemKind::NetLabel, [2000.0, y], "Text", text);
+        let items = vec![
+            wire(1000.0),
+            label(1000.0, names[0]),
+            wire(2000.0),
+            label(2000.0, names[1]),
+        ];
+        let found = drawn(&[("A.SchDoc", items)]);
+        found.into_iter().find(|f| f.contains("only in spaces"))
+    };
+    let text = of(["DATA", "DATA "]).expect("it isn't found");
+    assert_eq!(
+        text,
+        "Nets \"DATA\" and \"DATA \" have names that differ only in spaces"
+    );
+    assert!(of(["MY DATA", "MY  DATA"]).is_some());
+    assert_eq!(of(["DATA", "DATA"]), None);
+    assert_eq!(of(["DATA", "DATA1"]), None);
+}

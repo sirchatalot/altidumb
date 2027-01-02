@@ -1,13 +1,15 @@
 import { Fragment, useMemo, useState } from "react";
-import { dialog, updateBoard, updateSchematics, reason } from "./app";
-import { byHeading, type Order } from "./differences";
+import { api, type Change } from "./api";
+import { dialog, project, updateBoard, updateSchematics, reason } from "./app";
+import { byHeading, problemsOf, type Order } from "./differences";
 import { Dialog } from "./dialogs";
 import { t } from "./language";
 
 /** The Engineering Change Order: what to change on a board, on its sheets, or on both. */
 export function ChangeOrderDialog({ board, orders }: { board: string; orders: Order[] }) {
   const [off, setOff] = useState<ReadonlySet<number>>(new Set());
-  const [checked, setChecked] = useState(false);
+  /** What is wrong with each, once that was looked at. */
+  const [problems, setProblems] = useState<(string | null)[] | null>(null);
   const [state, setState] = useState<"open" | "working" | "done">("open");
   const [error, setError] = useState("");
   const [onlyErrors, setOnlyErrors] = useState(false);
@@ -16,12 +18,21 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
     const next = new Set(off);
     for (const index of indices) on ? next.delete(index) : next.add(index);
     setOff(next);
+    setProblems(null);
   };
-  const chosen = orders.filter((order, index) => !off.has(index) && !order.problem);
+  const isOn = (index: number) => !off.has(index) && !orders[index].problem;
+  const validate = async () => {
+    const check = (changes: Change[]) => api.checkChanges(project.value!.path, board, changes);
+    const found = await problemsOf(orders, isOn, check);
+    setProblems(found);
+    return found;
+  };
   const execute = async () => {
     setState("working");
-    setChecked(true);
     try {
+      const found = await validate();
+      // As in Altium, those that can't be made are marked, and the others are made.
+      const chosen = orders.filter((_, index) => isOn(index) && !found[index]);
       const back = chosen.flatMap((order) => order.back ?? []);
       const changes = chosen.flatMap((order) => order.change ?? []);
       if (back.length > 0) await updateSchematics(back);
@@ -32,18 +43,20 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
       setState("open");
     }
   };
-  const status = (index: number, { problem }: Order) => {
-    if (off.has(index)) return "";
-    if (problem) return checked ? problem : "";
-    return state === "done" ? t("Done") : checked ? t("OK") : "";
+  const check = () => {
+    validate().catch((error) => setError(reason(error)));
+  };
+  const status = (index: number) => {
+    if (off.has(index) || !problems) return "";
+    return problems[index] ?? (state === "done" ? t("Done") : t("OK"));
   };
   const open = state === "open";
   const buttons: [string, ...React.ReactNode[]] = [
     t("Close"),
-    <button key="check" type="button" disabled={!open} onClick={() => setChecked(true)}>
+    <button key="check" type="button" disabled={!open} onClick={check}>
       {t("Validate Changes")}
     </button>,
-    <button key="run" type="button" disabled={!open || chosen.length === 0} onClick={execute}>
+    <button key="run" type="button" disabled={!open || !orders.some((_, index) => isOn(index))} onClick={execute}>
       {t("Execute Changes")}
     </button>,
   ];
@@ -63,7 +76,7 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
           <tbody>
             {groups.map(([heading, rows]) => {
               const indices = rows.map(([index]) => index);
-              const shown = rows.filter(([, order]) => !onlyErrors || order.problem);
+              const shown = rows.filter(([index, order]) => !onlyErrors || order.problem || problems?.[index]);
               if (shown.length === 0) return null;
               return (
                 <Fragment key={heading}>
@@ -82,7 +95,7 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
                     </td>
                   </tr>
                   {shown.map(([index, order]) => (
-                    <tr key={index} className={checked && order.problem ? "wrong" : ""}>
+                    <tr key={index} className={!off.has(index) && problems?.[index] ? "wrong" : ""}>
                       <td>
                         <input
                           type="checkbox"
@@ -95,7 +108,7 @@ export function ChangeOrderDialog({ board, orders }: { board: string; orders: Or
                       <td>{order.action}</td>
                       <td>{order.affected}</td>
                       <td>{order.document}</td>
-                      <td>{status(index, order)}</td>
+                      <td>{status(index)}</td>
                     </tr>
                   ))}
                 </Fragment>

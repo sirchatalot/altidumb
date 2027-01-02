@@ -2351,5 +2351,15 @@
   "Removed Pins": "Pinos removidos",
   "Scope 1": "Escopo 1",
   "Scope 2": "Escopo 2",
-  "Position": "Posição"
+  "Position": "Posição",
+  "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.": "Não é possível ler estas folhas, então seus componentes e redes faltariam: {files}. Repare-as ou remova-as do projeto.",
+  "Parts without a designator: {places}. Give them one before updating the PCB.": "Componentes sem designador: {places}. Dê um a eles antes de atualizar a PCB.",
+  "There is no net {net}": "Não há rede {net}",
+  "{name} isn't on the board": "{name} não está na placa",
+  "The footprint of {name} has no pad {pad}": "O footprint de {name} não tem o pad {pad}",
+  "The sheet {name} isn't there": "A folha {name} não está lá",
+  "The sheet {name} can't be read": "Não é possível ler a folha {name}",
+  "Un-Designated Part at {place}": "Componente sem designador em {place}",
+  "No ERC directive at {place} is on several nets. Move it onto one wire": "A diretiva No ERC em {place} está em várias redes. Mova-a para um só fio",
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Os nomes das redes \"{a}\" e \"{b}\" só diferem em espaços"
 }

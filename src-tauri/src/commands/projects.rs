@@ -161,12 +161,8 @@ pub fn compare_board(
     board: PathBuf,
 ) -> Result<Comparison> {
     let (project, netlist) = compiled(&workspace, &path)?;
-    let duplicates = engine::duplicate_designators(&netlist);
-    if !duplicates.is_empty() {
-        return Err(format!(
-            "Duplicate schematic designators found: {}. Fix or annotate them before updating the PCB.",
-            duplicates.join(", ")
-        ));
+    if let Some(obstacle) = engine::obstacle(&netlist) {
+        return Err(obstacle);
     }
     let wanted = wanted(&project.options, &netlist);
     let changes = workspace.ask(&board, |editor| {
@@ -176,19 +172,47 @@ pub fn compare_board(
     });
     let changes = changes.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
     let back = back_changes(&netlist, &project.options, &changes);
-    let mut libraries = footprints(&workspace, &project);
-    let differences = changes.into_iter().map(|change| {
-        let problem = change.footprint().and_then(|(name, library)| match name {
-            "" => Some("The schematic gives no footprint".to_owned()),
-            _ if libraries.find(name, library).is_some() => None,
-            _ => Some(format!("Footprint not found: {name}")),
-        });
-        Difference { change, problem }
-    });
+    let (problems, _) = problems(&workspace, &project, &board, &changes)?;
+    let differences = changes.into_iter().zip(problems);
     Ok(Comparison {
-        differences: differences.collect(),
+        differences: differences
+            .map(|(change, problem)| Difference { change, problem })
+            .collect(),
         back,
     })
+}
+
+type Footprints = Vec<Option<engine::LibraryFootprint>>;
+
+/// Why each of some changes can't be made, if so, and the footprints for those that need one.
+fn problems(
+    workspace: &Workspace,
+    project: &Project,
+    board: &Path,
+    changes: &[Change],
+) -> Result<(Vec<Option<String>>, Footprints)> {
+    let mut libraries = footprints(workspace, project);
+    let needed = changes.iter().filter_map(Change::footprint);
+    let found = needed.map(|(name, library)| {
+        let named = (!name.is_empty()).then_some(name)?;
+        libraries.find(named, library)
+    });
+    let found: Vec<_> = found.collect();
+    let problems = workspace.ask(board, |editor| editor.problems_of(changes, &found));
+    let problems = problems.map_err(text)?.ok_or(READ_ONLY)?.map_err(text)?;
+    Ok((problems, found))
+}
+
+/// Says why each of the changes that were chosen can't be made, if so. Some need others that may not be chosen.
+#[tauri::command(async)]
+pub fn check_changes(
+    workspace: State<Workspace>,
+    path: PathBuf,
+    board: PathBuf,
+    changes: Vec<Change>,
+) -> Result<Vec<Option<String>>> {
+    let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
+    Ok(problems(&workspace, &project, &board, &changes)?.0)
 }
 
 /// Makes some of those changes, as one step.
@@ -200,10 +224,12 @@ pub fn update_board(
     changes: Vec<Change>,
 ) -> Result<Changed> {
     let project = Project::open(&path).map_err(|e| format!("Can't open the project: {e}"))?;
-    let mut libraries = footprints(&workspace, &project);
-    let needed = changes.iter().filter_map(Change::footprint);
-    let found = needed.map(|(name, library)| libraries.find(name, library));
-    let clipboard = Clipboard::with_footprints(found.collect());
+    let (problems, found) = problems(&workspace, &project, &board, &changes)?;
+    // Nothing may be left out without a word.
+    if let Some(problem) = problems.into_iter().flatten().next() {
+        return Err(problem);
+    }
+    let clipboard = Clipboard::with_footprints(found);
     let edit = Edit::Synchronize { changes };
     let outcome = workspace.edit(&board, |editor| editor.apply(0, &edit, &clipboard));
     let outcome = outcome.map_err(text)?.ok_or(READ_ONLY)?;
@@ -285,7 +311,7 @@ pub fn annotate(
     path: PathBuf,
     how: Annotation,
 ) -> Result<Vec<Annotated>> {
-    let (project, netlist) = compiled(&workspace, &path)?;
+    let (project, netlist) = complete(&workspace, &path)?;
     let sheets = engine::annotate(&project.options, &netlist, how).into_iter();
     let sheets = sheets.map(|(path, designators)| Annotated { path, designators });
     Ok(sheets.collect())

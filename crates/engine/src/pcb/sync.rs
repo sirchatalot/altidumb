@@ -117,13 +117,76 @@ pub enum Change {
 }
 
 /// Symbols that stand for nothing on a board.
-const GRAPHICAL: i32 = 2;
+pub(crate) const GRAPHICAL: i32 = 2;
 
-/// Non-empty designators that appear on more than one physical schematic component with the same
-/// part index (so Update PCB would ambiguously merge or overwrite their nets, #52).
+/// Names are the same only if all their letters are: `R1` and `R01` are two parts. They are in the order that people expect.
+type Key = (Vec<(String, u64)>, String);
+
+fn key(designator: &str) -> Key {
+    (natural(designator), designator.to_uppercase())
+}
+
+/// Why a board can't be made to match these sheets without losing something, if so.
+pub fn obstacle(netlist: &Netlist) -> Option<String> {
+    if let Some(text) = incomplete(netlist) {
+        return Some(text);
+    }
+    let nameless = nameless(netlist);
+    // A single one, such as a logo, can't be taken for another.
+    if nameless.len() > 1 {
+        let places = nameless.join("; ");
+        return Some(format!(
+            "Parts without a designator: {places}. Give them one before updating the PCB."
+        ));
+    }
+    let duplicates = duplicate_designators(netlist);
+    let list = duplicates.join(", ");
+    (!duplicates.is_empty()).then(|| {
+        format!(
+            "Duplicate schematic designators found: {list}. Fix or annotate them before updating the PCB."
+        )
+    })
+}
+
+/// What to say if not all sheets of a project could be read. Parts and nets would be missing in whatever is made of it.
+pub fn incomplete(netlist: &Netlist) -> Option<String> {
+    let absent = netlist.missing.iter().chain(&netlist.unreadable);
+    let names = absent.map(|p| p.file_name().unwrap_or_default().to_string_lossy());
+    let names: Vec<_> = names.collect();
+    let list = names.join(", ");
+    (!names.is_empty()).then(|| {
+        format!(
+            "These sheets can't be read, so their parts and nets would be missing: {list}. Repair them, or remove them from the project."
+        )
+    })
+}
+
+/// Where parts are that have an empty designator.
+fn nameless(netlist: &Netlist) -> Vec<String> {
+    let mut found = BTreeSet::new();
+    for part in &netlist.parts {
+        let (path, document) = &netlist.documents[netlist.sheets[part.sheet].document];
+        let sheet = document.pages[0].content.sheet();
+        let component = sheet.and_then(|s| s.component(part.object));
+        let Some(component) = component.filter(|c| c.component_kind != GRAPHICAL) else {
+            continue;
+        };
+        if part.designator.trim().is_empty() {
+            let file = path.file_name().unwrap_or_default().to_string_lossy();
+            let what = component.lib_reference.as_deref().unwrap_or_default();
+            let at = component.location;
+            let at = crate::check::place(crate::nets::key(at));
+            found.insert(format!("{what} ({file}, {at})"));
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// Designators that more than one component has with the same part of it. Update PCB would take them for one, and mix up
+/// their nets (#52).
 pub fn duplicate_designators(netlist: &Netlist) -> Vec<String> {
-    let mut seen: BTreeSet<(Vec<(String, u64)>, i32)> = BTreeSet::new();
-    let mut duplicates: BTreeMap<Vec<(String, u64)>, String> = BTreeMap::new();
+    let mut seen: BTreeSet<(Key, i32)> = BTreeSet::new();
+    let mut duplicates: BTreeMap<Key, String> = BTreeMap::new();
     for part in &netlist.parts {
         let sheet = &netlist.sheets[part.sheet];
         let page = &netlist.documents[sheet.document].1.pages[0];
@@ -133,7 +196,7 @@ pub fn duplicate_designators(netlist: &Netlist) -> Vec<String> {
         if component.component_kind == GRAPHICAL || part.designator.trim().is_empty() {
             continue;
         }
-        let key = natural(&part.designator);
+        let key = key(&part.designator);
         if !seen.insert((key.clone(), component.current_part_id)) {
             duplicates
                 .entry(key)
@@ -145,7 +208,7 @@ pub fn duplicate_designators(netlist: &Netlist) -> Vec<String> {
 
 /// What the schematic says there should be.
 pub fn wanted(options: &Options, netlist: &Netlist) -> Vec<Wanted> {
-    let mut found: BTreeMap<Vec<(String, u64)>, Wanted> = BTreeMap::new();
+    let mut found: BTreeMap<Key, Wanted> = BTreeMap::new();
     // Pins that go to other pads, by part.
     let mut maps: HashMap<usize, HashMap<String, Vec<String>>> = HashMap::new();
     let mut names = Vec::new();
@@ -158,7 +221,7 @@ pub fn wanted(options: &Options, netlist: &Netlist) -> Vec<Wanted> {
             names.push(None);
             continue;
         };
-        let key = natural(&part.designator);
+        let key = key(&part.designator);
         names.push(Some(key.clone()));
         let model = component.current_footprint();
         if let Some(model) = model {
@@ -441,21 +504,16 @@ impl Board<'_> {
         for (own, component) in wanted.iter().zip(&matches) {
             let old = component.map(|c| &found[c]);
             for (pad, net) in &own.pads {
-                let now = old.map(|o| o.pads.iter().filter(|(number, _)| number == pad));
-                // A pin without a pad can't be on a net, unless the pad comes with a footprint.
+                let now = old.into_iter().flat_map(|o| &o.pads);
+                let now: Vec<_> = now.filter(|(number, _)| number == pad).collect();
                 let is_on = |on: &(String, Option<usize>)| {
                     let name = on.1.and_then(|n| after.get(n)?.as_ref());
                     name == Some(&net.to_uppercase())
                 };
-                let is_settled = now.is_some_and(|mut now| now.all(is_on));
-                let replaced =
-                    old.is_some_and(|o| !o.footprint.eq_ignore_ascii_case(&own.footprint));
-                if !is_settled
-                    || replaced && !old.is_some_and(|o| o.pads.iter().any(|p| p.0 == *pad))
-                {
+                // A pin without a pad stays a difference, because its connection is missing on the board (#67).
+                if now.is_empty() || !now.iter().all(|on| is_on(on)) {
                     // Of several pads with the same number, the first on another net.
-                    let mut pads = old.iter().flat_map(|o| &o.pads);
-                    let other = pads.find(|on| on.0 == *pad && !is_on(on));
+                    let other = now.iter().find(|on| !is_on(on));
                     let from = other.and_then(|p| nets.get(p.1?)).cloned();
                     changes.push(Change::AddPin {
                         component: *component,
@@ -493,6 +551,89 @@ impl Board<'_> {
         }
         changes.sort_by_key(Change::rank);
         Ok(changes)
+    }
+
+    /// Why each of these changes can't be made, if so. They can depend on each other: a pin needs its net, and its pad can
+    /// come with a footprint. `footprints` are in the order of the changes that need one.
+    pub fn problems(
+        &mut self,
+        changes: &[Change],
+        footprints: &[Option<LibraryFootprint>],
+    ) -> Outcomes<Vec<Option<String>>> {
+        let found = self.found()?;
+        let mut nets: BTreeSet<_> = self.net_names()?.iter().map(|n| n.to_uppercase()).collect();
+        for change in changes {
+            if let Change::RenameNet { from, .. } = change {
+                nets.remove(&from.to_uppercase());
+            }
+        }
+        for change in changes {
+            if let Change::RenameNet { to: name, .. } | Change::AddNet { name } = change {
+                nets.insert(name.to_uppercase());
+            }
+        }
+        let mut added: HashMap<&str, &LibraryFootprint> = HashMap::new();
+        let mut replaced: HashMap<usize, &LibraryFootprint> = HashMap::new();
+        let mut given = footprints.iter();
+        let mut problems = Vec::new();
+        for change in changes {
+            let problem = change.footprint().and_then(|(name, _)| {
+                let Some(footprint) = given.next().and_then(Option::as_ref) else {
+                    return Some(if name.is_empty() {
+                        "The schematic gives no footprint".to_owned()
+                    } else {
+                        format!("Footprint not found: {name}")
+                    });
+                };
+                match change {
+                    Change::AddComponent { wanted } => drop(added.insert(&wanted.id, footprint)),
+                    Change::Footprint { target, .. } => {
+                        replaced.insert(target.component, footprint);
+                    }
+                    _ => {}
+                }
+                None
+            });
+            problems.push(problem);
+        }
+        let is_there = |net: &str| nets.contains(&net.to_uppercase());
+        for (change, problem) in changes.iter().zip(&mut problems) {
+            match change {
+                Change::NetColor { net, .. } if !is_there(net) => {
+                    *problem = Some(format!("There is no net {net}"));
+                }
+                Change::AddPin {
+                    component,
+                    id,
+                    pad,
+                    net,
+                    name,
+                    ..
+                } => {
+                    let footprint = match component {
+                        Some(component) => replaced.get(component),
+                        None => added.get(&**id),
+                    };
+                    let has_pad = match (footprint, component) {
+                        (Some(footprint), _) => footprint.has_pad(pad),
+                        (None, Some(component)) => found
+                            .get(*component)
+                            .is_some_and(|own| own.pads.iter().any(|(number, _)| number == pad)),
+                        (None, None) => {
+                            *problem = Some(format!("{name} isn't on the board"));
+                            continue;
+                        }
+                    };
+                    if !has_pad {
+                        *problem = Some(format!("The footprint of {name} has no pad {pad}"));
+                    } else if !is_there(net) {
+                        *problem = Some(format!("There is no net {net}"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(problems)
     }
 
     /// Makes the changes. Footprints for new components are in the order of the changes that need
@@ -1032,7 +1173,7 @@ fn pair(wanted: &[Wanted], found: &[Found]) -> Vec<Option<usize>> {
                 && a.eq_ignore_ascii_case(b)
                 && f.designator.eq_ignore_ascii_case(&w.designator)
         },
-        |w, f| f.designator.eq_ignore_ascii_case(&w.designator),
+        |w, f| !w.designator.is_empty() && f.designator.eq_ignore_ascii_case(&w.designator),
     ];
     for fits in ways {
         for (own, place) in wanted.iter().zip(&mut matches) {

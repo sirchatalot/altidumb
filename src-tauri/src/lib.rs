@@ -69,6 +69,7 @@ pub fn builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::projects::set_net_colors,
             commands::projects::clear_net_colors,
             commands::projects::update_board,
+            commands::projects::check_changes,
             commands::output::bill_of_materials,
             commands::output::export_bill,
             commands::pages::similar,

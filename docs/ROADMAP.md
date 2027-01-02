@@ -150,6 +150,7 @@ Gerber X2, drill, and pick and place files work.
 | Task | Size | Hints |
 |---|---|---|
 | **Output, the rest:** square and routed holes, a drill drawing, choosing layers and formats | M | `board/fabrication.rs`. Internal planes are plotted as copper, where Altium plots what is left out |
+| **Check manufacturing files (#76):** write an IPC-D-356A netlist, read the Gerber and drill files back, work out what they connect, and compare the two, as in Altium's CAM Editor | L | `fabrication`, new module |
 | IPC-2581 or ODB++ | L | |
 | **3D, the rest:** the other settings of View Configuration, measuring between parts, marks of violations, holes that are drilled from the back again, and what `step/` leaves out: curves on their own, and colors by name. STEP export: holes that end inside the board, copper, and trying the files in other programs | M | `ui/src/solid.ts` has the camera, `stage.ts` the drawing. Both are independent of each other. Holes are real: `Stage.drawHoles` takes the board away where they are, and draws their walls |
 

@@ -346,11 +346,21 @@ pub fn encode_pin_text_customisation(c: &PinTextCustomisation, out: &mut Vec<u8>
     }
 }
 
+/// More than any stream needs when it is unpacked. A few bytes in a damaged file can ask for a thousand times as many.
+pub const LARGEST_UNPACKED: u64 = 512 << 20;
+
 /// Decompress a zlib-wrapped buffer into a `Vec<u8>`.
 pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>> {
-    let mut decoder = flate2::read::ZlibDecoder::new(input);
+    unpack(input, LARGEST_UNPACKED)
+}
+
+fn unpack(input: &[u8], largest: u64) -> Result<Vec<u8>> {
+    let mut decoder = flate2::read::ZlibDecoder::new(input).take(largest + 1);
     let mut out = Vec::new();
     decoder.read_to_end(&mut out)?;
+    if out.len() as u64 > largest {
+        return Err(crate::error::Error::corrupt("compressed data is too large"));
+    }
     Ok(out)
 }
 
@@ -465,6 +475,14 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unpacking_stops_at_the_limit() {
+        let packed = zlib_compress(&[7; 5000]).unwrap();
+        assert_eq!(unpack(&packed, 5000).unwrap().len(), 5000);
+        assert!(unpack(&packed, 4999).is_err());
+    }
+
 
     #[test]
     fn dxp_round_trip() {

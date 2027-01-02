@@ -601,3 +601,188 @@ fn quoted_parameter_names_give_the_comments_of_the_boards() {
         assert_eq!(wanted.len(), parts);
     }
 }
+
+/// A sheet and its board, which match.
+fn matching() -> (Project, Sheets, Editor) {
+    let (project, name) = PROJECTS[1];
+    let project = Project::open(&corpus().join(project)).unwrap();
+    let sheets = open_sheets(&project);
+    let mut board = board(name);
+    let wanted = wanted(&project.options, &compiled(&project, &sheets));
+    let changes = board.compare_with(&wanted).unwrap();
+    update(&mut board, changes, &mut libraries(&project));
+    assert_eq!(board.compare_with(&wanted).unwrap(), []);
+    (project, sheets, board)
+}
+
+/// Problems of changes of which none needs a footprint.
+fn problems(board: &Editor, changes: &[Change]) -> Vec<Option<String>> {
+    board.problems_of(changes, &[]).unwrap()
+}
+
+/// A pin can only go on a net that is there. Before, such a change was left out, and the window said that it was made (#71).
+#[test]
+fn a_change_without_what_it_needs_has_a_problem() {
+    let (project, sheets, board) = matching();
+    let mut wanted = wanted(&project.options, &compiled(&project, &sheets));
+    let part = wanted.iter_mut().find(|w| w.pads.len() == 2).unwrap();
+    let name = part.designator.clone();
+    let (pad, net) = part.pads.iter_mut().next().unwrap();
+    let pad = pad.clone();
+    *net = "QUITE_NEW".to_owned();
+    let changes = board.compare_with(&wanted).unwrap();
+    let is_pin = |c: &&Change| matches!(c, Change::AddPin { net, .. } if net == "QUITE_NEW");
+    let is_net = |c: &&Change| matches!(c, Change::AddNet { name } if name == "QUITE_NEW");
+    let pin = changes.iter().find(is_pin).unwrap().clone();
+    let net = changes.iter().find(is_net).unwrap().clone();
+    assert_eq!(problems(&board, &changes), vec![None; changes.len()]);
+    assert_eq!(problems(&board, &[net, pin.clone()]), [None, None]);
+    let missing = Some("There is no net QUITE_NEW".to_owned());
+    assert_eq!(problems(&board, std::slice::from_ref(&pin)), [missing]);
+    // The same for a part that isn't added.
+    let Change::AddPin { id, from, .. } = pin else {
+        unreachable!();
+    };
+    let of_new = Change::AddPin {
+        component: None,
+        id: id + "0",
+        pad,
+        net: wanted[0].pads.values().next().unwrap().clone(),
+        from,
+        name: name.clone(),
+    };
+    let missing = Some(format!("{name} isn't on the board"));
+    assert_eq!(problems(&board, &[of_new]), [missing]);
+}
+
+/// A connected pin without a pad is a connection that the board doesn't have (#67).
+#[test]
+fn a_pin_without_a_pad_stays_a_difference() {
+    let (project, sheets, mut board) = matching();
+    let mut wanted = wanted(&project.options, &compiled(&project, &sheets));
+    let part = wanted.iter_mut().find(|w| w.pads.len() == 2).unwrap();
+    let (pad, net) = part.pads.pop_last().unwrap();
+    part.pads.insert("77".to_owned(), net.clone());
+    let name = part.designator.clone();
+    let changes = board.compare_with(&wanted).unwrap();
+    let pin = |c: &Change| matches!(c, Change::AddPin { pad, .. } if pad == "77");
+    let at = changes.iter().position(pin).expect("the pin isn't listed");
+    let problem = format!("The footprint of {name} has no pad 77");
+    assert_eq!(problems(&board, &changes)[at], Some(problem));
+    let old = |c: &Change| matches!(c, Change::RemovePin { pad: p, .. } if *p == pad);
+    assert!(changes.iter().any(old), "{changes:?}");
+    update(&mut board, changes, &mut libraries(&project));
+    let left = board.compare_with(&wanted).unwrap();
+    assert!(left.iter().any(pin), "it isn't settled by being tried");
+}
+
+fn rename(sheets: &mut Sheets, from: &str, to: &str) {
+    for sheet in sheets.values_mut() {
+        let page = sheet.pages()[0].clone();
+        let mut all = page.objects.iter();
+        let found = all.position(|o| o.kind == "Designator" && o.name == from);
+        let Some(object) = found else { continue };
+        let edit = Edit::Set {
+            objects: vec![object as u32],
+            record: None,
+            key: "Text".into(),
+            value: engine::Value::Text(to.into()),
+        };
+        sheet.apply(0, &edit, &Clipboard::default()).unwrap();
+        return;
+    }
+    panic!("there is no {from}");
+}
+
+fn quantity(netlist: &engine::Netlist) -> usize {
+    let lines = engine::bill_of_materials(netlist, None);
+    lines.iter().map(|l| l.quantity).sum()
+}
+
+/// Two parts without a name were taken for one, and the other went from the board (#70). `R1` and `R01` are two parts
+/// everywhere (#74).
+#[test]
+fn parts_are_told_apart_by_all_of_their_name() {
+    let (project, sheets, mut board) = matching();
+    let first = compiled(&project, &sheets);
+    let count = quantity(&first);
+    let names: BTreeSet<_> = first.parts.iter().map(|p| p.designator.clone()).collect();
+    let mut resistors = names.iter().filter(|n| n.starts_with('R'));
+    let (a, b) = (resistors.next().unwrap(), resistors.next().unwrap());
+
+    let mut nameless = open_sheets(&project);
+    rename(&mut nameless, a, "");
+    let found = compiled(&project, &nameless);
+    let texts = |n| -> Vec<String> {
+        let found = engine::check(&project.options, n).into_iter();
+        found
+            .map(|v| v.text)
+            .filter(|t| t.contains("Un-Designated"))
+            .collect()
+    };
+    assert_eq!(texts(&found).len(), 1);
+    assert_eq!(engine::obstacle(&found), None, "one can't be mixed up");
+    rename(&mut nameless, b, "");
+    let found = compiled(&project, &nameless);
+    assert_eq!(texts(&found).len(), 2);
+    assert_eq!(quantity(&found), count, "both are bought");
+    assert_eq!(
+        engine::parts_of(&found).len(),
+        engine::parts_of(&first).len()
+    );
+    let obstacle = engine::obstacle(&found).unwrap();
+    assert!(
+        obstacle.starts_with("Parts without a designator: "),
+        "{obstacle}"
+    );
+
+    let mut zeros = sheets;
+    let other = a.replacen('R', "R0", 1);
+    rename(&mut zeros, b, &other);
+    let found = compiled(&project, &zeros);
+    assert_eq!(engine::obstacle(&found), None);
+    assert_eq!(quantity(&found), count);
+    let wanted = wanted(&project.options, &found);
+    let changes = board.compare_with(&wanted).unwrap();
+    let removed = |c: &Change| matches!(c, Change::RemoveComponent { .. });
+    assert!(!changes.iter().any(removed), "{changes:?}");
+    update(&mut board, changes, &mut libraries(&project));
+    assert_eq!(board.compare_with(&wanted).unwrap(), []);
+    rename(&mut zeros, &other, a);
+    let same = engine::obstacle(&compiled(&project, &zeros)).unwrap();
+    assert!(
+        same.starts_with("Duplicate schematic designators"),
+        "{same}"
+    );
+}
+
+/// Without one of its sheets, a project would take parts and nets off the board (#68).
+#[test]
+fn a_sheet_that_cannot_be_read_stops_the_update() {
+    let (mut project, sheets, _) = matching();
+    assert_eq!(engine::incomplete(&compiled(&project, &sheets)), None);
+    let lost = project
+        .documents
+        .iter()
+        .position(|d| sheets.contains_key(&d.path));
+    let lost = lost.unwrap();
+    let name = project.documents[lost].name.clone();
+    let name = name.rsplit(['\\', '/']).next().unwrap();
+    let mut rest = sheets;
+    rest.remove(&project.documents[lost].path);
+    for (exists, text) in [(true, "can't be read"), (false, "isn't there")] {
+        project.documents[lost].exists = exists;
+        let found = compiled(&project, &rest);
+        let obstacle = engine::obstacle(&found).unwrap();
+        assert!(obstacle.contains(name), "{obstacle}");
+        assert_eq!(engine::incomplete(&found), Some(obstacle));
+        let first = &engine::check(&project.options, &found)[0];
+        assert_eq!(first.level, engine::Level::Error);
+        let errors = engine::check(&project.options, &found);
+        let wanted = format!("The sheet {name} {text}");
+        assert!(errors.iter().any(|v| v.text == wanted), "{errors:?}");
+    }
+    // Taking it out of the project says that it is meant.
+    project.documents.remove(lost);
+    assert_eq!(engine::incomplete(&compiled(&project, &rest)), None);
+}

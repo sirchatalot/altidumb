@@ -1259,6 +1259,9 @@ export const api = {
     invoke<number[]>("similar", { place, object, conditions }),
   compareBoard: (path: string, board: string) =>
     invoke<Comparison>("compare_board", { path, board }),
+  /** Why each of the changes that were chosen can't be made, or null. Some need others. */
+  checkChanges: (path: string, board: string, changes: Change[]) =>
+    invoke<(string | null)[]>("check_changes", { path, board, changes }),
   updateBoard: (path: string, board: string, changes: Change[]) =>
     invoke<Changed>("update_board", { path, board, changes }),
   openDocument: (path: string) => invoke<DocumentInfo>("open_document", { path }),

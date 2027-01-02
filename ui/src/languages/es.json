@@ -2351,5 +2351,15 @@
   "Removed Pins": "Pines eliminados",
   "Scope 1": "Ámbito 1",
   "Scope 2": "Ámbito 2",
-  "Position": "Posición"
+  "Position": "Posición",
+  "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.": "No se pueden leer estas hojas, así que faltarían sus componentes y redes: {files}. Repárelas o quítelas del proyecto.",
+  "Parts without a designator: {places}. Give them one before updating the PCB.": "Componentes sin designador: {places}. Asígneles uno antes de actualizar la PCB.",
+  "There is no net {net}": "No hay ninguna red {net}",
+  "{name} isn't on the board": "{name} no está en la placa",
+  "The footprint of {name} has no pad {pad}": "La huella de {name} no tiene el pad {pad}",
+  "The sheet {name} isn't there": "La hoja {name} no está",
+  "The sheet {name} can't be read": "No se puede leer la hoja {name}",
+  "Un-Designated Part at {place}": "Componente sin designador en {place}",
+  "No ERC directive at {place} is on several nets. Move it onto one wire": "La directiva No ERC en {place} está en varias redes. Muévala a un solo cable",
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Los nombres de las redes \"{a}\" y \"{b}\" solo difieren en espacios"
 }

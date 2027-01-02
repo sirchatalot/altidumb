@@ -2351,5 +2351,15 @@
   "Removed Pins": "palisa weka",
   "Scope 1": "ma 1",
   "Scope 2": "ma 2",
-  "Position": "ma"
+  "Position": "ma",
+  "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.": "lipu ni li ken ala lukin, la ijo ona en nasin wawa ona li weka: {files}. o pona e ona, anu o weka e ona tan pali.",
+  "Parts without a designator: {places}. Give them one before updating the PCB.": "ijo ni li jo ala e nimi nanpa: {places}. o pana e nimi nanpa lon open.",
+  "There is no net {net}": "nasin wawa {net} li lon ala",
+  "{name} isn't on the board": "{name} li lon ala supa kiwen",
+  "The footprint of {name} has no pad {pad}": "noka ilo pi {name} li jo ala e ma {pad}",
+  "The sheet {name} isn't there": "lipu {name} li lon ala",
+  "The sheet {name} can't be read": "lipu {name} li ken ala lukin",
+  "Un-Designated Part at {place}": "ijo lon {place} li jo ala e nimi nanpa",
+  "No ERC directive at {place} is on several nets. Move it onto one wire": "toki No ERC lon {place} li lon nasin wawa mute. o tawa e ona tawa linja wan",
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "nimi nasin wawa \"{a}\" en \"{b}\" li ante lon ma ala taso"
 }

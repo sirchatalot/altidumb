@@ -2351,5 +2351,15 @@
   "Removed Pins": "移除的引脚",
   "Scope 1": "范围 1",
   "Scope 2": "范围 2",
-  "Position": "位置"
+  "Position": "位置",
+  "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.": "无法读取以下图纸，因此会缺少其中的元件和网络：{files}。请修复它们，或将它们从工程中移除。",
+  "Parts without a designator: {places}. Give them one before updating the PCB.": "没有位号的元件：{places}。请在更新 PCB 之前为其指定位号。",
+  "There is no net {net}": "没有网络 {net}",
+  "{name} isn't on the board": "{name} 不在电路板上",
+  "The footprint of {name} has no pad {pad}": "{name} 的封装没有焊盘 {pad}",
+  "The sheet {name} isn't there": "图纸 {name} 不存在",
+  "The sheet {name} can't be read": "无法读取图纸 {name}",
+  "Un-Designated Part at {place}": "{place} 处的元件没有位号",
+  "No ERC directive at {place} is on several nets. Move it onto one wire": "{place} 处的 No ERC 指令位于多个网络上。请将其移到一条导线上",
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "网络名称“{a}”和“{b}”仅空格不同"
 }

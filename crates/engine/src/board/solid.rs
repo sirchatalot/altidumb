@@ -2,13 +2,12 @@
 //! and heights of their 3D bodies, or by their models, which [`crate::step`] reads.
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use altium::pcb::{ComponentBody, Model3d, model3d};
 use flate2::Compression;
-use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use i_overlay::core::overlay_rule::OverlayRule;
 use serde::Serialize;
@@ -91,8 +90,7 @@ impl Models {
         let ids: std::collections::BTreeSet<&String> = ids.iter().collect();
         let texts = ids.into_iter().filter_map(|id| {
             let packed = self.0.get(&id.to_uppercase())?;
-            let mut text = Vec::new();
-            ZlibDecoder::new(&packed[..]).read_to_end(&mut text).ok()?;
+            let text = altium::sch::binary::zlib_decompress(packed).ok()?;
             Some((id.clone(), text))
         });
         texts.collect()
@@ -110,9 +108,8 @@ impl Models {
             for _ in 0..4.min(own.len()) {
                 scope.spawn(|| {
                     while let Some((id, packed)) = own.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let mut text = Vec::new();
-                        let whole = ZlibDecoder::new(&packed[..]).read_to_end(&mut text);
-                        let model = whole.ok().and_then(|_| step::read(&text));
+                        let text = altium::sch::binary::zlib_decompress(packed).ok();
+                        let model = text.and_then(|text| step::read(&text));
                         if let (Some(model), Ok(mut found)) = (model, found.lock()) {
                             found.push((id.to_string(), model));
                         }

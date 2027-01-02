@@ -72,6 +72,9 @@ enum Kind {
     MissingPositiveNet,
     MissingNegativeNet,
     ParameterWithoutValue,
+    UnreadableSheet,
+    UnclearNoErc,
+    NamesDifferInSpaces,
 }
 
 /// Those that projects can set, with Altium's names and groups for them.
@@ -154,7 +157,8 @@ impl Kind {
             | Self::DuplicateDesignator
             | Self::DuplicateNets
             | Self::DuplicateEntries
-            | Self::SeveralTopSheets => Level::Error,
+            | Self::SeveralTopSheets
+            | Self::UnreadableSheet => Level::Error,
             _ => Level::Warning,
         })
     }
@@ -168,6 +172,8 @@ struct Checked<'a> {
     items: HashMap<u32, SchItem>,
     /// Nets with a No ERC directive on them.
     excused: HashSet<u32>,
+    /// No ERC directives on several nets, where wires cross. Nobody can tell which is meant, so they excuse none (#73).
+    unclear: Vec<u32>,
 }
 
 struct Checker<'a> {
@@ -200,6 +206,8 @@ pub fn check(options: &Options, netlist: &Netlist) -> Vec<Violation> {
     }
     checker.check_pairs();
     checker.check_names();
+    checker.check_spaces();
+    checker.check_documents();
     let mut found = checker.found;
     found.sort_by_key(|v| std::cmp::Reverse(v.level));
     let mut seen = HashSet::new();
@@ -208,7 +216,7 @@ pub fn check(options: &Options, netlist: &Netlist) -> Vec<Violation> {
 }
 
 /// A place on a sheet, as `3400mil,500mil`.
-fn place(at: (i32, i32)) -> String {
+pub(crate) fn place(at: (i32, i32)) -> String {
     let mils = |v: i32| (f64::from(v) / 10.0).round() / 1000.0;
     format!("{}mil,{}mil", mils(at.0), mils(at.1))
 }
@@ -225,15 +233,22 @@ impl<'a> Checked<'a> {
             contacts: found,
             items,
             excused: HashSet::new(),
+            unclear: Vec::new(),
         };
-        for mark in &sheet.facts.data.no_ercs {
+        for (number, mark) in sheet.facts.data.no_ercs.iter().enumerate() {
             if !mark.is_active {
                 continue;
             }
             let at = key(mark.location);
             let on = sheet.contacts.iter().filter(|c| is_on(c, at));
             let nets = on.filter_map(|c| sheet.facts.page.object(c.object)?.net);
-            sheet.excused.extend(nets.collect::<Vec<_>>());
+            let nets: BTreeSet<_> = nets.collect();
+            if nets.len() > 1 {
+                let object = sheet.facts.objects.get(&SchItem::NoErc(number)).copied();
+                sheet.unclear.extend(object);
+            } else {
+                sheet.excused.extend(nets);
+            }
         }
         sheet
     }
@@ -559,6 +574,15 @@ impl Checker<'_> {
             .sheet()
             .and_then(|s| s.snap_grid)
             .map(|g| key(CoordPoint::new(g, g)).0);
+        for object in &sheet.unclear {
+            let Some(SchItem::NoErc(mark)) = sheet.items.get(object) else {
+                continue;
+            };
+            let at = place(key(d.no_ercs[*mark].location));
+            let text =
+                format!("No ERC directive at {at} is on several nets. Move it onto one wire");
+            add(Kind::UnclearNoErc, text, vec![*object]);
+        }
         for contact in &sheet.contacts {
             let Some(object) = page.object(contact.object) else {
                 continue;
@@ -697,9 +721,17 @@ impl Checker<'_> {
                 continue;
             };
             let component = &sheet.facts.data.components[i];
-            if designator(component).contains('?') {
-                if undesignated.insert(part.designator.to_uppercase()) {
-                    let text = format!("Un-Designated Part {}", part.designator);
+            let name = designator(component);
+            if name.contains('?') || part.designator.trim().is_empty() {
+                let at = place(key(component.location));
+                let named = match &*part.designator {
+                    name if name.trim().is_empty() => format!("at {at}"),
+                    name => name.to_owned(),
+                };
+                if component.component_kind != crate::pcb::GRAPHICAL
+                    && undesignated.insert(named.to_uppercase())
+                {
+                    let text = format!("Un-Designated Part {named}");
                     self.add(Kind::Undesignated, Some(s), text, vec![part.object]);
                 }
                 continue;
@@ -909,6 +941,49 @@ impl Checker<'_> {
         }
         for (kind, sheet, text, objects) in found {
             self.add(kind, Some(sheet), text, objects);
+        }
+    }
+
+    /// Without one of its sheets, a project has fewer parts and nets than it should.
+    fn check_documents(&mut self) {
+        let level = Kind::UnreadableSheet.level(self.options);
+        let absent = self.netlist.missing.iter().map(|p| (p, "isn't there"));
+        let unreadable = self.netlist.unreadable.iter();
+        for (path, what) in absent.chain(unreadable.map(|p| (p, "can't be read"))) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            self.add_at(level, None, format!("The sheet {name} {what}"), Vec::new());
+        }
+    }
+
+    /// Names that look the same, but aren't. The board would have a net for each.
+    fn check_spaces(&mut self) {
+        let netlist = self.netlist;
+        let mut groups: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
+        for (i, net) in netlist.nets.iter().enumerate() {
+            if net.unnamed || net.parts.is_empty() {
+                continue;
+            }
+            let plain = net.name.split_whitespace().collect::<Vec<_>>().join(" ");
+            let names = groups.entry(plain.to_uppercase()).or_default();
+            names.entry(net.name.to_uppercase()).or_insert(i);
+        }
+        for names in groups.into_values().filter(|n| n.len() > 1) {
+            let shown: Vec<_> = names
+                .values()
+                .map(|i| netlist.nets[*i].name.as_str())
+                .collect();
+            for pair in names.values().zip(&shown).collect::<Vec<_>>().windows(2) {
+                let (sheet, n) = netlist.nets[*pair[1].0].parts[0];
+                let sheet = netlist.sheets[sheet].document;
+                let objects = self.sheets[sheet].facts.page.nets[n as usize]
+                    .objects
+                    .clone();
+                let text = format!(
+                    "Nets \"{}\" and \"{}\" have names that differ only in spaces",
+                    pair[0].1, pair[1].1
+                );
+                self.add(Kind::NamesDifferInSpaces, Some(sheet), text, objects);
+            }
         }
     }
 

@@ -2351,5 +2351,15 @@
   "Removed Pins": "제거된 핀",
   "Scope 1": "범위 1",
   "Scope 2": "범위 2",
-  "Position": "위치"
+  "Position": "위치",
+  "These sheets can't be read, so their parts and nets would be missing: {files}. Repair them, or remove them from the project.": "다음 시트를 읽을 수 없어 그 부품과 네트가 빠지게 됩니다: {files}. 복구하거나 프로젝트에서 제거하십시오.",
+  "Parts without a designator: {places}. Give them one before updating the PCB.": "지정자가 없는 부품: {places}. PCB를 업데이트하기 전에 지정하십시오.",
+  "There is no net {net}": "네트 {net}이(가) 없습니다",
+  "{name} isn't on the board": "{name}이(가) 보드에 없습니다",
+  "The footprint of {name} has no pad {pad}": "{name}의 풋프린트에 패드 {pad}이(가) 없습니다",
+  "The sheet {name} isn't there": "시트 {name}이(가) 없습니다",
+  "The sheet {name} can't be read": "시트 {name}을(를) 읽을 수 없습니다",
+  "Un-Designated Part at {place}": "{place}에 지정자가 없는 부품이 있습니다",
+  "No ERC directive at {place} is on several nets. Move it onto one wire": "{place}의 No ERC 지시문이 여러 네트 위에 있습니다. 한 와이어 위로 옮기십시오",
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "네트 이름 \"{a}\"와(과) \"{b}\"은(는) 공백만 다릅니다"
 }
