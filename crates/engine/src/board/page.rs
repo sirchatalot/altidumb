@@ -5,6 +5,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use super::draw::{Common, Expansions, Numbering, Pen};
+use super::fonts::{self, Fonts};
 use super::lists::{Lists, Source, list};
 use super::planes::Planes;
 use super::*;
@@ -257,7 +258,10 @@ fn panel(
     let document = document.flatten_embedded_boards_with(&loader);
     diagnostics.extend(document.diagnostics.iter().skip(known).cloned());
     let frame = Frame::read(&document);
-    let lists = Lists::of(document);
+    let mut lists = Lists::of(document);
+    let data = source.get(fonts::STREAM);
+    lists.parts.fonts = Arc::new(Fonts::read(data));
+    lists.prepare_fonts(data);
     let work = Work {
         context,
         whole,
@@ -279,14 +283,19 @@ fn panel(
 
 pub(crate) fn footprint_pages(library: Library) -> Vec<Page> {
     let models = Models::from_library(&library.models);
+    let fonts = library.additional_library_streams.get("EmbeddedFonts");
+    let fonts = fonts.map_or(&[][..], |data| data);
     let footprints = library.components.into_iter();
     footprints
-        .map(|f| footprint_page(f, models.clone()))
+        .map(|f| footprint_page(f, models.clone(), fonts))
         .collect()
 }
 
-pub(crate) fn footprint_page(mut footprint: Component, models: Models) -> Page {
+/// `fonts` is the stream with those of the library.
+pub(crate) fn footprint_page(mut footprint: Component, models: Models, fonts: &[u8]) -> Page {
     use std::mem::take;
+    let mut own = Fonts::of_library(fonts);
+    own.prepare(fonts, &footprint.texts, std::iter::empty());
     let parts = Parts {
         tracks: Arc::new(take(&mut footprint.tracks)),
         arcs: Arc::new(take(&mut footprint.arcs)),
@@ -297,6 +306,7 @@ pub(crate) fn footprint_page(mut footprint: Component, models: Models) -> Page {
         regions: Arc::new(take(&mut footprint.regions)),
         bodies: Arc::new(take(&mut footprint.component_bodies)),
         models,
+        fonts: Arc::new(own),
         ..Parts::default()
     };
     let lists = Lists {

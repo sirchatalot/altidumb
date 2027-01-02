@@ -32,7 +32,8 @@ See [MAINTAINING.md](MAINTAINING.md#releases).
 
 ## Linux
 
-**Fonts on Linux.** Liberation Sans, Serif and Mono stand in for Arial, Times New Roman and Courier New. Words are as wide, but
+**Fonts on Linux.** Nearly all boards have their fonts in the file, and look the same everywhere. For the others, Liberation
+Sans, Serif and Mono stand in for Arial, Times New Roman and Courier New. Words are as wide, but
 single letters reach further by up to 0.13 of their size. So the rule check can find a text a few mil closer to something than on
 Windows and Mac.
 

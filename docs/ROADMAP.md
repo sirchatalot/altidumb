@@ -63,7 +63,6 @@ still connect to another net.
 | Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
 | Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
 | Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Where the underlying feature does not exist yet (such as Pin Settings margins, Convert Cross-Junctions, Repour All Dependent Polygons After Editing, or remaining display/editing/routing options), implement that functionality too |
-| Use the fonts that a board has in its file, and warn about those that are missing | Priority | M | `scene/src/glyphs.rs`, `altium/src/render/text.rs`, `draw.rs`, `ready.rs`, `fabrication.rs`, Properties | Draw, check and plot with the board's own fonts first, then with installed ones, so that letters are the same on every system. See [FILE_FORMAT.md](FILE_FORMAT.md#fonts-in-boards). If a font is in neither, say so in Messages when the board is opened, at the top of Properties when such a text is selected, and before the rule check and the manufacturing files. Altium also has a *Missing fonts* dialog when such a text is changed. Then `rule_guard.rs` can count letters of fonts again, and Titan shows whether its two copper texts in Corbel are really too close |
 
 ### From 0.9.0 onwards
 
@@ -189,6 +188,8 @@ Found by a tester, and all **S**:
 - Copying and pasting with `Cmd+C` and `Cmd+V` in the macOS app hasn't been tried by hand since the menu
   bar was added. The same commands work from the Edit menu in the window.
 - On Windows, nobody has tried what happens to changes when the system shuts down.
+- If you give a text another TrueType font, that font isn't put into the file. On a computer without it, Altidumb says so and
+  uses other letters. Altium stores it, and has a *Missing fonts* dialog to choose another.
 - Board text uses our own stroke font. Widths follow measurements, but letters look different.
 - Old ASCII versions of Altium's files don't open.
 

@@ -721,16 +721,12 @@ impl<'a> Pen<'a> {
             return;
         }
         // TrueType, and letters the stroke font lacks.
-        let family = text
-            .font_name
-            .as_deref()
-            .unwrap_or("Arial")
-            .trim_matches('"');
-        let font = Font {
-            family,
-            bold: text.font_bold,
-            italic: text.font_italic,
-        };
+        let common = self.common;
+        let family = fonts::family_of(text);
+        let font = common
+            .parts
+            .fonts
+            .face(family, text.font_bold, text.font_italic);
         // The height covers a line from its highest to its lowest point.
         let metrics = scene::face_metrics(font);
         let em = metrics.em_for_cell(height.into());

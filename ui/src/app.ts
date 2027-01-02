@@ -235,6 +235,12 @@ async function showDocument(path: string): Promise<OpenDocument> {
   report(
     ...info.warnings.map((text): Message => ({ kind: "Warning", text, source: document.name })),
   );
+  const fonts = info.missing_fonts;
+  if (fonts.length > 0) {
+    const text = t("These fonts are neither in the file nor on this computer: {what}. Other letters are used instead, also in files for manufacturing.", { what: fonts.join(", ") });
+    report({ kind: "Warning", text, source: document.name });
+    showPanel("messages");
+  }
   layout?.addPanel({
     id: path,
     component: "document",

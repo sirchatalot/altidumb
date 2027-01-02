@@ -50,10 +50,10 @@ pub use altium::encoding::set_prefer_korean;
 pub use annotate::{Annotation, annotate};
 pub use back::{BackChange, BackKind, PartUpdate, back_changes};
 pub use board::{
-    Advice, Body, Conflicts, Corners, Dragged, Fact, Failed, Flat, Hole, NetLength, Output,
-    OutputFile, PairEnd, PairRequest, PairRoute, PlanePart, Pushed, Readiness, Request, Route,
-    Size, Sizes, Solid, StepOptions, TeardropOptions, Teardrops, TuneRequest, Tuned, Verdict,
-    ViaSize, export_step,
+    Advice, Body, Conflicts, Corners, Dragged, Fact, Failed, Flat, FontSource, Hole, NetLength,
+    Output, OutputFile, PairEnd, PairRequest, PairRoute, PlanePart, Pushed, Readiness, Request,
+    Route, Size, Sizes, Solid, StepOptions, TeardropOptions, Teardrops, TuneRequest, Tuned,
+    UsedFont, Verdict, ViaSize, export_step,
 };
 pub use bom::{BomLine, ListedPart, bill_of_materials, parts_of};
 pub use check::{Mark, Violation, check};

@@ -4,8 +4,7 @@
 use std::collections::BTreeMap;
 
 use altium::pcb::{Pad, RegionKind};
-use altium::render::text::is_reliable;
-use altium::{CoordPoint, MaskExpansionMode, PcbTextKind};
+use altium::{CoordPoint, MaskExpansionMode};
 
 use super::drc::{Check, SLACK, mil};
 use super::{Item, Link, arc_line, place};
@@ -166,13 +165,8 @@ impl Check<'_> {
                 return false;
             };
             // Without its font, a text is drawn with another one, and nobody knows how large it really is.
-            let text = &self.board.parts.texts[i];
-            let font = text
-                .font_name
-                .as_deref()
-                .unwrap_or("Arial")
-                .trim_matches('"');
-            let is_known = text.text_kind != PcbTextKind::TrueType || is_reliable(font);
+            let parts = &self.board.parts;
+            let is_known = parts.fonts.is_known(&parts.texts[i]);
             is_known && self.page.objects.get(object).is_some_and(is_own)
         });
         let at = |p: [f32; 2]| p.map(f64::from);

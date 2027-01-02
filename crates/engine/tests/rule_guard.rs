@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use Value::{Choice, Length, Text};
-use common::rules::{is_about_a_font, place, rule, violations, with_nets};
+use common::rules::{depends_on_the_computer, place, rule, violations, with_nets};
 use engine::{Editor, ItemKind, Value};
 
 /// Copper that can be next to other copper.
@@ -366,8 +366,8 @@ fn every_kind_of_rule_finds_what_is_wrong_and_nothing_else() {
 }
 
 /// How many violations of each kind the samples have, as `tests/rule_counts.txt` says. That they are right is for the
-/// other tests to say: this one only shows that something has changed. Letters of a font aren't counted, because each
-/// computer has other fonts.
+/// other tests to say: this one only shows that something has changed. Letters from fonts of the computer aren't
+/// counted, because each computer has others.
 #[test]
 fn samples_have_as_many_violations_as_before() {
     let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/rule_counts.txt");
@@ -383,7 +383,7 @@ fn samples_have_as_many_violations_as_before() {
         let mut counts = BTreeMap::new();
         let page = &board.pages()[0];
         let mut found_here = page.check_rules();
-        found_here.retain(|violation| !is_about_a_font(page, violation));
+        found_here.retain(|violation| !depends_on_the_computer(page, violation));
         for violation in found_here {
             *counts.entry(violation.rule).or_insert(0) += 1;
         }

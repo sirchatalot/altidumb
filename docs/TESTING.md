@@ -89,8 +89,8 @@ you change something the rule check depends on: `drc.rs`, `plane_rules.rs`, `mas
    - `rule_guard` has every pair of copper objects, a case for every kind of rule, and the number of violations in every
      sample. A new kind of rule needs a line in its `CASES`. A new kind of copper object needs one in `SHAPES`.
    - `drc` compares with the violations that Altium stored in the samples.
-   - Letters of a font have other shapes on each system, so `rule_guard` doesn't count their violations. Use stroke letters in
-     new tests, or a distance that doesn't depend on the font. Check `main` on GitHub before a release, because only that
+   - Letters from a font in the board's file are the same everywhere. Those from the computer differ on each system, so
+     `rule_guard` doesn't count their violations. In new tests, use stroke letters or a font in the file. Check `main` on GitHub before a release, because only that
      shows what Windows and Linux find.
 5. **If the numbers in `rule_counts.txt` differ, find out why before you touch the file.** Look at each new or missing violation,
    and check it with your own calculation or with Altium's documentation. Fewer violations need the most care. Then write the

@@ -32,6 +32,7 @@ mod drc;
 mod export;
 mod fabrication;
 mod face;
+pub(crate) mod fonts;
 mod gerber;
 mod information;
 mod length;
@@ -73,6 +74,7 @@ pub use teardrops::{Failed, Size, TeardropOptions, Teardrops};
 use dimensions::Dimension;
 use drc::Design;
 pub(crate) use drc::{CHECKED, shorten};
+pub use fonts::{FontSource, UsedFont};
 use lists::Parts;
 pub(crate) use lists::Source;
 use outlines::{all_copper, area_of, copper_of, edges, keepouts, keeps_out, restrictions};
@@ -730,6 +732,10 @@ impl PageContent for Board {
 
     fn facts(&self, page: &Page) -> Vec<Fact> {
         self.facts(page)
+    }
+
+    fn used_fonts(&self) -> Vec<UsedFont> {
+        self.used_fonts()
     }
 
     fn readiness(&self, page: &Page) -> Readiness {

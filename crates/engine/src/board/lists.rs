@@ -11,6 +11,7 @@ use altium::pcb::{
     Via, resolve_region_pads,
 };
 
+use super::fonts::{self, Fonts};
 use super::{Item, Link, Models};
 use crate::Result;
 
@@ -93,6 +94,11 @@ impl<'a> Source<'a> {
         kept.chain(instead.into_iter().flatten())
     }
 
+    pub fn get(self, path: &str) -> &'a [u8] {
+        let instead = self.instead.and_then(|streams| streams.get(path));
+        instead.or_else(|| self.file.get(path)).map_or(&[], |b| b)
+    }
+
     /// Copies only what some lists need, because boards can have many megabytes of 3D models.
     fn some(self, lists: u16) -> Streams {
         let own = self
@@ -134,6 +140,7 @@ pub(super) struct Parts {
     pub bodies: Arc<Vec<ComponentBody>>,
     pub polygons: Arc<Vec<Polygon>>,
     pub models: Models,
+    pub fonts: Arc<Fonts>,
 }
 
 impl Parts {
@@ -193,6 +200,15 @@ impl Lists {
         }
         let pads = lists.parts.pads.len();
         lists.read_some(source, stale, diagnostics)?;
+        // Fonts aren't lists of their own, because hardly anything changes them.
+        let has_new_fonts = before.is_none_or(|(_, changed)| changed.contains(fonts::STREAM));
+        if has_new_fonts {
+            lists.parts.fonts = Arc::new(Fonts::read(source.get(fonts::STREAM)));
+            stale |= list::TEXTS | list::REST;
+        }
+        if stale & (list::TEXTS | list::REST) != 0 {
+            lists.prepare_fonts(source.get(fonts::STREAM));
+        }
         // Copper that has the shape of a pad says which pad that is.
         if lists.parts.pads.len() != pads && stale & list::REGIONS == 0 {
             stale |= list::REGIONS;
@@ -224,10 +240,18 @@ impl Lists {
                 bodies: Arc::new(take(&mut document.component_bodies)),
                 polygons: Arc::new(take(&mut document.polygons)),
                 models,
+                fonts: Arc::default(),
             },
             nets: Arc::new(take(&mut document.nets)),
             rest: Arc::new(document),
         }
+    }
+
+    /// Gets the fonts ready that texts use.
+    pub fn prepare_fonts(&mut self, data: &[u8]) {
+        let others = super::dimensions::fonts(&self.rest).into_iter();
+        let fonts = Arc::make_mut(&mut self.parts.fonts);
+        fonts.prepare(data, &self.parts.texts, others);
     }
 
     fn empty() -> Self {

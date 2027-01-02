@@ -304,6 +304,11 @@ pub(crate) trait PageContent: Send + Sync {
         Vec::new()
     }
 
+    /// The TrueType fonts that a board uses.
+    fn used_fonts(&self) -> Vec<crate::UsedFont> {
+        Vec::new()
+    }
+
     /// What to look at before the board is ordered.
     fn readiness(&self, _: &Page) -> crate::Readiness {
         crate::Readiness::default()
@@ -904,6 +909,11 @@ impl Page {
     /// What there is on a board, for a report.
     pub fn facts(&self) -> Vec<crate::Fact> {
         self.content.facts(self)
+    }
+
+    /// The TrueType fonts that a board uses, and where its letters come from.
+    pub fn used_fonts(&self) -> Vec<crate::UsedFont> {
+        self.content.used_fonts()
     }
 
     /// What to look at before the board is ordered.

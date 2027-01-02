@@ -1,6 +1,8 @@
 //! Boards for tests of the rule check: one rule at a time, and objects that are placed where the test says.
 
-use engine::{Clipboard, DesignRule, Edit, Editor, ItemKind, NewItem, Page, Value, Violation};
+use engine::{
+    Clipboard, DesignRule, Edit, Editor, FontSource, ItemKind, NewItem, Page, Value, Violation,
+};
 
 pub fn rule(editor: &mut Editor, kind: &str, fields: &[(&str, f64)]) {
     rule_for(editor, kind, "All", fields);
@@ -71,13 +73,10 @@ pub fn with_nets() -> Editor {
     editor
 }
 
-/// Whether a violation is about letters of a font. Their shapes come from the fonts of the computer, so Windows, macOS and
-/// Linux can find other violations. Stroke letters are our own, and the same everywhere.
-pub fn is_about_a_font(page: &Page, violation: &Violation) -> bool {
-    let has_font = |object: &u32| {
-        let sections = page.properties(*object);
-        let mut rows = sections.iter().flat_map(|section| &section.rows);
-        rows.any(|row| matches!(&row.value, Value::Text(t) if row.name == "Font" && t.starts_with("TrueType")))
-    };
-    violation.objects.iter().any(has_font)
+/// Whether a violation is about letters that come from the fonts of the computer. Those have other shapes on other systems.
+/// Letters from fonts in the file, and our own stroke letters, are the same everywhere.
+pub fn depends_on_the_computer(page: &Page, violation: &Violation) -> bool {
+    let fonts = page.used_fonts().into_iter();
+    let mut others = fonts.filter(|font| font.source != FontSource::File);
+    others.any(|font| violation.objects.iter().any(|o| font.objects.contains(o)))
 }

@@ -242,6 +242,40 @@ pub fn is_reliable(family: &str) -> bool {
     stood_in_for.iter().any(|name| name.eq_ignore_ascii_case(family)) || is_installed(family)
 }
 
+/// Adds a font that came with a document, and returns what to call it. That isn't its own name, because the computer or
+/// another document can have a different font with that. `None` if it is no font.
+pub fn add_font(family: &str, bold: bool, italic: bool, data: Vec<u8>) -> Option<String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    (&data, bold, italic).hash(&mut hasher);
+    let name = format!("{family} of a document {:016x}", hasher.finish());
+    let mut fonts = lock(font_system());
+    let families = &[fontdb::Family::Name(&name)];
+    let query = fontdb::Query {
+        families,
+        weight: weight(bold),
+        stretch: Stretch::Normal,
+        style: style(italic),
+    };
+    if fonts.db().query(&query).is_some() {
+        return Some(name);
+    }
+    // Described here, because the database refuses fonts that lack one of their names.
+    cosmic_text::ttf_parser::Face::parse(&data, 0).ok()?;
+    fonts.db_mut().push_face_info(fontdb::FaceInfo {
+        id: fontdb::ID::dummy(),
+        source: fontdb::Source::Binary(std::sync::Arc::new(data)),
+        index: 0,
+        families: vec![(name.clone(), fontdb::Language::English_UnitedStates)],
+        post_script_name: name.clone(),
+        style: style(italic),
+        weight: weight(bold),
+        stretch: Stretch::Normal,
+        monospaced: false,
+    });
+    Some(name)
+}
+
 pub fn is_installed(family: &str) -> bool {
     resolve(FontFace { family, bold: false, italic: false }).family.is_some()
 }

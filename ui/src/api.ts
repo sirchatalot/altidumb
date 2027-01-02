@@ -81,6 +81,8 @@ export interface DocumentInfo {
   path: string;
   kind: Kind;
   warnings: string[];
+  /** Fonts of a board that are neither in the file nor on this computer. */
+  missing_fonts: string[];
   pages: { name: string; description: string; board: boolean }[];
   /** Null if the document can only be viewed. */
   state: EditState | null;

@@ -64,6 +64,7 @@ impl Board {
         advice.extend(self.outside_advice(page, pieces));
         advice.push(self.designator_advice(page));
         advice.push(self.text_advice(page));
+        advice.push(self.font_advice());
         Readiness {
             advice,
             order: self.order_form(page),
@@ -356,6 +357,32 @@ impl Board {
                 n => format!("{} the wrong way around.", count(n, "text is", "texts are")),
             },
             objects,
+        }
+    }
+
+    fn font_advice(&self) -> Advice {
+        let fonts = self.used_fonts().into_iter();
+        let missing: Vec<_> = fonts
+            .filter(|f| f.source == super::FontSource::Replacement)
+            .collect();
+        let names: BTreeSet<_> = missing.iter().map(|f| f.name.clone()).collect();
+        Advice {
+            verdict: if missing.is_empty() {
+                Verdict::Fine
+            } else {
+                Verdict::Look
+            },
+            what: "Fonts",
+            text: if missing.is_empty() {
+                "All are in the file or on this computer.".to_owned()
+            } else {
+                format!(
+                    "These fonts are neither in the file nor on this computer: {}. Other letters are used instead, \
+                     also in files for manufacturing.",
+                    list(&names)
+                )
+            },
+            objects: missing.into_iter().flat_map(|f| f.objects).collect(),
         }
     }
 

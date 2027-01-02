@@ -188,7 +188,9 @@ impl Format for Footprints {
         let all = &package.contents().streams;
         let stream = |path: &str| all.get(&format!("/Library/{path}"));
         let models = board::Models::from_streams(stream, |id| used.contains(id));
-        Ok(board::footprint_page(footprint, models))
+        let fonts = all.get(board::fonts::IN_LIBRARY);
+        let fonts = fonts.map_or(&[][..], |data| data);
+        Ok(board::footprint_page(footprint, models, fonts))
     }
 
     fn load(streams: &Streams) -> Outcomes<Footprint> {

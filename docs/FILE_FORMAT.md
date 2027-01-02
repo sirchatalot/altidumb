@@ -151,8 +151,15 @@ many there are, as a `u32`. Each has:
 
 **An empty text has the length 2, but nothing follows it.** One sample has that, for the style of Arial Black.
 
-This accounts for every byte of the 92 fonts in 37 sample boards. We write them back as they are, and don't use them yet. The
-fonts belong to their makers: never commit one, and use it only for the board that has it.
+**A font from a collection, such as Cambria Math, has wrong places in its list of tables.** They are those in the collection
+(`.ttc`), which isn't there. All are off by the same distance, so `board/fonts.rs` finds the table `head` by its fixed number, and
+moves them back.
+
+Footprint libraries have the same in `/Library/EmbeddedFonts`, with the number of fonts in front.
+
+This accounts for every byte of the 103 fonts in 48 samples. We draw, check and plot with them, and write them back as they are.
+If a font is neither in the file nor on the computer, Messages says so when the board opens, and so does the list before ordering.
+The fonts belong to their makers: never commit one, and use it only for the file that has it.
 
 ### Keepouts
 

@@ -13,6 +13,8 @@ pub struct DocumentReply {
     path: PathBuf,
     kind: Kind,
     warnings: Vec<String>,
+    /// Fonts of a board that are neither in the file nor on this computer.
+    missing_fonts: Vec<String>,
     pages: Vec<PageTitle>,
     /// `None` if the document can only be viewed.
     state: Option<EditState>,
@@ -60,8 +62,11 @@ pub fn open_document(workspace: State<Workspace>, path: PathBuf) -> Result<Docum
         description: p.description.clone(),
         board: !p.layers.is_empty(),
     });
+    let fonts = document.pages.iter().flat_map(|p| p.used_fonts());
+    let missing = fonts.filter(|f| f.source == FontSource::Replacement);
     Ok(DocumentReply {
         kind: document.kind,
+        missing_fonts: missing.map(|f| f.name).collect(),
         warnings: document.warnings.clone(),
         pages: pages.collect(),
         path,

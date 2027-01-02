@@ -3,7 +3,7 @@
 use altium::MaskExpansionMode;
 use altium::pcb::Document;
 use altium_io::{Layout, Params, Records};
-use scene::{Font, Point, Shape};
+use scene::{Point, Shape};
 
 use super::draw::{Pen, ink};
 use super::{Board, Item, Parts, opaque, turn};
@@ -55,6 +55,19 @@ impl Dimension {
         };
         records.iter().map(read).collect()
     }
+
+    /// The TrueType font of its text, if it has one.
+    pub fn font(&self) -> Option<&str> {
+        self.drawing.as_ref()?.label.font.as_deref()
+    }
+}
+
+/// The TrueType fonts of all dimensions.
+pub(super) fn fonts(document: &Document) -> Vec<String> {
+    let none = Parts::default();
+    let all = Dimension::read(document, &none, 0.0);
+    let fonts = all.iter().filter_map(Dimension::font);
+    fonts.map(str::to_owned).collect()
 }
 
 impl Pen<'_> {
@@ -97,11 +110,9 @@ impl Pen<'_> {
             if is_drawn {
                 continue;
             }
-            let font = Font {
-                family: font.as_deref().unwrap_or("Arial"),
-                bold: false,
-                italic: false,
-            };
+            let family = font.as_deref().unwrap_or("Arial");
+            let common = self.common;
+            let font = common.parts.fonts.face(family, false, false);
             let em = scene::face_metrics(font).em_for_cell(height.into());
             let letters = scene::text_triangles(font, em, text);
             let bounds = ink(&letters);
