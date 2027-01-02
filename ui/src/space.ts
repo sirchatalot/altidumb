@@ -33,7 +33,8 @@ import { inOrder } from "./layerorder";
 import { areColorsShown, coloredNets } from "./netcolors";
 import { toLight, type Light } from "./live";
 import { lookOf } from "./looks";
-import { DEFAULTS, nextSingleLayerMode, settings, type SingleLayer } from "./settings";
+import { edgesAt, EdgeStay, within } from "./autopan";
+import { DEFAULTS, nextSingleLayerMode, panning, settings, type SingleLayer } from "./settings";
 import {
   allSchSelectable,
   allSelectable,
@@ -1576,6 +1577,35 @@ export class Space {
       }
       this.redraw();
     };
+    /** Moves what is seen while something is drawn or dragged at the edge of the window. */
+    let stay: EdgeStay | null = null;
+    const autoPan = () => {
+      const how = panning(settings.value, this.editor);
+      const isDragging = down?.moved && down.button === 0;
+      const isBusy = (this.pick || isDragging) && !this.routing.value && !this.pending.value?.resume;
+      // Without a button held down, the pointer can go past the edge to a panel.
+      const isHere = down !== null || !this.isAway;
+      const size: Point = [canvas.clientWidth, canvas.clientHeight];
+      if (!how || !isBusy || !isHere || this.camera || !edgesAt(last, size).some(Boolean)) {
+        stay = null;
+        return;
+      }
+      stay ??= new EdgeStay(performance.now());
+      const scale = this.view.scale / devicePixelRatio;
+      const [dx, dy] = stay.pan(performance.now(), last, size, how, scale, this.isShift);
+      if (dx === 0 && dy === 0) return;
+      const from: Point = [this.view.x, this.view.y];
+      this.pan(dx, dy);
+      // New symbols and footprints have no area yet.
+      if (this.kind === "schematic" || this.kind === "board") {
+        [this.view.x, this.view.y] = within(from, [this.view.x, this.view.y], this.info.area);
+      }
+      const at = this.toScene(...last);
+      this.pointer.value = at;
+      if (this.band) this.band.to = at;
+      if (this.pick?.electrical) void this.lookForConnection(at);
+    };
+    const timer = setInterval(autoPan, 16);
     const stop = new AbortController();
     const on = <K extends keyof HTMLElementEventMap>(
       name: K,
@@ -1808,7 +1838,10 @@ export class Space {
           this.stepLayer(turned > 0 ? 1 : -1, false);
       }
     });
-    return () => stop.abort();
+    return () => {
+      clearInterval(timer);
+      stop.abort();
+    };
   }
 
   private touching(): boolean {

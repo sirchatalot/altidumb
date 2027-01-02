@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use engine::special::Context;
-use engine::{Clipboard, Document, Editor, Kind, Page, Project, Result};
+use engine::{Clipboard, Document, Editor, Kind, Page, Project, Result, SheetDisplay};
 
 /// A file that has been read.
 #[derive(Clone)]
@@ -29,8 +29,8 @@ pub struct Workspace {
     drawings: AtomicU32,
     /// The variant that is chosen in that project. Texts can show its name.
     variant: Mutex<Option<String>>,
-    /// Whether schematic sheets draw cross-over hops where unconnected wires cross.
-    wire_hops: AtomicBool,
+    /// How sheets and symbols are drawn.
+    display: Mutex<SheetDisplay>,
 }
 
 /// Editors take back a change that fails, so a panic can't leave one half changed.
@@ -53,10 +53,8 @@ impl Workspace {
         if let (Some(editor), Some(project)) = (&mut editor, project.filter(|p| p.lists(path))) {
             editor.set_context(self.context(path, &project))?;
         }
-        if let Some(editor) = editor.as_mut()
-            && self.wire_hops.load(Ordering::Relaxed)
-        {
-            editor.set_wire_hops(true)?;
+        if let Some(editor) = editor.as_mut() {
+            editor.set_display(*lock(&self.display))?;
         }
         let file = match editor {
             Some(editor) => Open {
@@ -128,9 +126,7 @@ impl Workspace {
         let path = names.into_iter().find(|p| !files.contains_key(p));
         let path = path.unwrap_or_default();
         let mut editor = make(&path)?;
-        if self.wire_hops.load(Ordering::Relaxed) {
-            editor.set_wire_hops(true)?;
-        }
+        editor.set_display(*lock(&self.display))?;
         let file = Open {
             document: Arc::new(editor.document()),
             editor: Some(Arc::new(Mutex::new(editor))),
@@ -259,12 +255,12 @@ impl Workspace {
         Ok(())
     }
 
-    /// Updates schematic wire cross-over display across all open sheets without altering files.
-    pub fn set_wire_hops(&self, wire_hops: bool) -> Result<()> {
-        self.wire_hops.store(wire_hops, Ordering::Relaxed);
+    /// Draws all open sheets and symbols differently, without altering files.
+    pub fn set_display(&self, display: SheetDisplay) -> Result<()> {
+        *lock(&self.display) = display;
         for path in self.open_paths() {
-            if Kind::of(&path) == Some(Kind::Schematic) {
-                let _ = self.edit(&path, |editor| editor.set_wire_hops(wire_hops))?;
+            if matches!(Kind::of(&path), Some(Kind::Schematic | Kind::SymbolLibrary)) {
+                let _ = self.edit(&path, |editor| editor.set_display(display))?;
             }
         }
         Ok(())
@@ -300,13 +296,17 @@ mod tests {
                 .sum::<usize>()
         };
         let without = shape_count();
-        workspace.set_wire_hops(true).unwrap();
+        let display = SheetDisplay {
+            cross_overs: true,
+            ..SheetDisplay::default()
+        };
+        workspace.set_display(display).unwrap();
         let with = shape_count();
         assert!(
             with > without,
             "expected wire hop shapes: {with} <= {without}"
         );
-        workspace.set_wire_hops(false).unwrap();
+        workspace.set_display(SheetDisplay::default()).unwrap();
         assert_eq!(shape_count(), without);
     }
 

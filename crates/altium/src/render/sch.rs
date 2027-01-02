@@ -134,6 +134,20 @@ pub struct SchStyle {
     /// defaults are measured from Altium's own output.
     pub pin_name_margin: f64,
     pub pin_number_margin: f64,
+    /// How far names and numbers of pins are moved up, in sheet units.
+    pub pin_name_lift: f64,
+    pub pin_number_lift: f64,
+    /// Whether numbers of pins are drawn at all.
+    pub pin_numbers: bool,
+    /// Whether arrows show the direction of pins, and the shapes of sheet entries and ports theirs.
+    /// Without, the style of an entry or port decides its shape.
+    pub pin_direction: bool,
+    pub entry_direction: bool,
+    pub port_direction: bool,
+    /// Whether ports that aren't connected point to the right.
+    pub ports_left_to_right: bool,
+    /// Whether sheet entries and ports have the color of their harness.
+    pub use_harness_color: bool,
     /// Visible-grid line colour (an Altium preference).
     pub grid_color: Color,
 }
@@ -165,6 +179,14 @@ impl Default for SchStyle {
             wire_hops: false,
             pin_name_margin: 7.0,
             pin_number_margin: 7.5,
+            pin_name_lift: 0.0,
+            pin_number_lift: 0.0,
+            pin_numbers: true,
+            pin_direction: true,
+            entry_direction: true,
+            port_direction: true,
+            ports_left_to_right: true,
+            use_harness_color: true,
             grid_color: Color::rgb(0xA8, 0xA8, 0xA8),
         }
     }
@@ -1143,7 +1165,12 @@ fn port_points(s: &Scene, port: &Port, harness: bool) -> (bool, bool) {
     } else {
         (start.0 + port.width.to_raw(), start.1)
     };
-    match port.io_type {
+    let io_type = if s.style.port_direction {
+        port.io_type
+    } else {
+        0
+    };
+    match io_type {
         // Unspecified: the drawing style decides. Horizontal styles name the left (start)
         // or right (end) end; vertical ones the top (end) or bottom (start).
         0 => {
@@ -1163,7 +1190,12 @@ fn port_points(s: &Scene, port: &Port, harness: bool) -> (bool, bool) {
         3 => (true, true),
         io => {
             // The wired end decides direction: inputs point into the wire, outputs away.
-            let wired_end = s.connections.contains(&end) && !s.connections.contains(&start);
+            let [at_start, at_end] = [start, end].map(|p| s.connections.contains(&p));
+            let is_free = !at_start && !at_end && port.connected_end == 0;
+            if is_free && s.style.ports_left_to_right {
+                return (false, true);
+            }
+            let wired_end = at_end && !at_start;
             let wired_end = wired_end || port.connected_end == 2;
             let into_wire = io == 2;
             if wired_end == into_wire {
@@ -1220,7 +1252,7 @@ fn render_port<C: RenderContext>(ctx: &mut C, s: &Scene, port: &Port) {
         .map(str::trim)
         .filter(|h| !h.is_empty());
     let (mut fill, mut stroke) = (bgr(port.area_color), bgr(port.color));
-    if let Some(ht) = harness {
+    if let Some(ht) = harness.filter(|_| s.style.use_harness_color) {
         let (f, b) = s
             .style
             .harness_colors
@@ -1361,7 +1393,12 @@ fn render_sheet_entry<C: RenderContext>(ctx: &mut C, s: &Scene, ss: &SheetSymbol
         .harness_type
         .as_deref()
         .is_some_and(|h| !h.trim().is_empty());
-    let (outer, inner) = match e.io_type {
+    let io_type = if s.style.entry_direction {
+        e.io_type
+    } else {
+        0
+    };
+    let (outer, inner) = match io_type {
         _ if harness => (true, true),
         // An output points away from the symbol, and an input into it.
         1 => (true, false),
@@ -1394,7 +1431,7 @@ fn render_sheet_entry<C: RenderContext>(ctx: &mut C, s: &Scene, ss: &SheetSymbol
     } else {
         to_screen(0.0, half)
     });
-    let fill = if harness && e.harness_color != 0 {
+    let fill = if harness && e.harness_color != 0 && s.style.use_harness_color {
         bgr(e.harness_color)
     } else {
         bgr(e.area_color)
@@ -1669,10 +1706,11 @@ fn render_pin_texts<C: RenderContext>(
             } else {
                 s.style.pin_name_margin
             };
-            draw_text(ctx, s, side * s.u(margin), 0.0, name, spec);
+            let lift = s.u(s.style.pin_name_lift);
+            draw_text(ctx, s, side * s.u(margin), -lift, name, spec);
         }
     }
-    if pin.show_designator {
+    if pin.show_designator && s.style.pin_numbers {
         if let Some(d) = pin.designator.as_deref().filter(|d| !d.is_empty()) {
             let font = if pin.designator_font_mode == 1 {
                 pin.designator_custom_font_id
@@ -1689,7 +1727,7 @@ fn render_pin_texts<C: RenderContext>(
                 ctx,
                 s,
                 -side * s.u(s.style.pin_number_margin),
-                -s.u(PIN_NUMBER_LIFT),
+                -s.u(PIN_NUMBER_LIFT + s.style.pin_number_lift),
                 d,
                 spec,
             );
@@ -1788,7 +1826,9 @@ fn render_pin<C: RenderContext>(ctx: &mut C, s: &Scene, pin: &Pin, show_hidden: 
         color,
     );
     render_pin_ieee(ctx, s, pin, sx, sy, out, color);
-    render_pin_electrical(ctx, s, pin.electrical_type, sx, sy, out, color);
+    if s.style.pin_direction {
+        render_pin_electrical(ctx, s, pin.electrical_type, sx, sy, out, color);
+    }
 
     let name_color = if pin.name_font_mode == 1 && pin.name_custom_color != 0 {
         bgr(pin.name_custom_color)

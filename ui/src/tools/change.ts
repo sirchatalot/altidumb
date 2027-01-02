@@ -11,7 +11,7 @@ import {
 } from "../api";
 import { attempt, change } from "../app";
 import { type ArrayLayout, motionsOf } from "../arrays";
-import { settings } from "../settings";
+import { notCopied, settings } from "../settings";
 import { type Space } from "../space";
 import { float } from "./items";
 import { mayChange } from "./move";
@@ -80,7 +80,7 @@ let held: Point = [0, 0];
 /** Whether there is a component of a board among them, which can't be mirrored. */
 let heldSolid = false;
 
-export async function copySelection(space: Space): Promise<boolean> {
+export async function copySelection(space: Space, all = false): Promise<boolean> {
   const { bounds, objects } = space.selection.value ?? {};
   const wanted = [...space.selectedObjects];
   if (wanted.length === 0 || !bounds) return false;
@@ -94,14 +94,15 @@ export async function copySelection(space: Space): Promise<boolean> {
     if (!at) return false;
     from = at;
   }
-  await api.copy(space.place, wanted);
+  await api.copy(space.place, wanted, all || space.kind !== "schematic" ? [] : notCopied(settings.value));
   held = from;
   heldSolid = space.kind === "board" && !!objects?.some((o) => o.kind === "Component" || o.owner !== null);
   return true;
 }
 
 export async function cutSelection(space: Space) {
-  if (await copySelection(space)) await deleteSelection(space, true);
+  // All of it, because what isn't copied would be lost.
+  if (await copySelection(space, true)) await deleteSelection(space, true);
 }
 
 export async function paste(space: Space, again = false, how?: PasteOptions) {

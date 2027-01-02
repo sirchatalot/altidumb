@@ -43,7 +43,7 @@ impl Progress {
 }
 
 /// Project and file context used to resolve special strings on a sheet or board.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Context {
     /// Full path of the document, if it has one.
     pub document_path: Option<PathBuf>,
@@ -62,8 +62,8 @@ pub struct Context {
     pub variant: Option<String>,
     /// When the file on disk was last changed, as `(YYYY-MM-DD, HH:MM:SS)` in local time, if known.
     pub modified: Option<(String, String)>,
-    /// Draw cross-over hops where schematic wires cross without connecting.
-    pub wire_hops: bool,
+    /// How sheets are drawn.
+    pub display: crate::SheetDisplay,
 }
 
 impl Context {
@@ -96,7 +96,7 @@ impl Context {
             sheet_total: None,
             variant: None,
             modified: file_modified(path),
-            wire_hops: false,
+            display: crate::SheetDisplay::default(),
         }
     }
 
@@ -132,7 +132,7 @@ impl Context {
             sheet_total,
             variant: None,
             modified: file_modified(path),
-            wire_hops: false,
+            display: crate::SheetDisplay::default(),
         }
     }
 
@@ -1219,7 +1219,7 @@ mod tests {
             above: Above::default(),
             variant: None,
             modified: Some(("2026-12-30".to_owned(), "12:00:00".to_owned())),
-            wire_hops: false,
+            display: crate::SheetDisplay::default(),
         }
     }
 

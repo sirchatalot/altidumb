@@ -88,6 +88,19 @@ export interface DocumentInfo {
   state: EditState | null;
 }
 
+/** How sheets and symbols are drawn. Margins are along and across a pin, in mils. */
+export interface SheetDisplay {
+  crossOvers: boolean;
+  pinDirection: boolean;
+  sheetEntryDirection: boolean;
+  portDirection: boolean;
+  unconnectedLeftToRight: boolean;
+  harnessColor: boolean;
+  pinDesignators: boolean;
+  designatorMargin: [number, number];
+  nameMargin: [number, number];
+}
+
 export interface EditState {
   modified: boolean;
   /** Whether it has never been saved, so that saving has to ask where. */
@@ -1136,8 +1149,10 @@ export const api = {
   listObjects: (place: Place, objects: number[] | null) =>
     invoke<Listing>("list_objects", { place, objects }),
   show: (place: Place, shown: Shown) => invoke<Changed>("show", { place, shown }),
-  setSchematicDisplay: (wireHops: boolean) => invoke<void>("set_schematic_display", { wireHops }),
-  copy: (place: Place, objects: number[]) => invoke<void>("copy", { place, objects }),
+  setSchematicDisplay: (display: SheetDisplay) => invoke<void>("set_schematic_display", { display }),
+  /** `without` has kinds of objects to leave out. If nothing would be left, all are copied. */
+  copy: (place: Place, objects: number[], without: string[] = []) =>
+    invoke<void>("copy", { place, objects, without }),
   /** Makes a library from the parts of sheets or of a board, and returns its name. */
   makeLibrary: (documents: string[], name: string) => invoke<string>("make_library", { documents, name }),
   createProject: (path: string) => invoke<string>("create_project", { path }),

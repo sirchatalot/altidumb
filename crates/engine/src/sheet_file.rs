@@ -12,7 +12,7 @@ use crate::library::{Editable, Outcomes, Place, numbers_of, objects_of, only};
 use crate::sheet::{self, Sheet, Ties};
 use crate::special::Context;
 use crate::symbol::{Item, ItemKind, Motion, raw};
-use crate::{Kind, Page, Result, Shown, schematic};
+use crate::{Kind, Page, Result, SheetDisplay, Shown, schematic};
 
 struct DragCache {
     objects: Vec<u32>,
@@ -363,6 +363,7 @@ impl Editable for SheetFile {
         Shown {
             texts: true,
             hidden_pins: false,
+            ..Shown::default()
         }
     }
 
@@ -380,7 +381,7 @@ impl Editable for SheetFile {
     }
 
     fn set_context(&mut self, package: &Package, mut context: Context) -> Result<()> {
-        context.wire_hops = self.context.wire_hops;
+        context.display = self.context.display;
         if self.context != context {
             self.context = context;
             self.page = Arc::new(page(&self.context, package)?);
@@ -397,9 +398,9 @@ impl Editable for SheetFile {
         Ok(Some(vec![Arc::new(page(&context, package)?)]))
     }
 
-    fn set_wire_hops(&mut self, package: &Package, wire_hops: bool) -> Result<()> {
-        if self.context.wire_hops != wire_hops {
-            self.context.wire_hops = wire_hops;
+    fn set_display(&mut self, package: &Package, display: SheetDisplay) -> Result<()> {
+        if self.context.display != display {
+            self.context.display = display;
             self.page = Arc::new(page(&self.context, package)?);
             *self.drag.lock().unwrap() = None;
         }

@@ -48,8 +48,9 @@ export async function placePin(space: Space) {
     const edit = (motions: Motion[]) => placing(space, "pin", [[0, 0]], motions);
     const placed = await float(space, { prompt: t("Place Pin"), from, edit, kind: "pin", turns });
     if (!placed) break;
-    for (const key of ["Designator", "Name"]) {
-      fields.set(key, { type: "text", value: increment(textOf(fields.get(key)), settings.value.autoIncrement) });
+    const { autoIncrement, secondaryIncrement } = settings.value;
+    for (const [key, step] of [["Designator", autoIncrement], ["Name", secondaryIncrement]] as const) {
+      fields.set(key, { type: "text", value: increment(textOf(fields.get(key)), step) });
     }
     await change(space, () => placed, false);
   }

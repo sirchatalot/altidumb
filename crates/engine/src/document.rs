@@ -911,6 +911,16 @@ impl Page {
         self.content.facts(self)
     }
 
+    /// Leaves out objects of some kinds, unless there are no others.
+    pub fn without_kinds(&self, objects: Vec<u32>, kinds: &[String]) -> Vec<u32> {
+        let is_out = |object: &u32| {
+            let kind = self.object(*object).map(|o| o.kind);
+            kind.is_some_and(|kind| kinds.iter().any(|k| k == kind))
+        };
+        let left: Vec<_> = objects.iter().copied().filter(|o| !is_out(o)).collect();
+        if left.is_empty() { objects } else { left }
+    }
+
     /// The TrueType fonts that a board uses, and where its letters come from.
     pub fn used_fonts(&self) -> Vec<crate::UsedFont> {
         self.content.used_fonts()

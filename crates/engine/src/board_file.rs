@@ -922,6 +922,7 @@ impl Editable for BoardFile {
         Shown {
             texts: true,
             hidden_pins: false,
+            ..Shown::default()
         }
     }
 

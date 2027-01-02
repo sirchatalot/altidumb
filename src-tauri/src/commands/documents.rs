@@ -174,7 +174,14 @@ pub fn show(workspace: State<Workspace>, place: Place, shown: Shown) -> Result<C
 
 /// Copies objects, or the whole component if none are given.
 #[tauri::command(async)]
-pub fn copy(workspace: State<Workspace>, place: Place, objects: Vec<u32>) -> Result<()> {
+pub fn copy(
+    workspace: State<Workspace>,
+    place: Place,
+    objects: Vec<u32>,
+    without: Vec<String>,
+) -> Result<()> {
+    let document = place.open(&workspace)?;
+    let objects = document.pages[place.page].without_kinds(objects, &without);
     let copy = |editor: &Editor| match &objects[..] {
         [] => editor.copy_component(place.page),
         objects => editor.copy(place.page, objects),
@@ -471,6 +478,6 @@ pub fn design_symbol(plan: SymbolPlan) -> Result<Designed> {
 
 /// Applies schematic display preferences (such as Display Cross-Overs) to open and future sheets.
 #[tauri::command(async)]
-pub fn set_schematic_display(workspace: State<Workspace>, wire_hops: bool) -> Result<()> {
-    workspace.set_wire_hops(wire_hops).map_err(text)
+pub fn set_schematic_display(workspace: State<Workspace>, display: SheetDisplay) -> Result<()> {
+    workspace.set_display(display).map_err(text)
 }

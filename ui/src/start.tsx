@@ -9,7 +9,7 @@ import { benchmark } from "./bench";
 import { isEnabled, run } from "./commands";
 import { MainWindow } from "./MainWindow";
 import { handleKey, isTyping } from "./menu";
-import { settings } from "./settings";
+import { settings, sheetDisplay } from "./settings";
 import "dockview-react/dist/styles/dockview.css";
 import "./style.css";
 
@@ -75,7 +75,7 @@ if (isTauri()) {
 }
 
 async function start() {
-  if (settings.value.displayCrossOvers) await api.setSchematicDisplay(true);
+  await api.setSchematicDisplay(sheetDisplay(settings.value));
   const menu = isTauri()
     ? {
         app: t("Altidumb"),

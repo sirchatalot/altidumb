@@ -11,7 +11,7 @@ use crate::align::{self, Arrangement, Unit};
 use crate::edit::{Clipboard, Edit, Fault, Outcome, Preview, Transaction};
 use crate::handles::At;
 use crate::symbol::Motion;
-use crate::{Kind, Page, Result, Shown};
+use crate::{Kind, Page, Result, SheetDisplay, Shown};
 
 /// Lists the components whose names can't be storage names.
 const KEYS: &str = "/SectionKeys";
@@ -141,8 +141,8 @@ pub(crate) trait Editable: Send {
     fn varied(&self, _: &Package, _variant: Option<&str>) -> Result<Option<Vec<Arc<Page>>>> {
         Ok(None)
     }
-    /// Toggles schematic wire cross-over hops without altering file contents.
-    fn set_wire_hops(&mut self, _: &Package, _: bool) -> Result<()> {
+    /// Draws sheets and symbols differently. Boards and footprints stay as they are.
+    fn set_display(&mut self, _: &Package, _: SheetDisplay) -> Result<()> {
         Ok(())
     }
     fn pages(&self) -> Vec<Arc<Page>>;
@@ -593,7 +593,17 @@ impl<F: Format> Editable for Library<F> {
     }
 
     fn show(&mut self, package: &Package, shown: Shown) -> Result<()> {
-        self.shown = shown;
+        let display = self.shown.display;
+        self.shown = Shown { display, ..shown };
+        self.built.clear();
+        self.refresh(package, &[])
+    }
+
+    fn set_display(&mut self, package: &Package, display: SheetDisplay) -> Result<()> {
+        if F::KIND != Kind::SymbolLibrary || self.shown.display == display {
+            return Ok(());
+        }
+        self.shown.display = display;
         self.built.clear();
         self.refresh(package, &[])
     }

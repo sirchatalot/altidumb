@@ -1,6 +1,7 @@
 // What the user set in Preferences. It belongs to the program, not to a document.
 
-import type { Conflicts } from "./api";
+import type { Conflicts, SheetDisplay } from "./api";
+import type { Panning, PanStyle } from "./autopan.ts";
 import { FINISHES, MASK_COLORS, type Finish, type MaskColor } from "./looks.ts";
 import { DEFAULT_ORDER, isOrder, type LayerOrder } from "./layerorder.ts";
 import { Signal } from "./signal.ts";
@@ -52,6 +53,20 @@ export interface Settings {
   repour: boolean;
   /** Whether what is locked stays where it is when it is moved with others, instead of asking. */
   protectLocked: boolean;
+  /** On schematics and in symbols: whether what is seen moves on when the pointer is at the edge, and how. */
+  sheetAutoPan: boolean;
+  sheetPanStyle: PanStyle;
+  /** How quickly the steps follow each other, from 1 to 10. */
+  sheetPanSpeed: number;
+  /** How far a step goes, in mils, and while Shift is held. */
+  sheetPanStep: number;
+  sheetPanShiftStep: number;
+  /** The same on boards and in footprints. The speed is in pixels per second. */
+  boardAutoPan: boolean;
+  boardPanStyle: PanStyle;
+  boardPanSpeed: number;
+  boardPanStep: number;
+  boardPanShiftStep: number;
   /** On boards and in footprints. */
   cursor: Cursor;
   /** On schematics and in symbol libraries. */
@@ -62,8 +77,28 @@ export interface Settings {
   resetDesignatorsOnPaste: boolean;
   /** Whether unconnected schematic wires draw cross-over hops where they cross. */
   displayCrossOvers: boolean;
-  /** Primary step used to auto-increment designators, pins, and net labels during placement. */
+  /** Whether the shapes of pins, sheet entries and ports show their direction. */
+  pinDirection: boolean;
+  sheetEntryDirection: boolean;
+  portDirection: boolean;
+  /** Whether ports that aren't connected point to the right. */
+  unconnectedLeftToRight: boolean;
+  /** Whether sheet entries and ports have the color of their harness. */
+  useHarnessColor: boolean;
+  showPinDesignators: boolean;
+  /** How far designators and names of pins are from the end of the symbol, along and across the pin, in mils. */
+  designatorMarginX: number;
+  designatorMarginY: number;
+  nameMarginX: number;
+  nameMarginY: number;
+  /** What is copied from sheets with the rest. */
+  copyNoErc: boolean;
+  copyParameterSets: boolean;
+  copyNotes: boolean;
+  /** How far designators, net labels and the like count on during placement. Less than 0 counts back. */
   autoIncrement: number;
+  /** The same for the names of pins. */
+  secondaryIncrement: number;
   /** Whether dragging a component on a board keeps connected tracks attached. */
   compDrag: CompDrag;
   /** How far Space turns things on boards and in footprints, in degrees. */
@@ -161,12 +196,36 @@ export const DEFAULTS: Readonly<Settings> = {
   smartComponentSnap: true,
   repour: false,
   protectLocked: false,
+  sheetAutoPan: true,
+  sheetPanStyle: "jump",
+  sheetPanSpeed: 7,
+  sheetPanStep: 300,
+  sheetPanShiftStep: 1000,
+  boardAutoPan: true,
+  boardPanStyle: "adaptive",
+  boardPanSpeed: 1200,
+  boardPanStep: 50,
+  boardPanShiftStep: 200,
   cursor: "small90",
   sheetCursor: "small90",
   alwaysDrag: true,
   resetDesignatorsOnPaste: true,
   displayCrossOvers: false,
+  pinDirection: true,
+  sheetEntryDirection: true,
+  portDirection: true,
+  unconnectedLeftToRight: true,
+  useHarnessColor: true,
+  showPinDesignators: true,
+  designatorMarginX: 80,
+  designatorMarginY: 0,
+  nameMarginX: 50,
+  nameMarginY: 0,
+  copyNoErc: true,
+  copyParameterSets: true,
+  copyNotes: true,
   autoIncrement: 1,
+  secondaryIncrement: 1,
   compDrag: "none",
   rotationStep: 90,
   layerOrder: DEFAULT_ORDER,
@@ -202,6 +261,58 @@ export const DEFAULTS: Readonly<Settings> = {
   libraryFolder: "",
 };
 
+export const SHEET_PAN_STYLES: [PanStyle, string][] = [
+  ["jump", t("Auto Pan Fixed Jump")],
+  ["recenter", t("Auto Pan ReCenter")],
+];
+
+export const BOARD_PAN_STYLES: [PanStyle, string][] = [
+  ["recenter", t("Re-Center")],
+  ["jump", t("Fixed Size Jump")],
+  ["adaptive", t("Adaptive")],
+];
+
+/** How Auto Pan works in an editor, or null if it is off. */
+export function panning(from: Settings, editor: "sch" | "pcb"): Panning | null {
+  if (editor === "sch") {
+    if (!from.sheetAutoPan) return null;
+    const pause = 840 / from.sheetPanSpeed;
+    return { style: from.sheetPanStyle, speed: 0, pause, step: from.sheetPanStep, shiftStep: from.sheetPanShiftStep };
+  }
+  if (!from.boardAutoPan) return null;
+  const { boardPanStyle: style, boardPanSpeed: speed, boardPanStep: step, boardPanShiftStep: shiftStep } = from;
+  return { style, speed, pause: 120, step, shiftStep };
+}
+
+/** Steps that count up or down. */
+export const isIncrement = (value: unknown): value is number =>
+  Number.isInteger(value) && value !== 0 && Math.abs(value as number) <= 100;
+
+const isIncrementKey = (key: string) => key === "autoIncrement" || key === "secondaryIncrement";
+
+/** Lengths that can be 0. */
+export const isMargin = (key: string) => /Margin[XY]$/.test(key);
+
+/** The kinds of objects that aren't copied from sheets. */
+export const notCopied = (from: Settings): string[] => [
+  ...(from.copyNoErc ? [] : ["No ERC"]),
+  ...(from.copyParameterSets ? [] : ["Parameter Set"]),
+  ...(from.copyNotes ? [] : ["Note"]),
+];
+
+/** What the engine needs to draw sheets and symbols. */
+export const sheetDisplay = (from: Settings): SheetDisplay => ({
+  crossOvers: from.displayCrossOvers,
+  pinDirection: from.pinDirection,
+  sheetEntryDirection: from.sheetEntryDirection,
+  portDirection: from.portDirection,
+  unconnectedLeftToRight: from.unconnectedLeftToRight,
+  harnessColor: from.useHarnessColor,
+  pinDesignators: from.showPinDesignators,
+  designatorMargin: [from.designatorMarginX, from.designatorMarginY],
+  nameMargin: [from.nameMarginX, from.nameMarginY],
+});
+
 /** Reads settings that were kept. What is missing or makes no sense has its default. */
 export function read(text: string | null): Settings {
   let kept: unknown;
@@ -213,15 +324,21 @@ export function read(text: string | null): Settings {
   const found: Record<string, unknown> = { ...DEFAULTS };
   for (const [key, value] of Object.entries(kept ?? {})) {
     const usual = found[key];
-    const isSize = typeof value !== "number" || (Number.isFinite(value) && value > 0);
+    const isSize =
+      typeof value !== "number" ||
+      (Number.isFinite(value) && (value > 0 || isIncrementKey(key) || (isMargin(key) && value === 0)));
     const isKnown =
       (key !== "language" || value === "" || isLanguage(value)) &&
       (key !== "cursor" || CURSORS.some(([cursor]) => cursor === value)) &&
       (key !== "sheetCursor" || SHEET_CURSORS.some(([cursor]) => cursor === value)) &&
+      (key !== "sheetPanStyle" || SHEET_PAN_STYLES.some(([style]) => style === value)) &&
+      (key !== "boardPanStyle" || BOARD_PAN_STYLES.some(([style]) => style === value)) &&
+      (key !== "sheetPanSpeed" || (Number.isInteger(value) && (value as number) <= 10)) &&
+      (key !== "boardPanSpeed" || (value as number) <= 10_000) &&
       (key !== "compDrag" || COMP_DRAGS.some(([drag]) => drag === value)) &&
       (key !== "sheetGridStyle" || SHEET_GRID_STYLES.some(([style]) => style === value)) &&
       (key !== "sheetGridColor" || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value))) &&
-      (key !== "autoIncrement" || (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 100)) &&
+      (!isIncrementKey(key) || isIncrement(value)) &&
       (key !== "maskColor" || MASK_COLORS.some(([color]) => color === value)) &&
       (key !== "finish" || FINISHES.some(([finish]) => finish === value)) &&
       (key !== "liveOutline" || [1, 2, 3, 4, 5].includes(value as number)) &&

@@ -193,7 +193,7 @@ impl Sheet {
         let mut numbers = Numbers::default();
         let mut painter = Painter::numbered(|item| numbers.number(item));
         let mut style = SchStyle::for_document(&document);
-        style.wire_hops = context.wire_hops;
+        context.display.apply(&mut style);
         style
             .parameters
             .insert("DOCUMENTNAME".to_owned(), context.document_name.clone());
@@ -210,7 +210,7 @@ impl Sheet {
         let mut numbers = Numbers::default();
         let mut painter = Painter::numbered(|item| numbers.number(item));
         let mut style = SchStyle::for_document(&document);
-        style.wire_hops = context.wire_hops;
+        context.display.apply(&mut style);
         let base = Scope::of_sheet(context, &document);
         let resolver_scope = base.clone();
         style.resolver = Some(Arc::new(move |raw, component, own_param| {
@@ -1115,7 +1115,7 @@ pub(crate) fn symbol_pages(component: Component, style: &SchStyle, shown: Shown)
 }
 
 /// What to show of symbols in a library beyond the usual.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Shown {
     /// The designator and comment. Altium leaves them out unless the user asks for them, because
@@ -1123,6 +1123,67 @@ pub struct Shown {
     pub texts: bool,
     /// Pins that are hidden on sheets. Nobody sees where they are, so that can be anywhere.
     pub hidden_pins: bool,
+    /// From the settings, and not from who asks for the rest.
+    #[serde(skip)]
+    pub display: SheetDisplay,
+}
+
+/// How sheets and symbols are drawn. These are settings of the program, and files don't have them. The defaults are
+/// Altium's.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SheetDisplay {
+    pub cross_overs: bool,
+    pub pin_direction: bool,
+    pub sheet_entry_direction: bool,
+    pub port_direction: bool,
+    pub unconnected_left_to_right: bool,
+    pub harness_color: bool,
+    pub pin_designators: bool,
+    /// The margins of pins, along and across them, in mils.
+    pub designator_margin: [f64; 2],
+    pub name_margin: [f64; 2],
+}
+
+impl Default for SheetDisplay {
+    fn default() -> Self {
+        Self {
+            cross_overs: false,
+            pin_direction: true,
+            sheet_entry_direction: true,
+            port_direction: true,
+            unconnected_left_to_right: true,
+            harness_color: true,
+            pin_designators: true,
+            designator_margin: [80.0, 0.0],
+            name_margin: [50.0, 0.0],
+        }
+    }
+}
+
+impl SheetDisplay {
+    fn apply(&self, style: &mut SchStyle) {
+        let usual = SchStyle::default();
+        let by_default = Self::default();
+        // Measured in Altium's drawings, text isn't exactly at its margin. So only what differs from the default counts.
+        let units = |own: f64, usual: f64| (own - usual) / 10.0;
+        let [name, number] = [
+            (self.name_margin, by_default.name_margin),
+            (self.designator_margin, by_default.designator_margin),
+        ]
+        .map(|(own, usual)| [units(own[0], usual[0]), units(own[1], usual[1])]);
+        style.wire_hops = self.cross_overs;
+        style.pin_direction = self.pin_direction;
+        style.entry_direction = self.sheet_entry_direction;
+        style.port_direction = self.port_direction;
+        style.ports_left_to_right = self.unconnected_left_to_right;
+        style.use_harness_color = self.harness_color;
+        style.pin_numbers = self.pin_designators;
+        style.pin_name_margin = usual.pin_name_margin + name[0];
+        style.pin_name_lift = name[1];
+        style.pin_number_margin = usual.pin_number_margin + number[0];
+        style.pin_number_lift = number[1];
+    }
 }
 
 /// Shows a part.
@@ -1133,6 +1194,8 @@ pub(crate) fn symbol_page(
     shown: Shown,
 ) -> Page {
     component.current_part_id = part;
+    let mut style = style.clone();
+    shown.display.apply(&mut style);
     let mut drawn = component.clone();
     drawn.show_hidden_pins = shown.hidden_pins;
     let own = |p: &&mut Parameter| {
@@ -1144,7 +1207,7 @@ pub(crate) fn symbol_page(
     }
     let mut numbers = Numbers::default();
     let mut painter = Painter::numbered(|item| numbers.number(item));
-    render_component_with_style(&mut painter, &drawn, &MILS, style);
+    render_component_with_style(&mut painter, &drawn, &MILS, &style);
     let scene = painter.finish();
     let objects = numbers
         .items

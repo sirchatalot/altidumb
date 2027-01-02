@@ -5,7 +5,7 @@ import type { Listing } from "../src/api.ts";
 import { cursorLines, snapCursor } from "../src/cursor.ts";
 import { clampDialogPosition, clampDialogSize } from "../src/dialogGeometry.ts";
 import { nextNyanDelay, nextNyanTop, NYAN_DURATION_MS, NYAN_MAX_DELAY_MS, NYAN_MIN_DELAY_MS } from "../src/nyan.ts";
-import { DEFAULTS, isSingleLayerEnabled, nextSingleLayerMode, read, write } from "../src/settings.ts";
+import { DEFAULTS, isSingleLayerEnabled, nextSingleLayerMode, notCopied, read, sheetDisplay, write } from "../src/settings.ts";
 import { nearestPad, sheetKeepWires, shouldDragComponent } from "../src/tools/snap.ts";
 
 test("settings that were kept come back", () => {
@@ -248,4 +248,19 @@ test("Board Insight Display Available Single Layer Modes control Shift+S cycling
   assert.equal(loaded.singleLayerGray, false);
   assert.equal(loaded.singleLayerHide, false);
   assert.equal(loaded.singleLayerMono, true);
+});
+
+test("steps can count back, and margins of pins can be 0", () => {
+  const kept = read('{"autoIncrement":-2,"secondaryIncrement":5,"nameMarginX":0,"designatorMarginY":20}');
+  assert.deepEqual([kept.autoIncrement, kept.secondaryIncrement], [-2, 5]);
+  assert.deepEqual([kept.nameMarginX, kept.designatorMarginY], [0, 20]);
+  assert.deepEqual(read('{"autoIncrement":0,"secondaryIncrement":1.5,"nameMarginX":-1,"sheetSnap":0}'), DEFAULTS);
+  const display = sheetDisplay({ ...kept, pinDirection: false });
+  assert.deepEqual([display.nameMargin, display.designatorMargin], [[0, 0], [80, 20]]);
+  assert.deepEqual([display.pinDirection, display.portDirection], [false, true]);
+});
+
+test("copying leaves out the kinds that are switched off", () => {
+  assert.deepEqual(notCopied(DEFAULTS), []);
+  assert.deepEqual(notCopied({ ...DEFAULTS, copyNotes: false, copyNoErc: false }), ["No ERC", "Note"]);
 });

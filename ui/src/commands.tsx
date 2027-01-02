@@ -894,7 +894,7 @@ export const commands: Record<string, Command> = {
   "edit.undo": { edits: true, run: () => step(true) },
   "edit.redo": { edits: true, run: () => step(false) },
   "edit.cut": { edits: true, run: tools.cutSelection },
-  "edit.copy": { edits: true, run: tools.copySelection },
+  "edit.copy": { edits: true, run: (space) => tools.copySelection(space) },
   "edit.paste": { edits: true, run: (space) => tools.paste(space) },
   "edit.clear": { edits: true, run: tools.deleteSelection },
   "edit.delete": { edits: true, run: tools.deleteEach },

@@ -11,7 +11,7 @@ Add yourself when you start, and take yourself out when it is merged.
 
 | Task | Who | Branch | Since | Notes |
 |---|---|---|---|---|
-| Nothing at the moment | | | | |
+| Altium's preferences, page by page | Claude | `board-fonts` | 2 January | Schematic pages first |
 
 ## First: what users ask for
 
@@ -62,13 +62,13 @@ still connect to another net.
 |---|---|---|---|---|
 | Import KiCad boards, schematics and complete projects | [#21](https://github.com/sirchatalot/altidumb/issues/21) | L | New importer | Read `.kicad_pcb`, `.kicad_sch` and `.kicad_pro`. Check layers, footprints, connectivity, child sheets and project links. Use published format documentation and original code. Keep source files intact |
 | Draftsman support for linked PCB documentation | [#19](https://github.com/sirchatalot/altidumb/issues/19) | L | Drawings and PDF output | Start with fabrication and top and bottom assembly drawings that update from a board. Cover dimensions, tolerances, stack and drill tables, section and detail views, variants, notes, templates, title blocks, revision history and multi-page PDFs. Check existing `.PCBDwf` files |
-| Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Where the underlying feature does not exist yet (such as Pin Settings margins, Convert Cross-Junctions, Repour All Dependent Polygons After Editing, or remaining display/editing/routing options), implement that functionality too |
+| Implement [Altium Designer Preferences](https://www.altium.com/documentation/altium-designer/preferences) | Priority | L | `settings.ts`, `PreferencesDialog.tsx`, engine & UI | Prioritize implementing settings from Altium's Preferences documentation across System, Schematic, and PCB Editor pages. Use the images in the documentation as a reference for formatting, order, and grouping, and read text in those images to catch settings not mentioned in the prose. Done on the page *Schematic - General*: directions of pins, entries and ports, Pin Settings, Secondary increment, Include with Clipboard. On *Graphical Editing*: harness color, Show Pin Designators, Auto Pan. On *PCB Editor - General*: Auto Pan without its styles Shift Accelerate, Shift Decelerate and Ballistic. A setting for how sheets are drawn needs a field in `SheetDisplay`, and a line in `tests/display.rs`. Where the underlying feature does not exist yet (such as Convert Cross-Junctions, Repour All Dependent Polygons After Editing, or remaining display/editing/routing options), implement that functionality too |
 
 ### From 0.9.0 onwards
 
 | Task | For | Size | Where | First checks |
 |---|---|---|---|---|
-| Check the gap and the uncoupled length of differential pairs | Rule check | M | `drc.rs`, `pairs.rs` | The rule `DiffPairsRouting` checks only widths now. Add `MINLIMIT`, `MAXLIMIT` and `MAXUNCOUPLEDLENGTH`, and compare with the violations that Altium stored. Follow [Changing the rule check](TESTING.md#changing-the-rule-check) |
+| Check the uncoupled length of differential pairs | Rule check | M | `drc.rs`, `pairs.rs` | The rule `DiffPairsRouting` checks only widths now, and lacks `MAXUNCOUPLEDLENGTH`. **Don't check its gaps:** Altium's page on [routing rules](https://www.altium.com/documentation/altium-designer/pcb/design-rule-types/routing#differential_pairs_routing) says that they are for routing only, and that the Clearance rule covers the gap. It doesn't say what counts as uncoupled, and no sample has a report of it. So first measure boards that Altium checked and found nothing wrong with. Follow [Changing the rule check](TESTING.md#changing-the-rule-check) |
 | Group more commands on the Active Bar and let people hide it | [#43](https://github.com/sirchatalot/altidumb/issues/43), [#55](https://github.com/sirchatalot/altidumb/issues/55) | M | Active Bar and Preferences | Check both editors, grouped menus, remembered visibility and keyboard access when hidden |
 | Remove wire loops that connect nothing new | [#57](https://github.com/sirchatalot/altidumb/issues/57) | S | `sheet/links.rs`, Preferences | A wire that leaves a wire and comes back to it, as part of *Optimize Wires & Buses*. Keep loops that have a pin, label or junction of another wire on them |
 | Git version control and project history | [#44](https://github.com/sirchatalot/altidumb/issues/44) | L | Projects panel and file history | Start with read-only status and revision history. Plan review, commits and restoration in separate milestones. Protect unsaved changes |

@@ -7,15 +7,20 @@ import { active, attempt, dialog, openSpaces } from "./app";
 import { Dialog, tell } from "./dialogs";
 import { LAYER_KINDS, moved, type LayerKind } from "./layerorder";
 import {
+  BOARD_PAN_STYLES,
   COMP_DRAGS,
   CURSORS,
   DEFAULTS,
+  isIncrement,
+  isMargin,
   isSingleLayerEnabled,
   set,
   settings,
+  type Settings,
   SHEET_CURSORS,
   SHEET_GRID_STYLES,
-  type Settings,
+  SHEET_PAN_STYLES,
+  sheetDisplay,
 } from "./settings";
 import { CONFLICTS } from "./tools";
 import { length, parseLength, parseNumber, type Units } from "./units";
@@ -26,7 +31,25 @@ import { language, languageNeedsRestart, LANGUAGES, t, type Language } from "./l
 type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
 /** Lengths, an angle, and integer counts. */
-type Size = "sheetSnap" | "sheetVisibleGrid" | "boardSnap" | "rotationStep" | "autoIncrement";
+type Size =
+  | "sheetSnap"
+  | "sheetVisibleGrid"
+  | "boardSnap"
+  | "rotationStep"
+  | "autoIncrement"
+  | "secondaryIncrement"
+  | "designatorMarginX"
+  | "designatorMarginY"
+  | "nameMarginX"
+  | "nameMarginY"
+  | "sheetPanStep"
+  | "sheetPanShiftStep"
+  | "boardPanSpeed"
+  | "boardPanStep"
+  | "boardPanShiftStep";
+
+/** What is a number and not a length. */
+const NUMBERS: readonly Size[] = ["rotationStep", "autoIncrement", "secondaryIncrement", "boardPanSpeed"];
 
 interface Form {
   flag: (key: Flag, label: string) => ReactNode;
@@ -38,6 +61,8 @@ interface Form {
       | "cursor"
       | "sheetCursor"
       | "sheetGridStyle"
+      | "sheetPanStyle"
+      | "boardPanStyle"
       | "compDrag"
       | "maskColor"
       | "finish",
@@ -179,25 +204,85 @@ const PAGES: PageOf[] = [
   },
   {
     name: t("Schematic - General"),
-    keys: ["displayCrossOvers", "autoIncrement"],
+    keys: [
+      "displayCrossOvers",
+      "pinDirection",
+      "sheetEntryDirection",
+      "portDirection",
+      "unconnectedLeftToRight",
+      "designatorMarginX",
+      "designatorMarginY",
+      "nameMarginX",
+      "nameMarginY",
+      "autoIncrement",
+      "secondaryIncrement",
+      "copyNoErc",
+      "copyParameterSets",
+      "copyNotes",
+    ],
     show: ({ flag, size }) => (
       <>
         <h4>{t("Options")}</h4>
         {flag("displayCrossOvers", t("Display Cross-Overs"))}
+        {flag("pinDirection", t("Pin Direction"))}
+        {flag("sheetEntryDirection", t("Sheet Entry Direction"))}
+        {flag("portDirection", t("Port Direction"))}
+        {flag("unconnectedLeftToRight", t("Unconnected Left To Right"))}
+        <h4>{t("Include with Clipboard")}</h4>
+        {flag("copyNoErc", t("No-ERC Markers"))}
+        {flag("copyParameterSets", t("Parameter Sets"))}
+        {flag("copyNotes", t("Notes"))}
+        <h4>{t("Pin Settings")}</h4>
+        <p className="subgroup">{t("Designator")}</p>
+        {size("designatorMarginX", t("Margin X"))}
+        {size("designatorMarginY", t("Margin Y"))}
+        <p className="subgroup">{t("Name")}</p>
+        {size("nameMarginX", t("Margin X"))}
+        {size("nameMarginY", t("Margin Y"))}
         <h4>{t("Auto-Increment During Placement")}</h4>
         {size("autoIncrement", t("Primary"))}
+        {size("secondaryIncrement", t("Secondary"))}
       </>
     ),
   },
   {
     name: t("Schematic - Graphical Editing"),
-    keys: ["alwaysDrag", "resetDesignatorsOnPaste", "sheetNetColors", "sheetCursor"],
-    show: ({ flag, choice }) => (
+    keys: [
+      "alwaysDrag",
+      "resetDesignatorsOnPaste",
+      "useHarnessColor",
+      "sheetNetColors",
+      "showPinDesignators",
+      "sheetAutoPan",
+      "sheetPanStyle",
+      "sheetPanSpeed",
+      "sheetPanStep",
+      "sheetPanShiftStep",
+      "sheetCursor",
+    ],
+    show: ({ now, change, flag, choice, size }) => (
       <>
         <h4>{t("Options")}</h4>
         {flag("alwaysDrag", t("Always Drag"))}
         {flag("resetDesignatorsOnPaste", t("Reset Parts Designators On Paste"))}
+        {flag("useHarnessColor", t("Sheet Entries and Ports use Harness Color"))}
         {flag("sheetNetColors", t("Net Color Override"))}
+        {flag("showPinDesignators", t("Show Pin Designators"))}
+        <h4>{t("Auto Pan Options")}</h4>
+        {flag("sheetAutoPan", t("Enable Auto Pan"))}
+        {choice("sheetPanStyle", t("Style"), SHEET_PAN_STYLES)}
+        <label>
+          {t("Speed")}
+          <input
+            type="range"
+            min={1}
+            max={10}
+            value={now.sheetPanSpeed}
+            onChange={(event) => change({ sheetPanSpeed: Number(event.target.value) })}
+          />
+        </label>
+        {size("sheetPanStep", t("Step Size"))}
+        {size("sheetPanShiftStep", t("Shift Step Size"))}
         <h4>{t("Cursor")}</h4>
         {choice("sheetCursor", t("Cursor Type"), SHEET_CURSORS)}
       </>
@@ -234,6 +319,11 @@ const PAGES: PageOf[] = [
       "rotationStep",
       "cursor",
       "compDrag",
+      "boardAutoPan",
+      "boardPanStyle",
+      "boardPanSpeed",
+      "boardPanStep",
+      "boardPanShiftStep",
       "repour",
       "boardSnap",
     ],
@@ -252,6 +342,12 @@ const PAGES: PageOf[] = [
         {choice("cursor", t("Cursor Type"), CURSORS)}
         {choice("compDrag", t("Comp Drag"), COMP_DRAGS)}
         {size("boardSnap", t("Snap Grid"))}
+        <h4>{t("Autopan Options")}</h4>
+        {flag("boardAutoPan", t("Enable Auto Pan"))}
+        {choice("boardPanStyle", t("Style"), BOARD_PAN_STYLES)}
+        {size("boardPanSpeed", t("Speed (pixels per second)"))}
+        {size("boardPanStep", t("Step Size"))}
+        {size("boardPanShiftStep", t("Shift Step Size"))}
         <h4>{t("Polygon Rebuild")}</h4>
         {flag("repour", t("Repour Polygons After Modification"))}
       </>
@@ -348,13 +444,17 @@ export function PreferencesDialog() {
 
   /** What was typed for a length, an angle, or an integer step, or null if it makes no sense. */
   const read = (key: Size, text: string): number | null => {
-    if (key === "autoIncrement") {
-      const step = Number(text);
-      return Number.isInteger(step) && step >= 1 && step <= 100 ? step : null;
+    if (key === "autoIncrement" || key === "secondaryIncrement") {
+      const step = text.trim() === "" ? NaN : Number(text);
+      return isIncrement(step) ? step : null;
+    }
+    if (key === "boardPanSpeed") {
+      const speed = parseNumber(text);
+      return speed >= 1 && speed <= 10_000 ? speed : null;
     }
     if (key !== "rotationStep") {
       const mils = parseLength(text, units);
-      return mils !== null && mils > 0 ? mils : null;
+      return mils !== null && (mils > 0 || (isMargin(key) && mils === 0)) ? mils : null;
     }
     // Altium's own limits.
     const degrees = parseNumber(text);
@@ -395,7 +495,7 @@ export function PreferencesDialog() {
         <input
           value={
             typed[key] ??
-            (key === "rotationStep" || key === "autoIncrement" ? String(now[key]) : length(now[key], units))
+            (NUMBERS.includes(key) ? String(now[key]) : length(now[key], units))
           }
           aria-invalid={typed[key] !== undefined}
           onChange={(event) => {
@@ -418,13 +518,14 @@ export function PreferencesDialog() {
     set(now);
     dialog.value = null;
     if (before.onlineCheck !== now.onlineCheck) attempt(startOrStopChecks(now.onlineCheck));
-    if (before.displayCrossOvers !== now.displayCrossOvers) {
+    const display = sheetDisplay(now);
+    if (JSON.stringify(display) !== JSON.stringify(sheetDisplay(before))) {
       attempt(
-        api.setSchematicDisplay(now.displayCrossOvers).then(async () => {
+        api.setSchematicDisplay(display).then(async () => {
           const spaces = await openSpaces();
           await Promise.all(
             spaces
-              .filter((space) => space.kind === "schematic")
+              .filter((space) => space.editor === "sch")
               .map((space) => space.reload(space.selectedObjects)),
           );
         }),
