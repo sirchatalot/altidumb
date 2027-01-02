@@ -95,7 +95,8 @@ export async function placePath(
     | "wire"
     | "bus"
     | "signalHarness"
-    | "blanket",
+    | "blanket"
+    | "ordinateDimension",
   keepout = false,
 ) {
   const going = space.startTool();
@@ -114,6 +115,8 @@ export async function placePath(
     polygonCutout: [3, Infinity],
     boardCutout: [3, Infinity],
     bezier: [4, 4],
+    // What is zero, at least one point to measure, and where the numbers are.
+    ordinateDimension: [3, Infinity],
   }[kind];
   const isSquare = ["line", "wire", "bus", "signalHarness", "blanket"].includes(kind);
   let mode: Corner = isSquare ? "90" : "any";
@@ -160,6 +163,18 @@ const STEPS: Partial<Record<ItemKind, { ask: string[]; draw: (points: Point[]) =
     ask: [t("First Point to Measure"), t("Second Point to Measure"), t("Place of the Line")],
     draw: (points) => points.slice(1).map((p, i): Line => [points[i], p]),
   },
+  radialDimension: { ask: [t("Arc or Hole"), t("Place of the Text")], draw: ([a, b]) => [[a, b]] },
+  diametralDimension: { ask: [t("Arc or Hole"), t("Place of the Text")], draw: ([a, b]) => [[a, b]] },
+  angularDimension: {
+    ask: [t("First Edge"), t("Second Edge"), t("Place of the Text")],
+    draw: (points) => points.slice(1).map((p, i): Line => [points[i], p]),
+  },
+  detailView: {
+    ask: [t("Center"), t("Radius"), t("Place of the View")],
+    draw: ([c, r]) => outline(c, distance(c, r), distance(c, r)),
+  },
+  componentView: { ask: [t("Part in a View"), t("Place of the View")], draw: ([a, b]) => [[a, b]] },
+  table: { ask: [t("First Corner"), t("Second Corner")], draw: ([a, b]) => box(a, b) },
   fullCircle: {
     ask: [t("Center"), t("Radius")],
     draw: ([c, r]) => outline(c, distance(c, r), distance(c, r)),

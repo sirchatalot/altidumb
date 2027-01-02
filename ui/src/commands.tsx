@@ -668,6 +668,20 @@ export const commands: Record<string, Command> = {
   "draft.layerStackLegend": { edits: "drawing", run: tools.placeSimple("layerStackLegend") },
   "draft.billOfMaterials": { edits: "drawing", run: tools.placeSimple("billOfMaterials") },
   "draft.linearDimension": { edits: "drawing", run: shape("linearDimension") },
+  "draft.radialDimension": { edits: "drawing", run: shape("radialDimension") },
+  "draft.diametralDimension": { edits: "drawing", run: shape("diametralDimension") },
+  "draft.angularDimension": { edits: "drawing", run: shape("angularDimension") },
+  "draft.ordinateDimension": { edits: "drawing", run: (space) => tools.placePath(space, "ordinateDimension") },
+  "draft.centerMark": { edits: "drawing", run: tools.placeSimple("centerMark") },
+  "draft.surfaceFinish": { edits: "drawing", run: tools.placeSimple("surfaceFinish") },
+  "draft.detailView": { edits: "drawing", run: shape("detailView") },
+  "draft.componentView": { edits: "drawing", run: shape("componentView") },
+  "draft.realisticView": { edits: "drawing", run: tools.placeSimple("realisticView") },
+  "draft.isometricView": { edits: "drawing", run: tools.placeSimple("isometricView") },
+  "draft.regionView": { edits: "drawing", run: tools.placeSimple("regionView") },
+  "draft.viaTypeView": { edits: "drawing", run: tools.placeSimple("viaTypeView") },
+  "draft.transmissionLineTable": { edits: "drawing", run: tools.placeSimple("transmissionLineTable") },
+  "draft.table": { edits: "drawing", run: shape("table") },
   "draft.callout": { edits: "drawing", run: shape("callout") },
   "draft.note": { edits: "drawing", run: shape("note") },
   "project.addSymbols": { always: true, run: () => addNew("Schlib1", "SchLib") },
@@ -1393,7 +1407,7 @@ async function editRules(space: Space) {
   dialog.value = <RulesDialog space={space} rules={rules} kinds={kinds} />;
 }
 
-const SHAPES_OF_DRAWINGS = new Set(["place.text", "place.line", "place.rectangle"]);
+const SHAPES_OF_DRAWINGS = new Set(["place.text", "place.line", "place.rectangle", "place.polygon"]);
 
 export function isEnabled(name: string | undefined): boolean {
   const command = name ? commands[name] : undefined;

@@ -883,6 +883,35 @@ Title
 Tolerance Type
 Top
 View Side
+Board Isometric View
+Board Realistic View
+Board Detail View
+Board Region View
+Component View
+Via Type View
+Transmission Line Structure Table
+Table
+Radial Dimension
+Diametral Dimension
+Angular Dimension
+Ordinate Dimension
+Axis Scale
+Center Mark
+Surface Finish
+Object
+Custom
+Cells
+Source Area
+Leader
+Extension Line
+Outside Aligned
+First Requirement
+Second Requirement
+Manufacturing Method
+click a round hole or an arc of the board in a view
+click a straight edge in a view, and for an angle a second one in another direction
+click inside of a view of the board
+click a part in an assembly view
 
 ## Version control
 this file is in no Git repository

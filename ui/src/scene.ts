@@ -43,6 +43,8 @@ export interface ScenePicture {
   /** The index of the layer that it is under. */
   before: number;
   bounds: [number, number, number, number];
+  /** Quarters of a turn counterclockwise. */
+  turns: number;
   file: Uint8Array;
 }
 
@@ -77,7 +79,8 @@ function readPictures(from: Reader): ScenePicture[] {
     const before = from.word();
     from.word(); // The object, which only the engine needs.
     const bounds: ScenePicture["bounds"] = [from.float(), from.float(), from.float(), from.float()];
-    return { before, bounds, file: from.bytes(from.word()) };
+    const turns = from.word();
+    return { before, bounds, turns, file: from.bytes(from.word()) };
   });
 }
 

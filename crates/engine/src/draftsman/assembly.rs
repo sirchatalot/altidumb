@@ -7,12 +7,12 @@ use altium_io::xml::Element;
 use i_overlay::core::overlay_rule::OverlayRule;
 use scene::Color;
 
-use super::canvas::{Align, Filling, LINE, Stroke, around};
+use super::canvas::{Align, Filling, Stroke, around};
 use super::draw::{Drawer, ViewPlace, kind_of, named_scale};
-use super::facts::{Art, Drawn, Part, PartKind, Shape, ring_of};
+use super::facts::{Art, Contour, Drawn, Hole, Part, PartKind, Shape, ring_of};
 use super::sections::VIEW_SETTINGS;
 use super::styles::BLACK;
-use super::values::{At, color, flag, number, text, whole};
+use super::values::{At, color, flag, number, point, text, whole};
 use super::views::{Side, edges, placing, standing};
 use crate::board::pour::{area_of, combined, merged};
 
@@ -115,18 +115,33 @@ impl Drawer<'_> {
         let side = Side::of(&text(item, "ViewSide"));
         let edge = shared.styles.line(item, "BoardShapeLineStyleId");
         let line = shared.styles.line(item, "ComponentLineStyleId");
-        let is_flat = matches!(side, Side::Top | Side::Bottom);
+        let is_flat = side.is_flat();
+        // From the side: how near something is, and what it is. Without a part, that is the board.
+        let mut standing_up: Vec<(f64, Option<&Part>, [f64; 4], Stroke)> = Vec::new();
         if is_flat {
             self.on_the_board(item, side, &view);
             self.board_edge(&edge);
-            let least = match text(item, "HoleDisplayMode").as_str() {
-                "None" => f64::MAX,
-                "All" => 0.0,
-                _ => number(item, "MinimumHoleDiameter").unwrap_or(0.0),
+            let mode = text(item, "HoleDisplayMode");
+            let least = number(item, "MinimumHoleDiameter").unwrap_or(0.0);
+            let is_shown = |hole: &&Hole| match mode.as_str() {
+                "ShowNone" => false,
+                "ShowAll" => true,
+                "ShowOnlyPads" => !hole.is_via,
+                _ => hole.size >= least,
             };
-            for hole in facts.holes.iter().filter(|h| h.size >= least) {
+            for hole in facts.holes.iter().filter(is_shown) {
                 self.outlined(&hole.shape, &line);
             }
+        } else if let Some(seen) = self.replacement(item) {
+            for edge in &seen.lines {
+                self.canvas.line(edge, &line);
+            }
+            let special = [
+                ("ViewSide", text(item, "ViewSide")),
+                ("ViewScale", named_scale(view.scale)),
+            ];
+            self.title(item, view.area, &special);
+            return;
         } else {
             let [l, b, r, t] = facts.area;
             let (from, to) = if matches!(side, Side::Front | Side::Back) {
@@ -134,7 +149,8 @@ impl Drawer<'_> {
             } else {
                 (b, t)
             };
-            self.canvas.frame([from, -facts.thickness, to, 0.0], &edge);
+            let board = [from, -facts.thickness, to, 0.0];
+            standing_up.push((side.nearest(facts.area_of_board()), None, board, edge));
         }
         let settings = item
             .at("ComponentDisplaySettings")
@@ -148,6 +164,13 @@ impl Drawer<'_> {
             .flat_map(Element::children);
         let elements: Vec<_> = elements.collect();
         let shows_left_out = text(&shared.options, "NonFittedComponentDisplayMode") != "Hide";
+        // A view can have a variant of its own.
+        let own = text(item, &format!("{VIEW_SETTINGS}/Variant"));
+        let left_out = if matches!(own.as_str(), "" | "Document") {
+            facts.left_out.clone()
+        } else {
+            facts.without(&own)
+        };
         for kind in &facts.kinds {
             for part in &kind.parts {
                 let own = settings
@@ -160,11 +183,18 @@ impl Drawer<'_> {
                 });
                 let hidden = own.is_some_and(|s| text(s, "ShowComponent") == "false")
                     || element.is_some_and(|e| text(e, "IsShow") == "false");
-                if hidden || (is_flat && part.is_bottom != (side == Side::Bottom)) {
+                let source = element.map(|e| text(e, "GeometrySource"));
+                let source = source.or_else(|| own.map(|s| text(s, "ComponentGeometrySource")));
+                let source = source.unwrap_or_default();
+                let is_behind = is_flat && part.is_bottom != (side == Side::Bottom);
+                // From the side, Altium only draws what is fitted.
+                let is_left_out = left_out.contains(&part.designator);
+                if is_behind && !hidden && !is_left_out {
+                    self.behind(kind, part, &source, &view, &line);
+                }
+                if hidden || is_behind {
                     continue;
                 }
-                // From the side, Altium only draws what is fitted.
-                let is_left_out = facts.left_out.contains(&part.designator);
                 if is_left_out && !(shows_left_out && is_flat) {
                     continue;
                 }
@@ -175,29 +205,57 @@ impl Drawer<'_> {
                     line.color = paint;
                 }
                 if !is_flat {
-                    self.part_from_side(part, side, &view, &line);
+                    let points = kind.bodies.iter().flat_map(|c| &c.points);
+                    let space = around(points.copied()).unwrap_or([0.0; 4]);
+                    let space = placing(part).bounds(space);
+                    standing_up.push((side.nearest(space), Some(part), space, line));
                     continue;
                 }
-                let source = element.map(|e| text(e, "GeometrySource"));
-                let source = source.or_else(|| own.map(|s| text(s, "ComponentGeometrySource")));
-                let source = source.unwrap_or_default();
                 self.part_from_above(kind, part, &source, &view, &line, is_left_out);
-                let caption = element.and_then(|e| e.at("DesignatorData"));
-                let is_named = match (caption, own) {
-                    (Some(caption), _) => flag(caption, "IsShow"),
-                    (None, Some(own)) => flag(own, "ShowDesignator"),
-                    (None, None) => true,
+                let data = element.and_then(|e| e.at("DesignatorData"));
+                let caption = match (data, own) {
+                    (Some(data), _) => {
+                        Caption::new(data, "IsShow", "Location", "FontStyle", "TextColor")
+                    }
+                    (None, Some(own)) => Caption::new(
+                        own,
+                        "ShowDesignator",
+                        "DesignatorLocation",
+                        "FontStyleId",
+                        "DesignatorColor",
+                    ),
+                    (None, None) => Caption {
+                        is_shown: true,
+                        ..Caption::default()
+                    },
                 };
-                if is_named {
-                    self.caption(item, kind, part, caption, &view);
+                if caption.is_shown {
+                    self.caption(item, kind, part, &source, &caption, &view);
                 }
+            }
+        }
+        // What is nearer covers what is behind it.
+        standing_up.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let paper = Filling::Solid(color(&shared.options, "SheetColor").unwrap_or([255; 4]));
+        for (_, part, space, line) in &standing_up {
+            if let Some(part) = part {
+                self.part_from_side(part, side, &view, line, paper);
+            } else {
+                self.canvas.rectangle(*space, paper);
+                self.canvas.frame(*space, line);
             }
         }
         let special = [
             ("ViewSide", text(item, "ViewSide")),
             ("ViewScale", named_scale(view.scale)),
         ];
-        self.title(item, view.area, &special);
+        // Parts can stick out at the top. The title is where the board ends.
+        let mut area = view.area;
+        if is_flat {
+            let board = around(facts.outline.iter().map(|p| view.place.apply(*p)));
+            area[3] = board.map_or(area[3], |b| b[3]);
+        }
+        self.title(item, area, &special);
     }
 
     /// Draws things in one color. If one can see through it, they are made one area first, because the color would
@@ -357,6 +415,16 @@ impl Drawer<'_> {
         if let Some(art) = art.filter(|a| !a.things.is_empty()) {
             let things = art.things.iter();
             let things = things.filter(|t| shows == Silkscreen::All || !t.in_component);
+            // Altium leaves out notes beside the board.
+            let board = around(self.shared.facts.outline.iter().copied());
+            let is_near = |t: &&Drawn| {
+                let space = around(t.copper.iter().flat_map(solid).flatten());
+                let (Some(board), Some(space)) = (board, space) else {
+                    return true;
+                };
+                (0..2).all(|i| space[i] < board[i + 2] && board[i] < space[i + 2])
+            };
+            let things = things.filter(is_near);
             if paint[3] < 255 {
                 self.painted(things.flat_map(|t| &t.copper), paint);
                 return;
@@ -390,14 +458,29 @@ impl Drawer<'_> {
         self.canvas.place = view.place;
     }
 
-    fn part_from_side(&mut self, part: &Part, side: Side, view: &ViewPlace, line: &Stroke) {
-        let (contours, along) = match side {
-            Side::Front | Side::Back => (&part.front, part.at[0]),
-            _ => (&part.right, part.at[1]),
+    fn part_from_side(
+        &mut self,
+        part: &Part,
+        side: Side,
+        view: &ViewPlace,
+        line: &Stroke,
+        paper: Filling,
+    ) {
+        let along = match side {
+            Side::Front | Side::Back => part.at[0],
+            _ => part.at[1],
         };
+        let look = part.look(side.place());
         self.canvas.place = standing(part, along, self.shared.facts.thickness).then(view.place);
-        for contour in contours {
+        for contour in &look.contours {
+            if contour.width <= 0.0 {
+                self.canvas
+                    .area(std::slice::from_ref(&contour.points), paper);
+            }
             self.contour(contour, line);
+        }
+        for detail in &look.details {
+            self.canvas.line(detail, line);
         }
         self.canvas.place = view.place;
     }
@@ -413,14 +496,77 @@ impl Drawer<'_> {
     ) {
         self.canvas.place = placing(part).then(view.place);
         let edges = edges(kind, source);
+        // Lines within the outline of a body are only there with that outline.
+        let has_details = edges == kind.bodies && source != "BodyProjectionSimple";
         let space = around(edges.iter().flat_map(|c| c.points.iter().copied()));
         if let Some(space) = space.filter(|_| is_left_out) {
             self.left_out(space);
         }
+        let covers = kind.is_layered && edges == kind.bodies;
+        let paper = Filling::Solid(color(&self.shared.options, "SheetColor").unwrap_or([255; 4]));
         for contour in &edges {
+            if covers && contour.width <= 0.0 {
+                self.canvas
+                    .area(std::slice::from_ref(&contour.points), paper);
+            }
             self.contour(contour, line);
         }
+        for detail in kind.details.iter().filter(|_| has_details) {
+            self.canvas.line(detail, line);
+        }
         self.canvas.place = view.place;
+    }
+
+    /// Of a part on the other side, one sees what sticks out beyond the edge of the board.
+    fn behind(
+        &mut self,
+        kind: &PartKind,
+        part: &Part,
+        source: &str,
+        view: &ViewPlace,
+        line: &Stroke,
+    ) {
+        let facts = &self.shared.facts;
+        let place = placing(part);
+        let mut edges = edges(kind, source);
+        let is_bodies = edges == kind.bodies;
+        if is_bodies && kind.is_layered {
+            // What is largest is all there is to see.
+            edges.sort_by(|a, b| {
+                area_of(&b.points)
+                    .abs()
+                    .total_cmp(&area_of(&a.points).abs())
+            });
+            edges.truncate(1);
+        }
+        if is_bodies && source != "BodyProjectionSimple" {
+            let lines = kind.details.iter().map(|d| Contour {
+                points: d.to_vec(),
+                width: line.width,
+            });
+            edges.extend(lines);
+        }
+        let points = || {
+            edges
+                .iter()
+                .flat_map(|c| &c.points)
+                .map(|p| place.apply(*p))
+        };
+        if points().all(|p| is_inside(p, &facts.outline)) {
+            return;
+        }
+        self.canvas.place = view.place;
+        for contour in &edges {
+            let mut points: Vec<At> = contour.points.iter().map(|p| place.apply(*p)).collect();
+            if contour.width <= 0.0 {
+                points.extend(points.first().copied());
+            }
+            for pair in points.windows(2) {
+                for piece in outside([pair[0], pair[1]], &facts.outline) {
+                    self.canvas.line(&piece, line);
+                }
+            }
+        }
     }
 
     /// Marks a part that isn't fitted, as the document wants it.
@@ -440,28 +586,102 @@ impl Drawer<'_> {
         self.fill(options, "NonFittedHatchingPatternStyleId", space);
     }
 
-    /// The designator in the middle of a part, along its longer side.
+    /// The designator, where the view wants it.
     fn caption(
         &mut self,
         item: &Element<'static>,
         kind: &PartKind,
         part: &Part,
-        caption: Option<&Element<'static>>,
+        source: &str,
+        caption: &Caption,
         view: &ViewPlace,
     ) {
-        let points = edges(kind, "AssemblyDrawing")
-            .into_iter()
-            .flat_map(|c| c.points);
-        let Some(space) = around(points) else { return };
-        let [l, b, r, t] = placing(part).then(view.place).bounds(space);
-        let (wide, high) = (r - l, t - b);
         let styles = &self.shared.styles;
-        let set = item.at(VIEW_SETTINGS);
-        let limit = |name: &str, usual: f64| set.and_then(|s| number(s, name)).unwrap_or(usual);
-        let mut style = match caption {
-            Some(caption) => styles.letters(caption, "FontStyle", "", "TextColor"),
+        let mut style = match caption.source {
+            Some((element, font, paint)) => styles.letters(element, font, "", paint),
             None => styles.letters(item, "TitleFontStyleId", "", "TitleColor"),
         };
+        let set = item.at(VIEW_SETTINGS);
+        let is_numbered = set.is_some_and(|s| text(s, "ComponentCaptionSource") == "BomItem");
+        let words = if is_numbered {
+            let mut rows = self.shared.facts.bom.iter().enumerate();
+            let row = rows.find(|(_, r)| r.designators.contains(&part.designator));
+            row.map_or(String::new(), |(i, row)| {
+                row.number().map_or((i + 1).to_string(), str::to_owned)
+            })
+        } else {
+            part.designator.clone()
+        };
+        let place = placing(part).then(view.place);
+        let is_fitted = matches!(caption.place.as_str(), "" | "CenterFit");
+        let source = if is_fitted { "AssemblyDrawing" } else { source };
+        let points = edges(kind, source).into_iter().flat_map(|c| c.points);
+        let Some(space) = around(points) else { return };
+        let [l, b, r, t] = place.bounds(space);
+        let (x, y) = (f64::midpoint(l, r), f64::midpoint(b, t));
+        // Where the letters start, in a direction that isn't mirrored.
+        let from = |place: super::canvas::Placement, at: At, turn: f64| {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let [from, to] = [at, [at[0] + cos, at[1] + sin]].map(|p| place.apply(p));
+            (from, (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees())
+        };
+        let drawn = match caption.place.as_str() {
+            "Silkscreen" => part.names[0],
+            "AssemblyDrawing" => part.names[1],
+            _ => None,
+        };
+        // In a detail, letters are larger by as much as everything else.
+        let larger = view.scale / super::draw::scale_of(item, "Scale");
+        style.size *= larger;
+        let known = if caption.offset != [0.0; 2] {
+            Some(from(place, caption.offset, caption.turn))
+        } else if is_fitted {
+            None
+        } else if let Some((at, high, turn)) = drawn {
+            style.size = high / 0.75 * larger;
+            Some(from(view.place, at, turn))
+        } else {
+            // Along the longer side of the part, and seen in that direction from here on.
+            let is_upright = caption.is_along && t - b > r - l;
+            let [l, b, r, t] = if is_upright {
+                [b, -r, t, -l]
+            } else {
+                [l, b, r, t]
+            };
+            let wide = style.width(&words);
+            let (left, mid, right) = (l - wide, f64::midpoint(l, r) - wide / 2.0, r);
+            let size = style.size;
+            let high = t - 0.05 * size;
+            let middle = f64::midpoint(b, t) - 0.6 * size;
+            let low = b - 1.135 * size;
+            let at = match caption.place.as_str() {
+                "TopLeft" => [left, high],
+                "Top" => [mid, high],
+                "TopRight" => [right, high],
+                "Left" => [left, middle],
+                "Right" => [right, middle],
+                "BottomLeft" => [left, low],
+                "Bottom" => [mid, low],
+                "BottomRight" => [right, low],
+                _ => [mid, middle],
+            };
+            Some(if is_upright {
+                ([-at[1], at[0]], 90.0)
+            } else {
+                (at, 0.0)
+            })
+        };
+        if let Some((at, turn)) = known {
+            // That is the corner of the line of text. The letters stand a bit above it.
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let up = 0.245 * style.size;
+            let at = [at[0] - sin * up, at[1] + cos * up];
+            self.canvas.letters(&words, &style, at, turn, Align::Start);
+            return;
+        }
+        let (wide, high) = (r - l, t - b);
+        let limit =
+            |name: &str, usual: f64| set.and_then(|s| number(s, name)).unwrap_or(usual) * larger;
         // Only the font is kept with a caption. Its size follows from the space.
         style.size = 100.0;
         let is_upright = high > wide * 1.2;
@@ -470,22 +690,83 @@ impl Drawer<'_> {
         } else {
             (wide, high)
         };
-        let fits = (long * 0.95 / style.width(&part.designator).max(1.0))
-            .min(short / (100.0 * LINE))
-            * 100.0;
+        let fits = (long * 0.95 / style.width(&words).max(1.0)).min(short / style.line()) * 100.0;
         let [least, most] = [
             limit("MinAutoFitFontSize", 5.0),
             limit("MaxAutoFitFontSize", 12.0),
         ];
         style.size = fits.clamp(least, most.max(least));
-        let (x, y) = (f64::midpoint(l, r), f64::midpoint(b, t));
         let down = 0.36 * style.size;
         let (at, turn) = if is_upright {
             ([x + down, y], 90.0)
         } else {
             ([x, y - down], 0.0)
         };
-        self.canvas
-            .letters(&part.designator, &style, at, turn, Align::Middle);
+        self.canvas.letters(&words, &style, at, turn, Align::Middle);
     }
+}
+
+/// How a view names a part.
+#[derive(Default)]
+struct Caption<'a> {
+    is_shown: bool,
+    /// As files call it: `CenterFit`, `Silkscreen`, `Top` and the like.
+    place: String,
+    is_along: bool,
+    /// Where the text starts, from the origin of the part, and how far it is turned on that.
+    offset: At,
+    turn: f64,
+    /// What says which font and color it has, and under which names.
+    source: Option<(&'a Element<'static>, &'static str, &'static str)>,
+}
+
+impl<'a> Caption<'a> {
+    fn new(
+        data: &'a Element<'static>,
+        shown: &str,
+        place: &str,
+        font: &'static str,
+        paint: &'static str,
+    ) -> Self {
+        Self {
+            is_shown: flag(data, shown),
+            place: text(data, place),
+            is_along: text(data, "TextOrientation") == "AlongTheComponent",
+            offset: point(data, "ManualOffset").unwrap_or_default(),
+            turn: number(data, "ManualRotation").unwrap_or(0.0),
+            source: Some((data, font, paint)),
+        }
+    }
+}
+
+/// Whether a point is inside of a ring.
+fn is_inside([x, y]: At, ring: &[At]) -> bool {
+    let next = ring.iter().cycle().skip(1);
+    let crossed = ring.iter().zip(next).filter(|([ax, ay], [bx, by])| {
+        (*ay > y) != (*by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)
+    });
+    crossed.count() % 2 == 1
+}
+
+/// The pieces of a line that are outside of a ring.
+fn outside([from, to]: [At; 2], ring: &[At]) -> Vec<[At; 2]> {
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    let next = ring.iter().cycle().skip(1);
+    let cuts = ring.iter().zip(next).filter_map(|(a, b)| {
+        let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+        let turned = dx * ey - dy * ex;
+        if turned.abs() < 1e-12 {
+            return None;
+        }
+        let (px, py) = (a[0] - from[0], a[1] - from[1]);
+        let along = (px * ey - py * ex) / turned;
+        let on = (px * dy - py * dx) / turned;
+        ((0.0..=1.0).contains(&along) && (0.0..=1.0).contains(&on)).then_some(along)
+    });
+    let mut cuts: Vec<f64> = cuts.chain([0.0, 1.0]).collect();
+    cuts.sort_by(f64::total_cmp);
+    let at = |part: f64| [from[0] + dx * part, from[1] + dy * part];
+    let pieces = cuts.windows(2).filter(|pair| pair[1] - pair[0] > 1e-9);
+    let pieces = pieces.filter(|pair| !is_inside(at(f64::midpoint(pair[0], pair[1])), ring));
+    pieces.map(|pair| [at(pair[0]), at(pair[1])]).collect()
 }

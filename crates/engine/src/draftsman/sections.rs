@@ -4,14 +4,14 @@
 use altium_io::xml::Element;
 
 use super::canvas::MIL;
-use super::draw::{Shared, kind_of, named_scale, scale_of, size_of};
+use super::draw::{Shared, kind_of, named_scale, quarters_of, scale_of, size_of};
 use super::styles::THICKNESSES;
-use super::values::{color, flag, number, point, rectangle, text, whole};
+use super::values::{color, flag, number, point, rectangle, text, whole, written};
 use crate::special::Scope;
 use crate::{Section, Value};
 
 /// What the file calls a kind of object, and what Altium's interface does.
-const KINDS: [(&str, &str); 13] = [
+const KINDS: [(&str, &str); 31] = [
     ("BoardAssemblyViewData", "Board Assembly View"),
     ("BoardFabricationViewData", "Board Fabrication View"),
     ("DrillViewView", "Drill Drawing View"),
@@ -25,6 +25,27 @@ const KINDS: [(&str, &str); 13] = [
     ("Line", "Line"),
     ("Rectangle", "Rectangle"),
     ("Picture", "Graphic"),
+    ("BoardProjectionViewData", "Board Isometric View"),
+    ("BoardRealisticViewData", "Board Realistic View"),
+    ("BoardDetailViewData", "Board Detail View"),
+    ("BoardRegionViewData", "Board Region View"),
+    ("ComponentViewData", "Component View"),
+    ("ViaTypeViewData", "Via Type View"),
+    (
+        "TransmissionLineTableData",
+        "Transmission Line Structure Table",
+    ),
+    ("Table", "Table"),
+    ("RadialDimension", "Radial Dimension"),
+    ("DiametralDimension", "Diametral Dimension"),
+    ("AngularDimension", "Angular Dimension"),
+    ("OrdinateDimensionsItem", "Ordinate Dimension"),
+    ("AxisScale", "Axis Scale"),
+    ("CenterMark", "Center Mark"),
+    ("SurfaceFinish", "Surface Finish"),
+    ("Arc", "Arc"),
+    ("Circle", "Circle"),
+    ("Region", "Region"),
 ];
 
 pub fn is_known(kind: &str) -> bool {
@@ -74,6 +95,7 @@ pub const SIDES: [(i32, &str); 6] = [
     (4, "Front"),
     (5, "Back"),
 ];
+const SHAPES: [(i32, &str); 2] = [(0, "Circle"), (1, "Rectangle")];
 pub const TURNS: [(i32, &str); 4] = [(0, "0°"), (1, "90°"), (2, "180°"), (3, "270°")];
 pub const ACROSS: [(i32, &str); 3] = [(0, "Left"), (1, "Center"), (2, "Right")];
 pub const DOWN: [(i32, &str); 3] = [(0, "Top"), (1, "Center"), (2, "Bottom")];
@@ -85,13 +107,25 @@ pub const DASHES: [(i32, &str); 6] = [
     (4, "Center"),
     (5, "Stitch"),
 ];
-// Altium has more of these two. Their names in files aren't known, and a wrong one could make a file unreadable.
+// Altium has more of these. Their names in files aren't known, and a wrong one could make a file unreadable.
 pub const TOLERANCES: [(i32, &str); 2] = [(0, "None"), (1, "Symmetric")];
-pub const PLACES: [(i32, &str); 2] = [(1, "Inside"), (2, "InsideAligned")];
+pub const PLACES: [(i32, &str); 4] = [
+    (0, "Outside"),
+    (1, "Inside"),
+    (2, "InsideAligned"),
+    (3, "OutsideAligned"),
+];
 /// Where a view with parts has most of its settings.
 pub const VIEW_SETTINGS: &str = "ViewComponentDisplaySettingsData";
 const FIRST_MECHANICAL: i64 = 57;
-const PLACE_LABELS: [(i32, &str); 2] = [(1, "Inside"), (2, "Inside Aligned")];
+const PLACE_LABELS: [(i32, &str); 4] = [
+    (0, "Outside"),
+    (1, "Inside"),
+    (2, "Inside Aligned"),
+    (3, "Outside Aligned"),
+];
+/// More cells than this are too many for a list.
+const MOST_CELLS: usize = 400;
 pub const UNITS: [(i32, &str); 3] = [(0, "Metric"), (1, "Imperial"), (2, "Inches")];
 /// Sizes of paper in millimeters, wide. The letters are as in the file.
 pub const PAPERS: [(&str, [f64; 2]); 11] = [
@@ -159,7 +193,7 @@ fn letters(
     section
         .text("Font", style.family.clone())
         .key(&key("family"))
-        .text("Font Size", super::values::written(style.size))
+        .text("Font Size", written(style.size))
         .key(&key("size"))
         .flag("Bold", style.bold)
         .key(&key("bold"))
@@ -211,7 +245,7 @@ pub fn of(
 ) -> Vec<Section> {
     let kind = kind_of(item);
     let mut all = Vec::new();
-    let place = ["Location", "StartPoint"]
+    let place = ["Location", "StartPoint", "Center"]
         .into_iter()
         .find(|n| point(item, n).is_some() && kind != "Line");
     let mut general = Section::new("General");
@@ -247,7 +281,7 @@ pub fn of(
                 .choice(
                     "Rotation",
                     "turn:RotationV2",
-                    whole(item, "RotationV2").unwrap_or(0) as i32,
+                    quarters_of(item) as i32,
                     &TURNS,
                 );
             if kind == "BoardFabricationViewData" {
@@ -304,6 +338,182 @@ pub fn of(
                     all.push(layers(item, shared));
                 }
             }
+        }
+        "BoardProjectionViewData"
+        | "ComponentViewData"
+        | "BoardRegionViewData"
+        | "ViaTypeViewData"
+        | "BoardDetailViewData" => {
+            if kind == "ComponentViewData" {
+                general = general.text("Component", text(item, "ComponentDesignator"));
+            }
+            if item.at("ViewSide").is_some() {
+                general = general.text("View Side", text(item, "ViewSide"));
+            }
+            general = scale_row(general, item, "Scale");
+            if kind == "BoardDetailViewData" {
+                let shape = whole(item, "Shape").unwrap_or(0) as i32;
+                general = general
+                    .text("Label", text(item, "Label"))
+                    .key("text:Label")
+                    .choice("Shape", "code:Shape", shape, &SHAPES);
+                if shape == 0 {
+                    general = general
+                        .row("Radius", length(item, "SourceAreaRadius"))
+                        .key("length:SourceAreaRadius");
+                }
+            }
+            if item.at("Rotation").is_some() {
+                let turn = quarters_of(item) as i32;
+                general = general.choice("Rotation", "turn:RotationV2", turn, &TURNS);
+            }
+            all.push(general);
+            all.push(title(
+                item,
+                shared,
+                "ShowTitle",
+                "UseDocumentFontForTitle",
+                "TitleColor",
+            ));
+            for (name, path) in [
+                ("Board Line", "BoardShapeLineStyleId"),
+                ("Component Line", "ComponentLineStyleId"),
+                ("Border", "BorderLineStyleId"),
+                ("Border", "DetailAreaBorderLineStyleId"),
+                ("Source Area", "SourceAreaBorderLineStyleId"),
+                ("Leader", "ConnectionLineStyleId"),
+                ("Line", "LineStyleId"),
+            ] {
+                if item.at(path).is_some() {
+                    all.push(line(Section::new(name), item, shared, path));
+                }
+            }
+        }
+        "BoardRealisticViewData" => {
+            general = general
+                .row("Width", length(item, "Width"))
+                .key("length:Width")
+                .row("Height", length(item, "Height"))
+                .key("length:Height");
+            all.push(general);
+            all.push(title(
+                item,
+                shared,
+                "ShowTitle",
+                "UseDocumentFontForTitle",
+                "TitleColor",
+            ));
+        }
+        "TransmissionLineTableData" => {
+            all.push(general);
+            let paint = ["RowsFontStyle", "RowsUseDocumentFont", "RowsTextColor"];
+            all.push(letters(Section::new("Text"), item, shared, paint));
+            all.push(line(Section::new("Lines"), item, shared, "LineStyle"));
+            all.push(columns(item, kind));
+        }
+        "Table" => {
+            all.push(general);
+            all.push(title(
+                item,
+                shared,
+                "IsShowTitle",
+                "UseDocumentFontForTitle",
+                "TitleTextColor",
+            ));
+            all.push(line(Section::new("Border"), item, shared, "LineStyleId"));
+            all.push(line(
+                Section::new("Lines"),
+                item,
+                shared,
+                "InnerLineStyleId",
+            ));
+            all.push(cells(item));
+        }
+        "RadialDimension"
+        | "DiametralDimension"
+        | "AngularDimension"
+        | "AxisScale"
+        | "OrdinateDimensionsItem" => {
+            let mut value = Section::new("Value");
+            if matches!(
+                kind,
+                "RadialDimension" | "DiametralDimension" | "AngularDimension"
+            ) {
+                let measured = super::draw::measured_text(shared, page, item, scope.clone());
+                value = value.text("Shown", measured);
+            }
+            // An angle would have to be written in degrees.
+            if matches!(kind, "RadialDimension" | "DiametralDimension") {
+                value = value
+                    .flag("Override", flag(item, "IsValueOverridden"))
+                    .key("flag:IsValueOverridden")
+                    .row("Value", length(item, "OverriddenValue"))
+                    .key("length:OverriddenValue");
+            }
+            value = value
+                .text("Prefix", text(item, "TextPrefix"))
+                .key("text:TextPrefix")
+                .text("Suffix", text(item, "TextSuffix"))
+                .key("text:TextSuffix");
+            if kind != "AngularDimension" {
+                value = value
+                    .flag("Show Dual Units", flag(item, "ShowDualUnits"))
+                    .key("flag:ShowDualUnits")
+                    .flag("Show Unit Names", flag(item, "ShowUnitNames"))
+                    .key("flag:ShowUnitNames");
+            }
+            all.push(value);
+            all.push(letters(
+                Section::new("Text"),
+                item,
+                shared,
+                ["FontStyleId", "UseDocumentFont", "TextColor"],
+            ));
+            for (name, path) in [
+                ("Dimension Line", "DimensionLineStyleId"),
+                ("Extension Line", "ExtensionLineStyleId"),
+            ] {
+                all.push(line(Section::new(name), item, shared, path));
+            }
+        }
+        "CenterMark" => all.push(line(Section::new("Line"), item, shared, "LineStyleId")),
+        "SurfaceFinish" => {
+            let mut words = Section::new("Surface Finish");
+            for (name, path) in [
+                ("First Requirement", "FirstRequirement"),
+                ("Second Requirement", "SecondRequirement"),
+                ("Manufacturing Method", "ManufacturingMethod"),
+            ] {
+                words = words
+                    .text(name, text(item, path))
+                    .key(&format!("text:{path}"));
+            }
+            all.push(words);
+            all.push(letters(
+                Section::new("Text"),
+                item,
+                shared,
+                ["FontStyleId", "UseDocumentFontForText", "TextColor"],
+            ));
+            all.push(line(
+                Section::new("Line"),
+                item,
+                shared,
+                "SymbolLineStyleId",
+            ));
+        }
+        "Arc" => {
+            let degrees = |path: &str| written(number(item, path).unwrap_or(0.0));
+            all.push(
+                general
+                    .row("Radius", length(item, "Radius"))
+                    .key("arc:Radius")
+                    .text("Start Angle", degrees("StartAngle"))
+                    .key("arc:StartAngle")
+                    .text("End Angle", degrees("EndAngle"))
+                    .key("arc:EndAngle"),
+            );
+            all.push(line(Section::new("Line"), item, shared, "LineStyleId"));
         }
         "DrillTableBoardView" | "LayerStackLegendView" | "BillOfMaterialsView" => {
             all.push(general);
@@ -490,7 +700,12 @@ pub fn of(
             );
             all.push(line(Section::new("Line"), item, shared, "StyleId"));
         }
-        "Rectangle" => {
+        "Rectangle" | "Circle" | "Region" => {
+            if kind == "Circle" {
+                general = general
+                    .row("Radius", length(item, "Radius"))
+                    .key("length:Radius");
+            }
             all.push(general);
             all.push(line(Section::new("Border"), item, shared, "LineStyleId"));
             let fill = shared.styles.fill(item, "FillStyleId");
@@ -618,9 +833,35 @@ pub fn note_items(page: &Element) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The texts of a table that was written by hand, by row and column.
+fn cells(item: &Element) -> Section {
+    let mut section = Section::new("Cells");
+    let rows = item.at("Rows").into_iter().flat_map(Element::children);
+    let all = rows.enumerate().flat_map(|(r, row)| {
+        row.children()
+            .enumerate()
+            .map(move |(c, cell)| (r, c, cell))
+    });
+    for (r, c, cell) in all.take(MOST_CELLS) {
+        section = section
+            .text(format!("{}, {}", r + 1, c + 1), text(cell, "Text"))
+            .key(&format!("cell:{r}:{c}"));
+    }
+    section
+}
+
 /// Which columns a table has.
 fn columns(item: &Element, kind: &str) -> Section {
     let mut section = Section::new("Columns");
+    if kind == "TransmissionLineTableData" {
+        let all = item.at("Columns").into_iter().flat_map(Element::children);
+        for (i, column) in all.enumerate() {
+            section = section
+                .flag(&text(column, "Caption"), flag(column, "Visible"))
+                .key(&format!("line column:{i}"));
+        }
+        return section;
+    }
     if kind == "DrillTableBoardView" {
         for column in item.at("Columns").into_iter().flat_map(Element::children) {
             let (key, value) = (text(column, "Key"), column.at("Value"));

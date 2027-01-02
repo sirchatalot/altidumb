@@ -482,7 +482,7 @@ fn drawings_fit_on_paper() {
 #[test]
 fn drawings_have_a_page_for_each_sheet_in_its_size() {
     let drawings = common::files_in("more/draftsman", "PCBDwf");
-    assert_eq!(drawings.len(), 2);
+    assert_eq!(drawings.len(), 6);
     for path in drawings {
         let document = Document::open(&path).unwrap();
         let pdf = Pdf::read(print("A title", &[plain("One", &document)], &options()));

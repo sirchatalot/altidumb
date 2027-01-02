@@ -6,9 +6,6 @@ use super::values::At;
 
 /// How many mils the unit of a drawing is.
 pub const MIL: f64 = 1000.0 / 96.0;
-/// The distance between lines of text, and how far the first is below the top, for a font size of 1.
-pub const LINE: f64 = 1.2;
-const ASCENT: f64 = 0.95;
 
 /// Turns (x, y) into (a x + c y + e, b x + d y + f).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -97,6 +94,32 @@ pub struct Lettering {
 }
 
 impl Lettering {
+    /// The distance between lines, and how far above the lower edge of its line a text stands, for a font size of 1.
+    /// Each font has its own. For Arial, Roboto and GOST they were measured in PDF files that Altium made, and for the
+    /// others the distance is what the makers of the fonts say.
+    fn spacing(&self) -> [f64; 2] {
+        let family = self.family.to_lowercase();
+        match family.as_str() {
+            "roboto" => [1.2, 0.225],
+            "calibri" | "cambria" | "century gothic" => [1.22, 0.225],
+            "segoe ui" => [1.33, 0.25],
+            "arial black" => [1.41, 0.3],
+            name if name.contains("gost") => [1.407, 0.39],
+            _ => [1.15, 0.225],
+        }
+    }
+
+    /// The distance between lines.
+    pub fn line(&self) -> f64 {
+        self.spacing()[0] * self.size
+    }
+
+    /// How far the letters of the first line are below its top.
+    pub fn ascent(&self) -> f64 {
+        let [line, below] = self.spacing();
+        (line - below) * self.size
+    }
+
     fn font(&self) -> Font<'_> {
         Font {
             family: &self.family,
@@ -173,10 +196,11 @@ pub enum Align {
 
 impl Align {
     /// `Top` and `Left` are the start.
+    /// By its name, or by its number in some kinds of objects.
     pub fn of(name: &str) -> Self {
         match name {
-            "Center" => Self::Middle,
-            "Right" | "Bottom" => Self::End,
+            "Center" | "1" => Self::Middle,
+            "Right" | "Bottom" | "2" => Self::End,
             _ => Self::Start,
         }
     }
@@ -218,6 +242,8 @@ pub struct Canvas {
     pictures: Vec<Picture>,
     object: u32,
     pub place: Placement,
+    /// How far texts are turned, and around what, besides what each of them asks for.
+    pub spin: (f64, At),
 }
 
 impl Canvas {
@@ -228,6 +254,7 @@ impl Canvas {
             pictures: Vec::new(),
             object: scene::NO_OBJECT,
             place: Placement::NONE,
+            spin: (0.0, [0.0; 2]),
         }
     }
 
@@ -319,7 +346,10 @@ impl Canvas {
             return;
         }
         let width = style.width(text);
-        let turn = Placement::turned(degrees);
+        let (more, [x, y]) = self.spin;
+        let spin = Placement::moved([-x, -y]).then(Placement::turned(more));
+        let at = spin.then(Placement::moved([x, y])).apply(at);
+        let turn = Placement::turned(degrees + more);
         let start = turn.apply([-width * align.part(), 0.0]);
         let start = [at[0] + start[0], at[1] + start[1]];
         let place = turn.then(Placement::moved(start));
@@ -357,21 +387,38 @@ impl Canvas {
         down: Align,
     ) {
         let [l, b, r, t] = space;
-        let step = style.size * LINE;
+        let step = style.line();
         let free = (t - b) - step * lines.len() as f64;
         let top = t - free * down.part();
         let x = l + (r - l) * across.part();
         for (i, line) in lines.iter().enumerate() {
-            let y = top - step * i as f64 - ASCENT * style.size;
+            let y = top - step * i as f64 - style.ascent();
             self.letters(line, style, [x, y], 0.0, across);
         }
     }
 
-    pub fn picture(&mut self, [l, b, r, t]: [f64; 4], data: Vec<u8>) {
+    /// Remembers how much was drawn, for [`Self::cut_since`].
+    pub fn mark(&self) -> [usize; 2] {
+        [self.painter.count(), self.words.len()]
+    }
+
+    /// Leaves only what is within a ring of what was drawn since a mark. The ring has no dents, and goes
+    /// counterclockwise.
+    pub fn cut_since(&mut self, [shapes, words]: [usize; 2], ring: &[At]) {
+        let edge: Vec<Point> = ring.iter().map(|p| self.at(*p)).collect();
+        self.painter.cut_since(shapes, &edge);
+        let is_inside = |p: Point| scene::is_within(p, &edge);
+        let mut all = self.words.split_off(words);
+        all.retain(|w| is_inside(w.at));
+        self.words.append(&mut all);
+    }
+
+    pub fn picture(&mut self, [l, b, r, t]: [f64; 4], turns: u32, data: Vec<u8>) {
         self.pictures.push(Picture {
             before: 1,
             object: self.object,
             bounds: [l, b, r, t].map(|v| (v * MIL) as f32),
+            turns,
             data,
         });
     }

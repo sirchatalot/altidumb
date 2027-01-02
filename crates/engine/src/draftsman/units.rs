@@ -87,6 +87,13 @@ impl Units {
         }
     }
 
+    /// An angle in degrees, as an object writes it.
+    pub fn angle(&self, item: &Element, degrees: f64) -> String {
+        let (_, digits, _) = self.of(item).main;
+        let text = format!("{degrees:.digits$}°");
+        text.replace('.', &self.separator)
+    }
+
     /// What an object says, with what the document says where the object leaves it open.
     pub fn of(&self, item: &Element) -> Format<'_> {
         let is_open = |name: &str| text(item, name) != "false";

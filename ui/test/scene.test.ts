@@ -9,7 +9,7 @@ const shape = (first: number, object: number) => [first, 0, 0, 0, 0, 0, 0, 0, ob
 const pack = (...words: (number | number[])[]) => new Uint32Array(words.flat()).buffer;
 const words = (bytes: Uint8Array) => [...new Uint32Array(bytes.slice().buffer)];
 
-const picture = [1, 7, 0, 0, 0, 0, 5, 0x04030201, 5];
+const picture = [1, 7, 0, 0, 0, 0, 3, 5, 0x04030201, 5];
 const whole = pack(1, 0, 2, 3, 2, shape(10, 0), shape(11, 1), 4, 1, shape(20, 2), 1, picture);
 
 test("a whole drawing is read", () => {
@@ -18,6 +18,7 @@ test("a whole drawing is read", () => {
   assert.deepEqual(scene.layers.map((l) => l.id), [3, 4]);
   assert.deepEqual(words(scene.layers[0].shapes), [shape(10, 0), shape(11, 1)].flat());
   assert.deepEqual([...scene.pictures[0].file], [1, 2, 3, 4, 5]);
+  assert.equal(scene.pictures[0].turns, 3);
   assert.equal(readScene(whole, 8).layers[1].shapes.length, SHAPE_BYTES);
 });
 

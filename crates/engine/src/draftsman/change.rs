@@ -6,7 +6,7 @@ use altium_io::Package;
 use altium_io::xml::Element;
 
 use super::canvas::{Filling, MIL, Placement, around};
-use super::draw::{Drawer, Shared, kind_of, size_of};
+use super::draw::{Drawer, Shared, kind_of, quarters_of, size_of};
 use super::sections::{
     ACROSS, DASHES, DOWN, PAPERS, PLACES, SCALES, SIDES, TOLERANCES, TURNS, UNITS, VIEW_SETTINGS,
     layer_of, note_items,
@@ -16,12 +16,16 @@ use super::values::{
     At, choose, color, flag, leaf, number, point, rectangle, set, set_color, set_point, text,
     whole, written,
 };
-use super::{PAGES, element, import, needed, new, put};
+use super::views::location_of;
+use super::{PAGES, element, import, needed, new, place, put};
 use crate::align::{self, Unit};
 use crate::edit::{Clipboard, Edit, Fault, FieldValue, Transaction};
 use crate::library::Outcomes;
 use crate::special::Scope;
 use crate::{Motion, Page};
+
+/// More corners than this can't be told apart.
+const MOST_CORNERS: usize = 200;
 
 /// Objects that were copied, with the styles that they name.
 #[derive(Debug, Clone, Default)]
@@ -32,7 +36,15 @@ pub struct CopiedDrawing {
 
 /// The list of styles that a number with some name is from.
 fn styles_for(name: &str) -> Option<&'static str> {
-    if name != "FontStyle" && !name.ends_with("StyleId") {
+    // Newer kinds of objects have names of their own for the same.
+    let is_known = matches!(
+        name,
+        "FontStyle" | "LineStyle" | "TextFontId" | "CaptionFontStyle"
+    ) || matches!(
+        name,
+        "RowsFontStyle" | "CoverFillId" | "PlugFillId" | "HoleFillId"
+    );
+    if !is_known && !name.ends_with("StyleId") {
         return None;
     }
     let lists = [
@@ -152,7 +164,7 @@ impl Work<'_, '_> {
 
 fn renumber(element: &mut Element<'static>, numbers: &BTreeMap<String, String>) {
     for child in element.children_mut() {
-        if child.local() == "SnapTargetItemId" {
+        if matches!(child.local(), "SnapTargetItemId" | "SourceViewId") {
             if let Some(number) = numbers.get(&child.text()) {
                 child.set_text(number);
             }
@@ -249,6 +261,7 @@ pub fn apply(
                 let number = work.style(list, style)?;
                 set_all(&mut made, &path, &number.to_string());
             }
+            place::finish(&mut made);
             let placed = work.add(vec![made])?;
             for (key, value) in &item.fields {
                 set_field(&mut work, placed[0] as u32, key, value)?;
@@ -381,7 +394,8 @@ fn restyle(
     known: &mut BTreeMap<(&'static str, i64), i64>,
 ) -> Outcomes<()> {
     for child in element.children_mut() {
-        let Some(list) = styles_for(child.local()) else {
+        let list = styles_for(child.local()).filter(|_| child.children().next().is_none());
+        let Some(list) = list else {
             restyle(work, child, from, known)?;
             continue;
         };
@@ -490,7 +504,8 @@ fn transform(work: &mut Work, drawn: &Page, objects: &[u32], motions: &[Motion])
                     }
                 }
             }
-            "Rectangle" | "Text" | "Picture" => {
+            "Arc" | "Region" | "Circle" => turn_shape(item, motions),
+            "Rectangle" | "Text" | "Picture" | "Table" => {
                 let Some([x, y, mut w, mut h]) = rectangle(item, "Rect") else {
                     continue;
                 };
@@ -502,22 +517,88 @@ fn transform(work: &mut Work, drawn: &Page, objects: &[u32], motions: &[Motion])
                 }
                 set_point(item, "Rect", [cx - w / 2.0, cy - h / 2.0]);
             }
-            "BoardAssemblyViewData" | "BoardFabricationViewData" | "DrillViewView" => {
+            _ if drawer.view_place(item).is_some() => {
                 let Some(view) = drawer.view_place(item) else {
                     continue;
                 };
                 let [l, b, r, t] = view.area;
                 let corners = [[l, b], [r, t]].map(|p| moved(motions, p));
-                let Some([l, b, ..]) = around(corners) else {
+                let Some(area) = around(corners) else {
                     continue;
                 };
-                set_point(item, "Location", [l, b]);
-                if quarters != 0 {
-                    let turn = whole(item, "RotationV2").unwrap_or(0) + quarters;
+                let at = if kind_of(item) == "BoardDetailViewData" {
+                    // Its edge doesn't turn with what is in it.
+                    let middle = [0, 1].map(|i| f64::midpoint(area[i], area[i + 2]));
+                    [middle[0] - (r - l) / 2.0, middle[1] - (t - b) / 2.0]
+                } else if quarters % 2 == 1 {
+                    // The box of the view as it was, around the middle of where it is now.
+                    let [x, y] = location_of(&view, view.area);
+                    let by = [0, 1].map(|i| {
+                        f64::midpoint(area[i], area[i + 2])
+                            - f64::midpoint(view.area[i], view.area[i + 2])
+                    });
+                    [x + by[0], y + by[1]]
+                } else {
+                    location_of(&view, area)
+                };
+                set_point(item, "Location", at);
+                if quarters != 0 && item.at("Rotation").is_some() {
+                    let turn = quarters_of(item) + quarters;
                     turn_view(item, turn.rem_euclid(4));
                 }
             }
-            "LinearDimension" => {
+            "RadialDimension" | "DiametralDimension" => {
+                let view = view_of(item, "TargetAnchor");
+                if view.is_some_and(|v| chosen.contains(&v)) {
+                    continue;
+                }
+                let by = by(middle);
+                if view.is_some() {
+                    shift(item, "Leader", by);
+                    place::bend(item);
+                } else {
+                    shift_anchors(item, by);
+                }
+            }
+            "AngularDimension" => {
+                let view = view_of(item, "LineAnchor1").or_else(|| view_of(item, "LineAnchor2"));
+                if view.is_some_and(|v| chosen.contains(&v)) {
+                    continue;
+                }
+                let by = by(middle);
+                if view.is_some() {
+                    shift(item, "TextLocation", by);
+                    if let Some(angled) = drawer.angled(item) {
+                        place::turn_angle(item, angled.ends);
+                    }
+                } else {
+                    shift_anchors(item, by);
+                }
+            }
+            "OrdinateDimensionsItem" => {
+                let view = view_of(item, "ZeroDimensionAnchor");
+                if view.is_some_and(|v| chosen.contains(&v)) {
+                    continue;
+                }
+                let by = by(middle);
+                if view.is_some() {
+                    let out = point(item, "BaseLineDirection").unwrap_or([0.0, 1.0]);
+                    let far = number(item, "BaseLineOffset").unwrap_or(0.0);
+                    let far = far + by[0] * out[0] + by[1] * out[1];
+                    set(item, "BaseLineOffset", &written(far));
+                } else {
+                    shift_anchors(item, by);
+                }
+            }
+            "CenterMark" | "SurfaceFinish" => {
+                // What belongs to a hole or an edge stays there.
+                if view_of(item, "TargetAnchor").is_none() {
+                    let by = by(middle);
+                    shift(item, "FreePoint", by);
+                    shift_anchors(item, by);
+                }
+            }
+            "LinearDimension" | "AxisScale" => {
                 let view = view_of(item, "StartAnchor").or_else(|| view_of(item, "EndAnchor"));
                 // It moves with its view.
                 if view.is_some_and(|v| chosen.contains(&v)) {
@@ -554,6 +635,93 @@ fn transform(work: &mut Work, drawn: &Page, objects: &[u32], motions: &[Motion])
         }
     }
     Ok(())
+}
+
+/// Moves all points that are on the paper and not in a view.
+fn shift_anchors(element: &mut Element<'static>, by: At) {
+    for child in element.children_mut() {
+        if child.at("PointOnPage").is_some() {
+            shift(child, "PointOnPage", by);
+            shift(child, "ContentPoint", by);
+        } else {
+            shift_anchors(child, by);
+        }
+    }
+}
+
+/// Moves and turns shapes that have arcs. Angles go along with that, and the other way around if it is mirrored.
+fn turn_shape(item: &mut Element<'static>, motions: &[Motion]) {
+    let flips = motions
+        .iter()
+        .filter(|m| matches!(m, Motion::FlipX { .. } | Motion::FlipY { .. }));
+    let is_mirrored = flips.count() % 2 == 1;
+    let origin = moved(motions, [0.0; 2]);
+    let turned = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let [x, y] = minus(moved(motions, [cos, sin]), origin);
+        (y.atan2(x).to_degrees() + 360.0 + 1e-9).rem_euclid(360.0) - 1e-9
+    };
+    let turn = |element: &mut Element<'static>, [from, to]: [&str; 2]| {
+        let (Some(a), Some(b)) = (number(element, from), number(element, to)) else {
+            return;
+        };
+        let (a, b) = (turned(a), turned(b));
+        let (a, b) = if is_mirrored { (b, a) } else { (a, b) };
+        set(element, from, &written(a.max(0.0)));
+        set(element, to, &written(b.max(0.0)));
+    };
+    let place = |element: &mut Element<'static>, name: &str| {
+        if let Some(at) = point(element, name) {
+            set_point(element, name, moved(motions, at));
+        }
+    };
+    for name in [
+        "Center",
+        "CenterPoint",
+        "MiddlePoint",
+        "ExtremePoint1",
+        "ExtremePoint2",
+    ] {
+        place(item, name);
+    }
+    if is_mirrored {
+        let ends = ["ExtremePoint1", "ExtremePoint2"].map(|n| point(item, n));
+        if let [Some(a), Some(b)] = ends {
+            set_point(item, "ExtremePoint1", b);
+            set_point(item, "ExtremePoint2", a);
+        }
+    }
+    turn(item, ["StartAngle", "EndAngle"]);
+    let segments = item.at_mut("Segments").into_iter();
+    for segment in segments.flat_map(Element::children_mut) {
+        place(segment, "Point");
+        if text(segment, "Kind") == "Arc" {
+            place(segment, "Center");
+            turn(segment, ["Angle1", "Angle2"]);
+        }
+    }
+}
+
+/// Writes the points of an arc that follow from its angles and its radius.
+pub fn sync_arc(item: &mut Element<'static>) -> Option<()> {
+    let [x, y] = point(item, "CenterPoint")?;
+    let radius = number(item, "Radius")?;
+    let [from, to] = ["StartAngle", "EndAngle"].map(|n| number(item, n));
+    let (from, to) = (from?, to?);
+    let on = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [x + radius * cos, y + radius * sin]
+    };
+    // It goes clockwise from its start, unless it says otherwise.
+    let sweep = if flag(item, "IsClockwiseAngle") {
+        (to - from).rem_euclid(360.0)
+    } else {
+        -(from - to).rem_euclid(360.0)
+    };
+    set_point(item, "ExtremePoint1", on(from));
+    set_point(item, "ExtremePoint2", on(to));
+    set_point(item, "MiddlePoint", on(from + sweep / 2.0));
+    Some(())
 }
 
 /// Turns a view to one of four directions, which the file has by name and by number.
@@ -610,13 +778,49 @@ pub fn handles(drawer: &Drawer, item: &Element<'static>) -> Vec<At> {
                 |[x, y, w, h]: [f64; 4]| vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
             rectangle(item, "Rect").map(corners).unwrap_or_default()
         }
+        "Circle" => {
+            let edge = || {
+                let [x, y] = point(item, "Center")?;
+                Some([x + number(item, "Radius")?, y])
+            };
+            edge().into_iter().collect()
+        }
+        "Arc" => ["ExtremePoint1", "MiddlePoint", "ExtremePoint2"]
+            .iter()
+            .filter_map(|n| point(item, n))
+            .collect(),
+        "Region" => {
+            let all = item.at("Segments").into_iter().flat_map(Element::children);
+            let corners: Vec<At> = all.filter_map(|s| point(s, "Point")).collect();
+            // Regions that were drawn by a program can have thousands.
+            if corners.len() > MOST_CORNERS {
+                Vec::new()
+            } else {
+                corners
+            }
+        }
+        "RadialDimension" | "DiametralDimension" => {
+            let points = drawer.round_points(item);
+            points.map(|[_, bend]| vec![bend]).unwrap_or_default()
+        }
+        "AngularDimension" => {
+            let angled = drawer.angled(item);
+            let middle = angled.and_then(|a| Some(plus(a.center, point(item, "TextLocation")?)));
+            middle.into_iter().collect()
+        }
+        "BoardDetailViewData" => {
+            let source = drawer.detail_source(item);
+            source
+                .map(|(_, points)| points.to_vec())
+                .unwrap_or_default()
+        }
         "Note" => {
             let wide = number(item, "Width").unwrap_or(0.0);
             point(item, "StartPoint")
                 .map(|p| vec![plus(p, [wide, 0.0])])
                 .unwrap_or_default()
         }
-        "LinearDimension" => {
+        "LinearDimension" | "AxisScale" => {
             let measured = drawer.measured(item);
             measured.map(|m| vec![m.text]).unwrap_or_default()
         }
@@ -675,7 +879,51 @@ fn reshape(
             let from = point(item, "StartPoint").ok_or(Fault::Missing)?;
             set(item, "Width", &written((to[0] - from[0]).max(40.0)));
         }
-        "LinearDimension" => {
+        "Circle" => {
+            let [x, y] = minus(to, point(item, "Center").ok_or(Fault::Missing)?);
+            set(item, "Radius", &written(x.hypot(y).max(LEAST)));
+        }
+        "Arc" => {
+            let [x, y] = minus(to, point(item, "CenterPoint").ok_or(Fault::Missing)?);
+            let (name, value) = match handle {
+                0 => ("StartAngle", y.atan2(x).to_degrees().rem_euclid(360.0)),
+                1 => ("Radius", x.hypot(y).max(LEAST)),
+                2 => ("EndAngle", y.atan2(x).to_degrees().rem_euclid(360.0)),
+                _ => return Err(Fault::Missing),
+            };
+            set(item, name, &written(value));
+            sync_arc(item).ok_or(Fault::Missing)?;
+        }
+        "Region" => {
+            let corner = item
+                .at_mut("Segments")
+                .and_then(|s| s.children_mut().nth(handle));
+            set_point(corner.ok_or(Fault::Missing)?, "Point", to);
+        }
+        "RadialDimension" | "DiametralDimension" => {
+            let middle = drawer.round_middle(item).ok_or(Fault::Missing)?;
+            set_point(item, "Leader", minus(to, middle));
+            place::bend(item);
+        }
+        "AngularDimension" => {
+            let angled = drawer.angled(item).ok_or(Fault::Missing)?;
+            set_point(item, "TextLocation", minus(to, angled.center));
+            place::turn_angle(item, angled.ends);
+        }
+        "BoardDetailViewData" => {
+            let (source, [middle, _]) = drawer.detail_source(item).ok_or(Fault::Missing)?;
+            let [x, y] = minus(to, middle).map(|v| (v.abs() / source.scale).max(LEAST));
+            if handle == 0 {
+                let back = source.place.back().ok_or(Fault::Missing)?;
+                set_point(item, "SourceAreaCenter", back.apply(to));
+            } else if whole(item, "Shape") == Some(1) {
+                set_point(item, "RectVector", [x, y]);
+            } else {
+                let [x, y] = minus(to, middle).map(|v| v / source.scale);
+                set(item, "SourceAreaRadius", &written(x.hypot(y).max(LEAST)));
+            }
+        }
+        "LinearDimension" | "AxisScale" => {
             let base = drawer.measured(item).ok_or(Fault::Missing)?.base;
             set_point(item, "DimensionReferencePoint", minus(to, base));
         }
@@ -686,7 +934,7 @@ fn reshape(
                 turn_callout(item);
                 return Ok(());
             }
-            let anchor = new::anchor_at(&drawer, to);
+            let anchor = new::anchor_at(&drawer, to, false);
             for old in anchors_of(item) {
                 let name = old.name.clone();
                 *old = anchor.clone();
@@ -920,6 +1168,36 @@ fn set_field(work: &mut Work, object: u32, key: &str, value: &FieldValue) -> Out
             );
         }
         ("designators", FieldValue::Flag(on)) => show_designators(item, *on),
+        ("code", FieldValue::Choice(code)) => _ = set(item, path, &code.to_string()),
+        ("arc", value) => {
+            let value = match value {
+                FieldValue::Length(mils) if path == "Radius" => (mils / MIL).max(0.1),
+                FieldValue::Text(words) if path != "Radius" => {
+                    let degrees = words.trim().trim_end_matches('°').replace(',', ".");
+                    let degrees: f64 = degrees.parse().map_err(|_| bad())?;
+                    if !degrees.is_finite() {
+                        return Err(bad());
+                    }
+                    degrees.rem_euclid(360.0)
+                }
+                _ => return Err(bad()),
+            };
+            set(item, path, &written(value));
+            sync_arc(item).ok_or_else(bad)?;
+        }
+        ("cell", FieldValue::Text(words)) => {
+            let (row, column) = path.split_once(':').ok_or_else(bad)?;
+            let [row, column] = [row, column].map(|n| n.parse::<usize>().map_err(|_| bad()));
+            let (row, column) = (row?, column?);
+            let row = item.at_mut("Rows").and_then(|r| r.children_mut().nth(row));
+            let cell = row.and_then(|r| r.children_mut().nth(column));
+            set(cell.ok_or(Fault::Missing)?, "Text", words);
+        }
+        ("line column", FieldValue::Flag(on)) => {
+            let i: usize = path.parse().map_err(|_| bad())?;
+            let column = item.at_mut("Columns").and_then(|c| c.children_mut().nth(i));
+            set(column.ok_or(Fault::Missing)?, "Visible", &on.to_string());
+        }
         ("column", FieldValue::Flag(on)) => {
             let all = item
                 .at_mut("Columns")
@@ -1025,7 +1303,7 @@ fn set_note(item: &mut Element<'static>, path: &str, value: &FieldValue) -> Opti
 }
 
 /// Views and tables have what their titles look like twice.
-fn sync_title(item: &mut Element<'static>) {
+pub fn sync_title(item: &mut Element<'static>) {
     let first = |names: &[&str]| {
         names
             .iter()

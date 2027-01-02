@@ -24,9 +24,14 @@ mod change;
 mod draw;
 mod facts;
 mod import;
+mod measures;
 mod new;
 mod notes;
+#[cfg(test)]
+mod pdf_tests;
+mod place;
 mod plan;
+mod projected;
 mod sections;
 mod start;
 mod styles;

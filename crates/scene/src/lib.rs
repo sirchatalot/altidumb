@@ -22,7 +22,7 @@ pub use hit::{Hit, HitIndex};
 pub use painter::{Painter, arc_steps, triangles};
 pub use pdf::{Bookmark, Colors, Paper, Sheet, write_pdf};
 pub use raster::render_png;
-pub use shape::{Color, Point, Shape};
+pub use shape::{Color, Point, Shape, is_within};
 pub use svg::{svg_paths, svg_point};
 
 /// Marks shapes that belong to no object: paper, grids and other scenery.
@@ -43,6 +43,8 @@ pub struct Picture {
     pub object: u32,
     /// Left, bottom, right and top.
     pub bounds: [f32; 4],
+    /// How many quarters of a turn it was turned counterclockwise, within those bounds.
+    pub turns: u32,
     /// The contents of a PNG, JPEG or BMP file.
     pub data: Vec<u8>,
 }
@@ -69,6 +71,21 @@ pub struct Scene {
     pub layers: Vec<Layer>,
     pub pictures: Vec<Picture>,
     pub words: Vec<Word>,
+}
+
+impl Picture {
+    /// Turns the square from (0, 0) to (1, 1), with the picture upright in it, into where the picture is: (x, y)
+    /// becomes (a x + c y + e, b x + d y + f).
+    pub fn placement(&self) -> [f32; 6] {
+        let [l, b, r, t] = self.bounds;
+        let (w, h) = (r - l, t - b);
+        match self.turns % 4 {
+            0 => [w, 0.0, 0.0, h, l, b],
+            1 => [0.0, h, -w, 0.0, r, b],
+            2 => [-w, 0.0, 0.0, -h, r, t],
+            _ => [0.0, -h, w, 0.0, l, t],
+        }
+    }
 }
 
 impl Scene {
@@ -128,7 +145,7 @@ impl Scene {
     /// Packs the scene for the canvas. All numbers are little-endian and 32 bits wide:
     ///
     /// - layer count, then for each layer: id, shape count, shapes ([`Shape::SIZE`] bytes each)
-    /// - picture count, then for each picture: before, object, bounds, data length, data
+    /// - picture count, then for each picture: before, object, bounds, turns, data length, data
     ///   (padded to a multiple of 4)
     pub fn encode(&self) -> Vec<u8> {
         let shapes: usize = self.layers.iter().map(|l| l.shapes.len()).sum();
@@ -155,6 +172,7 @@ impl Scene {
             for value in picture.bounds {
                 word(out, value.to_bits());
             }
+            word(out, picture.turns);
             word(out, picture.data.len() as u32);
             out.extend_from_slice(&picture.data);
             out.resize(out.len().next_multiple_of(4), 0);
@@ -191,6 +209,7 @@ mod tests {
                 before: 0,
                 object: 3,
                 bounds: [10.0, 20.0, 30.0, 40.0],
+                turns: 0,
                 data: Vec::new(),
             }],
             words: Vec::new(),

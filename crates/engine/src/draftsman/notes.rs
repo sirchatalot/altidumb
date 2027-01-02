@@ -2,23 +2,29 @@
 
 use altium_io::xml::Element;
 
-use super::canvas::{Align, Filling, LINE, Lettering, Placement, Stroke};
+use super::canvas::{Align, Filling, Lettering, Placement, Stroke};
 use super::draw::{Drawer, kind_of};
+use super::facts::{BomRow, ring_of};
 use super::styles::Arrow;
 use super::values::{At, flag, number, point, text, whole};
 
+/// How far the line goes on behind an arrow that is outside. Measured in PDF files that Altium made.
+const TAIL: f64 = 5.1;
+
 /// The end of a dimension or a callout, in the positions of the view that it belongs to.
 #[derive(Debug, Clone)]
-struct Anchor {
+pub struct Anchor {
     /// One point, or the two ends of a line.
-    points: Vec<At>,
+    pub points: Vec<At>,
+    /// The middle and the radius of an arc, and then where it starts, its middle, and where it ends.
+    pub arc: Option<(At, f64, [At; 3])>,
     /// The line or point itself, by name.
-    name: String,
-    view: Option<i64>,
-    page: At,
+    pub name: String,
+    pub view: Option<i64>,
+    pub page: At,
 }
 
-fn anchor(element: &Element) -> Option<Anchor> {
+pub fn anchor(element: &Element) -> Option<Anchor> {
     let all = element
         .at("Snap/Points")
         .into_iter()
@@ -27,27 +33,52 @@ fn anchor(element: &Element) -> Option<Anchor> {
         .filter_map(|p| Some([number(p, "X")?, number(p, "Y")?]))
         .collect();
     let view = whole(element, "SnapTargetItemId").filter(|id| *id > 0);
+    let arc = || {
+        let arc = element.at("Snap/Arc")?;
+        let ends = ["StartPoint", "MiddlePoint", "EndPoint"].map(|n| point(arc, n));
+        let radius = number(arc, "Radius").filter(|r| *r > 0.0)?;
+        Some((
+            point(arc, "Center")?,
+            radius,
+            [ends[0]?, ends[1]?, ends[2]?],
+        ))
+    };
+    // Older files only have it in the name: where it starts, where it ends, its middle, and its center.
+    let named = || {
+        let name = text(element, "SnapId");
+        let numbers = name.split("|Arc:").nth(1)?.split(',');
+        let numbers: Vec<f64> = numbers
+            .map(|n| n.trim().parse())
+            .collect::<Result<_, _>>()
+            .ok()?;
+        let [[ax, ay], [bx, by], [mx, my], [cx, cy]] =
+            *<&[At; 4]>::try_from(numbers.as_chunks::<2>().0).ok()?;
+        let radius = (ax - cx).hypot(ay - cy);
+        let is_right = radius > 0.0 && radius.is_finite();
+        is_right.then_some(([cx, cy], radius, [[ax, ay], [mx, my], [bx, by]]))
+    };
     Some(Anchor {
         points,
+        arc: arc().or_else(named),
         name: text(element, "SnapId"),
         view,
         page: point(element, "PointOnPage")?,
     })
 }
 
-fn minus(a: At, b: At) -> At {
+pub fn minus(a: At, b: At) -> At {
     [a[0] - b[0], a[1] - b[1]]
 }
 
-fn along(a: At, [x, y]: At, far: f64) -> At {
+pub fn along(a: At, [x, y]: At, far: f64) -> At {
     [a[0] + x * far, a[1] + y * far]
 }
 
-fn dot(a: At, b: At) -> f64 {
+pub fn dot(a: At, b: At) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
 
-fn unit(a: At) -> Option<At> {
+pub fn unit(a: At) -> Option<At> {
     let length = a[0].hypot(a[1]);
     (length > 1e-9).then(|| [a[0] / length, a[1] / length])
 }
@@ -67,7 +98,7 @@ pub struct Measured {
 }
 
 /// The direction along a line in which one reads: from left to right, or from the bottom up.
-fn reading(way: At) -> At {
+pub fn reading(way: At) -> At {
     if way[0] < -1e-6 || (way[0].abs() <= 1e-6 && way[1] < 0.0) {
         way.map(|v| -v)
     } else {
@@ -97,7 +128,7 @@ impl Drawer<'_> {
             // It stands above the place of the note, like the titles of views.
             let lines = letters.wrapped(&self.resolved(&title), wide);
             for (i, line) in lines.iter().rev().enumerate() {
-                let y = y + letters.size * (0.35 + LINE * i as f64);
+                let y = y + (0.35 * letters.size + letters.line() * i as f64);
                 self.canvas
                     .letters(line, &letters, [x, y], 0.0, Align::Start);
             }
@@ -108,7 +139,7 @@ impl Drawer<'_> {
             "UseDocumentFontForElements",
             "ElementTextColor",
         );
-        let step = letters.size * LINE;
+        let step = letters.line();
         let border = Stroke {
             width: 0.6,
             color: letters.color,
@@ -125,7 +156,7 @@ impl Drawer<'_> {
             let words = self.resolved(&text(element, "Text"));
             let lines = letters.wrapped(&words, room);
             let tall = (step * lines.len() as f64).max(NUMBER);
-            let first = y - (tall - step * lines.len().max(1) as f64) / 2.0 - 0.95 * letters.size;
+            let first = y - (tall - step * lines.len().max(1) as f64) / 2.0 - letters.ascent();
             let digits = (i + 1).to_string();
             let left = middle - letters.width(&digits) / 2.0;
             if text(element, "BorderStyle") == "None" {
@@ -159,7 +190,22 @@ impl Drawer<'_> {
         }
     }
 
-    fn arrow(&mut self, tip: At, from: At, arrow: Arrow, line: &Stroke) {
+    pub fn arrow(&mut self, tip: At, from: At, arrow: Arrow, line: &Stroke) {
+        // As files number them: 0 is none at all, 1 a filled arrow, 2 a filled circle and 5 an open arrow.
+        if arrow.head == 0 {
+            return;
+        }
+        if arrow.head == 2 {
+            let radius = arrow.width / 2.0;
+            let dot: Vec<At> = (0..24)
+                .map(|step| {
+                    let (sin, cos) = (f64::from(step) * 15.0).to_radians().sin_cos();
+                    [tip[0] + radius * cos, tip[1] + radius * sin]
+                })
+                .collect();
+            self.canvas.area(&[dot], Filling::Solid(line.color));
+            return;
+        }
         let Some(way) = unit(minus(tip, from)) else {
             return;
         };
@@ -169,14 +215,21 @@ impl Drawer<'_> {
             along(back, side, arrow.width / 2.0),
             along(back, side, -arrow.width / 2.0),
         ];
-        if arrow.head == 1 {
+        if arrow.head == 5 {
+            self.canvas.line(&[corners[0], tip, corners[1]], line);
+        } else {
             self.canvas.area(
                 &[vec![tip, corners[0], corners[1]]],
                 Filling::Solid(line.color),
             );
-        } else {
-            self.canvas.line(&[corners[0], tip, corners[1]], line);
         }
+    }
+
+    /// Draws the head of an arrow outside of what it points at, with a bit of line behind it.
+    pub fn arrow_outside(&mut self, tip: At, way: At, arrow: Arrow, line: &Stroke) {
+        let tail = along(tip, way, arrow.length + TAIL);
+        self.canvas.line(&[tip, tail], line);
+        self.arrow(tip, tail, arrow, line);
     }
 
     /// What a callout points at, and where its line bends.
@@ -219,43 +272,107 @@ impl Drawer<'_> {
             self.canvas.line(&[tip, elbow], &line);
             self.arrow(tip, elbow, arrow, &line);
         }
-        self.canvas.line(&[elbow, end], &line);
+        let is_on_line = text(item, "ElbowStyle") == "ElbowUnderTag";
         let sources = item.at("Sources").into_iter().flat_map(Element::children);
-        let sources: Vec<(String, bool)> = sources.map(|s| self.callout_text(s)).collect();
+        let sources: Vec<(String, String)> = sources.map(|s| self.callout_text(item, s)).collect();
         let lines: Vec<String> = sources
             .iter()
             .flat_map(|(t, _)| t.lines().map(str::to_owned))
             .collect();
         let wide = lines.iter().map(|l| letters.width(l)).fold(0.0, f64::max);
+        let tall = letters.line() * lines.len() as f64;
+        if is_on_line {
+            let end = [elbow[0] + way * long.max(wide), elbow[1]];
+            self.canvas.line(&[elbow, end], &line);
+            let [l, r] = [elbow[0].min(end[0]), elbow[0].max(end[0])];
+            let space = [l, end[1], r, end[1] + tall];
+            self.canvas
+                .lines(&lines, &letters, space, Align::Middle, Align::Middle);
+            return;
+        }
+        self.canvas.line(&[elbow, end], &line);
+        let border = sources.iter().map(|(_, border)| border.as_str());
+        let border = border.into_iter().find(|b| !b.is_empty() && *b != "None");
         // Two millimeters around the text, and never narrower than high.
         let around = 4.0 * 96.0 / 25.4;
-        let tall = letters.size * LINE * lines.len() as f64 + around;
-        let wide = (wide + around).max(tall);
-        let left = if goes_left { end[0] - wide } else { end[0] };
-        let space = [left, end[1] - tall / 2.0, left + wide, end[1] + tall / 2.0];
+        let (mut high, mut broad) = (tall + around, (wide + around).max(tall + around));
+        if border == Some("Circle") {
+            high = wide.hypot(tall) + around;
+            broad = high;
+        } else if border == Some("Square") {
+            high = high.max(broad);
+        }
+        let left = if goes_left { end[0] - broad } else { end[0] };
+        let space = [left, end[1] - high / 2.0, left + broad, end[1] + high / 2.0];
         self.canvas
             .lines(&lines, &letters, space, Align::Middle, Align::Middle);
-        if sources.iter().any(|(_, framed)| *framed) {
-            self.canvas
-                .frame(space, &styles.line(item, "BorderLineStyleId"));
+        // Older files have no line of its own for the border.
+        let border_line = match item.at("BorderLineStyleId") {
+            Some(_) => styles.line(item, "BorderLineStyleId"),
+            None => line,
+        };
+        match border {
+            Some("Circle" | "Oblong") => {
+                let middle = [f64::midpoint(space[0], space[2]), end[1]];
+                let ring = ring_of(&(middle, [broad, high], [1.0, 0.0], high / 2.0));
+                self.canvas.ring(&ring, &border_line);
+            }
+            Some("Underline") => {
+                let under = [[space[0], space[1]], [space[2], space[1]]];
+                self.canvas.line(&under, &border_line);
+            }
+            Some(_) => self.canvas.frame(space, &border_line),
+            None => {}
         }
     }
 
     /// What a callout says, and whether there is a box around it.
-    fn callout_text(&self, source: &Element) -> (String, bool) {
-        let own = text(source, "BorderStyle") != "None";
-        if text(source, "SourceType") != "NoteItem" {
-            return (self.resolved(&text(source, "CustomText")), own);
+    fn callout_text(&self, item: &Element, source: &Element) -> (String, String) {
+        let own = text(source, "BorderStyle");
+        // What it points at starts with what it belongs to, which can be a component.
+        let target = text(item, "TargetAnchor/SnapId");
+        let target = target.split('|').nth(1).unwrap_or_default();
+        let facts = &self.shared.facts;
+        match text(source, "SourceType").as_str() {
+            "BomItem" => {
+                let mut rows = facts.bom.iter().enumerate();
+                let row = rows.find(|(_, r)| r.designators.iter().any(|d| d == target));
+                let number = |(i, row): (usize, &BomRow)| {
+                    row.number().map_or((i + 1).to_string(), str::to_owned)
+                };
+                return (row.map_or("?".to_owned(), number), own);
+            }
+            "ComponentParameter" => {
+                let mut parts = facts.kinds.iter().flat_map(|k| &k.parts);
+                let Some(part) = parts.find(|p| p.designator == target) else {
+                    return ("?".to_owned(), own);
+                };
+                let wanted = text(source, "ComponentParameter/SchematicParameter");
+                let words = match text(source, "ComponentParameter/BomColumnType").as_str() {
+                    "Comment" => part.comment.clone(),
+                    _ if wanted.is_empty() => part.designator.clone(),
+                    _ => {
+                        let mut all = part.parameters.iter();
+                        all.find(|(name, _)| *name == wanted)
+                            .map_or("?".to_owned(), |(_, value)| value.clone())
+                    }
+                };
+                return (words, own);
+            }
+            "NoteItem" => {}
+            _ => return (self.resolved(&text(source, "CustomText")), own),
         }
         let wanted = text(source, "NoteElementId");
         for note in self.items.iter().filter(|i| kind_of(i) == "Note") {
             let elements = note.at("Elements").into_iter().flat_map(Element::children);
             for (i, element) in elements.enumerate() {
                 if text(element, "Id") == wanted {
-                    return (
-                        (i + 1).to_string(),
-                        own || text(element, "BorderStyle") != "None",
-                    );
+                    let border = if own == "None" {
+                        text(element, "BorderStyle")
+                    } else {
+                        own
+                    };
+                    return ((i + 1).to_string(), border);
                 }
             }
         }
@@ -272,12 +389,13 @@ impl Drawer<'_> {
         let way = reading([out[1], -out[0]]);
         // Both ends of one line, or the ends of two things that are closest to the dimension.
         let side = dot(reference, out);
+        let is_one = start.name == end.name && start.points == end.points;
         let pick = |anchor: &Anchor, which: usize| -> At {
             if anchor.points.is_empty() || view.is_none() {
                 return anchor.page;
             }
             let points = || anchor.points.iter().map(|p| place.apply(*p));
-            if start.name == end.name && anchor.points.len() > 1 {
+            if is_one && anchor.points.len() > 1 {
                 return points().nth(which).unwrap_or(anchor.page);
             }
             let far = |p: &At| dot(*p, out) * side;
@@ -285,12 +403,9 @@ impl Drawer<'_> {
             nearest.unwrap_or(anchor.page)
         };
         let ends = [pick(&start, 0), pick(&end, 1)];
-        // The reference is counted on the paper, whatever the scale of the view is.
-        let base = if dot(ends[1], way) < dot(ends[0], way) {
-            ends[1]
-        } else {
-            ends[0]
-        };
+        // The reference is counted on the paper, whatever the scale of the view is. It starts at the last of two
+        // things, but at the first end of a single line.
+        let base = ends[usize::from(!is_one)];
         let on = [base[0] + reference[0], base[1] + reference[1]];
         let line = ends.map(|p| along(p, out, dot(minus(on, p), out)));
         Some(Measured {
@@ -323,13 +438,16 @@ impl Drawer<'_> {
         }
         let words = self.dimension_lines(item, measured.length);
         let wide = words.iter().map(|w| letters.width(w)).fold(0.0, f64::max);
-        let tall = letters.size * LINE * words.len() as f64;
+        let tall = letters.line() * words.len() as f64;
         let [from, to] = measured.line;
         let Some(way) = unit(minus(to, from)) else {
             return;
         };
         let long = dot(minus(to, from), way);
-        let is_aligned = text(item, "TextPosition").ends_with("Aligned");
+        let position = text(item, "TextPosition");
+        let is_aligned = position.ends_with("Aligned");
+        // The text stands on the line, instead of in a gap.
+        let is_above = position.starts_with("Outside");
         let reading = reading(way);
         let turn = if is_aligned {
             reading[1].atan2(reading[0]).to_degrees()
@@ -347,7 +465,21 @@ impl Drawer<'_> {
         let free = taken / 2.0 + 2.0 * 96.0 / 25.4;
         let middle = dot(minus(measured.text, from), way);
         let is_between = (0.0..=long).contains(&middle);
-        let at = if fits_text || !is_between {
+        let at = if is_above {
+            let ends = [
+                (middle - free).min(0.0),
+                if middle > long { middle + free } else { long },
+            ];
+            let ends = if is_between { [0.0, long] } else { ends };
+            self.canvas.line(&ends.map(|a| along(from, way, a)), &line);
+            let up = [-reading[1], reading[0]];
+            let level = if is_aligned {
+                0.55 * letters.size + tall - letters.line()
+            } else {
+                (tall / 2.0 + 0.2 * letters.size).max(up[0].abs() * (wide / 2.0 + 3.0))
+            };
+            along(measured.text, up, level)
+        } else if fits_text || !is_between {
             // The line has a gap for the text, or goes on to a text that is beyond its end.
             let parts = [
                 [middle.min(0.0), (middle - free).min(long)],
@@ -373,12 +505,10 @@ impl Drawer<'_> {
             if inside {
                 self.arrow(tip, other, arrow, &line);
             } else {
-                let outside = along(tip, way, sign * arrow.length * 2.0);
-                self.canvas.line(&[tip, outside], &line);
-                self.arrow(tip, outside, arrow, &line);
+                self.arrow_outside(tip, way.map(|v| v * sign), arrow, &line);
             }
         }
-        let down = Placement::turned(turn).apply([0.0, -letters.size * LINE]);
+        let down = Placement::turned(turn).apply([0.0, -letters.line()]);
         for (i, line) in words.iter().enumerate() {
             let by = i as f64 - (words.len() - 1) as f64 / 2.0;
             let at = [at[0] + by * down[0], at[1] + by * down[1]];
@@ -387,7 +517,7 @@ impl Drawer<'_> {
     }
 
     /// Writes a line with its middle at a point.
-    fn write_at(&mut self, words: &str, letters: &Lettering, at: At, turn: f64) {
+    pub fn write_at(&mut self, words: &str, letters: &Lettering, at: At, turn: f64) {
         let down = Placement::turned(turn).apply([0.0, -0.36 * letters.size]);
         self.canvas.letters(
             words,
@@ -407,7 +537,7 @@ impl Drawer<'_> {
     }
 
     /// The same as it is drawn: the other unit is above, in brackets.
-    fn dimension_lines(&self, item: &Element, measured: f64) -> Vec<String> {
+    pub fn dimension_lines(&self, item: &Element, measured: f64) -> Vec<String> {
         let format = self.shared.units.of(item);
         let length = match flag(item, "IsValueOverridden") {
             true => number(item, "OverriddenValue").unwrap_or(measured),

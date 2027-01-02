@@ -3,7 +3,9 @@
 //!
 //! Positions are in 1/96 inch from the origin of the board. Heights start at the top side, and go up.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use altium_io::xml::Element;
 
@@ -17,6 +19,57 @@ pub struct Contour {
     pub width: f64,
 }
 
+/// A line that Altium drew after a 3D model, which is often one of thousands.
+pub type Edge = [At; 2];
+
+/// What something looks like from the side: its outline, and the lines within that.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Look {
+    pub contours: Vec<Contour>,
+    pub details: Vec<Edge>,
+    /// In older files there are contours at all depths instead of lines, each of which covers those before it.
+    pub is_layered: bool,
+}
+
+/// A view from one side with everything in it, where hidden lines are left out.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Projection {
+    /// `Left`, or `ISOFront` and the like.
+    pub side: String,
+    /// The component if it is only of that.
+    pub designator: String,
+    /// Left, bottom, right and top.
+    pub area: [f64; 4],
+    pub lines: Vec<Edge>,
+}
+
+/// A picture of the board that looks real.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Photo {
+    /// 0 is from the top, 1 from the bottom, and 2 as somebody had turned the board.
+    pub side: i64,
+    pub variant: String,
+    pub width: i64,
+    pub data: Arc<Vec<u8>>,
+}
+
+/// A row of the table of transmission lines.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TransmissionLine {
+    pub id: String,
+    pub kind: String,
+    pub target: String,
+    pub calculated: String,
+    pub layer: String,
+    /// The lower and the upper width of the track.
+    pub widths: [Option<f64>; 2],
+    pub gap: Option<f64>,
+    pub references: Vec<String>,
+    pub stack: String,
+    pub clearance: Option<f64>,
+    pub tolerance: String,
+}
+
 /// One kind of component, with positions from its own origin as it lies on the top side.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PartKind {
@@ -28,6 +81,10 @@ pub struct PartKind {
     pub silkscreen: Vec<Contour>,
     /// The edges of its bodies from above.
     pub bodies: Vec<Contour>,
+    /// What one sees within those edges.
+    pub details: Vec<Edge>,
+    /// See [`Look::is_layered`].
+    pub is_layered: bool,
     pub pads: Vec<Pad>,
     pub top: f64,
     pub bottom: f64,
@@ -53,10 +110,26 @@ pub struct Part {
     pub unique_id: String,
     pub reference: String,
     pub parameters: Vec<(String, String)>,
-    /// Its bodies from the front and from the right, as the width and the height of each point. They are turned
-    /// already, but not at the place of the component.
-    pub front: Vec<Contour>,
-    pub right: Vec<Contour>,
+    /// Its bodies from the front, the right, the back and the left, as the width and the height of each point. They
+    /// are turned already, but not at the place of the component. All are as one sees them through the board from the
+    /// front or from the right. Heights start at the side of the board that the part is on, and always go up.
+    pub sides: [Look; 4],
+    /// Where its designator is on the silkscreen and on the assembly drawing, from the origin of the board: where the
+    /// letters start, how high they are, and how far they are turned.
+    pub names: [Option<(At, f64, f64)>; 2],
+}
+
+impl Part {
+    /// How it looks from a side, in the order of `sides`. Older files only have two, and the others are their backs.
+    pub fn look(&self, side: usize) -> Cow<'_, Look> {
+        let own = &self.sides[side % 4];
+        if !own.contours.is_empty() || !own.details.is_empty() {
+            return Cow::Borrowed(own);
+        }
+        let mut back = self.sides[(side + 2) % 4].clone();
+        back.contours.reverse();
+        Cow::Owned(back)
+    }
 }
 
 /// A flat shape of copper.
@@ -149,14 +222,21 @@ pub struct Facts {
     /// Which layers the drills go between, by their ids.
     pub pairs: Vec<[i64; 2]>,
     pub bom: Vec<BomRow>,
-    /// Designators of parts that the variant leaves out.
+    pub projections: Vec<Projection>,
+    pub photos: Vec<Photo>,
+    pub lines: Vec<TransmissionLine>,
+    /// The regions of the board, each with the id of its stack of layers.
+    pub regions: Vec<(String, Vec<At>)>,
+    /// Designators of parts that the variant of the document leaves out.
     pub left_out: BTreeSet<String>,
+    /// The same for each variant of the board, by its name.
+    pub variants: Vec<(String, BTreeSet<String>)>,
     /// What the project and the board say, by name.
     pub parameters: Vec<(String, String)>,
 }
 
 /// The points of a shape made of lines and arcs.
-fn segments(element: &Element) -> Vec<At> {
+pub fn segments(element: &Element) -> Vec<At> {
     let mut points = Vec::new();
     for segment in element.children() {
         let curve = || {
@@ -167,11 +247,91 @@ fn segments(element: &Element) -> Vec<At> {
         };
         let curve = (text(segment, "Kind") == "Arc").then(curve).flatten();
         match curve {
-            Some(curve) => points.extend(curve),
+            Some(mut curve) => {
+                // Angles always go counterclockwise, but the outline can go the other way.
+                let start = point(segment, "Point");
+                let far = |p: &At| start.map_or(0.0, |s| (p[0] - s[0]).hypot(p[1] - s[1]));
+                if curve.last().map(far) < curve.first().map(far) {
+                    curve.reverse();
+                }
+                points.extend(curve);
+            }
             None => points.extend(point(segment, "Point")),
         }
     }
     points
+}
+
+/// A round piece of an outline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Curve {
+    pub center: At,
+    pub radius: f64,
+    /// Where it starts, a point in its middle, and where it ends.
+    pub ends: [At; 3],
+    /// Which of the points it has: the first and the last. The last can be after the end, if it goes around.
+    pub range: [usize; 2],
+}
+
+/// Finds the arcs in a closed outline of points. Files and boards have them, but here they are lines already.
+pub fn curves(ring: &[At]) -> Vec<Curve> {
+    /// How far a point may be from the circle, for what is rounded in files.
+    const OFF: f64 = 0.01;
+    /// Corners that turn more than this, in degrees, aren't meant as a curve.
+    const TURN: f64 = 25.0;
+    /// So many points at least. A few that happen to be on a circle are nothing.
+    const LEAST: usize = 5;
+    let count = ring.len();
+    let at = |i: usize| ring[i % count];
+    let far = |a: At, b: At| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let circle = |i: usize| -> Option<(At, f64, f64)> {
+        let ([ax, ay], [bx, by], [cx, cy]) = (at(i), at(i + 1), at(i + 2));
+        let (bx, by, cx, cy) = (bx - ax, by - ay, cx - ax, cy - ay);
+        let d = 2.0 * (bx * cy - by * cx);
+        if d.abs() < 1e-9 {
+            return None;
+        }
+        let (b, c) = (bx * bx + by * by, cx * cx + cy * cy);
+        let (x, y) = ((cy * b - by * c) / d, (bx * c - cx * b) / d);
+        let radius = x.hypot(y);
+        let step = far(at(i), at(i + 1));
+        let turn = 2.0 * (step / 2.0 / radius).min(1.0).asin().to_degrees();
+        let is_even = (far(at(i + 1), at(i + 2)) - step).abs() < 0.02 * step + OFF;
+        (turn <= TURN && is_even).then_some(([ax + x, ay + y], radius, step))
+    };
+    let mut found = Vec::new();
+    if count < LEAST {
+        return found;
+    }
+    // Not in the middle of an arc, if there is anything else.
+    let is_start = |i: &usize| circle(*i + count - 1).is_none();
+    let first = (0..count).find(is_start).unwrap_or(0);
+    let mut i = first;
+    while i < first + count {
+        let Some((center, radius, step)) = circle(i) else {
+            i += 1;
+            continue;
+        };
+        let mut last = i + 2;
+        while last < first + count
+            && (far(at(last + 1), center) - radius).abs() < OFF
+            && (far(at(last), at(last + 1)) - step).abs() < 0.02 * step + OFF
+        {
+            last += 1;
+        }
+        if last - i + 1 < LEAST {
+            i += 1;
+            continue;
+        }
+        found.push(Curve {
+            center,
+            radius,
+            ends: [at(i), at(i.midpoint(last)), at(last)],
+            range: [i, last],
+        });
+        i = last;
+    }
+    found
 }
 
 /// Points along an arc, counterclockwise, with angles in degrees.
@@ -196,6 +356,91 @@ fn contours(element: Option<&Element>) -> Vec<Contour> {
         width: number(contour, "Thickness").unwrap_or(0.0),
     };
     all.map(read).filter(|c| c.points.len() > 1).collect()
+}
+
+/// What a body looks like from one side.
+fn look(drawing: &Element) -> Look {
+    let depths = drawing
+        .at("Contours")
+        .into_iter()
+        .flat_map(Element::children);
+    let depths: Vec<f64> = depths.map(|c| number(c, "Offset").unwrap_or(0.0)).collect();
+    let is_layered = drawing.at("DetailLines").is_none() && depths.iter().any(|d| *d != 0.0);
+    let mut contours = contours(drawing.at("Contours"));
+    if is_layered && contours.len() == depths.len() {
+        let mut sorted: Vec<_> = depths.into_iter().zip(contours).collect();
+        sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+        contours = sorted.into_iter().map(|(_, contour)| contour).collect();
+    }
+    Look {
+        contours,
+        details: edges(drawing.at("DetailLines")),
+        is_layered,
+    }
+}
+
+fn edges(element: Option<&Element>) -> Vec<Edge> {
+    let all = element.into_iter().flat_map(Element::children);
+    all.filter_map(|l| Some([point(l, "Start")?, point(l, "End")?]))
+        .collect()
+}
+
+/// Reads views with hidden lines left out. They are in the document, and in older ones in the views themselves.
+pub fn projections(information: &Element) -> Vec<Projection> {
+    let list = |name: &str| information.at(name).into_iter().flat_map(Element::children);
+    let read = |element: &Element, area: Option<[f64; 4]>, side: String| {
+        let [x, y, w, h] = area?;
+        Some(Projection {
+            side,
+            designator: text(element, "Designator"),
+            area: [x, y, x + w, y + h],
+            lines: edges(element.at("DrawingLines")),
+        })
+    };
+    let whole = list("ProjectionData").filter_map(|pair| {
+        let value = pair.at("value")?;
+        read(value, rectangle(value, "Bound"), text(pair, "key"))
+    });
+    let single = list("ComponentProjections").filter_map(|one| {
+        let bound = one.at("Bound")?;
+        let sides = ["_x", "_y", "_width", "_height"].map(|n| number(bound, n));
+        let bound = [sides[0]?, sides[1]?, sides[2]?, sides[3]?];
+        read(one, Some(bound), text(one, "ViewSide"))
+    });
+    // Without any lines there is nothing to show.
+    whole
+        .chain(single)
+        .filter(|p| !p.lines.is_empty())
+        .collect()
+}
+
+fn photo(element: &Element) -> Option<Photo> {
+    Some(Photo {
+        side: whole(element, "ViewSideDataV2").unwrap_or(0),
+        variant: text(element, "Variant"),
+        width: whole(element, "Width").unwrap_or(0),
+        data: Arc::new(super::draw::picture(&text(element, "Bitmap"))?),
+    })
+}
+
+fn transmission_line(element: &Element) -> TransmissionLine {
+    let references = element.at("ReferenceLayers").into_iter();
+    TransmissionLine {
+        id: text(element, "Id"),
+        kind: text(element, "LineType"),
+        target: text(element, "TargetImpedance"),
+        calculated: text(element, "CalculatedImpedance"),
+        layer: text(element, "TraceLayer"),
+        widths: ["LowerTraceWidth", "UpperTraceWidth"].map(|n| number(element, n)),
+        gap: number(element, "Gap"),
+        references: references
+            .flat_map(Element::children)
+            .map(Element::text)
+            .collect(),
+        stack: text(element, "SubStack"),
+        clearance: number(element, "Clearance"),
+        tolerance: text(element, "TargetTolerance"),
+    }
 }
 
 fn shape(item: &Element) -> Shape {
@@ -307,6 +552,25 @@ fn hole(element: &Element) -> Option<Hole> {
     })
 }
 
+/// Where the drawings from the side are, in the order of [`Part::sides`].
+const SIDES: [&str; 4] = [
+    "AssemblyDrawingsFront",
+    "AssemblyDrawingsRight",
+    "AssemblyDrawingsBack",
+    "AssemblyDrawingsLeft",
+];
+
+/// What several bodies look like.
+fn together<'a>(drawings: impl Iterator<Item = &'a Element<'a>>) -> Look {
+    let mut all = Look::default();
+    for one in drawings.map(look) {
+        all.contours.extend(one.contours);
+        all.details.extend(one.details);
+        all.is_layered |= one.is_layered;
+    }
+    all
+}
+
 fn kind(element: &Element) -> PartKind {
     let list = |path: &str| element.at(path).into_iter().flat_map(Element::children);
     let body = |name: &'static str| {
@@ -314,10 +578,8 @@ fn kind(element: &Element) -> PartKind {
         bodies.filter_map(move |b| b.at(name))
     };
     // Each body has one drawing from the side for every component.
-    let side = |name: &'static str, place: usize| -> Vec<Contour> {
-        let own = body(name).filter_map(|all| all.children().nth(place));
-        own.flat_map(|drawing| contours(drawing.at("Contours")))
-            .collect()
+    let side = |name: &'static str, place: usize| -> Look {
+        together(body(name).filter_map(|all| all.children().nth(place)))
     };
     let part = |(place, part): (usize, &Element)| {
         let values = part
@@ -341,8 +603,13 @@ fn kind(element: &Element) -> PartKind {
             unique_id: text(part, "UniqueId"),
             reference: text(part, "SourceLibReference"),
             parameters,
-            front: side("AssemblyDrawingsFront", place),
-            right: side("AssemblyDrawingsRight", place),
+            sides: SIDES.map(|name| side(name, place)),
+            names: ["DesignatorPosition", "AssemblyDrawingDesignatorPosition"].map(|name| {
+                let name = part.at(name)?;
+                let high = number(name, "Height").filter(|h| *h > 0.0)?;
+                let turn = number(name, "Rotation").unwrap_or(0.0);
+                Some((point(name, "Location")?, high, turn))
+            }),
         })
     };
     let pad = |pad: &Element| {
@@ -356,14 +623,15 @@ fn kind(element: &Element) -> PartKind {
                 .unwrap_or_default(),
         })
     };
+    let above = together(body("AssemblyDrawingTop"));
     PartKind {
         name: text(element, "DisplayName"),
         id: text(element, "FootprintId"),
         assembly: contours(element.at("AssemblyDrawing")),
         silkscreen: contours(element.at("Silkscreen")),
-        bodies: body("AssemblyDrawingTop")
-            .flat_map(|d| contours(d.at("Contours")))
-            .collect(),
+        bodies: above.contours,
+        details: above.details,
+        is_layered: above.is_layered,
         pads: list("TopLayerPads").filter_map(pad).collect(),
         top: number(element, "Height").unwrap_or(0.0),
         bottom: number(element, "MinZ").unwrap_or(0.0),
@@ -420,6 +688,41 @@ fn values_of(part: &Element) -> Vec<(String, String)> {
     all.map(value).collect()
 }
 
+/// The parts list of older files, which only have the parts and by what they are to be sorted.
+fn sorted_rows(information: &Element, options: &Element) -> Vec<BomRow> {
+    let by = options.at("BomGroupPattern");
+    let by = by.into_iter().flat_map(Element::children);
+    let by = by.map(|c| text(c, "BomColumnType"));
+    let by: Vec<String> = by.filter(|name| !name.is_empty()).collect();
+    let mut groups: Vec<(Vec<String>, BomRow)> = Vec::new();
+    let parts = information.at("BoardComponents");
+    for part in parts.into_iter().flat_map(Element::children) {
+        let names = ["Comment", "Description", "Pattern", "DesignItemId"];
+        let values: Vec<_> = names.map(|n| (n.to_owned(), text(part, n))).into();
+        let key: Vec<String> = by.iter().map(|name| text(part, name)).collect();
+        let designator = text(part, "Designator");
+        if let Some((_, row)) = groups.iter_mut().find(|(k, _)| *k == key) {
+            row.designators.push(designator);
+        } else {
+            let row = BomRow {
+                designators: vec![designator],
+                values,
+            };
+            groups.push((key, row));
+        }
+    }
+    let mut rows: Vec<BomRow> = groups.into_iter().map(|(_, row)| row).collect();
+    for row in &mut rows {
+        row.designators
+            .sort_by_cached_key(|d| crate::compile::natural(d));
+    }
+    rows.sort_by_cached_key(|row| row.designators.first().map(|d| crate::compile::natural(d)));
+    for (i, row) in rows.iter_mut().enumerate() {
+        row.values.push(("Item".to_owned(), (i + 1).to_string()));
+    }
+    rows
+}
+
 fn bom_rows(information: &Element) -> Vec<BomRow> {
     // One list can have the parts that aren't fitted, and another not. The first has all that is needed here.
     let mut sets: Vec<_> = information
@@ -448,6 +751,11 @@ fn bom_rows(information: &Element) -> Vec<BomRow> {
             if !values.iter().any(|(n, _)| n == name) {
                 values.push((name.to_owned(), value));
             }
+        }
+        // The same column has two names. Only files of older versions go without the number.
+        let line = parts.iter().map(|p| text(p, "LineNumber"));
+        if let Some(line) = line.into_iter().find(|n| !n.is_empty()) {
+            values.extend(["Line #", "Item"].map(|name| (name.to_owned(), line.clone())));
         }
         BomRow {
             designators,
@@ -497,7 +805,34 @@ pub const SOURCES: [&str; 7] = [
     "ParametersData",
 ];
 
+impl BomRow {
+    /// The number that callouts show for it.
+    pub fn number(&self) -> Option<&str> {
+        let mut all = self.values.iter();
+        let found = all.find(|(name, _)| name == "Item");
+        found.map(|(_, number)| number.as_str())
+    }
+}
+
 impl Facts {
+    /// How far the board itself reaches, without its parts.
+    pub fn area_of_board(&self) -> [f64; 4] {
+        around(self.outline.iter().copied()).unwrap_or(self.area)
+    }
+
+    /// What a variant leaves out. Names in square brackets stand for the board without any variant.
+    pub fn without(&self, variant: &str) -> BTreeSet<String> {
+        let own = self.variants.iter().find(|(name, _)| name == variant);
+        // Older files don't say which one it is, but only have that one.
+        let only = || {
+            self.variants
+                .first()
+                .filter(|_| !variant.starts_with('[') && self.variants.len() == 1)
+        };
+        let found = own.or_else(only);
+        found.map(|(_, gone)| gone.clone()).unwrap_or_default()
+    }
+
     /// Reads what there is. Any part can be missing, because documents only have what their views need.
     pub fn read(part: impl Fn(&str) -> Option<Element<'static>>) -> Self {
         let mut facts = Self::default();
@@ -561,14 +896,34 @@ impl Facts {
             .filter_map(pair)
             .collect();
         facts.bom = bom_rows(&bom);
-        for variant in list(&bom, "Variants").iter().take(1) {
+        for variant in list(&bom, "Variants") {
             let changes = variant
                 .at("Variations")
                 .into_iter()
                 .flat_map(Element::children);
             let gone = changes.filter(|v| text(v, "VariationKind").ends_with("NotFitted"));
-            facts.left_out = gone.map(|v| text(v, "Designator")).collect();
+            let gone = gone.map(|v| text(v, "Designator")).collect();
+            facts.variants.push((text(&variant, "Name"), gone));
         }
+        let options = part("DocumentOptions").unwrap_or_else(|| leaf("None", ""));
+        let chosen = ["AssemblyVariantV2", "AssemblyVariant"].map(|n| text(&options, n));
+        let chosen = chosen.into_iter().find(|n| !n.is_empty());
+        facts.left_out = facts.without(&chosen.unwrap_or_default());
+        if facts.bom.is_empty() {
+            facts.bom = sorted_rows(&bom, &options);
+        }
+        let pictures = part("BoardProjectionInformation").unwrap_or_else(|| leaf("None", ""));
+        facts.projections = projections(&pictures);
+        let photos = list(&pictures, "RealisticBitmaps");
+        facts.photos = photos.iter().filter_map(photo).collect();
+        let lines = list(&stack, "TransmissionLineStructure/Lines");
+        for own in list(&stack, "BoardLayerStackData") {
+            let rings = own.at("Regions").into_iter().flat_map(Element::children);
+            let rings = rings.filter_map(|r| r.at("m_Item2")).map(segments);
+            let id = text(&own, "Id");
+            facts.regions.extend(rings.map(|ring| (id.clone(), ring)));
+        }
+        facts.lines = lines.iter().map(transmission_line).collect();
         for source in ["PCBParametersV2", "PCBParameters", "ProjectParameters"] {
             let own = list(&parameters, source);
             facts

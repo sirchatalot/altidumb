@@ -167,6 +167,19 @@ impl<F: FnMut(SchItem) -> u32> Painter<F> {
         self.object = object;
     }
 
+    /// How many shapes the current layer has.
+    pub fn count(&self) -> usize {
+        self.layer.shapes.len()
+    }
+
+    /// Cuts the shapes of the current layer from a number on at the edge of a ring: see [`Shape::within`].
+    pub fn cut_since(&mut self, first: usize, edge: &[Point]) {
+        let first = first.min(self.layer.shapes.len());
+        let shapes = self.layer.shapes.split_off(first);
+        let kept = shapes.iter().flat_map(|shape| shape.within(edge));
+        self.layer.shapes.extend(kept);
+    }
+
     pub fn push(&mut self, shape: Shape) {
         self.layer.shapes.push(shape);
     }
@@ -526,6 +539,7 @@ impl<F: FnMut(SchItem) -> u32> RenderContext for Painter<F> {
                 a[0].max(b[0]),
                 a[1].max(b[1]),
             ],
+            turns: 0,
             data: data.to_vec(),
         });
     }

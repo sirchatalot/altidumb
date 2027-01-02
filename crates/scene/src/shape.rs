@@ -18,6 +18,19 @@ pub struct Shape {
     pub object: u32,
 }
 
+/// More than 0 if a point is to the left of a line, going from its first point to its second.
+fn side_of([x, y]: Point, [ax, ay]: Point, [bx, by]: Point) -> f32 {
+    (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+}
+
+/// Whether a point is within a ring that has no dents and goes counterclockwise.
+pub fn is_within(point: Point, edge: &[Point]) -> bool {
+    let next = edge.iter().cycle().skip(1);
+    edge.iter()
+        .zip(next)
+        .all(|(a, b)| side_of(point, *a, *b) >= 0.0)
+}
+
 impl Shape {
     /// Bytes per shape when packed.
     pub const SIZE: usize = 36;
@@ -101,6 +114,64 @@ impl Shape {
             self.values[4] += dx;
             self.values[5] += dy;
         }
+    }
+
+    /// What is left of this shape within a ring that has no dents and goes counterclockwise: nothing, the shape
+    /// itself, or triangles. Holes in boxes get lost where they are cut.
+    pub fn within(&self, edge: &[Point]) -> Vec<Self> {
+        let corners = self.corners();
+        if corners.iter().all(|p| is_within(*p, edge)) {
+            return vec![*self];
+        }
+        let mut left = corners;
+        for (i, from) in edge.iter().enumerate() {
+            let to = edge[(i + 1) % edge.len()];
+            let side = |p: Point| side_of(p, *from, to);
+            let mut next = Vec::with_capacity(left.len() + 1);
+            for (j, a) in left.iter().enumerate() {
+                let b = left[(j + 1) % left.len()];
+                let (at, after) = (side(*a), side(b));
+                if at >= 0.0 {
+                    next.push(*a);
+                }
+                if (at < 0.0) != (after < 0.0) {
+                    let part = at / (at - after);
+                    next.push([a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part]);
+                }
+            }
+            left = next;
+        }
+        let Some((first, others)) = left.split_first() else {
+            return Vec::new();
+        };
+        let triangles = others.windows(2);
+        let triangles = triangles
+            .map(|pair| Self::triangle([*first, pair[0], pair[1]], self.color, self.object));
+        triangles.collect()
+    }
+
+    /// The points around it. Round corners have several.
+    fn corners(&self) -> Vec<Point> {
+        const STEPS: usize = 6;
+        if let Some(corners) = self.as_triangle() {
+            return corners.to_vec();
+        }
+        let ([x, y], [ax, ay], long, wide) = self.frame();
+        let radius = self.corner_radius();
+        let signs = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+        let mut found = Vec::new();
+        for (quarter, (sx, sy)) in signs.into_iter().enumerate() {
+            let middle = [sx * (long - radius), sy * (wide - radius)];
+            let steps = if radius > 0.0 { STEPS } else { 0 };
+            for step in 0..=steps {
+                let part = step as f32 / STEPS as f32;
+                let angle = (quarter as f32 + part) * std::f32::consts::FRAC_PI_2;
+                let (sin, cos) = angle.sin_cos();
+                let [u, v] = [middle[0] + radius * cos, middle[1] + radius * sin];
+                found.push([x + u * ax - v * ay, y + u * ay + v * ax]);
+            }
+        }
+        found
     }
 
     pub fn as_triangle(&self) -> Option<[Point; 3]> {

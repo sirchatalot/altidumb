@@ -15,6 +15,42 @@ pub const DRAWINGS: [&str; 2] = [
     "PiDP11IOExpander_Assembly.PCBDwf",
     "PiDP11IOExpander_Fabrication.PCBDwf",
 ];
+/// Those with the rarer kinds of objects.
+const OTHERS: [&str; 4] = [
+    "old.PCBDwf",
+    "round.PCBDwf",
+    "tekprobe.PCBDwf",
+    "uSD_Module_fabrication.PCBDwf",
+];
+
+/// Runs something for each sample, all at once, and puts together what it finds.
+fn for_all<T: Ord + Send>(find: impl Fn(&str) -> BTreeSet<T> + Sync) -> BTreeSet<T> {
+    std::thread::scope(|scope| {
+        let all = DRAWINGS.into_iter().chain(OTHERS);
+        let all: Vec<_> = all
+            .map(|name| {
+                scope.spawn({
+                    let find = &find;
+                    move || find(name)
+                })
+            })
+            .collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    })
+}
+
+/// The first objects of each kind on a page that aren't from its template.
+fn some_of_each(page: &crate::Page, most: usize) -> Vec<u32> {
+    let mut counts = BTreeMap::new();
+    let all = 0..page.objects.len() as u32;
+    let chosen = all.filter(|o| {
+        let count: &mut usize = counts.entry(page.objects[*o as usize].kind).or_default();
+        let is_own = !page.content.is_template(*o);
+        *count += usize::from(is_own);
+        is_own && *count <= most
+    });
+    chosen.collect()
+}
 
 fn sample(name: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/more/draftsman");
@@ -271,7 +307,7 @@ fn written_facts_are_read_back() {
         assert_eq!(read[name].1.at, part.at);
         assert_eq!(read[name].0.assembly, kind.assembly);
         assert_eq!(read[name].0.bodies, kind.bodies);
-        assert_eq!(read[name].1.front, part.front);
+        assert_eq!(read[name].1.sides[0], part.sides[0]);
     }
 }
 
@@ -350,18 +386,13 @@ fn importing_changes_keeps_the_pages() {
 #[test]
 fn every_edit_can_be_undone() {
     let none = Clipboard::default();
-    let mut tried = 0;
-    for name in DRAWINGS {
+    let tried = for_all(|name| {
+        let mut tried = BTreeSet::new();
         let mut editor = open(name);
         let before = contents(&editor);
         let pages = editor.pages();
         for (index, page) in pages.iter().enumerate() {
-            let all: Vec<u32> = (0..page.objects.len() as u32).collect();
-            let own: Vec<u32> = all
-                .iter()
-                .copied()
-                .filter(|o| !page.content.is_template(*o))
-                .collect();
+            let own = some_of_each(page, if OTHERS.contains(&name) { 1 } else { 9 });
             for object in &own {
                 let moved = Edit::Transform {
                     objects: vec![*object],
@@ -371,9 +402,9 @@ fn every_edit_can_be_undone() {
                 };
                 let turned = Edit::Transform {
                     objects: vec![*object],
-                    motions: vec![Motion::Rotate {
+                    motions: vec![Motion::Turn {
                         around: [0.0; 2],
-                        degrees: 90.0,
+                        quarters: 1,
                     }],
                     keep: false,
                     side: false,
@@ -392,7 +423,7 @@ fn every_edit_can_be_undone() {
                         if editor.next_steps().0.is_some() {
                             editor.undo().unwrap();
                         }
-                        tried += 1;
+                        tried.insert(format!("{name} {index} {object} {edit:?}"));
                     }
                     assert!(
                         contents(&editor) == before,
@@ -414,49 +445,369 @@ fn every_edit_can_be_undone() {
             editor.undo().unwrap();
             assert!(contents(&editor) == before);
         }
-    }
-    assert!(tried >= 30, "{tried}");
+        tried
+    });
+    assert!(tried.len() >= 150, "{}", tried.len());
 }
+
+fn bounds(editor: &Editor, index: usize, object: u32) -> Option<[f64; 4]> {
+    let page = &editor.pages()[index];
+    crate::align::drawn(page, page.objects.len(), |o| Some(o as usize))[object as usize]
+}
+
+/// Where a view is on the paper, without its title.
+fn view_area(editor: &Editor, index: usize, object: u32) -> [f64; 4] {
+    let pages = super::needed(editor.package(), super::PAGES).unwrap();
+    let page = pages.children().nth(index).unwrap();
+    let mut items = page.at("Items").unwrap().children();
+    let shared = super::shared(editor.package(), None);
+    let drawer = super::draw::Drawer::new(&shared, page, crate::special::Scope::default());
+    drawer
+        .view_place(items.nth(object as usize).unwrap())
+        .unwrap()
+        .area
+}
+
+/// What is tied to something in a view goes along with that.
+const TIED: [&str; 6] = [
+    "Linear Dimension",
+    "Radial Dimension",
+    "Diametral Dimension",
+    "Callout",
+    "Center Mark",
+    "Board Detail View",
+];
 
 #[test]
 fn moving_moves_what_is_drawn() {
-    let mut editor = open(DRAWINGS[1]);
-    let bounds = |editor: &Editor, object: u32| {
-        let page = &editor.pages()[0];
-        crate::align::drawn(page, page.objects.len(), |o| Some(o as usize))[object as usize]
+    let moved = for_all(|name| {
+        let mut moved = BTreeSet::new();
+        let mut editor = open(name);
+        for index in 0..editor.pages().len() {
+            let page = Arc::clone(&editor.pages()[index]);
+            for object in some_of_each(&page, 2) {
+                let kind = page.objects[object as usize].kind.to_string();
+                if TIED.contains(&kind.as_str()) {
+                    continue;
+                }
+                let Some(before) = bounds(&editor, index, object) else {
+                    continue;
+                };
+                let edit = |motion| Edit::Transform {
+                    objects: vec![object],
+                    motions: vec![motion],
+                    keep: false,
+                    side: false,
+                };
+                let by = [300.0, -200.0];
+                let step = edit(Motion::Move { by });
+                editor.apply(index, &step, &Clipboard::default()).unwrap();
+                let after = bounds(&editor, index, object).unwrap();
+                for (i, by) in by.into_iter().chain(by).enumerate() {
+                    assert!(
+                        close(after[i] - before[i], by, 0.1),
+                        "{name} {kind}: {before:?} {after:?}"
+                    );
+                }
+                editor.undo().unwrap();
+                if kind.ends_with("View") && kind != "Board Realistic View" {
+                    // Around its middle, a view stays where it is and lies the other way. Titles don't turn.
+                    let area = |editor: &Editor| view_area(editor, index, object);
+                    let [l, b, r, t] = area(&editor);
+                    let middle = [f64::midpoint(l, r), f64::midpoint(b, t)];
+                    let around = middle.map(|v| v * super::canvas::MIL);
+                    let turn = edit(Motion::Turn {
+                        around,
+                        quarters: 1,
+                    });
+                    editor.apply(index, &turn, &Clipboard::default()).unwrap();
+                    let (w, h) = ((t - b) / 2.0, (r - l) / 2.0);
+                    let wanted = [middle[0] - w, middle[1] - h, middle[0] + w, middle[1] + h];
+                    let found = area(&editor);
+                    let is_same = found.iter().zip(wanted).all(|(a, b)| close(*a, b, 0.01));
+                    assert!(is_same, "{name} {kind}: {found:?} isn't {wanted:?}");
+                    editor.undo().unwrap();
+                }
+                moved.insert(kind);
+            }
+        }
+        moved
+    });
+    assert!(moved.len() >= 14, "{moved:?}");
+}
+
+/// Dragging a handle brings it to where it is dropped, whatever that does to the object.
+#[test]
+fn handles_go_where_they_are_dropped() {
+    let tried = for_all(|name| {
+        let mut tried = BTreeSet::new();
+        let mut editor = open(name);
+        for index in 0..editor.pages().len() {
+            let page = Arc::clone(&editor.pages()[index]);
+            for object in some_of_each(&page, 1) {
+                let kind = page.objects[object as usize].kind;
+                let handles = editor.handles(index, object);
+                for (handle, at) in handles.iter().enumerate().take(2) {
+                    // Away from everything that could attract it.
+                    let to = [at[0] + 37.0, at[1] + 23.0];
+                    let edit = Edit::Reshape { object, handle, to };
+                    if editor.apply(index, &edit, &Clipboard::default()).is_err() {
+                        continue;
+                    }
+                    let now = editor.handles(index, object)[handle];
+                    let is_there = close(now[0], to[0], 1.0) && close(now[1], to[1], 1.0);
+                    let is_free = matches!(
+                        kind,
+                        "Line"
+                            | "Rectangle"
+                            | "Text"
+                            | "Region"
+                            | "Radial Dimension"
+                            | "Diametral Dimension"
+                    ) || (kind == "Board Detail View" && handle == 0);
+                    assert!(
+                        is_there || !is_free,
+                        "{name} {kind} {handle}: {to:?} {now:?}"
+                    );
+                    if is_there {
+                        tried.insert(kind);
+                    }
+                    editor.undo().unwrap();
+                }
+            }
+        }
+        tried
+    });
+    for kind in [
+        "Radial Dimension",
+        "Diametral Dimension",
+        "Board Detail View",
+    ] {
+        assert!(tried.contains(kind), "{kind} isn't in {tried:?}");
+    }
+}
+
+/// Places one of each kind on a view of the sample board, and checks that it is drawn and read back.
+#[test]
+fn every_kind_can_be_placed() {
+    let mut editor =
+        Editor::create_drawing(Path::new("New.PCBDwf"), DrawingStart::Assembly, now()).unwrap();
+    let place = |editor: &mut Editor, kind: ItemKind, points: Vec<[f64; 2]>| {
+        let item = NewItem {
+            kind,
+            points,
+            motions: Vec::new(),
+            fields: Vec::new(),
+        };
+        let done = editor.apply(0, &Edit::Place { item }, &Clipboard::default());
+        done.map(|_| editor.pages()[0].objects.len() as u32 - 1)
     };
     let page = Arc::clone(&editor.pages()[0]);
-    let mut moved = 0;
-    for object in 0..page.objects.len() as u32 {
-        // Dimensions and callouts move with the view that they belong to.
-        let kind = page.objects[object as usize].kind.to_string();
-        if page.content.is_template(object) || kind == "Linear Dimension" || kind == "Callout" {
-            continue;
-        }
-        let Some(before) = bounds(&editor, object) else {
-            continue;
-        };
-        let motions = vec![Motion::Move {
-            by: [300.0, -200.0],
-        }];
-        let edit = Edit::Transform {
-            objects: vec![object],
-            motions,
-            keep: false,
-            side: false,
-        };
-        editor.apply(0, &edit, &Clipboard::default()).unwrap();
-        let after = bounds(&editor, object).unwrap();
-        for (i, by) in [300.0, -200.0, 300.0, -200.0].into_iter().enumerate() {
-            assert!(
-                close(after[i] - before[i], by, 0.1),
-                "{kind}: {before:?} {after:?}"
-            );
-        }
-        editor.undo().unwrap();
-        moved += 1;
+    let object = |kind: &str| page.objects.iter().position(|o| o.kind == kind).unwrap();
+    let view = object("Board Assembly View") as u32;
+    let pages = super::needed(editor.package(), super::PAGES).unwrap();
+    let own = pages.children().next().unwrap();
+    let item = own
+        .at("Items")
+        .unwrap()
+        .children()
+        .nth(view as usize)
+        .unwrap();
+    let shared = super::shared(editor.package(), None);
+    let drawer = super::draw::Drawer::new(&shared, own, crate::special::Scope::default());
+    let seen = drawer.view_place(item).unwrap();
+    let on = |at: [f64; 2]| seen.place.apply(at).map(|v| v * super::canvas::MIL);
+    let hole = shared
+        .facts
+        .holes
+        .iter()
+        .filter(|h| h.kind == 0)
+        .max_by(|a, b| a.size.total_cmp(&b.size))
+        .unwrap();
+    let [l, b, r, t] = shared.facts.area_of_board();
+    let part = &shared.facts.kinds[0].parts[0];
+    let middle = [f64::midpoint(l, r), f64::midpoint(b, t)];
+    let free = [300.0, 300.0];
+    let corner = on([l, b]);
+    let count = page.objects.len();
+    let wanted = [
+        (
+            ItemKind::RadialDimension,
+            "Radial Dimension",
+            vec![on(hole.at), free],
+        ),
+        (
+            ItemKind::DiametralDimension,
+            "Diametral Dimension",
+            vec![on(hole.at), free],
+        ),
+        (
+            ItemKind::AngularDimension,
+            "Angular Dimension",
+            vec![on([middle[0], b]), on([l, middle[1]]), on(middle)],
+        ),
+        (
+            ItemKind::OrdinateDimension,
+            "Ordinate Dimension",
+            vec![
+                corner,
+                on(hole.at),
+                on([r, b]),
+                [corner[0], corner[1] - 500.0],
+            ],
+        ),
+        (ItemKind::CenterMark, "Center Mark", vec![on(hole.at)]),
+        (
+            ItemKind::SurfaceFinish,
+            "Surface Finish",
+            vec![on([middle[0], b])],
+        ),
+        (
+            ItemKind::DetailView,
+            "Board Detail View",
+            vec![on(middle), on([middle[0] + 20.0, middle[1]]), free],
+        ),
+        (
+            ItemKind::ComponentView,
+            "Component View",
+            vec![on(part.at), free],
+        ),
+        (ItemKind::RealisticView, "Board Realistic View", vec![free]),
+        (ItemKind::IsometricView, "Board Isometric View", vec![free]),
+        (ItemKind::RegionView, "Board Region View", vec![free]),
+        (ItemKind::ViaTypeView, "Via Type View", vec![free]),
+        (
+            ItemKind::TransmissionLineTable,
+            "Transmission Line Structure Table",
+            vec![free],
+        ),
+        (ItemKind::Table, "Table", vec![free, [1500.0, 900.0]]),
+        (
+            ItemKind::Arc,
+            "Arc",
+            vec![free, [400.0, 300.0], [400.0, 300.0], [300.0, 400.0]],
+        ),
+        (ItemKind::FullCircle, "Circle", vec![free, [400.0, 300.0]]),
+        (
+            ItemKind::Polygon,
+            "Region",
+            vec![free, [400.0, 300.0], [300.0, 400.0]],
+        ),
+    ];
+    let mut numbers = BTreeMap::new();
+    for (kind, name, points) in wanted.clone() {
+        let at = place(&mut editor, kind, points).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let page = &editor.pages()[0];
+        assert_eq!(page.objects[at as usize].kind, name);
+        assert!(bounds(&editor, 0, at).is_some(), "{name} isn't drawn");
+        numbers.insert(name, at);
     }
-    assert!(moved >= 3, "{moved}");
+    let text = |object: u32, field: &str| {
+        let sections = editor.pages()[0].properties(object);
+        let mut rows = sections.iter().flat_map(|s| &s.rows);
+        match rows.find(|r| r.name == field).map(|r| r.value.clone()) {
+            Some(crate::properties::Value::Text(words)) => words,
+            other => panic!("{field}: {other:?}"),
+        }
+    };
+    let size = |of: f64| format!("{:.2}", of * super::canvas::MIL * 0.0254);
+    let shown = text(numbers["Diametral Dimension"], "Shown");
+    assert!(
+        shown.starts_with(&format!("Ø{}", size(hole.size))),
+        "{shown}"
+    );
+    let shown = text(numbers["Angular Dimension"], "Shown");
+    assert!(shown.starts_with("90"), "{shown}");
+    assert_eq!(
+        text(numbers["Component View"], "Component"),
+        part.designator
+    );
+
+    // A quarter of a turn takes the arc from the first to the second quarter, and dragging makes the others larger.
+    let turn = Edit::Transform {
+        objects: vec![numbers["Arc"], numbers["Region"], numbers["Circle"]],
+        motions: vec![Motion::Turn {
+            around: free,
+            quarters: 1,
+        }],
+        keep: false,
+        side: false,
+    };
+    editor.apply(0, &turn, &Clipboard::default()).unwrap();
+    let near = |object: u32, wanted: [f64; 4]| {
+        let found = bounds(&editor, 0, object).unwrap();
+        let is_same = found.iter().zip(wanted).all(|(a, b)| close(*a, b, 6.0));
+        assert!(is_same, "{found:?} isn't {wanted:?}");
+    };
+    near(numbers["Arc"], [200.0, 300.0, 300.0, 400.0]);
+    near(numbers["Region"], [200.0, 300.0, 300.0, 400.0]);
+    near(numbers["Circle"], [200.0, 200.0, 400.0, 400.0]);
+    let drag = |object: u32, handle: usize, to: [f64; 2]| Edit::Reshape { object, handle, to };
+    for (name, handle, to) in [
+        ("Arc", 1, [300.0, 500.0]),
+        ("Circle", 0, [300.0, 500.0]),
+        ("Region", 0, [300.0, 200.0]),
+    ] {
+        let edit = drag(numbers[name], handle, to);
+        editor.apply(0, &edit, &Clipboard::default()).unwrap();
+    }
+    let near = |object: u32, wanted: [f64; 4]| {
+        let found = bounds(&editor, 0, object).unwrap();
+        let is_same = found.iter().zip(wanted).all(|(a, b)| close(*a, b, 6.0));
+        assert!(is_same, "{found:?} isn't {wanted:?}");
+    };
+    near(numbers["Arc"], [100.0, 300.0, 300.0, 500.0]);
+    near(numbers["Circle"], [100.0, 100.0, 500.0, 500.0]);
+    near(numbers["Region"], [200.0, 200.0, 300.0, 400.0]);
+
+    // What is round has to be clicked, and so has a view for what shows part of one.
+    for (kind, points) in [
+        (ItemKind::RadialDimension, vec![free, [500.0, 500.0]]),
+        (ItemKind::DetailView, vec![[10.0, 10.0], [20.0, 20.0], free]),
+        (ItemKind::ComponentView, vec![[10.0, 10.0], free]),
+    ] {
+        assert!(place(&mut editor, kind, points).is_err(), "{kind:?}");
+    }
+    let bytes = editor.to_bytes().unwrap();
+    let again = Editor::open(Path::new("New.PCBDwf"), bytes)
+        .unwrap()
+        .unwrap();
+    assert_eq!(again.pages()[0].objects.len(), count + wanted.len());
+    assert_eq!(again.document().warnings, Vec::<String>::new());
+}
+
+#[test]
+fn arcs_are_found_in_outlines() {
+    use super::facts::{arc, curves};
+    // A rectangle of 100 by 60 with corners of 10, and a whole circle.
+    let corners = [
+        ([90.0, 50.0], 0.0),
+        ([10.0, 50.0], 90.0),
+        ([10.0, 10.0], 180.0),
+        ([90.0, 10.0], 270.0),
+    ];
+    let ring: Vec<_> = corners
+        .iter()
+        .flat_map(|(c, from)| arc(*c, 10.0, *from, from + 90.0))
+        .collect();
+    let found = curves(&ring);
+    assert_eq!(found.len(), 4);
+    for (curve, (center, _)) in found.iter().zip(corners) {
+        assert!(close(curve.radius, 10.0, 1e-6));
+        assert!(close(curve.center[0], center[0], 1e-6) && close(curve.center[1], center[1], 1e-6));
+    }
+    let mut circle = arc([5.0, 5.0], 20.0, 0.0, 360.0);
+    circle.pop();
+    assert_eq!(curves(&circle).len(), 1);
+    // Neither a square nor an octagon is round.
+    for count in [4, 8] {
+        let corner = |i: usize| (i as f64 / f64::from(count) * std::f64::consts::TAU).sin_cos();
+        let ring: Vec<_> = (0..count as usize)
+            .map(corner)
+            .map(|(y, x)| [x * 50.0, y * 50.0])
+            .collect();
+        assert!(curves(&ring).is_empty());
+    }
 }
 
 #[test]

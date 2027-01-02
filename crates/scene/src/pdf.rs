@@ -524,15 +524,10 @@ pub fn write_pdf(title: &str, sheets: &[Sheet]) -> Vec<u8> {
                 };
                 let _ = write!(pictures, "/P{i} {number_of} 0 R ");
                 drawing.flush();
-                let [left, bottom, right, top] = picture.bounds;
-                let at = drawing.at([left, bottom]);
-                let (wide, high) = ((right - left) * POINTS, (top - bottom) * POINTS);
-                let _ = writeln!(
-                    drawing.out,
-                    "q {} 0 0 {} {at} cm /P{i} Do Q",
-                    number(wide),
-                    number(high)
-                );
+                let [a, b, c, d, e, f] = picture.placement();
+                let at = drawing.at([e, f]);
+                let [a, b, c, d] = [a, b, c, d].map(|v| number(v * POINTS));
+                let _ = writeln!(drawing.out, "q {a} {b} {c} {d} {at} cm /P{i} Do Q");
             }
             let Some(layer) = sheet.scene.layers.get(index) else {
                 continue;

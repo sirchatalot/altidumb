@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use altium_io::xml::Element;
 
 use super::canvas::around;
-use super::facts::{BomRow, Contour, Facts, Hole, Pad, Part, PartKind, Shape, StackRow};
+use super::facts::{
+    BomRow, Contour, Curve, Edge, Facts, Hole, Pad, Part, PartKind, Shape, StackRow,
+};
 use super::plan::{element as planned, elements};
 use super::values::{At, bounds, group, leaf, nil, paint, text, written, xy};
 use super::{SOURCES, element, put};
@@ -113,6 +115,7 @@ fn with_models(new: &Facts, old: &Facts) -> Facts {
             continue;
         }
         kind.bodies.clone_from(&before.bodies);
+        kind.details.clone_from(&before.details);
         for part in &mut kind.parts {
             let same = |p: &&Part| {
                 let turned = (p.degrees - part.degrees).rem_euclid(360.0);
@@ -122,10 +125,9 @@ fn with_models(new: &Facts, old: &Facts) -> Facts {
                 .parts
                 .iter()
                 .find(same)
-                .filter(|p| !p.front.is_empty())
+                .filter(|p| p.sides.iter().any(|s| !s.contours.is_empty()))
             {
-                part.front.clone_from(&before.front);
-                part.right.clone_from(&before.right);
+                part.sides.clone_from(&before.sides);
             }
         }
     }
@@ -148,22 +150,75 @@ fn many(name: &str, all: impl Iterator<Item = Element<'static>>) -> Element<'sta
     group(name, all.collect())
 }
 
+fn line_segment(p: At) -> Element<'static> {
+    group(
+        "Segment",
+        vec![
+            leaf("Angle1", "0"),
+            leaf("Angle2", "0"),
+            xy("Center", [0.0; 2]),
+            leaf("Kind", "Line"),
+            leaf("KindV2", "0"),
+            xy("Point", p),
+            leaf("Radius", "0"),
+        ],
+    )
+}
+
 fn segments(points: &[At]) -> Element<'static> {
-    let one = |p: &At| {
+    many("Segments", points.iter().map(|p| line_segment(*p)))
+}
+
+/// The same for what belongs to the board, with its arcs, so that dimensions can measure them.
+fn round_segments(points: &[At]) -> Element<'static> {
+    let arc = |curve: &Curve| {
+        let [from, middle, to] = curve.ends.map(|p| {
+            let [x, y] = [0, 1].map(|i| p[i] - curve.center[i]);
+            y.atan2(x).to_degrees().rem_euclid(360.0)
+        });
+        // Its angles go counterclockwise, whichever way the outline goes.
+        let goes_on = |a: f64, b: f64| (b - a).rem_euclid(360.0);
+        let (low, high) = if goes_on(from, middle) < goes_on(middle, from) {
+            (from, to)
+        } else {
+            (to, from)
+        };
+        let high = if high <= low { high + 360.0 } else { high };
         group(
             "Segment",
             vec![
-                leaf("Angle1", "0"),
-                leaf("Angle2", "0"),
-                xy("Center", [0.0; 2]),
-                leaf("Kind", "Line"),
-                leaf("KindV2", "0"),
-                xy("Point", *p),
-                leaf("Radius", "0"),
+                leaf("Angle1", &written(low)),
+                leaf("Angle2", &written(high)),
+                xy("Center", curve.center),
+                leaf("Kind", "Arc"),
+                leaf("KindV2", "1"),
+                xy("Point", curve.ends[0]),
+                leaf("Radius", &written(curve.radius)),
             ],
         )
     };
-    many("Segments", points.iter().map(one))
+    let curves = super::facts::curves(points);
+    let first = curves.first().map_or(0, |c| c.range[0]);
+    let mut all = Vec::new();
+    let mut i = first;
+    while i < first + points.len() {
+        if let Some(curve) = curves.iter().find(|c| c.range[0] == i) {
+            all.push(arc(curve));
+            // Where it ends, the next piece starts.
+            i = curve.range[1];
+            if i < first + points.len() {
+                let is_start = curves.iter().any(|c| c.range[0] == i);
+                if !is_start {
+                    all.push(line_segment(points[i % points.len()]));
+                    i += 1;
+                }
+            }
+        } else {
+            all.push(line_segment(points[i % points.len()]));
+            i += 1;
+        }
+    }
+    many("Segments", all.into_iter())
 }
 
 fn contour(contour: &Contour) -> Element<'static> {
@@ -174,7 +229,12 @@ fn contour(contour: &Contour) -> Element<'static> {
 }
 
 /// The outline of a body, as it is for one direction.
-fn projection(name: &str, contours: &[Contour], degrees: f64) -> Element<'static> {
+fn projection(
+    name: &str,
+    contours: &[Contour],
+    details: &[Edge],
+    degrees: f64,
+) -> Element<'static> {
     let one = |c: &Contour| {
         group(
             "Contour",
@@ -185,13 +245,23 @@ fn projection(name: &str, contours: &[Contour], degrees: f64) -> Element<'static
             ],
         )
     };
+    let line = |[from, to]: &Edge| {
+        let flat = |name: &str| leaf(name, "0");
+        let inside = vec![
+            xy("End", *to),
+            flat("EndZ"),
+            xy("Start", *from),
+            flat("StartZ"),
+        ];
+        group("DrawingLineData", inside)
+    };
     group(
         name,
         vec![
             leaf("ComponentRotationX", "0"),
             size("ComponentRotationZ", degrees),
             many("Contours", contours.iter().map(one)),
-            Element::new("DetailLines"),
+            many("DetailLines", details.iter().map(line)),
         ],
     )
 }
@@ -372,23 +442,23 @@ fn component_type(kind: &PartKind, number: &mut usize) -> Element<'static> {
         around(contours.iter().flat_map(|c| c.points.iter().copied())).unwrap_or_default()
     };
     // All bodies of a kind are one here, with a drawing for each component.
-    let sides = |name: &str, of: &dyn Fn(&Part) -> Vec<Contour>| {
-        let all = kind.parts.iter();
-        many(
-            name,
-            all.map(|p| projection("ComponentBodyProjectionData", &of(p), p.degrees)),
-        )
+    let sides = |name: &str, side: usize| {
+        let look = |p: &Part| {
+            let look = p.look(side);
+            let name = "ComponentBodyProjectionData";
+            projection(name, &look.contours, &look.details, p.degrees)
+        };
+        many(name, kind.parts.iter().map(look))
     };
     let body = group(
         "Body",
         vec![
             next(),
-            projection("AssemblyDrawingTop", &kind.bodies, 0.0),
-            // As seen in the direction of the front, like Altium's.
-            sides("AssemblyDrawingsBack", &|p| p.front.clone()),
-            sides("AssemblyDrawingsFront", &|p| p.front.clone()),
-            sides("AssemblyDrawingsLeft", &|p| p.right.clone()),
-            sides("AssemblyDrawingsRight", &|p| p.right.clone()),
+            projection("AssemblyDrawingTop", &kind.bodies, &kind.details, 0.0),
+            sides("AssemblyDrawingsBack", 2),
+            sides("AssemblyDrawingsFront", 0),
+            sides("AssemblyDrawingsLeft", 3),
+            sides("AssemblyDrawingsRight", 1),
             leaf("BoardSide", "Top"),
             leaf("BoardSideV2", "0"),
             leaf("BodyType", "Generic"),
@@ -443,17 +513,15 @@ fn component_type(kind: &PartKind, number: &mut usize) -> Element<'static> {
 fn outline(facts: &Facts) -> [Element<'static>; 2] {
     let space = around(facts.outline.iter().copied()).unwrap_or_default();
     [
-        group("BoardOutline", vec![segments(&facts.outline)]),
+        group("BoardOutline", vec![round_segments(&facts.outline)]),
         ltrb("BoardOutlineBounds", space),
     ]
 }
 
 fn cutouts(facts: &Facts) -> Element<'static> {
     let all = facts.cutouts.iter().map(|ring| {
-        contour(&Contour {
-            points: ring.clone(),
-            width: 0.0,
-        })
+        let parts = vec![round_segments(ring), size("Thickness", 0.0)];
+        group("Contour", parts)
     });
     many("Cutouts", all)
 }
@@ -647,7 +715,7 @@ fn stack(facts: &Facts, now: &str) -> Element<'static> {
     let mut regions =
         planned("Regions@system{a:TupleOfstringArrayOfSegmentA8rmZfqX{a:m_Item1=Board;a:m_Item2}}");
     if let Some(shape) = regions.at_mut("TupleOfstringArrayOfSegmentA8rmZfqX/m_Item2") {
-        let ring = segments(&facts.outline);
+        let ring = round_segments(&facts.outline);
         ring.children().for_each(|s| shape.push(s.clone()));
     }
     let board = group(

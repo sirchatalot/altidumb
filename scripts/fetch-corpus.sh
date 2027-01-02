@@ -163,11 +163,12 @@ fetch kicad/jetson https://github.com/antmicro/jetson-nano-baseboard.git \
 # A board with Draftsman documents. BSD-2-Clause. Git only has pointers to these files, so they are fetched one by one.
 expander=https://media.githubusercontent.com/media/sstallion/PCB-PiDP11IOExpander/d97b81645091da8404661b37f75e4872c1788f79
 plain=https://raw.githubusercontent.com/sstallion/PCB-PiDP11IOExpander/d97b81645091da8404661b37f75e4872c1788f79
+# single URL SHA256 [NAME]
 single() {
-    dest="$corpus/more/draftsman/$(basename "$1")"
+    dest="$corpus/more/draftsman/${3:-$(basename "$1")}"
     if [ -e "$dest" ] && [ "$(sha "$dest")" = "$2" ]; then return; fi
     mkdir -p "$corpus/more/draftsman"
-    echo "Fetching more/draftsman/$(basename "$1")"
+    echo "Fetching ${dest#"$corpus/"}"
     curl -sSfL -o "$dest" "$1"
     if [ "$(sha "$dest")" != "$2" ]; then
         rm -f "$dest"
@@ -187,6 +188,17 @@ single $plain/PCB-PiDP11IOExpander.PrjPcb \
     ede24d715cf83b91bb0d0e86a0f747d315de0f036bb9309a6e7e29c451e6a359
 single $plain/LICENSE.txt \
     e674987b814a916942827f069fbee613ea36fa6a922c4fc006c28b2d8398c902
+# Drawings that are on GitHub together with the PDF file that Altium made of them, from which the tests have their numbers.
+# The first three are under the MIT licence, and the last is under CC-BY-4.0.
+raw=https://raw.githubusercontent.com
+single $raw/greasemonkey-btbm/Tekprobe-USB-power-supply/c7bea5ef49f258c316396defd8ef461a4c34d686/tekprobe.PCBDwf \
+    4e25f97642ff79c4d6c19d7fb17b9ff01ceb5e16c80cd2b91b92898301afffbe
+single $raw/iDiontep/resume/6446f4155da341d1b020c9c33644201b4224b643/communication/communication/%D0%A2%D0%93%D0%A6%D0%95.468352.001%D0%A1%D0%91.PCBDwf \
+    f4e7581832a25260422b09ed570111ce69cd18915aae311a3c6b5cbe969d73c3 round.PCBDwf
+single $raw/S-LABc/Adapter-USB-DMX512/615f129c9c66e24518b4fe2190cf3309b6ece448/Altium_Designer_Project/%D0%A1%D0%B1%D0%BE%D1%80%D0%BE%D1%87%D0%BD%D1%8B%D0%B9%20%D1%87%D0%B5%D1%80%D1%82%D0%B5%D0%B6.PCBDwf \
+    5ec00d0ef9d56df2ea6f6f16d998c766efda6de2a97b8ee2c401bdd38e053edc old.PCBDwf
+single $raw/pulp-platform/fmc_peripheral_boards/1ff1a355e40f7ae7603f338f9eccd2965f5f5211/04_Expansion_Modules/uSD_Module/uSD_Module_fabrication.PCBDwf \
+    2363978ff8b0ab82bbd43182626c2451ba2fa2cad27865046b706b569febfa15
 
 # The tests inherited from altiumrs look for a testdata/ directory.
 [ -e "$root/testdata" ] || ln -s corpus/altiumsharp/TestData "$root/testdata"

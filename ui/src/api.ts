@@ -437,7 +437,21 @@ export type ItemKind =
   | "layerStackLegend"
   | "billOfMaterials"
   | "callout"
-  | "linearDimension";
+  | "linearDimension"
+  | "radialDimension"
+  | "diametralDimension"
+  | "angularDimension"
+  | "ordinateDimension"
+  | "centerMark"
+  | "surfaceFinish"
+  | "detailView"
+  | "componentView"
+  | "realisticView"
+  | "isometricView"
+  | "regionView"
+  | "viaTypeView"
+  | "transmissionLineTable"
+  | "table";
 
 export interface NewItem {
   kind: ItemKind;

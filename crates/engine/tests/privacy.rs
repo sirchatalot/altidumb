@@ -280,12 +280,16 @@ fn pictures_and_models_inside_are_cleaned() {
 #[test]
 fn drawings_are_looked_through_and_cleaned() {
     let drawings = common::files_in("more/draftsman", "PCBDwf");
-    assert_eq!(drawings.len(), 2);
+    assert_eq!(drawings.len(), 6);
+    let mut counts = [0; 3];
     for path in drawings {
         let bytes = std::fs::read(&path).unwrap();
         let report = inspect(&bytes);
-        for kind in [Personal::Folder, Personal::Time, Personal::Name] {
-            assert!(report.findings.iter().any(|f| f.kind == kind), "{kind:?}");
+        for (kind, count) in [Personal::Folder, Personal::Time, Personal::Name]
+            .into_iter()
+            .zip(&mut counts)
+        {
+            *count += usize::from(report.findings.iter().any(|f| f.kind == kind));
         }
         let kinds = [Personal::Folder, Personal::Time, Personal::Name]
             .into_iter()
@@ -312,4 +316,6 @@ fn drawings_are_looked_through_and_cleaned() {
         };
         assert_eq!(objects(&cleaned), objects(&bytes));
     }
+    // The oldest drawing doesn't say when it was made.
+    assert_eq!(counts, [6, 5, 6]);
 }

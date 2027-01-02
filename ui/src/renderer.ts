@@ -319,9 +319,12 @@ const PICTURE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform sampler2D picture;
+uniform vec2 turn; // the cosine and the sine of how far it is turned
 out vec4 result;
 void main() {
-  vec4 color = texture(picture, vec2(uv.x, 1.0 - uv.y));
+  vec2 from = uv - 0.5;
+  vec2 at = vec2(from.x * turn.x + from.y * turn.y, from.y * turn.x - from.x * turn.y) + 0.5;
+  vec4 color = texture(picture, vec2(at.x, 1.0 - at.y));
   result = vec4(color.rgb * color.a, color.a);
 }`;
 
@@ -435,6 +438,7 @@ interface LayerBatch {
 interface Picture {
   before: number;
   bounds: Rect;
+  turns: number;
   texture: WebGLTexture;
 }
 
@@ -534,7 +538,7 @@ export class Renderer {
     for (const picture of pictures) void this.loadPicture(picture, pictures);
   }
 
-  private async loadPicture({ before, bounds, file }: ScenePicture, all: ScenePicture[]) {
+  private async loadPicture({ before, bounds, turns, file }: ScenePicture, all: ScenePicture[]) {
     const { gl } = this;
     let image: ImageBitmap;
     try {
@@ -547,7 +551,7 @@ export class Renderer {
     const texture = this.createTexture(gl.LINEAR_MIPMAP_LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     gl.generateMipmap(gl.TEXTURE_2D);
-    this.pictures.push({ before, bounds, texture });
+    this.pictures.push({ before, bounds, turns, texture });
     this.onLoad();
   }
 
@@ -894,6 +898,8 @@ export class Renderer {
         drew = true;
       }
       gl.uniform4f(pictureProgram.at("bounds"), ...picture.bounds);
+      const [cos, sin] = [[1, 0], [0, 1], [-1, 0], [0, -1]][picture.turns % 4];
+      gl.uniform2f(pictureProgram.at("turn"), cos, sin);
       gl.bindTexture(gl.TEXTURE_2D, picture.texture);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }

@@ -7,11 +7,13 @@ use serde::{Deserialize, Serialize};
 
 use super::canvas::Lettering;
 use super::draw::Drawer;
+use super::facts::Curve;
 use super::plan::{element, elements};
 use super::styles::{BLACK, new_fill, new_letters, new_line};
 use super::values::{
     At, bounds, group, leaf, number, paint, point, set, set_point, text, whole, written, xy,
 };
+use super::views::Target;
 use crate::ItemKind;
 use crate::edit::Fault;
 use crate::library::Outcomes;
@@ -38,10 +40,10 @@ pub fn unique() -> String {
     format!("{:016x}{:016x}", one(), one())
 }
 
-const COMMON: &str = "Id=0;Anchor=Top Left;OriginatedFromTemplate=false";
+pub const COMMON: &str = "Id=0;Anchor=Top Left;OriginatedFromTemplate=false";
 
 /// The title that views, tables and notes have.
-fn title_element(words: &str) -> String {
+pub fn title_element(words: &str) -> String {
     format!(
         "ElementItems{{ElementItemData:LinkedTextDrawingItemData{{Name=Title;Color#000000;FontStyleId=0;\
          HorizontalAlignment=Left;HorizontalAlignmentV2=0;IsShow=true;ManualOffset{{X=0;Y=0}};ManualPositioning=false;\
@@ -50,7 +52,7 @@ fn title_element(words: &str) -> String {
 }
 
 /// What all views of a board have in common.
-fn view(words: &str) -> String {
+pub fn view(words: &str) -> String {
     format!(
         "{COMMON};{};BoardSourceName@board;CustomScale=1;Location{{X=0;Y=0}};Rotation=Ccw0;RotationV2=0;\
          Scale{{Denominator=1;Numenator=1}};ShowTitle=true;Title={words};TitleColor#000000;TitleFontStyleId=0;\
@@ -59,10 +61,17 @@ fn view(words: &str) -> String {
     )
 }
 
-const SETTINGS: &str = "Color@media#000000;ComponentDesignator;ComponentGeometrySource=AssemblyDrawing;Designator~;\
+pub const SETTINGS: &str = "Color@media#000000;ComponentDesignator;ComponentGeometrySource=AssemblyDrawing;Designator~;\
     DesignatorColor@media#000000;DesignatorLocation=CenterFit;DissectedFillingStyleId=0;FontStyleId=0;\
     ManualOffset{X=0;Y=0};ManualRotation=0;ManualScale{X=0;Y=0};ParameterInsertions;ReferenceMarkerDisplayMode=None;\
     ShowComponent=true;ShowDesignator=true;TextOrientation=AlongTheComponent;UniqueId~";
+
+/// The same for what the whole view shows.
+pub const MORE_SETTINGS: &str = "ViewComponentDisplaySettingsData{ComponentCaptionSource=Designator;FontStyleId=0;MaskaColor@media#800080;\
+    MaxAutoFitFontSize=12;MinAutoFitFontSize=5;PastaColor@media#808080;ShowMaska=false;ShowPasta=false;\
+    ShowSmdPads=false;ShowThroughHolePads=false;ShowTopology=false;SmdPadsColor@media#00B0F0;\
+    ThroughHolePadsColor@media#92D050;TopologyColor@media#FF0000;UseDocumentFontForDesignators=true;\
+    Variant=Document}";
 
 /// Names, numbers and whether they are shown at first.
 const DRILL_COLUMNS: [(&str, &str, bool); 12] = [
@@ -160,7 +169,7 @@ fn bill_of_materials() -> String {
 }
 
 /// An object of a kind with a plan for what is in it.
-fn object(kind: &str, plan: &str) -> Element<'static> {
+pub fn object(kind: &str, plan: &str) -> Element<'static> {
     let mut item = Element::new("Item");
     item.attributes = format!(" i:type=\"{kind}\"").into();
     for mut part in elements(plan) {
@@ -187,125 +196,135 @@ const SOURCE: &str = "CalloutSource{BorderStyle=None;BorderStyleV2=0;ComponentPa
     BomColumnTypeV2=2;DataType=0;ParameterSource~;ParameterSourceV2~;SchematicParameter};CustomText=Text;NoteElementId;\
     SymbolReference=0.5;TextAboveLine;TextAboveReference=0.5;TextBelowLine;TextBelowReference=0.5}";
 
-/// What a point of the paper is tied to.
-struct Snapped {
-    /// The distance on the paper.
-    far: f64,
-    view: i64,
-    owner: String,
-    /// One point or the ends of a line, as positions in the view.
-    points: Vec<At>,
+/// What an anchor can be tied to in a view, in the positions that the view has.
+pub enum Part {
+    Point(At),
+    Line([At; 2]),
+    Arc(Curve),
 }
 
-/// An anchor at a point, tied to something in a view if that is near.
-pub fn anchor_at(drawer: &Drawer, at: At) -> Element<'static> {
+/// An anchor at a point, tied to something in a view if that is near. Dimensions of angles only want lines.
+pub fn anchor_at(drawer: &Drawer, at: At, only_lines: bool) -> Element<'static> {
     /// This far away things are still found, in units of the paper.
     const REACH: f64 = 8.0;
-    let mut anchor = group("Anchor", elements(ANCHOR));
-    let mut nearest: Option<Snapped> = None;
-    let mut corners: Option<Snapped> = None;
-    for item in &drawer.items {
-        let Some(view) = whole(item, "Id").and_then(|id| Some((id, drawer.views.get(&id)?))) else {
-            continue;
-        };
-        let ([l, b, r, t], place) = (view.1.area, view.1.place);
-        if at[0] < l - REACH || at[0] > r + REACH || at[1] < b - REACH || at[1] > t + REACH {
-            continue;
-        }
-        for (owner, ring, is_closed) in drawer.edges_of(item) {
-            let count = if is_closed {
+    let mut line: Option<(f64, i64, Target, Part)> = None;
+    let mut corner: Option<(f64, i64, Target, Part)> = None;
+    let distance = |p: At| (p[0] - at[0]).hypot(p[1] - at[1]);
+    for (view, place, item) in drawer.views_at(at, REACH) {
+        for target in drawer.targets_of(item) {
+            let ring = &target.points;
+            let count = if target.is_closed {
                 ring.len()
             } else {
                 ring.len().saturating_sub(1)
             };
-            let on_paper: Vec<At> = ring.iter().map(|p| place.apply(*p)).collect();
+            let on_paper: Vec<At> = ring.iter().map(|p| place.place.apply(*p)).collect();
+            let mut near_corner = None;
+            let mut near_line = None;
             for (i, p) in on_paper.iter().enumerate() {
-                let far = (p[0] - at[0]).hypot(p[1] - at[1]);
-                if far < corners.as_ref().map_or(REACH, |c| c.far) {
-                    corners = Some(Snapped {
-                        far,
-                        view: view.0,
-                        owner: owner.clone(),
-                        points: vec![ring[i]],
-                    });
+                let limit = near_corner.or(corner.as_ref().map(|c| (c.0, 0)));
+                if !only_lines && distance(*p) < limit.map_or(REACH, |l: (f64, usize)| l.0) {
+                    near_corner = Some((distance(*p), i));
                 }
             }
             for i in 0..count {
-                let j = (i + 1) % ring.len();
-                let far = {
-                    let p = crate::copper::nearest((on_paper[i], on_paper[j]), at);
-                    (p[0] - at[0]).hypot(p[1] - at[1])
-                };
+                let (a, b) = (on_paper[i], on_paper[(i + 1) % ring.len()]);
                 // Only lines that can be seen as such, and not the pieces of a curve.
-                let long = (on_paper[j][0] - on_paper[i][0]).hypot(on_paper[j][1] - on_paper[i][1]);
-                if long > 2.0 * REACH && far < nearest.as_ref().map_or(REACH, |c| c.far) {
-                    let points = vec![ring[i], ring[j]];
-                    nearest = Some(Snapped {
-                        far,
-                        view: view.0,
-                        owner: owner.clone(),
-                        points,
-                    });
+                let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let far = distance(crate::copper::nearest((a, b), at));
+                let limit = near_line.or(line.as_ref().map(|c| (c.0, 0)));
+                if long > 2.0 * REACH && far < limit.map_or(REACH, |l: (f64, usize)| l.0) {
+                    near_line = Some((far, i));
                 }
+            }
+            let copy = || Target {
+                owner: target.owner.clone(),
+                designation: target.designation,
+                points: Vec::new(),
+                is_closed: false,
+                curve: None,
+            };
+            if let Some((far, i)) = near_corner {
+                corner = Some((far, view, copy(), Part::Point(ring[i])));
+            }
+            if let Some((far, i)) = near_line {
+                let ends = [ring[i], ring[(i + 1) % ring.len()]];
+                line = Some((far, view, copy(), Part::Line(ends)));
             }
         }
     }
-    let found = corners.or(nearest);
-    let page = match &found {
-        Some(Snapped { points, view, .. }) if points.len() == 1 => {
-            drawer.views[view].place.apply(points[0])
-        }
-        _ => at,
-    };
-    set_point(&mut anchor, "ContentPoint", page);
-    set_point(&mut anchor, "PointOnPage", page);
-    let Some(Snapped {
-        view,
-        owner,
-        points,
-        ..
-    }) = found
-    else {
+    let Some((_, view, target, part)) = corner.or(line) else {
+        let mut anchor = group("Anchor", elements(ANCHOR));
+        set_point(&mut anchor, "ContentPoint", at);
+        set_point(&mut anchor, "PointOnPage", at);
         return anchor;
     };
+    let page = match &part {
+        Part::Point(p) => drawer.views[&view].place.apply(*p),
+        _ => at,
+    };
+    snapped(&target, &part, view, page)
+}
+
+/// An anchor at a part of something in a view, for a point of the paper.
+pub fn snapped(target: &Target, part: &Part, view: i64, page: At) -> Element<'static> {
+    let mut anchor = group("Anchor", elements(ANCHOR));
+    set_point(&mut anchor, "ContentPoint", page);
+    set_point(&mut anchor, "PointOnPage", page);
     let short = |v: f64| {
         let text = format!("{v:.7}");
-        text.trim_end_matches('0')
-            .trim_end_matches('.')
-            .replace("-0", "0")
-            .to_owned()
+        let text = text.trim_end_matches('0').trim_end_matches('.');
+        if text == "-0" { "0" } else { text }.to_owned()
     };
-    let is_outline = owner == OUTLINE;
-    let places: Vec<String> = points.iter().flatten().map(|v| short(*v)).collect();
-    let kind = if points.len() == 1 { "Point" } else { "Line" };
-    let id = format!("GI|{owner}|{kind}: {}", places.join(", "));
-    let marks = points.iter().map(|[x, y]| {
-        group(
-            "PointData",
-            vec![leaf("X", &written(*x)), leaf("Y", &written(*y))],
-        )
-    });
-    let designation = if is_outline { "5" } else { "0" };
+    let owner = &target.owner;
+    let list = |points: &[At]| {
+        let all: Vec<String> = points.iter().flatten().map(|v| short(*v)).collect();
+        all.join(", ")
+    };
+    let mark = |[x, y]: &At| {
+        let parts = vec![leaf("X", &written(*x)), leaf("Y", &written(*y))];
+        group("PointData", parts)
+    };
+    let marks = |points: &[At]| group("Points", points.iter().map(mark).collect());
+    let none = || super::values::nil("Arc");
+    let (id, arc, points, kind) = match part {
+        Part::Point(at) => (format!("Point: {}", list(&[*at])), none(), marks(&[*at]), 0),
+        Part::Line(ends) => (format!("Line: {}", list(ends)), none(), marks(ends), 2),
+        Part::Arc(curve) => {
+            let [start, middle, end] = curve.ends;
+            let four = [start, end, middle, curve.center];
+            let four = four.map(|[x, y]| format!("{},{}", short(x), short(y)));
+            let parts = vec![
+                xy("Center", curve.center),
+                xy("EndPoint", end),
+                xy("MiddlePoint", middle),
+                leaf("Radius", &written(curve.radius)),
+                xy("StartPoint", start),
+            ];
+            let id = format!("Arc:{}", four.join(", "));
+            (id, group("Arc", parts), super::values::nil("Points"), 3)
+        }
+    };
+    let id = format!("GI|{owner}|{id}");
+    let (number, name) = target.designation;
+    let number = number.to_string();
     let snap = group(
         "Snap",
         vec![
-            super::values::nil("Arc"),
+            arc,
             leaf("GroupId", "GI"),
-            leaf("ItemId", &owner),
-            group("Points", marks.collect()),
-            leaf("SnapDesignation", designation),
-            leaf("SnapType", if points.len() == 1 { "0" } else { "2" }),
+            leaf("ItemId", owner),
+            points,
+            leaf("SnapDesignation", &number),
+            leaf("SnapType", &kind.to_string()),
         ],
     );
     for (name, value) in [
         ("AnchorType", "Snap"),
         ("AnchorType2", "Snap"),
         ("AnchorTypeV3", "2"),
-        (
-            "SnapDesignationData",
-            if is_outline { "Outline" } else { "None" },
-        ),
-        ("SnapDesignationDataV2", designation),
+        ("SnapDesignationData", name),
+        ("SnapDesignationDataV2", &number),
         ("SnapId", &id),
         ("SnapIdV2", &id),
         ("SnapTargetItemId", &view.to_string()),
@@ -324,7 +343,7 @@ pub fn page_point(anchor: &Element) -> Option<At> {
     point(anchor, "PointOnPage")
 }
 
-fn renamed(mut element: Element<'static>, name: &str) -> Element<'static> {
+pub fn renamed(mut element: Element<'static>, name: &str) -> Element<'static> {
     element.name = name.to_owned().into();
     element
 }
@@ -340,11 +359,11 @@ fn letters(size: f64, bold: bool) -> Element<'static> {
     })
 }
 
-fn font(path: &str, size: f64, bold: bool) -> Needed {
+pub fn font(path: &str, size: f64, bold: bool) -> Needed {
     (path.to_owned(), "FontStyles", letters(size, bold))
 }
 
-fn stroke(path: &str, millimeters: f64) -> Needed {
+pub fn stroke(path: &str, millimeters: f64) -> Needed {
     (
         path.to_owned(),
         "LineStyles",
@@ -371,7 +390,7 @@ pub fn shown_layer(id: i64, color: scene::Color) -> Element<'static> {
 }
 
 /// The largest usual scale at which something fits into a space.
-fn fitting(size: At, space: At) -> (i32, i32) {
+pub fn fitting(size: At, space: At) -> (i32, i32) {
     let fits = |(a, b): &&(i32, i32)| {
         let scale = f64::from(*a) / f64::from(*b);
         size[0] * scale <= space[0] && size[1] * scale <= space[1]
@@ -478,10 +497,7 @@ pub fn item(
                  DefaultComponentDisplaySettings{{{SETTINGS}}};HoleDisplayMode=MinimumDiameter;\
                  MinimumHoleDiameter=5.6692913385826778;ProjectionInformation~;ShowNoBom=false;ShowSilkScreen=false;\
                  ShowedLayers;SilkScreenColor@media#000000;SilkScreenDisplayMode=None;UseProjection=false;\
-                 ViewComponentDisplaySettingsData{{ComponentCaptionSource=Designator;FontStyleId=0;\
-                 MaskaColor@media#800080;MaxAutoFitFontSize=12;MinAutoFitFontSize=5;PastaColor@media#808080;ShowMaska=false;ShowPasta=false;ShowSmdPads=false;\
-                 ShowThroughHolePads=false;ShowTopology=false;SmdPadsColor@media#00B0F0;\
-                 ThroughHolePadsColor@media#92D050;TopologyColor@media#FF0000;UseDocumentFontForDesignators=true;Variant=Document}};\
+                 {MORE_SETTINGS};\
                  ViewSide=Top;ViewSideV2=0",
                 view("=ViewSide View")
             );
@@ -539,7 +555,7 @@ pub fn item(
             styles.extend([text_font("LabelFontStyleId"), stroke("LineStyleId", 0.2)]);
             object("BillOfMaterialsView", &bill_of_materials())
         }
-        _ => return Err(Fault::Field("This object".to_owned())),
+        other => return super::place::item(other, points, drawer),
     };
     if made.at("Scale").is_some() {
         // As large as the document says, unless that is more than half of the sheet.
@@ -569,7 +585,7 @@ fn callout(points: &[At], drawer: &Drawer) -> Outcomes<(Element<'static>, Vec<Ne
     let &[tip, elbow, ..] = points else {
         return Err(Fault::Points);
     };
-    let anchor = anchor_at(drawer, tip);
+    let anchor = anchor_at(drawer, tip, false);
     let plan = format!(
         "{COMMON};ArrowStyleId=0;BackgroundColor#FFFFFF00;BorderAutoSize=true;BorderHeight=37.795275590551178;\
          BorderLineStyleId=0;BorderWidth=37.795275590551178;ElbowLength=7.5590551181102361;ElbowPosition=Left;\
@@ -600,7 +616,7 @@ fn callout(points: &[At], drawer: &Drawer) -> Outcomes<(Element<'static>, Vec<Ne
     Ok((made, styles))
 }
 
-fn arrow() -> Needed {
+pub fn arrow() -> Needed {
     let plan = "ArrowStyleData{FullLength=24;HeadStyle=FilledArrow;HeadStyleV2=1;Id=0;Length=12.472440944881891;\
         Width=4.1574803149606305}";
     ("ArrowStyleId".to_owned(), "ArrowStyles", element(plan))
@@ -623,7 +639,7 @@ fn dimension(points: &[At], drawer: &Drawer) -> Outcomes<(Element<'static>, Vec<
          ShowAdditionalText=false;StartAnchor;TextPosition=InsideAligned;TextPositionV2=2;Units=Metric;UnitsV2=0"
     );
     let mut made = object("LinearDimension", &plan);
-    let anchors = [from, to].map(|p| anchor_at(drawer, p));
+    let anchors = [from, to].map(|p| anchor_at(drawer, p, false));
     let [start, end] = &anchors;
     let same_line = text(start, "SnapType") == text(end, "SnapType")
         && text(start, "SnapId") == text(end, "SnapId");

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use altium_io::xml::Element;
 use scene::{NO_OBJECT, Scene};
 
-use super::canvas::{Align, Canvas, Filling, LINE, Lettering, MIL, Placement, Stroke};
+use super::canvas::{Align, Canvas, Filling, Lettering, MIL, Placement, Stroke};
 use super::facts::Facts;
 use super::styles::{BLACK, Styles};
 use super::units::Units;
@@ -40,6 +40,8 @@ pub struct Drawer<'a> {
     pub views: HashMap<i64, ViewPlace>,
     /// The items of the page, for callouts that say what is in a note.
     pub items: Vec<&'a Element<'static>>,
+    /// Where a view goes that is drawn as a detail, instead of where it is itself.
+    pub within: Option<ViewPlace>,
 }
 
 /// The kind of an item, as the file calls it.
@@ -57,6 +59,14 @@ pub fn size_of(page: &Element) -> [f64; 2] {
 }
 
 /// How many times as large as in reality something is drawn.
+/// By how many quarters a view is turned. Older files only have it by name.
+pub fn quarters_of(item: &Element) -> i64 {
+    let name = text(item, "Rotation");
+    let named = || Some(name.strip_prefix("Ccw")?.parse::<i64>().ok()? / 90);
+    let quarters = whole(item, "RotationV2").or_else(named);
+    quarters.unwrap_or(0).rem_euclid(4)
+}
+
 pub fn scale_of(item: &Element, path: &str) -> f64 {
     let custom = flag(item, "UseCustomScale")
         .then(|| number(item, "CustomScale"))
@@ -72,6 +82,12 @@ pub fn scale_of(item: &Element, path: &str) -> f64 {
     } else {
         1.0
     }
+}
+
+/// How many degrees a text or a picture was turned counterclockwise around its middle.
+pub fn turn_of(item: &Element) -> f64 {
+    let named = || text(item, "Rotation").strip_prefix("Ccw")?.parse().ok();
+    number(item, "Rotation2").or_else(named).unwrap_or(0.0)
 }
 
 /// A scale as it is written on a drawing.
@@ -112,6 +128,7 @@ impl<'a> Drawer<'a> {
             scope,
             views: HashMap::new(),
             items,
+            within: None,
         };
         let places = drawer
             .items
@@ -122,23 +139,40 @@ impl<'a> Drawer<'a> {
     }
 }
 
-/// Puts values in place of special strings. Unlike on sheets, words can come after one, as in `=ViewSide View`.
+/// No parameter that is used within a text has a name with more letters.
+const LONGEST_NAME: usize = 64;
+
+/// Puts values in place of special strings. Unlike on sheets, they can be anywhere in a text, as in
+/// `View from =ViewSide side`.
 pub fn resolved(scope: &Scope, raw: &str) -> String {
     let raw = raw.trim_end();
     let whole = scope.resolve_schematic(raw, None);
     if whole != raw {
         return whole;
     }
-    let Some((name, rest)) = raw.strip_prefix('=').and_then(|r| r.split_once(' ')) else {
-        return whole;
-    };
-    let name = format!("={name}");
-    let value = scope.resolve_schematic(&name, None);
-    if value == name {
-        whole
-    } else {
-        format!("{value} {rest}")
+    // Names within a text. Whatever comes after a name needs no space in between.
+    let mut out = String::new();
+    let mut rest = raw;
+    while let Some((before, after)) = rest.split_once('=') {
+        out.push_str(before);
+        let ends = after.char_indices().map(|(i, c)| i + c.len_utf8());
+        let mut ends: Vec<usize> = ends.take(LONGEST_NAME).collect();
+        ends.reverse();
+        let known = ends.into_iter().find_map(|end| {
+            let name = &after[..end];
+            let goes_on = after[end..].starts_with(|c: char| c.is_alphanumeric() || c == '_');
+            if name.trim() != name || (goes_on && end < 3) {
+                return None;
+            }
+            let raw = format!("={name}");
+            let value = scope.resolve_schematic(&raw, None);
+            (value != raw).then_some((value, end))
+        });
+        let (value, end) = known.unwrap_or_else(|| ("=".to_owned(), 0));
+        out.push_str(&value);
+        rest = &after[end..];
     }
+    out + rest
 }
 
 impl Drawer<'_> {
@@ -232,7 +266,7 @@ impl Drawer<'_> {
         }
     }
 
-    fn item(&mut self, item: &Element<'static>) {
+    pub fn item(&mut self, item: &Element<'static>) {
         let styles = &self.shared.styles;
         match kind_of(item) {
             "Line" => {
@@ -240,6 +274,47 @@ impl Drawer<'_> {
                 if let [Some(from), Some(to)] = ends {
                     self.canvas.line(&[from, to], &styles.line(item, "StyleId"));
                 }
+            }
+            "Region" => {
+                let ring = item.at("Segments").map(super::facts::segments);
+                let ring = ring.unwrap_or_default();
+                if let Some((filling, back)) = styles.fill(item, "FillStyleId") {
+                    if let (Filling::Hatch { .. }, Some(back)) = (filling, back) {
+                        let ring = std::slice::from_ref(&ring);
+                        self.canvas.area(ring, Filling::Solid(back));
+                    }
+                    self.canvas.area(std::slice::from_ref(&ring), filling);
+                }
+                self.canvas.ring(&ring, &styles.line(item, "LineStyleId"));
+            }
+            "Arc" => {
+                let ends = ["StartAngle", "EndAngle", "Radius"].map(|n| number(item, n));
+                if let (Some(at), [Some(from), Some(to), Some(radius)]) =
+                    (point(item, "CenterPoint"), ends)
+                {
+                    // It goes clockwise from its start, unless it says otherwise.
+                    let (from, to) = match flag(item, "IsClockwiseAngle") {
+                        true => (from, to),
+                        false => (to, from),
+                    };
+                    let points = super::facts::arc(at, radius, from, to);
+                    self.canvas.line(&points, &styles.line(item, "LineStyleId"));
+                }
+            }
+            "Circle" => {
+                let (Some(at), Some(radius)) = (point(item, "Center"), number(item, "Radius"))
+                else {
+                    return;
+                };
+                let ring = super::facts::arc(at, radius, 0.0, 360.0);
+                if let Some((filling, back)) = styles.fill(item, "FillStyleId") {
+                    if let (Filling::Hatch { .. }, Some(back)) = (filling, back) {
+                        let ring = vec![ring.clone()];
+                        self.canvas.area(&ring, Filling::Solid(back));
+                    }
+                    self.canvas.area(std::slice::from_ref(&ring), filling);
+                }
+                self.canvas.line(&ring, &styles.line(item, "LineStyleId"));
             }
             "Rectangle" => {
                 let Some(space) = rectangle(item, "Rect") else {
@@ -265,24 +340,44 @@ impl Drawer<'_> {
                     .into_iter()
                     .find(|t| !t.is_empty());
                 if let Some(data) = data.and_then(|d| picture(&d)) {
-                    self.canvas.picture([x, y, x + w, y + h], data);
+                    let turns = (turn_of(item) / 90.0).round().rem_euclid(4.0) as u32;
+                    // The size is that of the picture before it was turned around its middle.
+                    let middle = [x + w / 2.0, y + h / 2.0];
+                    let [w, h] = if turns % 2 == 1 { [h, w] } else { [w, h] };
+                    let [x, y] = [middle[0] - w / 2.0, middle[1] - h / 2.0];
+                    self.canvas.picture([x, y, x + w, y + h], turns, data);
                 }
             }
             "Note" => self.note(item),
             "Callout" => self.callout(item),
             "LinearDimension" => self.linear_dimension(item),
+            "RadialDimension" => self.round_dimension(item, false),
+            "DiametralDimension" => self.round_dimension(item, true),
+            "AngularDimension" => self.angular_dimension(item),
+            "AxisScale" => self.axis_scale(item),
+            "CenterMark" => self.center_mark(item),
+            "SurfaceFinish" => self.surface_finish(item),
+            "BoardProjectionViewData" => self.isometric_view(item),
+            "BoardRealisticViewData" => self.realistic_view(item),
+            "ComponentViewData" => self.component_view(item),
+            "BoardDetailViewData" => self.detail_view(item),
+            "BoardRegionViewData" => self.region_view(item),
+            "OrdinateDimensionsItem" => self.ordinate_dimensions(item),
+            "ViaTypeViewData" => self.via_type_view(item),
+            "Table" => self.free_table(item),
+            "TransmissionLineTableData" => self.transmission_lines(item),
             "BoardAssemblyViewData" => self.assembly_view(item),
             "BoardFabricationViewData" => self.fabrication_view(item),
             "DrillViewView" => self.drill_view(item),
             "DrillTableBoardView" => self.drill_table(item),
             "LayerStackLegendView" => self.stack_legend(item),
             "BillOfMaterialsView" => self.bill_of_materials(item),
-            _ => self.unknown(item),
+            _ => self.unknown(item, "not supported yet"),
         }
     }
 
     /// Says that there is something that can't be drawn yet, so that nobody takes the sheet for complete.
-    fn unknown(&mut self, item: &Element<'static>) {
+    pub fn unknown(&mut self, item: &Element<'static>, why: &str) {
         let known = rectangle(item, "Rect").map(|[x, y, w, h]| [x, y, x + w, y + h]);
         let space = known.or_else(|| {
             let [x, y] = point(item, "Location")?;
@@ -310,7 +405,7 @@ impl Drawer<'_> {
             underlined: false,
             color: GREY,
         };
-        let words = [spaced(kind_of(item)), "not supported yet".to_owned()];
+        let words = [spaced(kind_of(item)), why.to_owned()];
         self.canvas
             .lines(&words, &style, space, Align::Middle, Align::Middle);
         self.title(item, space, &[("ViewSide", text(item, "ViewSide"))]);
@@ -330,23 +425,37 @@ impl Drawer<'_> {
         let Some([x, y, w, h]) = rectangle(item, "Rect") else {
             return;
         };
+        let turn = turn_of(item);
+        let middle = [x + w / 2.0, y + h / 2.0];
+        self.canvas.place = Placement::moved(middle.map(|v| -v))
+            .then(Placement::turned(turn))
+            .then(Placement::moved(middle));
         self.fill(item, "FillStyleId", [x, y, x + w, y + h]);
         let style = self
             .shared
             .styles
             .letters(item, "FontStyleId", "UseDocumentFont", "Color");
         let raw = text(item, "Text");
-        let mut lines: Vec<String> = raw.lines().map(|line| self.resolved(line)).collect();
+        let lines = raw.lines().map(|line| self.resolved(line));
+        // Long lines go on below. Letters of another font can be a little wider than Altium's.
+        let fits = |line: &String| style.width(line) <= w * 1.02;
+        let lines = lines.flat_map(|line| match fits(&line) {
+            true => vec![line],
+            false => style.wrapped(&line, w),
+        });
+        let mut lines: Vec<String> = lines.collect();
         // Altium then leaves out lines that don't fit as a whole.
         if flag(item, "ClipToBounds") {
-            lines.truncate((h / (style.size * LINE)).floor().max(0.0) as usize);
+            lines.truncate((h / (style.line())).floor().max(0.0) as usize);
         }
         let (across, down) = (
             Align::of(&text(item, "HorizontalAlignment")),
             Align::of(&text(item, "VerticalAlignment")),
         );
+        self.canvas.spin = (turn, middle);
         self.canvas
             .lines(&lines, &style, [x, y, x + w, y + h], across, down);
+        self.canvas.spin = (0.0, [0.0; 2]);
     }
 
     /// The title of a view, just above it at the left.
@@ -355,6 +464,10 @@ impl Drawer<'_> {
             .at("ElementItems")
             .into_iter()
             .flat_map(Element::children);
+        // A detail has its own.
+        if self.within.is_some() {
+            return;
+        }
         let title = all.into_iter().find(|e| text(e, "Name") == "Title");
         let shown = ["ShowTitle", "IsShowTitle", "TitleVisible"]
             .iter()
@@ -387,7 +500,7 @@ impl Drawer<'_> {
         let moved = title
             .and_then(|t| point(t, "ManualOffset"))
             .unwrap_or_default();
-        let at = [area[0] + moved[0], area[3] + 0.35 * style.size + moved[1]];
+        let at = [area[0] + moved[0], area[3] + 0.245 * style.size + moved[1]];
         self.canvas.place = Placement::NONE;
         self.canvas.letters(&shown, &style, at, 0.0, Align::Start);
     }
@@ -406,7 +519,7 @@ fn spaced(kind: &str) -> String {
 }
 
 /// A picture from its text, if it is of a kind that can be shown.
-fn picture(text: &str) -> Option<Vec<u8>> {
+pub fn picture(text: &str) -> Option<Vec<u8>> {
     use base64::Engine;
     let text: String = text.split_whitespace().collect();
     let data = base64::engine::general_purpose::STANDARD
@@ -430,6 +543,13 @@ pub fn measured_text(
     scope: Scope,
 ) -> String {
     let drawer = Drawer::new(shared, page, scope);
-    let length = drawer.measured(item).map_or(0.0, |m| m.length);
+    let length = match kind_of(item) {
+        "AngularDimension" => {
+            let sides = drawer.angled(item).map_or([0.0; 2], |a| a.sides);
+            return drawer.angle_text(item, sides[1] - sides[0]);
+        }
+        "RadialDimension" | "DiametralDimension" => drawer.round_value(item).unwrap_or(0.0),
+        _ => drawer.measured(item).map_or(0.0, |m| m.length),
+    };
     drawer.dimension_text(item, length)
 }

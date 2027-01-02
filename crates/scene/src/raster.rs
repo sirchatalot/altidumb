@@ -4,7 +4,7 @@ use tiny_skia::{
     FillRule, FilterQuality, IntSize, Paint, PathBuilder, Pixmap, PixmapPaint, Transform,
 };
 
-use crate::{Scene, Shape};
+use crate::{Picture, Scene, Shape};
 
 /// Draws the part of `scene` inside `bounds` (left, bottom, right, top), `width` pixels wide.
 /// Layers are drawn in the order `layers` gives. Returns `None` for an empty area.
@@ -34,7 +34,7 @@ pub fn render_png(
 
     for index in layers {
         for picture in scene.pictures.iter().filter(|p| p.before == index) {
-            draw_picture(&mut image, picture.bounds, &picture.data, view);
+            draw_picture(&mut image, picture, view);
         }
         let Some(layer) = scene.layers.get(index) else {
             continue;
@@ -46,19 +46,20 @@ pub fn render_png(
     image.encode_png().ok()
 }
 
-fn draw_picture(image: &mut Pixmap, bounds: [f32; 4], data: &[u8], view: Transform) {
+fn draw_picture(image: &mut Pixmap, source: &Picture, view: Transform) {
     // Only PNG here; the canvas can show every kind.
-    let Ok(picture) = Pixmap::decode_png(data) else {
+    let Ok(picture) = Pixmap::decode_png(&source.data) else {
         return;
     };
     let Some(size) = IntSize::from_wh(picture.width(), picture.height()) else {
         return;
     };
-    let (sx, sy) = (
-        (bounds[2] - bounds[0]) / size.width() as f32,
-        (bounds[3] - bounds[1]) / size.height() as f32,
-    );
-    let place = view.pre_concat(Transform::from_row(sx, 0.0, 0.0, -sy, bounds[0], bounds[3]));
+    let [a, b, c, d, e, f] = source.placement();
+    // Its lines of points go down.
+    let (sx, sy) = (1.0 / size.width() as f32, -1.0 / size.height() as f32);
+    let place = view
+        .pre_concat(Transform::from_row(a, b, c, d, e, f))
+        .pre_concat(Transform::from_row(sx, 0.0, 0.0, sy, 0.0, 1.0));
     let paint = PixmapPaint {
         quality: FilterQuality::Bilinear,
         ..PixmapPaint::default()

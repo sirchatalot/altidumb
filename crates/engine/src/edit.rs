@@ -28,6 +28,14 @@ pub enum Fault {
     Points,
     #[error("on sheets and in symbols, things turn by quarters only")]
     Angle,
+    #[error("click a round hole or an arc of the board in a view")]
+    NothingRound,
+    #[error("click a straight edge in a view, and for an angle a second one in another direction")]
+    NothingStraight,
+    #[error("click inside of a view of the board")]
+    NoView,
+    #[error("click a part in an assembly view")]
+    NoPart,
     #[error("there is no wire here")]
     NoWire,
     #[error("no track is crossed")]

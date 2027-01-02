@@ -41,11 +41,9 @@ impl Scene {
         let mut out = (self.layers.len() as u32).to_le_bytes().to_vec();
         out.extend(layers.into_iter().flatten());
         let has_same = self.pictures.len() == older.pictures.len()
-            && self
-                .pictures
-                .iter()
-                .zip(&older.pictures)
-                .all(|(a, b)| (a.before, a.bounds) == (b.before, b.bounds) && a.data == b.data);
+            && self.pictures.iter().zip(&older.pictures).all(|(a, b)| {
+                (a.before, a.bounds, a.turns) == (b.before, b.bounds, b.turns) && a.data == b.data
+            });
         out.extend_from_slice(&u32::from(has_same).to_le_bytes());
         if !has_same {
             self.encode_pictures(&mut out);

@@ -76,6 +76,26 @@ pub enum ItemKind {
     Callout,
     /// What it measures between, and where its line is.
     LinearDimension,
+    /// An arc or a round hole, and where the line to its text bends. The same for the next.
+    RadialDimension,
+    DiametralDimension,
+    /// Two edges, and where its text is.
+    AngularDimension,
+    /// What is zero, then what is measured from there, and where the numbers are.
+    OrdinateDimension,
+    CenterMark,
+    SurfaceFinish,
+    /// The middle of what it shows, a point of the edge of that, and where it goes.
+    DetailView,
+    /// The part in another view, and where it goes.
+    ComponentView,
+    RealisticView,
+    IsometricView,
+    RegionView,
+    ViaTypeView,
+    TransmissionLineTable,
+    /// A table for any texts.
+    Table,
 }
 
 /// An object to add: its points, then any fields the user set beforehand, then how it was turned

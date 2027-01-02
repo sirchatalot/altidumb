@@ -109,12 +109,18 @@ export const GROUPS: Record<Exclude<MenuSet, "none">, readonly Group[]> = {
     SELECT,
     ALIGN,
     ["view.area"],
-    ["draft.assemblyView", "draft.fabricationView", "draft.drillView"],
-    ["draft.billOfMaterials", "draft.drillTable", "draft.layerStackLegend"],
-    ["draft.linearDimension"],
-    ["draft.callout", "draft.note"],
+    ["draft.assemblyView", "draft.fabricationView", "draft.drillView", "draft.detailView", "draft.componentView"],
+    ["draft.billOfMaterials", "draft.drillTable", "draft.layerStackLegend", "draft.table"],
+    [
+      "draft.linearDimension",
+      "draft.radialDimension",
+      "draft.diametralDimension",
+      "draft.angularDimension",
+      "draft.ordinateDimension",
+    ],
+    ["draft.callout", "draft.note", "draft.centerMark", "draft.surfaceFinish"],
     ["place.text"],
-    ["place.line", "place.rectangle", "place.graphic"],
+    ["place.line", "place.rectangle", "place.arc", "place.fullCircle", "place.polygon", "place.graphic"],
   ],
 };
 

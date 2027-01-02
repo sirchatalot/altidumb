@@ -469,14 +469,20 @@ impl Board {
                 let (low, high) = (body.low / MIL, body.high / MIL);
                 kind.top = kind.top.max(high);
                 kind.bottom = kind.bottom.min(low);
-                // From the side a body is as wide as its outline. Heights are from the side of the board that it is on.
+                // From the side a body is as wide as its outline. Heights are from the side of the board that it is on,
+                // and below zero at the bottom.
+                let (low, high) = if part.is_bottom {
+                    (-high, -low)
+                } else {
+                    (low, high)
+                };
                 let side = |from: f64, to: f64, middle: f64| {
                     let (from, to) = (from - middle, to - middle);
                     let points = vec![[from, low], [to, low], [to, high], [from, high]];
                     Contour { points, width: 0.0 }
                 };
-                part.front.push(side(l, r, part.at[0]));
-                part.right.push(side(b, t, part.at[1]));
+                part.sides[0].contours.push(side(l, r, part.at[0]));
+                part.sides[1].contours.push(side(b, t, part.at[1]));
                 kind.bodies.push(Contour {
                     points: ring.iter().map(|p| back.apply(*p)).collect(),
                     width: 0.0,

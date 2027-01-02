@@ -78,6 +78,20 @@ export const NAMES: Record<ItemKind, string> = {
   billOfMaterials: t("Bill Of Materials"),
   callout: t("Callout"),
   linearDimension: t("Linear Dimension"),
+  radialDimension: t("Radial Dimension"),
+  diametralDimension: t("Diametral Dimension"),
+  angularDimension: t("Angular Dimension"),
+  ordinateDimension: t("Ordinate Dimension"),
+  centerMark: t("Center Mark"),
+  surfaceFinish: t("Surface Finish"),
+  detailView: t("Board Detail View"),
+  componentView: t("Component View"),
+  realisticView: t("Board Realistic View"),
+  isometricView: t("Board Isometric View"),
+  regionView: t("Board Region View"),
+  viaTypeView: t("Via Type View"),
+  transmissionLineTable: t("Transmission Line Structure Table"),
+  table: t("Table"),
 };
 
 /** Kinds that connect to pins and wires, which attract them. */
@@ -108,16 +122,26 @@ export const nameOf = (what: Placed) => {
   return isKeepout(what) ? t("Keepout {name}", { name }) : name;
 };
 
-const defaultsFor = (space: Space) =>
-  space.editor === "sch" ? settings.value.sheetDefaults : settings.value.boardDefaults;
+/** Objects in drawings have fields of their own, also those with the name of one on a sheet. */
+const isDrawing = (space: Space) => space.kind === "drawing";
+
+const NO_DEFAULTS: Defaults = {};
+
+const defaultsFor = (space: Space) => {
+  if (isDrawing(space)) return NO_DEFAULTS;
+  return space.editor === "sch" ? settings.value.sheetDefaults : settings.value.boardDefaults;
+};
+
+/** What the fields of the next object are kept by. Arcs in symbols and in footprints have different ones. */
+const keyOf = (space: Space, what: Placed) =>
+  `${isDrawing(space) ? "drawing" : space.editor} ${what}`;
 
 /** Whether defaults only change in Preferences. Otherwise what is chosen during placement is the next default. */
 const isPermanent = (space: Space) =>
   space.editor === "sch" ? settings.value.sheetPermanent : settings.value.boardPermanent;
 
 export function fieldsOf(space: Space, what: Placed): Fields {
-  // Arcs in symbols and in footprints have different fields.
-  const key = `${space.editor} ${what}`;
+  const key = keyOf(space, what);
   const from = defaultsFor(space)[what];
   const tool = isPermanent(space) ? `${space.place.path} ${space.toolNumber}` : "";
   let started = remembered.get(key);
@@ -133,11 +157,11 @@ export function fieldsOf(space: Space, what: Placed): Fields {
 function chooseField(space: Space, what: Placed, key: string, value: Value) {
   const fields = fieldsOf(space, what);
   fields.set(key, value);
-  if (isPermanent(space) || !canBeDefault(key)) return;
+  if (isDrawing(space) || isPermanent(space) || !canBeDefault(key)) return;
   const all = withDefault(defaultsFor(space), what, key, value);
   set(space.editor === "sch" ? { sheetDefaults: all } : { boardDefaults: all });
   // What else this one has stays.
-  remembered.set(`${space.editor} ${what}`, { from: all[what], tool: "", fields });
+  remembered.set(keyOf(space, what), { from: all[what], tool: "", fields });
 }
 
 /** Keepouts are for a signal layer, or for all of them if they are on the Keep-Out Layer. */
@@ -179,6 +203,13 @@ const SINGLE = new Set<ItemKind>([
   "drillTable",
   "layerStackLegend",
   "billOfMaterials",
+  "centerMark",
+  "surfaceFinish",
+  "realisticView",
+  "isometricView",
+  "regionView",
+  "viaTypeView",
+  "transmissionLineTable",
 ]);
 
 /** Shows the properties of the object being placed, as Tab does. */
