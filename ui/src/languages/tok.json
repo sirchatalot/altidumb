@@ -2255,7 +2255,6 @@
   "Refresh": "o lukin sin",
   "Date Modified": "tenpo ante",
   "Show VCS status is off in Preferences, System - Projects Panel.": "sona VCS li pini lon nasin sina, ilo - lipu pali.",
-  "The open files are in no Git repository, or Git isn't installed on this computer.": "lipu open li lon poki Git ala. ante la ilo Git li lon ala ilo sina.",
   "Not in version control": "lawa ante ala",
   "Revision": "ante",
   "Author": "jan pali",
@@ -2325,7 +2324,6 @@
   "The server has all revisions of this branch.": "ilo suli li jo e ante ale pi nasin ni.",
   "The files are up to date with the server.": "lipu li sama ilo suli.",
   "The server has nothing new.": "ilo suli li jo ala e ijo sin.",
-  "Git isn't installed": "ilo Git li lon ala",
   "Git: {problem}": "Git: {problem}",
   "this revision isn't on this computer. Get it with: git lfs fetch --all": "ante ni li lon ala ilo ni. o kama jo kepeken: git lfs fetch --all",
   "this isn't the number of a revision": "ni li nanpa ante ala",
@@ -2362,5 +2360,7 @@
   "Un-Designated Part at {place}": "ijo lon {place} li jo ala e nimi nanpa",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "toki No ERC lon {place} li lon nasin wawa mute. o tawa e ona tawa linja wan",
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "nimi nasin wawa \"{a}\" en \"{b}\" li ante lon ma ala taso",
-  "the History folder is a link to another place, so the previous version can't be kept there": "poki History li nasin tawa ma ante, la lipu pini li ken ala awen lon ona"
+  "the History folder is a link to another place, so the previous version can't be kept there": "poki History li nasin tawa ma ante, la lipu pini li ken ala awen lon ona",
+  "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "ilo Git li lon ala ilo sina. o kama jo e ona tan git-scm.com, la o open sin e ilo Altidumb",
+  "Open a project that is in a Git repository first.": "o open e pali lon poki Git lon tenpo pini."
 }

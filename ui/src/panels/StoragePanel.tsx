@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, type Revision, type Touched } from "../api";
-import { attempt, documents, fileName, project } from "../app";
+import { attempt, documents, fileName, project, reason } from "../app";
 import { language, t } from "../language";
 import { openAt } from "../menu";
 import type { Entry } from "../menus";
@@ -31,6 +31,22 @@ const revisionsBy = new Signal<Sorting>({ column: t("Date Modified"), down: true
 const TITLE = t("Storage Manager");
 const entry = (label: string, act: () => Promise<unknown>): Entry => ({ label, act: () => void attempt(act(), TITLE) });
 
+/** Says why nothing can be shown: there is no repository, or no Git. */
+function NoRepository({ path }: { path?: string }) {
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    let isCurrent = true;
+    setProblem("");
+    const say = (error: unknown) => {
+      const text = reason(error);
+      if (isCurrent) setProblem(text.charAt(0).toUpperCase() + text.slice(1));
+    };
+    if (path) api.repository(path).catch(say);
+    return () => void (isCurrent = false);
+  }, [path]);
+  return <p className="panel empty">{path ? problem : t("Open a project that is in a Git repository first.")}</p>;
+}
+
 export function StoragePanel() {
   const open = project.use();
   const status = versions.use();
@@ -41,9 +57,7 @@ export function StoragePanel() {
   const paths = [...new Set([...own, ...loose.map((d) => d.path)])];
   if (!isOn) return <p className="panel empty">{t("Show VCS status is off in Preferences, System - Projects Panel.")}</p>;
   if (paths.length === 0 || !status) {
-    return (
-      <p className="panel empty">{t("The open files are in no Git repository, or Git isn't installed on this computer.")}</p>
-    );
+    return <NoRepository path={paths[0]} />;
   }
   const chosen = wanted && paths.includes(wanted) ? wanted : paths[0];
   // The project's own row stands for all of its files.

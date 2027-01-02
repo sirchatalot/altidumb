@@ -882,7 +882,7 @@ View Side
 
 ## Version control
 this file is in no Git repository
-Git isn't installed
+Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again
 Git: {problem}
 this revision isn't on this computer. Get it with: git lfs fetch --all
 this isn't the number of a revision

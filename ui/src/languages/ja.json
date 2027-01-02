@@ -2255,7 +2255,6 @@
   "Refresh": "更新",
   "Date Modified": "更新日時",
   "Show VCS status is off in Preferences, System - Projects Panel.": "「VCS の状態を表示」は設定の「システム - プロジェクトパネル」でオフになっています。",
-  "The open files are in no Git repository, or Git isn't installed on this computer.": "開いているファイルは Git リポジトリにないか、このコンピューターに Git がインストールされていません。",
   "Not in version control": "バージョン管理外",
   "Revision": "リビジョン",
   "Author": "作成者",
@@ -2325,7 +2324,6 @@
   "The server has all revisions of this branch.": "サーバーにはこのブランチのすべてのリビジョンがあります。",
   "The files are up to date with the server.": "ファイルはサーバーと同じ最新の状態です。",
   "The server has nothing new.": "サーバーに新しいものはありません。",
-  "Git isn't installed": "Git がインストールされていません",
   "Git: {problem}": "Git: {problem}",
   "this revision isn't on this computer. Get it with: git lfs fetch --all": "このリビジョンはこのコンピューターにありません。次のコマンドで取得してください: git lfs fetch --all",
   "this isn't the number of a revision": "これはリビジョンの番号ではありません",
@@ -2362,5 +2360,7 @@
   "Un-Designated Part at {place}": "{place} にデジグネータのない部品があります",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "{place} の No ERC ディレクティブは複数のネット上にあります。1 本のワイヤ上に移動してください",
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "ネット名「{a}」と「{b}」は空白だけが異なります",
-  "the History folder is a link to another place, so the previous version can't be kept there": "History フォルダーが別の場所へのリンクになっているため、前のバージョンを保存できません"
+  "the History folder is a link to another place, so the previous version can't be kept there": "History フォルダーが別の場所へのリンクになっているため、前のバージョンを保存できません",
+  "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "このコンピューターに Git がインストールされていません。git-scm.com から入手し、Altidumb を再起動してください",
+  "Open a project that is in a Git repository first.": "先に Git リポジトリ内のプロジェクトを開いてください。"
 }

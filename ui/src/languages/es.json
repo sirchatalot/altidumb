@@ -2255,7 +2255,6 @@
   "Refresh": "Actualizar",
   "Date Modified": "Fecha de modificación",
   "Show VCS status is off in Preferences, System - Projects Panel.": "«Mostrar estado de VCS» está desactivado en Preferencias, Sistema - Panel de proyectos.",
-  "The open files are in no Git repository, or Git isn't installed on this computer.": "Los archivos abiertos no están en ningún repositorio Git, o Git no está instalado en este equipo.",
   "Not in version control": "Sin control de versiones",
   "Revision": "Revisión",
   "Author": "Autor",
@@ -2325,7 +2324,6 @@
   "The server has all revisions of this branch.": "El servidor tiene todas las revisiones de esta rama.",
   "The files are up to date with the server.": "Los archivos están al día con el servidor.",
   "The server has nothing new.": "El servidor no tiene nada nuevo.",
-  "Git isn't installed": "Git no está instalado",
   "Git: {problem}": "Git: {problem}",
   "this revision isn't on this computer. Get it with: git lfs fetch --all": "esta revisión no está en este ordenador. Obténgala con: git lfs fetch --all",
   "this isn't the number of a revision": "esto no es el número de una revisión",
@@ -2362,5 +2360,7 @@
   "Un-Designated Part at {place}": "Componente sin designador en {place}",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "La directiva No ERC en {place} está en varias redes. Muévala a un solo cable",
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Los nombres de las redes \"{a}\" y \"{b}\" solo difieren en espacios",
-  "the History folder is a link to another place, so the previous version can't be kept there": "la carpeta History es un enlace a otro lugar, así que no se puede guardar allí la versión anterior"
+  "the History folder is a link to another place, so the previous version can't be kept there": "la carpeta History es un enlace a otro lugar, así que no se puede guardar allí la versión anterior",
+  "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "Git no está instalado en este equipo. Descárguelo de git-scm.com y vuelva a iniciar Altidumb",
+  "Open a project that is in a Git repository first.": "Abra primero un proyecto que esté en un repositorio Git."
 }

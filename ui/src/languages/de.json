@@ -2255,7 +2255,6 @@
   "Refresh": "Aktualisieren",
   "Date Modified": "Änderungsdatum",
   "Show VCS status is off in Preferences, System - Projects Panel.": "„VCS-Status anzeigen“ ist in den Einstellungen unter System - Projekte-Panel ausgeschaltet.",
-  "The open files are in no Git repository, or Git isn't installed on this computer.": "Die offenen Dateien sind in keinem Git-Repository, oder Git ist auf diesem Computer nicht installiert.",
   "Not in version control": "Nicht unter Versionsverwaltung",
   "Revision": "Revision",
   "Author": "Autor",
@@ -2325,7 +2324,6 @@
   "The server has all revisions of this branch.": "Der Server hat alle Revisionen dieses Branches.",
   "The files are up to date with the server.": "Die Dateien sind auf dem Stand des Servers.",
   "The server has nothing new.": "Der Server hat nichts Neues.",
-  "Git isn't installed": "Git ist nicht installiert",
   "Git: {problem}": "Git: {problem}",
   "this revision isn't on this computer. Get it with: git lfs fetch --all": "diese Revision ist nicht auf diesem Computer. Holen Sie sie mit: git lfs fetch --all",
   "this isn't the number of a revision": "das ist nicht die Nummer einer Revision",
@@ -2362,5 +2360,7 @@
   "Un-Designated Part at {place}": "Bauteil ohne Bezeichner bei {place}",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "Die No-ERC-Direktive bei {place} liegt auf mehreren Netzen. Verschieben Sie sie auf eine Leitung",
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Die Namen der Netze „{a}“ und „{b}“ unterscheiden sich nur in Leerzeichen",
-  "the History folder is a link to another place, so the previous version can't be kept there": "der Ordner History ist eine Verknüpfung zu einem anderen Ort, daher kann die vorige Version dort nicht aufgehoben werden"
+  "the History folder is a link to another place, so the previous version can't be kept there": "der Ordner History ist eine Verknüpfung zu einem anderen Ort, daher kann die vorige Version dort nicht aufgehoben werden",
+  "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "Git ist auf diesem Computer nicht installiert. Laden Sie es von git-scm.com, und starten Sie Altidumb dann neu",
+  "Open a project that is in a Git repository first.": "Öffnen Sie zuerst ein Projekt, das in einem Git-Repository ist."
 }

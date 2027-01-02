@@ -112,7 +112,7 @@ fn folders() -> Vec<PathBuf> {
 
 /// The `git` program in a folder, with what any use of it has in common.
 fn start(folder: &Path) -> Result<Command> {
-    let mut command = Command::new(program().ok_or("Git isn't installed")?);
+    let mut command = Command::new(program().ok_or(NO_GIT)?);
     // Names of files aren't patterns.
     command.arg("-C").arg(folder);
     command.args([
@@ -145,6 +145,18 @@ fn start(folder: &Path) -> Result<Command> {
     Ok(command)
 }
 
+const NO_GIT: &str =
+    "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again";
+
+/// Whether a folder is in a repository that can be asked. Git is only started if there can be one, because that takes time.
+fn is_ready(folder: &Path, program: Option<&Path>) -> Result<bool> {
+    let is_inside = folder.ancestors().any(|f| f.join(".git").exists());
+    if is_inside && program.is_none() {
+        return Err(NO_GIT.into());
+    }
+    Ok(is_inside)
+}
+
 /// A folder in a repository, and how to ask Git about it safely.
 struct Git {
     folder: PathBuf,
@@ -153,11 +165,9 @@ struct Git {
 }
 
 impl Git {
-    /// `None` if there is no Git, or the folder is in no repository.
+    /// `None` if the folder is in no repository.
     fn open(folder: &Path) -> Result<Option<Self>> {
-        // Git is only asked if there can be something, because starting a program takes time.
-        let is_inside = folder.ancestors().any(|f| f.join(".git").exists());
-        if program().is_none() || !is_inside {
+        if !is_ready(folder, program())? {
             return Ok(None);
         }
         let mut git = Self {
@@ -253,6 +263,10 @@ pub fn status(paths: &[PathBuf]) -> Result<Option<Status>> {
     let Some(folder) = paths.first().and_then(|p| p.parent()) else {
         return Ok(None);
     };
+    // This is asked all the time, so what is missing is said where somebody wants to do something.
+    if program().is_none() {
+        return Ok(None);
+    }
     let Some(git) = Git::open(folder)? else {
         return Ok(None);
     };
@@ -549,6 +563,19 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// Without Git, a repository isn't the same as no repository (#77).
+    #[test]
+    fn a_missing_program_is_said() {
+        let folder = Folder::new("no-git");
+        let git = Some(Path::new("git"));
+        assert_eq!(is_ready(&folder.0, None), Ok(false));
+        assert_eq!(is_ready(&folder.0, git), Ok(false));
+        std::fs::create_dir(folder.0.join(".git")).unwrap();
+        assert_eq!(is_ready(&folder.0, git), Ok(true));
+        let inside = folder.0.join("sheets");
+        assert!(is_ready(&inside, None).is_err_and(|e| e.contains("Git isn't installed")));
     }
 
     #[test]

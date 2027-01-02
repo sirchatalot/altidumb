@@ -2255,7 +2255,6 @@
   "Refresh": "Refresh",
   "Date Modified": "Date Modified",
   "Show VCS status is off in Preferences, System - Projects Panel.": "Show VCS status is off in Preferences, System - Projects Panel.",
-  "The open files are in no Git repository, or Git isn't installed on this computer.": "The open files are in no Git repository, or Git isn't installed on this computer.",
   "Not in version control": "Not in version control",
   "Revision": "Revision",
   "Author": "Author",
@@ -2325,7 +2324,6 @@
   "The server has all revisions of this branch.": "The server has all revisions of this branch.",
   "The files are up to date with the server.": "The files are up to date with the server.",
   "The server has nothing new.": "The server has nothing new.",
-  "Git isn't installed": "Git isn't installed",
   "Git: {problem}": "Git: {problem}",
   "this revision isn't on this computer. Get it with: git lfs fetch --all": "this revision isn't on this computer. Get it with: git lfs fetch --all",
   "this isn't the number of a revision": "this isn't the number of a revision",
@@ -2362,5 +2360,7 @@
   "Un-Designated Part at {place}": "Un-Designated Part at {place}",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "No ERC directive at {place} is on several nets. Move it onto one wire",
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Nets \"{a}\" and \"{b}\" have names that differ only in spaces",
-  "the History folder is a link to another place, so the previous version can't be kept there": "the History folder is a link to another place, so the previous version can't be kept there"
+  "the History folder is a link to another place, so the previous version can't be kept there": "the History folder is a link to another place, so the previous version can't be kept there",
+  "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "Git isn't installed on this computer. Get it from git-scm.com, then start Altidum again",
+  "Open a project that is in a Git repository first.": "Open a project that is in a Git repository first."
 }

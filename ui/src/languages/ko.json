@@ -2255,7 +2255,6 @@
   "Refresh": "새로 고침",
   "Date Modified": "수정한 날짜",
   "Show VCS status is off in Preferences, System - Projects Panel.": "기본 설정의 시스템 - 프로젝트 패널에서 'VCS 상태 표시'가 꺼져 있습니다.",
-  "The open files are in no Git repository, or Git isn't installed on this computer.": "열린 파일이 Git 저장소에 없거나 이 컴퓨터에 Git이 설치되어 있지 않습니다.",
   "Not in version control": "버전 관리 안 함",
   "Revision": "리비전",
   "Author": "작성자",
@@ -2325,7 +2324,6 @@
   "The server has all revisions of this branch.": "서버에 이 브랜치의 모든 리비전이 있습니다.",
   "The files are up to date with the server.": "파일이 서버와 같은 최신 상태입니다.",
   "The server has nothing new.": "서버에 새로운 것이 없습니다.",
-  "Git isn't installed": "Git이 설치되어 있지 않습니다",
   "Git: {problem}": "Git: {problem}",
   "this revision isn't on this computer. Get it with: git lfs fetch --all": "이 리비전은 이 컴퓨터에 없습니다. 다음으로 가져오십시오: git lfs fetch --all",
   "this isn't the number of a revision": "리비전 번호가 아닙니다",
@@ -2362,5 +2360,7 @@
   "Un-Designated Part at {place}": "{place}에 지정자가 없는 부품이 있습니다",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "{place}의 No ERC 지시문이 여러 네트 위에 있습니다. 한 와이어 위로 옮기십시오",
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "네트 이름 \"{a}\"와(과) \"{b}\"은(는) 공백만 다릅니다",
-  "the History folder is a link to another place, so the previous version can't be kept there": "History 폴더가 다른 위치로 연결된 링크이므로 이전 버전을 보관할 수 없습니다"
+  "the History folder is a link to another place, so the previous version can't be kept there": "History 폴더가 다른 위치로 연결된 링크이므로 이전 버전을 보관할 수 없습니다",
+  "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "이 컴퓨터에 Git이 설치되어 있지 않습니다. git-scm.com에서 받은 다음 Altidumb를 다시 시작하십시오",
+  "Open a project that is in a Git repository first.": "먼저 Git 저장소에 있는 프로젝트를 여십시오."
 }

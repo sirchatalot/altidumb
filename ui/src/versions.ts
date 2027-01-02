@@ -124,12 +124,10 @@ async function lastOf(path: string): Promise<Earlier> {
 
 export const compareWithLast = async (path: string) => compareRevisions(path, await lastOf(path));
 
-/** Any file of the repository, which says which one it is. */
+/** Any file of the repository, which says which one it is. Asking about it says what is wrong if there is none (#77). */
 export function repositoryFile(): string {
   const [path] = watched();
-  if (!path || !versions.value) {
-    throw new Error(t("The open files are in no Git repository, or Git isn't installed on this computer."));
-  }
+  if (!path) throw new Error(t("Open a project that is in a Git repository first."));
   return path;
 }
 

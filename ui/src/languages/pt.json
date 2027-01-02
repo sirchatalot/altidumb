@@ -2255,7 +2255,6 @@
   "Refresh": "Atualizar",
   "Date Modified": "Data de modificação",
   "Show VCS status is off in Preferences, System - Projects Panel.": "“Mostrar estado do VCS” está desativado em Preferências, Sistema - Painel de projetos.",
-  "The open files are in no Git repository, or Git isn't installed on this computer.": "Os arquivos abertos não estão em nenhum repositório Git, ou o Git não está instalado neste computador.",
   "Not in version control": "Fora do controle de versão",
   "Revision": "Revisão",
   "Author": "Autor",
@@ -2325,7 +2324,6 @@
   "The server has all revisions of this branch.": "O servidor tem todas as revisões deste branch.",
   "The files are up to date with the server.": "Os arquivos estão em dia com o servidor.",
   "The server has nothing new.": "O servidor não tem nada novo.",
-  "Git isn't installed": "O Git não está instalado",
   "Git: {problem}": "Git: {problem}",
   "this revision isn't on this computer. Get it with: git lfs fetch --all": "esta revisão não está neste computador. Obtenha-a com: git lfs fetch --all",
   "this isn't the number of a revision": "isto não é o número de uma revisão",
@@ -2362,5 +2360,7 @@
   "Un-Designated Part at {place}": "Componente sem designador em {place}",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "A diretiva No ERC em {place} está em várias redes. Mova-a para um só fio",
   "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Os nomes das redes \"{a}\" e \"{b}\" só diferem em espaços",
-  "the History folder is a link to another place, so the previous version can't be kept there": "a pasta History é um link para outro lugar, então a versão anterior não pode ser guardada lá"
+  "the History folder is a link to another place, so the previous version can't be kept there": "a pasta History é um link para outro lugar, então a versão anterior não pode ser guardada lá",
+  "Git isn't installed on this computer. Get it from git-scm.com, then start Altidumb again": "O Git não está instalado neste computador. Baixe-o em git-scm.com e inicie o Altidumb novamente",
+  "Open a project that is in a Git repository first.": "Abra primeiro um projeto que esteja em um repositório Git."
 }
