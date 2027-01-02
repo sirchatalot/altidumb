@@ -61,7 +61,7 @@ impl LayerKind {
         matches!(self, Self::Signal | Self::Plane)
     }
 
-    pub(super) fn is_dielectric(self) -> bool {
+    pub fn is_dielectric(self) -> bool {
         matches!(self, Self::Dielectric | Self::Core | Self::Prepreg)
     }
 

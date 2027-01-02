@@ -28,6 +28,7 @@ use crate::{
 mod attached;
 mod dimensions;
 mod draw;
+mod drawing;
 mod drc;
 mod export;
 mod fabrication;
@@ -595,6 +596,15 @@ impl PageContent for Board {
             OutputKind::Positions => plotter.positions(variant),
             OutputKind::Soldering => plotter.soldering(variant),
         }
+    }
+
+    fn drawing(
+        &self,
+        page: &Page,
+        stack: &[pcb::StackLayer],
+        variant: Option<&Variant>,
+    ) -> Option<crate::draftsman::Facts> {
+        Some(self.drawing(page, stack, variant))
     }
 
     fn matching(&self, page: &Page, scope: &str) -> Result<Vec<u32>, String> {

@@ -9,4 +9,6 @@ publish = false
 [dependencies]
 altium = { workspace = true }
 encoding_rs = { workspace = true }
+# LZ4, which Draftsman documents are packed with. MIT.
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 thiserror = { workspace = true }

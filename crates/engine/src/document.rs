@@ -11,6 +11,7 @@ use scene::Scene;
 use serde::{Deserialize, Serialize};
 
 use crate::board;
+use crate::draftsman::DrawingFile;
 use crate::footprint_library::Footprints;
 use crate::library::{Editable, Library};
 use crate::schematic::{self, Sheet};
@@ -26,6 +27,8 @@ pub enum Kind {
     Board,
     FootprintLibrary,
     IntegratedLibrary,
+    /// A Draftsman document: drawings of a board.
+    Drawing,
 }
 
 impl Kind {
@@ -37,6 +40,7 @@ impl Kind {
             "pcbdoc" => Self::Board,
             "pcblib" => Self::FootprintLibrary,
             "intlib" => Self::IntegratedLibrary,
+            "pcbdwf" => Self::Drawing,
             _ => return None,
         })
     }
@@ -218,6 +222,16 @@ pub(crate) trait PageContent: Send + Sync {
 
     fn output(&self, _: &Page, _: OutputKind, _: Option<&crate::Variant>) -> crate::Output {
         crate::Output::default()
+    }
+
+    /// What drawings of a board have to know about it.
+    fn drawing(
+        &self,
+        _: &Page,
+        _: &[crate::StackLayer],
+        _: Option<&crate::Variant>,
+    ) -> Option<crate::draftsman::Facts> {
+        None
     }
 
     /// The objects a rule's scope applies to, or the part of it that isn't understood.
@@ -476,6 +490,18 @@ impl Document {
                 let source = board::Source::of(&package.contents().streams);
                 let read = board::page::read(&context, folder, source, None, true)?;
                 (vec![read.page], read.diagnostics)
+            }
+            Kind::Drawing => {
+                let package = Package::open(bytes)?;
+                let file = DrawingFile::read(path, &package)?;
+                let mut document = Self::from_pages(path, kind, file.pages());
+                let unknown = file.unknown();
+                if !unknown.is_empty() {
+                    let list = unknown.join(", ");
+                    let text = format!("These objects are kept, but can't be shown yet: {list}");
+                    document.warnings.push(text);
+                }
+                return Ok(document);
             }
             Kind::IntegratedLibrary => {
                 let library = altium::IntegratedLibrary::from_bytes(bytes)?;

@@ -120,6 +120,10 @@ pub enum Fault {
         "the net label {0} would connect wires that only cross. Keep it away from the crossing, or place a junction there first"
     )]
     LabelOnCrossing(String),
+    #[error("this drawing is damaged, or is of a kind that Altidumb doesn't know")]
+    BadDrawing,
+    #[error("a drawing needs at least one sheet")]
+    LastSheet,
     #[error("there is nothing like that here")]
     Missing,
 }
@@ -396,6 +400,11 @@ pub enum Edit {
         object: u32,
         at: [f64; 2],
     },
+    /// Adds a page to a drawing, after this one, or takes this one away.
+    AddSheet,
+    RemoveSheet,
+    /// Brings a drawing up to date with its board.
+    ImportBoard,
     /// Adds a linear dimension to a board.
     PlaceDimension {
         dimension: crate::NewDimension,
@@ -477,6 +486,9 @@ impl Edit {
         match self {
             Self::Set { .. } => "Change Properties",
             Self::Annotate { .. } => "Annotate",
+            Self::AddSheet => "Add New Sheet",
+            Self::RemoveSheet => "Remove Sheet",
+            Self::ImportBoard => "Import Changes",
             Self::Route { .. } => "Interactive Routing",
             Self::Repour { .. } => "Repour Polygons",
             Self::Teardrops { .. } => "Teardrops",
@@ -573,7 +585,14 @@ pub(crate) struct Transaction<'a> {
     changes: Changes,
 }
 
-impl Transaction<'_> {
+impl<'a> Transaction<'a> {
+    pub fn new(package: &'a mut Package) -> Self {
+        Self {
+            package,
+            changes: Changes::new(),
+        }
+    }
+
     pub fn put(&mut self, path: &str, data: Option<Vec<u8>>) {
         let before = self.package.put(path, data.clone());
         // A stream changed twice was before what it was before the first change.
@@ -623,6 +642,10 @@ pub struct Clipboard {
     /// The STEP model to place, in the same way.
     pub(crate) model: Option<crate::StepModel>,
     pub(crate) picture: Option<crate::Picture>,
+    /// Objects of a drawing, as its file has them.
+    pub(crate) drawn: crate::draftsman::CopiedDrawing,
+    /// What a board says now, for bringing a drawing up to date.
+    pub(crate) facts: Option<Arc<crate::draftsman::Facts>>,
     /// A whole component: the kind of library it is from, its name and its streams.
     pub(crate) component: Option<(Kind, String, BTreeMap<String, Vec<u8>>)>,
     /// What that component needs from its file.
@@ -668,6 +691,12 @@ impl Clipboard {
         self
     }
 
+    /// The same, with what a board says now, for a drawing of it.
+    pub fn with_facts(mut self, facts: crate::DrawingFacts) -> Self {
+        self.facts = Some(Arc::new(facts));
+        self
+    }
+
     /// The same, with a STEP model to place.
     pub fn with_model(mut self, model: crate::StepModel) -> Self {
         self.model = Some(model);
@@ -687,6 +716,7 @@ fn read(kind: Kind, path: &Path, package: &Package) -> Result<Box<dyn Editable>>
         Kind::FootprintLibrary => Box::new(Library::<Footprints>::read(package)?),
         Kind::Schematic => Box::new(SheetFile::read(path, package)?),
         Kind::Board => Box::new(BoardFile::read(path, package)?),
+        Kind::Drawing => Box::new(crate::draftsman::DrawingFile::read(path, package)?),
         Kind::IntegratedLibrary => return Err(Fault::ReadOnly.into()),
     })
 }
@@ -720,11 +750,43 @@ impl Editor {
             Some(Kind::FootprintLibrary) => Footprints::new_library()?,
             Some(Kind::Schematic) => crate::sheet::new_sheet()?,
             Some(Kind::Board) => crate::board_file::new_board(),
+            Some(Kind::Drawing) => crate::draftsman::new_document(),
             _ => return Err(Fault::ReadOnly.into()),
         };
         let mut editor = Self::open(path, bytes)?.ok_or(Fault::ReadOnly)?;
         (editor.is_new, editor.saved) = (true, None);
         Ok(editor)
+    }
+
+    /// Starts a drawing of a board.
+    pub fn create_drawing(
+        path: &Path,
+        start: crate::DrawingStart,
+        facts: crate::DrawingFacts,
+    ) -> Result<Self> {
+        let mut editor = Self::create(path)?;
+        let clipboard = Clipboard::default().with_facts(facts);
+        editor.apply(0, &Edit::ImportBoard, &clipboard)?;
+        if let Some(facts) = &clipboard.facts {
+            crate::draftsman::fill(&mut editor, start, facts)?;
+        }
+        (editor.done, editor.undone) = (Vec::new(), Vec::new());
+        editor.saved = None;
+        Ok(editor)
+    }
+
+    /// What drawings of this board have to know about it, with its project if it has one. `None` if it is no board.
+    pub fn drawing_facts(
+        &self,
+        netlist: Option<&crate::Netlist>,
+        variant: Option<&crate::Variant>,
+    ) -> Option<crate::DrawingFacts> {
+        let stack = self.stack().unwrap_or_default();
+        crate::draftsman::facts_of(self.pages().first()?, &stack, netlist, variant)
+    }
+
+    pub(crate) fn package(&self) -> &Package {
+        &self.package
     }
 
     /// The parts of a sheet or a board as components of a library, in the order of the file.
@@ -988,10 +1050,7 @@ impl Editor {
     pub fn apply(&mut self, page: usize, edit: &Edit, clipboard: &Clipboard) -> Result<Outcome> {
         self.check_angles(edit)?;
         let before = self.library.place(page).ok_or(Fault::Missing)?;
-        let mut transaction = Transaction {
-            package: &mut self.package,
-            changes: Changes::new(),
-        };
+        let mut transaction = Transaction::new(&mut self.package);
         let result = self.library.apply(&mut transaction, page, edit, clipboard);
         let mut changes = transaction.changes;
         changes.retain(|_, (before, after)| before != after);

@@ -7,10 +7,13 @@
 //! The `altium` crate decodes the same bytes into typed objects for display. Its writers are not
 //! used to save opened files, because they rebuild every record.
 
+mod drawing;
 mod package;
 mod params;
 mod records;
+pub mod xml;
 
+pub use drawing::packed;
 pub use package::{Contents, Difference, Package, compare};
 pub use params::{Field, Params};
 pub use records::{Block, Layout, Record, Records};
@@ -21,6 +24,8 @@ pub enum Error {
     Altium(#[from] altium::Error),
     #[error("the saved file did not read back correctly: {0:?}")]
     BadSave(Vec<Difference>),
+    #[error("the file is damaged, or of a kind that isn't known")]
+    BadDrawing,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

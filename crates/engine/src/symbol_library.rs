@@ -323,6 +323,9 @@ impl Format for Symbols {
             | Edit::PasteArray { .. }
             | Edit::BreakWire { .. }
             | Edit::BreakTrack { .. }
+            | Edit::AddSheet
+            | Edit::RemoveSheet
+            | Edit::ImportBoard
             | Edit::PlaceDimension { .. }
             | Edit::Slice { .. }
             | Edit::PartValues { .. }

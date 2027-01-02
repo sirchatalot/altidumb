@@ -65,6 +65,17 @@ pub enum ItemKind {
     HarnessConnector,
     HarnessEntry,
     SignalHarness,
+    // On drawings, along with lines, rectangles, texts and notes.
+    AssemblyView,
+    FabricationView,
+    DrillView,
+    DrillTable,
+    LayerStackLegend,
+    BillOfMaterials,
+    /// What it points at, and where its text begins.
+    Callout,
+    /// What it measures between, and where its line is.
+    LinearDimension,
 }
 
 /// An object to add: its points, then any fields the user set beforehand, then how it was turned

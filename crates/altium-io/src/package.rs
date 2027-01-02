@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use altium::compound::CompoundFile;
 
-use crate::{Error, Layout, Records, Result};
+use crate::{Error, Layout, Records, Result, drawing};
 
 /// The streams and storages of a compound file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,6 +17,9 @@ pub struct Contents {
 
 impl Contents {
     pub fn read(bytes: Vec<u8>) -> Result<Self> {
+        if drawing::is_drawing(&bytes) {
+            return drawing::read(&bytes);
+        }
         let mut file = CompoundFile::open(bytes)?;
         let mut contents = Self::default();
         let mut pending = vec![PathBuf::from("/")];
@@ -182,6 +185,9 @@ impl Package {
 
     /// Writes the named streams into a copy of the original container.
     fn write(&self, paths: &BTreeSet<String>) -> Result<Vec<u8>> {
+        if drawing::is_drawing(&self.original) {
+            return drawing::write(&self.original, &self.contents);
+        }
         let mut file = CompoundFile::open(self.original.clone())?;
         let (kept, gone): (Vec<_>, Vec<_>) = paths
             .iter()

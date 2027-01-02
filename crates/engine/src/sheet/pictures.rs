@@ -56,6 +56,40 @@ impl Picture {
     }
 }
 
+impl Picture {
+    /// The same picture as a PNG file. `None` for the kinds of bitmap that are hardly used any more.
+    pub(crate) fn to_png(&self) -> Option<Vec<u8>> {
+        let data = &self.bitmap;
+        let number = |at: usize| Some(i32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?));
+        let start = usize::try_from(number(10)?).ok()?;
+        let (width, height) = (number(18)?, number(22)?);
+        let bytes = match (data.get(28)?, number(30)?) {
+            (24, 0) => 3,
+            (32, 0 | 3) => 4,
+            _ => return None,
+        };
+        let (across, down) = (usize::try_from(width).ok()?, height.unsigned_abs() as usize);
+        if across == 0 || down == 0 || across.checked_mul(down)? > 1 << 28 {
+            return None;
+        }
+        let step = (across * bytes).next_multiple_of(4);
+        let mut rows = Vec::with_capacity(across * down * 3);
+        for row in 0..down {
+            // Usually they start at the bottom.
+            let row = if height > 0 { down - 1 - row } else { row };
+            let from = start + row * step;
+            for pixel in data.get(from..from + across * bytes)?.chunks_exact(bytes) {
+                rows.extend([pixel[2], pixel[1], pixel[0]]);
+            }
+        }
+        let mut made = Vec::new();
+        let mut encoder = png::Encoder::new(&mut made, width as u32, down as u32);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.write_header().ok()?.write_image_data(&rows).ok()?;
+        Some(made)
+    }
+}
+
 /// The name of an entry, and its packed picture.
 fn entry(record: &Record) -> Option<(String, &[u8])> {
     let data = &record.blocks.first()?.data;

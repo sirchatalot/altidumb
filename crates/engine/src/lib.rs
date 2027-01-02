@@ -13,6 +13,7 @@ mod connected;
 pub mod copper;
 mod cross_probe;
 mod document;
+mod draftsman;
 mod edit;
 mod find;
 mod footprint;
@@ -67,6 +68,7 @@ pub use document::{
     Condition, Document, Group, Kind, LayerGroup, LayerInfo, Listed, Listing, Net, Object,
     ObjectTable, OutputKind, Page, RuleSet, TableObject, Zone,
 };
+pub use draftsman::{Facts as DrawingFacts, Start as DrawingStart};
 pub use edit::{BorderChange, Clipboard, Edit, Editor, Fault, Outcome, Preview};
 pub use find::{ListedComponent, libraries_in, list_components};
 pub use footprint::{Stance, StepModel};

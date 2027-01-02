@@ -142,7 +142,7 @@ impl Plotter<'_> {
 
     /// The copper of an internal plane. It is plotted as it is, not as what is missing from it, and
     /// the file says so.
-    fn plane(&self, layer: i32) -> Vec<Mark> {
+    pub(super) fn plane(&self, layer: i32) -> Vec<Mark> {
         let parts = self.board.planes.iter().filter(|p| p.layer == layer);
         let mark_of = |part: &super::planes::Part, area: &super::pour::Area| {
             let net = part.net.and_then(|n| self.page.nets.get(n as usize));
@@ -157,7 +157,7 @@ impl Plotter<'_> {
     }
 
     /// All copper of a layer: areas first, so that pads are plotted on top of them.
-    fn copper(&self, layer: i32) -> Vec<Mark> {
+    pub(super) fn copper(&self, layer: i32) -> Vec<Mark> {
         let bit = 1u32 << (layer - layers::TOP);
         let pieces = super::all_copper(&self.board.parts, &self.board.items, &self.page.objects);
         let mut marks: Vec<_> = self
@@ -210,7 +210,7 @@ impl Plotter<'_> {
     }
 
     /// What was drawn on a layer, besides pads and vias.
-    fn drawn(&self, layer: i32) -> Vec<Mark> {
+    pub(super) fn drawn(&self, layer: i32) -> Vec<Mark> {
         let parts = &self.board.parts;
         let mut marks = Vec::new();
         for item in &self.board.items {
@@ -311,7 +311,7 @@ impl Plotter<'_> {
     }
 
     /// Openings in a solder or paste mask for pads and vias.
-    fn openings(&self, layer: i32) -> Vec<Mark> {
+    pub(super) fn openings(&self, layer: i32) -> Vec<Mark> {
         let pieces = super::all_copper(&self.board.parts, &self.board.items, &self.page.objects);
         let mut check = Check::new(self.board, self.page);
         let openings = check.openings(&pieces, layer).into_iter();
