@@ -193,6 +193,9 @@ pub fn component_to_record_params(component: &Component, params: &mut ParameterM
 
 fn read_vertices(params: &ParameterMap, declared_count: i32, scan_extra: i32) -> Vec<CoordPoint> {
     let mut out = Vec::new();
+    // Corners at 0 aren't written, but no record has many more corners than values.
+    let most = i32::try_from(params.len()).unwrap_or(i32::MAX).saturating_add(50);
+    let declared_count = declared_count.min(most);
     let upper = declared_count.max(scan_extra);
     for i in 1..=upper {
         let xk = format!("X{i}");
@@ -217,7 +220,7 @@ fn read_vertices(params: &ParameterMap, declared_count: i32, scan_extra: i32) ->
     // `EX51`/`EY51`… under `EXTRALOCATIONCOUNT`.
     let extra = params.get_i32("EXTRALOCATIONCOUNT").unwrap_or(0).max(0);
     let base = out.len() as i32;
-    for i in (base + 1)..=(base + extra) {
+    for i in (base + 1)..=base.saturating_add(extra) {
         let xk = format!("EX{i}");
         let yk = format!("EY{i}");
         if !params.contains_key(&xk) && !params.contains_key(&yk) {
@@ -2043,4 +2046,17 @@ pub fn signal_harness_to_params(s: &SignalHarness, params: &mut ParameterMap) {
     d.apply_common_from(&s.common);
     d.to_params(params);
     write_vertices(params, &s.vertices);
+}
+
+#[cfg(test)]
+mod hostile {
+    use super::*;
+
+    #[test]
+    fn a_line_has_no_more_corners_than_values() {
+        let text = "|X1=1|Y1=2|X2=3|EXTRALOCATIONCOUNT=2147483647|EX3=4";
+        let params = ParameterMap::parse(text);
+        assert_eq!(read_vertices(&params, 2, 10).len(), 3);
+        assert!(read_vertices(&params, i32::MAX, 10).len() < 100);
+    }
 }

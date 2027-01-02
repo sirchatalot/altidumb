@@ -2361,5 +2361,6 @@
   "The sheet {name} can't be read": "시트 {name}을(를) 읽을 수 없습니다",
   "Un-Designated Part at {place}": "{place}에 지정자가 없는 부품이 있습니다",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "{place}의 No ERC 지시문이 여러 네트 위에 있습니다. 한 와이어 위로 옮기십시오",
-  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "네트 이름 \"{a}\"와(과) \"{b}\"은(는) 공백만 다릅니다"
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "네트 이름 \"{a}\"와(과) \"{b}\"은(는) 공백만 다릅니다",
+  "the History folder is a link to another place, so the previous version can't be kept there": "History 폴더가 다른 위치로 연결된 링크이므로 이전 버전을 보관할 수 없습니다"
 }

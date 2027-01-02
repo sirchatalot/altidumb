@@ -125,7 +125,7 @@ impl Query {
         if rest.is_empty() {
             return Self::All;
         }
-        let query = any(&mut rest);
+        let query = any(&mut rest, 0);
         match (query, rest) {
             (Some(query), []) => query,
             _ => Self::Unknown(text.to_owned()),
@@ -224,14 +224,17 @@ fn is_word(rest: &[String], words: [&str; 2]) -> bool {
         .is_some_and(|t| words.iter().any(|w| t.eq_ignore_ascii_case(w)))
 }
 
-fn any(rest: &mut &[String]) -> Option<Query> {
-    let mut parts = vec![every(rest)?];
+/// Brackets in brackets. Nobody writes more, and a damaged file could use up the stack.
+const DEEPEST: usize = 100;
+
+fn any(rest: &mut &[String], depth: usize) -> Option<Query> {
+    let mut parts = vec![every(rest, depth)?];
     while is_word(rest, ["or", "|"]) {
         *rest = &rest[1..];
         if is_word(rest, ["|", "|"]) {
             *rest = &rest[1..];
         }
-        parts.push(every(rest)?);
+        parts.push(every(rest, depth)?);
     }
     Some(if parts.len() == 1 {
         parts.remove(0)
@@ -240,14 +243,14 @@ fn any(rest: &mut &[String]) -> Option<Query> {
     })
 }
 
-fn every(rest: &mut &[String]) -> Option<Query> {
-    let mut parts = vec![one(rest)?];
+fn every(rest: &mut &[String], depth: usize) -> Option<Query> {
+    let mut parts = vec![one(rest, depth)?];
     while is_word(rest, ["and", "&"]) {
         *rest = &rest[1..];
         if is_word(rest, ["&", "&"]) {
             *rest = &rest[1..];
         }
-        parts.push(one(rest)?);
+        parts.push(one(rest, depth)?);
     }
     Some(if parts.len() == 1 {
         parts.remove(0)
@@ -256,15 +259,18 @@ fn every(rest: &mut &[String]) -> Option<Query> {
     })
 }
 
-fn one(rest: &mut &[String]) -> Option<Query> {
+fn one(rest: &mut &[String], depth: usize) -> Option<Query> {
+    if depth > DEEPEST {
+        return None;
+    }
     let (first, after) = rest.split_first()?;
     *rest = after;
     let word = first.to_lowercase();
     if word == "not" {
-        return Some(Query::Not(Box::new(one(rest)?)));
+        return Some(Query::Not(Box::new(one(rest, depth + 1)?)));
     }
     if word == "(" {
-        let inner = any(rest)?;
+        let inner = any(rest, depth + 1)?;
         let (close, after) = rest.split_first()?;
         *rest = after;
         return (close == ")").then_some(inner);
@@ -420,6 +426,16 @@ impl Rule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A scope in a damaged file used up the stack, which ends the program (#75).
+    #[test]
+    fn scopes_have_a_depth() {
+        let inside = |count: usize| "(".repeat(count) + "All" + &")".repeat(count);
+        assert_eq!(Query::parse(&inside(50)).unknown(), None);
+        for text in [inside(100_000), "Not ".repeat(100_000) + "All"] {
+            assert!(Query::parse(&text).unknown().is_some());
+        }
+    }
 
     #[test]
     fn scopes_are_understood() {

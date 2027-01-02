@@ -8,9 +8,7 @@
 //! aren't committed stop a pull. Files of designs can't be merged line by line, so if one was changed on both sides the
 //! user says which one to keep. The other one stays in the history.
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -144,7 +142,10 @@ fn is_harmless(key: &str, value: &str) -> bool {
                     | "gh-resolved"
             ) || matches!(name, "url" | "pushurl") && !value.contains("::")
         }
-        "branch" => name != "mergeoptions",
+        "branch" => match name {
+            "remote" | "pushremote" => !value.contains("::"),
+            _ => name != "mergeoptions",
+        },
         "lfs" => matches!(
             name,
             "repositoryformatversion" | "access" | "locksverify" | "url" | "pushurl"
@@ -156,7 +157,7 @@ fn is_harmless(key: &str, value: &str) -> bool {
                     "git-lfs clean -- %f" | "git-lfs smudge -- %f" | "git-lfs filter-process"
                 )
         }
-        "submodule" => matches!(name, "active" | "url"),
+        "submodule" => name == "active" || name == "url" && !value.contains("::"),
         "http" => matches!(name, "postbuffer" | "version"),
         "merge" => matches!(name, "conflictstyle" | "ff" | "renames" | "renamelimit"),
         "diff" => matches!(name, "renames" | "renamelimit" | "algorithm"),
@@ -191,11 +192,12 @@ impl Repo {
                 continue;
             }
             // Another text is another program, so it is asked about again.
-            let mut hasher = DefaultHasher::new();
-            std::fs::read(file.path())
-                .unwrap_or_default()
-                .hash(&mut hasher);
-            found.push(format!("hooks/{name} ({:08x})", hasher.finish() as u32));
+            let path = file.path();
+            let path = path.to_string_lossy();
+            let id = self
+                .git
+                .text(&["hash-object", "--no-filters", "--", &path])?;
+            found.push(format!("hooks/{name} ({})", id.trim()));
         }
         found.sort();
         Ok(found)
@@ -653,6 +655,21 @@ mod tests {
         std::fs::read_to_string(path).unwrap()
     }
 
+    /// Git takes a URL here too, and `x::` starts a program (#75).
+    #[test]
+    fn a_branch_cannot_start_a_program() {
+        assert!(is_harmless("branch.main.remote", "origin"));
+        assert!(is_harmless("branch.main.merge", "refs/heads/main"));
+        for key in [
+            "branch.main.remote",
+            "branch.main.pushremote",
+            "submodule.a.url",
+            "remote.a.url",
+        ] {
+            assert!(!is_harmless(key, "foo::bar"), "{key}");
+        }
+    }
+
     #[test]
     fn only_the_chosen_files_are_committed() {
         let folder = prepared("commit");
@@ -663,14 +680,14 @@ mod tests {
         std::fs::write(&changed, "2").unwrap();
         std::fs::write(&other, "2").unwrap();
         std::fs::remove_file(&gone).unwrap();
-        let new = folder.write("new/[x]*.SchDoc", "something else");
+        let new = folder.write("new/[x].SchDoc", "something else");
         folder.write("new/x.SchDoc", "1");
         let found = repository(&changed).unwrap();
         let states: Vec<_> = found.files.iter().map(|f| (&*f.name, f.state)).collect();
         let wanted = [
             ("a b.SchDoc", State::Modified),
             ("gone.SchLib", State::ScheduledForDeletion),
-            ("new/[x]*.SchDoc", State::Unversioned),
+            ("new/[x].SchDoc", State::Unversioned),
             ("new/x.SchDoc", State::Unversioned),
             ("other.PcbDoc", State::Modified),
         ];
@@ -681,7 +698,7 @@ mod tests {
         );
         assert!(!found.has_server && !found.is_detached);
 
-        let chosen = names(&["a b.SchDoc", "gone.SchLib", "new/[x]*.SchDoc"]);
+        let chosen = names(&["a b.SchDoc", "gone.SchLib", "new/[x].SchDoc"]);
         commit(&changed, &chosen, "# Kept\n\nAll of it", None, &[]).unwrap();
         let last = &revisions(&changed, true).unwrap()[0];
         assert_eq!(last.comment, "# Kept\n\nAll of it");

@@ -2361,5 +2361,6 @@
   "The sheet {name} can't be read": "lipu {name} li ken ala lukin",
   "Un-Designated Part at {place}": "ijo lon {place} li jo ala e nimi nanpa",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "toki No ERC lon {place} li lon nasin wawa mute. o tawa e ona tawa linja wan",
-  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "nimi nasin wawa \"{a}\" en \"{b}\" li ante lon ma ala taso"
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "nimi nasin wawa \"{a}\" en \"{b}\" li ante lon ma ala taso",
+  "the History folder is a link to another place, so the previous version can't be kept there": "poki History li nasin tawa ma ante, la lipu pini li ken ala awen lon ona"
 }

@@ -2361,5 +2361,6 @@
   "The sheet {name} can't be read": "Das Blatt {name} ist nicht lesbar",
   "Un-Designated Part at {place}": "Bauteil ohne Bezeichner bei {place}",
   "No ERC directive at {place} is on several nets. Move it onto one wire": "Die No-ERC-Direktive bei {place} liegt auf mehreren Netzen. Verschieben Sie sie auf eine Leitung",
-  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Die Namen der Netze „{a}“ und „{b}“ unterscheiden sich nur in Leerzeichen"
+  "Nets \"{a}\" and \"{b}\" have names that differ only in spaces": "Die Namen der Netze „{a}“ und „{b}“ unterscheiden sich nur in Leerzeichen",
+  "the History folder is a link to another place, so the previous version can't be kept there": "der Ordner History ist eine Verknüpfung zu einem anderen Ort, daher kann die vorige Version dort nicht aufgehoben werden"
 }

@@ -61,6 +61,9 @@ pub fn fill(
     outwards: bool,
     tolerance: f64,
 ) -> Option<Vec<[Corner; 3]>> {
+    if rings.iter().any(Vec::is_empty) {
+        return None;
+    }
     let rings: Vec<_> = rings.iter().map(|r| flatten(surface, r)).collect();
     let polygons = close(surface, rings, outwards)?;
     let mut mesh = Mesh::fill(surface, &polygons)?;

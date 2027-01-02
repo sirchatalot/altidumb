@@ -570,6 +570,8 @@ pub fn polygon_from_params(params: &ParameterMap) -> Polygon {
             .unwrap_or(0)
     };
 
+    // Each corner has at least one value, so there can't be more of them than values.
+    let count = count.min(i32::try_from(params.len()).unwrap_or(i32::MAX));
     if count > 0 {
         p.point_count = count;
         if new_form {
@@ -1262,5 +1264,18 @@ mod polygon_net_tests {
         let mut out = ParameterMap::parse("");
         polygon_to_params(&p, &mut out);
         assert_eq!(out.get("NET"), Some("GND"));
+    }
+}
+
+#[cfg(test)]
+mod hostile {
+    use super::*;
+
+    #[test]
+    fn a_polygon_has_no_more_corners_than_values() {
+        for text in ["|POINTCOUNT=2147483647|SA0.X=1|SA0.Y=2", "|NV=2147483647|VX0=1mil|VY0=2mil"] {
+            let polygon = polygon_from_params(&ParameterMap::parse(text));
+            assert_eq!(polygon.vertices.len(), 3, "{text}");
+        }
     }
 }

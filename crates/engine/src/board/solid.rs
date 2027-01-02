@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use altium::pcb::{ComponentBody, Model3d, model3d};
+use altium::sch::binary::{LARGEST_UNPACKED, unpack};
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -88,9 +89,12 @@ impl Models {
     /// The STEP files themselves, each once.
     pub fn texts(&self, ids: &[String]) -> Vec<(String, Vec<u8>)> {
         let ids: std::collections::BTreeSet<&String> = ids.iter().collect();
+        // All of them are in the memory at once.
+        let mut left = 2 * LARGEST_UNPACKED;
         let texts = ids.into_iter().filter_map(|id| {
             let packed = self.0.get(&id.to_uppercase())?;
-            let text = altium::sch::binary::zlib_decompress(packed).ok()?;
+            let text = unpack(packed, left.min(LARGEST_UNPACKED)).ok()?;
+            left -= text.len() as u64;
             Some((id.clone(), text))
         });
         texts.collect()
@@ -108,7 +112,7 @@ impl Models {
             for _ in 0..4.min(own.len()) {
                 scope.spawn(|| {
                     while let Some((id, packed)) = own.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let text = altium::sch::binary::zlib_decompress(packed).ok();
+                        let text = unpack(packed, LARGEST_UNPACKED / 2).ok();
                         let model = text.and_then(|text| step::read(&text));
                         if let (Some(model), Ok(mut found)) = (model, found.lock()) {
                             found.push((id.to_string(), model));

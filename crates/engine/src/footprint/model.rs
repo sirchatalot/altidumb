@@ -4,12 +4,11 @@
 //! there, and its heights are those of the model's lowest and highest points.
 
 use std::fmt;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::sync::Arc;
 
 use altium_io::{Layout, Params, Record, Records};
 use flate2::Compression;
-use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use serde::{Deserialize, Serialize};
 
@@ -163,9 +162,7 @@ pub(crate) fn model_in<'a>(
     };
     let number = records.items.iter().position(is_wanted)?;
     let packed = stream(&format!("{folder}/{number}"))?;
-    let mut text = Vec::new();
-    ZlibDecoder::new(packed).read_to_end(&mut text).ok()?;
-    step::read(&text)
+    step::read(&altium::sch::binary::zlib_decompress(packed).ok()?)
 }
 
 /// Where a model has to begin after a field of its body was set, if that is what was set.

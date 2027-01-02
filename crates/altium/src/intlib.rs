@@ -887,6 +887,9 @@ fn parse_file_header_block(data: &[u8]) -> Result<BTreeMap<String, String>> {
     if len <= 0 {
         return Ok(BTreeMap::new());
     }
+    if len as usize > data.len() {
+        return Err(Error::corrupt("the header is longer than its stream"));
+    }
     let mut bytes = vec![0u8; len as usize];
     br.read_exact(&mut bytes)?;
     if bytes.last() == Some(&0) {

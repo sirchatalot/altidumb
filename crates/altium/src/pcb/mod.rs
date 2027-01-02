@@ -28,7 +28,7 @@ pub use builders::{ArcBuilder, PadBuilder, TrackBuilder, ViaBuilder};
 pub use component::Component;
 pub use document::{CustomShapePad, Document};
 pub use geometry::offset_polygon;
-pub use embedded::{BoardLoader, EmbeddedBoard, FileBoardLoader};
+pub use embedded::{BoardLoader, EmbeddedBoard, FileBoardLoader, is_on_network};
 pub use layer::{
     ComponentPlacement, DielectricType, LayerEntry, LayerStack, Permittivity, StackLayerKind,
 };

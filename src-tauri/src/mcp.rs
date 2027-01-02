@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -36,8 +37,9 @@ pub fn serve(input: impl BufRead, mut output: impl Write, may_write: bool) -> st
         may_write,
         ..Server::default()
     };
-    for line in input.lines() {
+    for line in input.split(b'\n') {
         let line = line?;
+        let line = String::from_utf8_lossy(&line);
         if line.trim().is_empty() {
             continue;
         }
@@ -47,6 +49,15 @@ pub fn serve(input: impl BufRead, mut output: impl Write, may_write: bool) -> st
         }
     }
     Ok(())
+}
+
+/// Devices and pipes never end, and no design is this large.
+fn is_usual(path: &Path) -> Result<()> {
+    let about = std::fs::metadata(path).map_err(|e| format!("Can't open the file: {e}"))?;
+    match about.is_file() && about.len() <= 2 << 30 {
+        true => Ok(()),
+        false => Err("This isn't a file that Altidumb can read".into()),
+    }
 }
 
 #[derive(Default)]
@@ -237,7 +248,12 @@ impl Server {
                 let name = parameters.get("name").and_then(Value::as_str);
                 let arguments = parameters.get("arguments").cloned();
                 let arguments = arguments.unwrap_or_else(|| json!({}));
-                match self.call(name.unwrap_or_default(), arguments) {
+                // A mistake with one file must not end the work on all others.
+                let call = AssertUnwindSafe(|| self.call(name.unwrap_or_default(), arguments));
+                let done = catch_unwind(call).unwrap_or_else(|_| {
+                    Err("Altidumb made a mistake with this. Please report it".into())
+                });
+                match done {
                     Ok(Reply::Data(data)) => {
                         json!({"content": [{"type": "text", "text": data.to_string()}]})
                     }
@@ -274,6 +290,11 @@ impl Server {
             "draw" => return self.draw(&read(arguments)?).map(Reply::Picture),
             "personal_information" => {
                 let path = read::<OfFile>(arguments)?.path;
+                // An agent can be talked into reading other files of the user.
+                if Kind::of(&path).is_none() && !is_project(&path) {
+                    return Err("This only works for design files and projects".into());
+                }
+                is_usual(&path)?;
                 let bytes =
                     std::fs::read(&path).map_err(|e| format!("Can't read the file: {e}"))?;
                 json!(inspect(&bytes))
@@ -355,6 +376,7 @@ impl Server {
 
     fn document(&mut self, path: &Path) -> Result<std::sync::Arc<Document>> {
         self.refresh();
+        is_usual(path)?;
         let document = self.workspace.open(path);
         self.times
             .retain(|p, _| self.workspace.open_paths().contains(p));
@@ -1012,6 +1034,29 @@ mod tests {
         let content = &answer["result"]["content"][0]["text"];
         assert_ne!(answer["result"]["isError"], true, "{content}");
         serde_json::from_str(content.as_str().unwrap()).unwrap()
+    }
+
+    /// An agent can be talked into reading something else, and a wrong line must not end the server (#75).
+    #[test]
+    fn it_only_reads_design_files() {
+        let secret = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let folder = std::env::temp_dir();
+        for path in [secret, folder.join("none.PcbDoc"), folder] {
+            let answer = &talk(
+                false,
+                &[call("personal_information", json!({"path": path}))],
+            )[0];
+            assert_eq!(answer["result"]["isError"], true, "{answer}");
+        }
+        let mut input = b"\xff\xfe\n".to_vec();
+        input.extend(br#"{"jsonrpc": "2.0", "id": 5, "method": "ping"}"#);
+        let mut output = Vec::new();
+        serve(&input[..], &mut output, false).unwrap();
+        let output = String::from_utf8(output).unwrap();
+        assert!(
+            output.lines().nth(1).unwrap().contains("\"id\":5"),
+            "{output}"
+        );
     }
 
     #[test]

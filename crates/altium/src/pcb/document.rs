@@ -420,6 +420,7 @@ impl Document {
             0,
             &mut out,
             &mut diagnostics,
+            &mut Default::default(),
         );
 
         out.diagnostics = diagnostics;

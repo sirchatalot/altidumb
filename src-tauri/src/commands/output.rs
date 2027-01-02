@@ -418,7 +418,7 @@ pub fn export_pdf(
     let name = stem(main) + ".PDF";
     let failed = |e: std::io::Error| format!("Can't write to {}: {e}", folder.display());
     std::fs::create_dir_all(&folder).map_err(failed)?;
-    std::fs::write(folder.join(&name), contents).map_err(failed)?;
+    engine::replace_output(&folder.join(&name), &contents).map_err(failed)?;
     Ok(Made {
         folder,
         files: vec![name],

@@ -134,7 +134,7 @@ fn read_file_header(cf: &mut CompoundFile, library: &mut Library) -> Result<Vec<
     } else {
         // Fall back to LIBREFn parameters.
         if let Some(count) = params.get_i32("COMPCOUNT") {
-            for i in 0..count {
+            for i in 0..count.min(params.len() as i32) {
                 let key = format!("LIBREF{i}");
                 if let Some(name) = params.get(&key) {
                     names.push(name.to_string());
@@ -158,7 +158,7 @@ fn read_section_keys(cf: &mut CompoundFile) -> Result<BTreeMap<String, String>> 
     let Some(count) = params.get_i32("KEYCOUNT") else {
         return Ok(map);
     };
-    for i in 0..count {
+    for i in 0..count.min(params.len() as i32) {
         let lref = format!("LIBREF{i}");
         let skey = format!("SECTIONKEY{i}");
         if let (Some(libref), Some(section_key)) = (params.get(&lref), params.get(&skey)) {
@@ -596,13 +596,13 @@ fn apply_pin_frac(pins: &mut [Pin], data: &[u8]) {
         let frac_y = i32::from_le_bytes(decoded[4..8].try_into().unwrap());
         let frac_len = i32::from_le_bytes(decoded[8..12].try_into().unwrap());
         if frac_x != 0 {
-            pin.location.x = crate::Coord::from_raw(pin.location.x.to_raw() + frac_x);
+            pin.location.x = crate::Coord::from_raw(pin.location.x.to_raw().saturating_add(frac_x));
         }
         if frac_y != 0 {
-            pin.location.y = crate::Coord::from_raw(pin.location.y.to_raw() + frac_y);
+            pin.location.y = crate::Coord::from_raw(pin.location.y.to_raw().saturating_add(frac_y));
         }
         if frac_len != 0 {
-            pin.length = crate::Coord::from_raw(pin.length.to_raw() + frac_len);
+            pin.length = crate::Coord::from_raw(pin.length.to_raw().saturating_add(frac_len));
         }
         Ok(())
     });

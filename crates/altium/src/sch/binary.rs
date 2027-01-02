@@ -354,7 +354,8 @@ pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>> {
     unpack(input, LARGEST_UNPACKED)
 }
 
-fn unpack(input: &[u8], largest: u64) -> Result<Vec<u8>> {
+/// The same with a limit of its own, in bytes.
+pub fn unpack(input: &[u8], largest: u64) -> Result<Vec<u8>> {
     let mut decoder = flate2::read::ZlibDecoder::new(input).take(largest + 1);
     let mut out = Vec::new();
     decoder.read_to_end(&mut out)?;

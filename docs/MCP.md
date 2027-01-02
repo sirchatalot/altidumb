@@ -100,7 +100,7 @@ return a rendered image and measurements to check against the datasheet.
 | `check` | Violations of the electrical rules, or of a board's design rules |
 | `compare` | What differs between a board and its schematic |
 | `draw` | A picture of a page or a part of it |
-| `personal_information` | Names, folders, servers and times that are in a file, also where nobody sees them |
+| `personal_information` | Names, folders, servers and times that are in a design file or project, also where nobody sees them |
 | `add_footprint` | Adds a footprint from the dimensions of a drawing. Only with `--write` |
 | `add_symbol` | Adds a symbol from a table of pins. Only with `--write` |
 | `set_project_parameters` | Adds, updates, or removes custom project parameters in a `.PrjPcb`. Only with `--write` |

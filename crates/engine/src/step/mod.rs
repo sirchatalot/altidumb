@@ -45,6 +45,12 @@ const TOLERANCE: f64 = 0.01;
 const DEEPEST: usize = 24;
 /// More copies of parts than any model has.
 const MOST_PARTS: usize = 20_000;
+/// Steps through assemblies, also those that have no part in them.
+const MOST_STEPS: usize = 200_000;
+/// Triangles of a whole model. More take longer to draw than anyone waits, and could fill the memory.
+const MOST_TRIANGLES: usize = 8_000_000;
+/// Records from a surface to its color. Real ones have about ten.
+const MOST_IN_STYLE: usize = 200;
 
 /// Reads a model. `None` if there is nothing to draw in it.
 pub fn read(text: &[u8]) -> Option<Model> {
@@ -64,6 +70,8 @@ pub fn read(text: &[u8]) -> Option<Model> {
         solids: HashMap::new(),
         model: Model::default(),
         parts: 0,
+        steps: 0,
+        triangles: 0,
     };
     reader.assemble();
     let mut model = reader.model;
@@ -160,8 +168,8 @@ fn size_of(records: &Records, unit: &Record, depth: usize) -> Option<f64> {
 fn colors(records: &Records) -> HashMap<u32, [u8; 4]> {
     let styled = records.with(&["STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"]);
     let color = |r: &Record| {
-        let [red, green, blue] = color_in(records, r.value(1), 0)?;
-        let clear = transparency_in(records, r.value(1), 0).unwrap_or(0.0);
+        let [red, green, blue] = color_in(records, r.value(1), &mut HashSet::new())?;
+        let clear = transparency_in(records, r.value(1), &mut HashSet::new()).unwrap_or(0.0);
         // Some programs say that everything is invisible: 1 where they mean 0.
         let is_clear = clear > 0.0 && clear < 1.0;
         let opacity = if is_clear { 1.0 - clear } else { 1.0 };
@@ -172,34 +180,38 @@ fn colors(records: &Records) -> HashMap<u32, [u8; 4]> {
 }
 
 /// How much can be seen through a surface with a style.
-fn transparency_in(records: &Records, value: &Value, depth: usize) -> Option<f64> {
-    if depth > 9 {
-        return None;
-    }
+fn transparency_in(records: &Records, value: &Value, seen: &mut HashSet<u32>) -> Option<f64> {
     if let Value::List(list) = value {
         let mut values = list.iter();
-        return values.find_map(|v| transparency_in(records, v, depth));
+        return values.find_map(|v| transparency_in(records, v, seen));
     }
-    let record = records.get(value.reference()?)?;
+    let id = value.reference()?;
+    // Records can name each other in circles. A style is never this large.
+    if seen.len() >= MOST_IN_STYLE || !seen.insert(id) {
+        return None;
+    }
+    let record = records.get(id)?;
     match record.name() {
         "SURFACE_STYLE_TRANSPARENT" => record.value(0).number(),
         "COLOUR_RGB" | "CURVE_STYLE" | "POINT_STYLE" => None,
         _ => {
             let mut values = record.values().iter();
-            values.find_map(|v| transparency_in(records, v, depth + 1))
+            values.find_map(|v| transparency_in(records, v, seen))
         }
     }
 }
 
 /// The first color of a surface in a style, which is several records away.
-fn color_in(records: &Records, value: &Value, depth: usize) -> Option<[u8; 3]> {
-    if depth > 9 {
+fn color_in(records: &Records, value: &Value, seen: &mut HashSet<u32>) -> Option<[u8; 3]> {
+    if let Value::List(list) = value {
+        return list.iter().find_map(|v| color_in(records, v, seen));
+    }
+    let id = value.reference()?;
+    // Records can name each other in circles. A style is never this large.
+    if seen.len() >= MOST_IN_STYLE || !seen.insert(id) {
         return None;
     }
-    if let Value::List(list) = value {
-        return list.iter().find_map(|v| color_in(records, v, depth));
-    }
-    let record = records.get(value.reference()?)?;
+    let record = records.get(id)?;
     match record.name() {
         "COLOUR_RGB" => {
             let part = |i: usize| Some((record.value(i).number()?.clamp(0.0, 1.0) * 255.0) as u8);
@@ -209,7 +221,7 @@ fn color_in(records: &Records, value: &Value, depth: usize) -> Option<[u8; 3]> {
         "DRAUGHTING_PRE_DEFINED_COLOUR" | "CURVE_STYLE" | "POINT_STYLE" => None,
         _ => {
             let mut values = record.values().iter();
-            values.find_map(|v| color_in(records, v, depth + 1))
+            values.find_map(|v| color_in(records, v, seen))
         }
     }
 }
@@ -228,6 +240,9 @@ struct Reader<'a> {
     units: Units,
     units_of: HashMap<u32, Units>,
     parts: usize,
+    steps: usize,
+    /// Those that were worked out, and those that were placed.
+    triangles: usize,
 }
 
 /// What belongs together without being moved, and what it is put together from.
@@ -381,7 +396,8 @@ impl Reader<'_> {
         let Some(found) = groups.get(&group) else {
             return;
         };
-        if depth > DEEPEST || self.parts > MOST_PARTS {
+        self.steps += 1;
+        if depth > DEEPEST || self.parts > MOST_PARTS || self.steps > MOST_STEPS {
             return;
         }
         for (item, units) in &found.items {
@@ -427,6 +443,11 @@ impl Reader<'_> {
             }
         };
         for (color, triangles) in drawn.iter() {
+            self.triangles += triangles.len();
+            if self.triangles > MOST_TRIANGLES {
+                self.model.missing += 1;
+                return;
+            }
             let found = self.model.patches.iter().position(|p| p.color == *color);
             let patch = found.unwrap_or_else(|| {
                 self.model.patches.push(Patch {
@@ -456,10 +477,12 @@ impl Reader<'_> {
             let faces: Vec<_> = faces.iter().flat_map(|s| s.value(1).references()).collect();
             for face in faces {
                 self.model.faces += 1;
-                let Some(mut triangles) = self.face(face) else {
+                let is_full = self.triangles > MOST_TRIANGLES;
+                let Some(mut triangles) = (!is_full).then(|| self.face(face)).flatten() else {
                     self.model.missing += 1;
                     continue;
                 };
+                self.triangles += triangles.len();
                 if is_reversed {
                     triangles.iter_mut().for_each(|t| {
                         t.swap(1, 2);

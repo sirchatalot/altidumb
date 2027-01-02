@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use altium_io::Package;
 
@@ -375,7 +375,7 @@ impl Editable for SheetFile {
         if !touched.is_empty() {
             self.page = Arc::new(page(&self.context, package)?);
             self.cached = OnceLock::new();
-            *self.drag.lock().unwrap() = None;
+            *self.drag.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
         Ok(())
     }
@@ -385,7 +385,7 @@ impl Editable for SheetFile {
         if self.context != context {
             self.context = context;
             self.page = Arc::new(page(&self.context, package)?);
-            *self.drag.lock().unwrap() = None;
+            *self.drag.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
         Ok(())
     }
@@ -402,7 +402,7 @@ impl Editable for SheetFile {
         if self.context.display != display {
             self.context.display = display;
             self.page = Arc::new(page(&self.context, package)?);
-            *self.drag.lock().unwrap() = None;
+            *self.drag.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
         Ok(())
     }
@@ -546,7 +546,7 @@ impl Editable for SheetFile {
                 self.cached.get().unwrap()
             };
             let records = self.records(base, objects);
-            let mut slot = self.drag.lock().unwrap();
+            let mut slot = self.drag.lock().unwrap_or_else(PoisonError::into_inner);
             let same = slot
                 .as_ref()
                 .is_some_and(|c| c.objects == *objects && c.records == records);

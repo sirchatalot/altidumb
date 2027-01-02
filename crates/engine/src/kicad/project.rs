@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use altium::pcb::is_on_network;
+
 use super::names::Aliases;
 use super::nodes::Node;
 use super::settings::Settings;
@@ -119,7 +121,9 @@ fn file_of(symbol: &Node, from: &Path) -> Option<PathBuf> {
     let name = keys
         .iter()
         .find_map(|key| symbol.all("property").find(|p| p.text(1) == *key));
-    let name = name.map(|p| p.text(2)).filter(|n| !n.is_empty())?;
+    let name = name
+        .map(|p| p.text(2))
+        .filter(|n| !n.is_empty() && !is_on_network(n))?;
     Some(from.with_file_name(name.replace('\\', "/")))
 }
 

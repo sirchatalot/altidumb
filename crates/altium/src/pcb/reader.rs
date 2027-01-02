@@ -166,12 +166,19 @@ fn read_library(
 
     // Component count + entries.
     let count = br.read_u32()?;
+    let mut uses: BTreeMap<String, u32> = BTreeMap::new();
     for _ in 0..count {
         let ref_name = br.read_pascal_string_block()?;
         let section_key = section_keys
             .get(&ref_name)
             .cloned()
             .unwrap_or_else(|| section_key_from_name(&ref_name));
+        // Long names can share a place, but a list that repeats one without end would fill the memory.
+        let uses = uses.entry(section_key.clone()).or_default();
+        *uses += 1;
+        if *uses > 16 {
+            continue;
+        }
         if let Some(component) = read_footprint(cf, &section_key, diagnostics)? {
             library.components.push(component);
         }
@@ -2103,6 +2110,11 @@ fn read_doc_wide_strings(cf: &mut CompoundFile) -> Result<Vec<String>> {
         }
         return Ok(out);
     }
+    Ok(numbered_texts(&data))
+}
+
+/// Texts with their number and length before each.
+fn numbered_texts(data: &[u8]) -> Vec<String> {
     let mut out = Vec::<String>::new();
     let mut pos = 0usize;
     while pos + 8 <= data.len() {
@@ -2113,7 +2125,7 @@ fn read_doc_wide_strings(cf: &mut CompoundFile) -> Result<Vec<String>> {
             // Empty strings carry no bytes, not even the NUL.
             String::new()
         } else {
-            if pos + len > data.len() {
+            if len > data.len() - pos {
                 break;
             }
             let units: Vec<u16> = data[pos..pos + len - 2]
@@ -2123,12 +2135,16 @@ fn read_doc_wide_strings(cf: &mut CompoundFile) -> Result<Vec<String>> {
             pos += len;
             String::from_utf16_lossy(&units)
         };
+        // No file has so many texts. A damaged one could ask for more than fits in the memory.
+        if index >= (data.len() / 8).max(1 << 20) {
+            continue;
+        }
         if index >= out.len() {
             out.resize(index + 1, String::new());
         }
         out[index] = text;
     }
-    Ok(out)
+    out
 }
 
 fn read_board(cf: &mut CompoundFile, document: &mut Document) -> Result<()> {
@@ -2613,4 +2629,19 @@ fn read_doc_additional_streams(
 
     document.additional_streams = additional.into_iter().collect();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_with_a_huge_number_is_left_out() {
+        let entry = |number: u32| [number.to_le_bytes(), 4u32.to_le_bytes(), [b'a', 0, 0, 0]].concat();
+        let data = [entry(1), entry(u32::MAX), entry(2)].concat();
+        assert_eq!(numbered_texts(&data), ["", "a", "a"]);
+        // So is one that is longer than the rest of the data.
+        let long = [0u32.to_le_bytes(), u32::MAX.to_le_bytes()].concat();
+        assert!(numbered_texts(&long).is_empty());
+    }
 }

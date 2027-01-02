@@ -176,6 +176,11 @@ Found by a tester, and all **S**:
 
 ## Known problems
 
+- **Damaged files, the rest ([#75](https://github.com/sirchatalot/altidumb/issues/75)).** The MCP server takes any folder: a
+  folder that it has to stay in would be better. The relationships in a STEP file are compared with each other, which is slow for
+  very many. Some commands still run on the main thread (`commands/pages.rs`, `documents.rs`, `boards.rs`), so a panic there can
+  end the program. Tests change few values inside valid files. `render/pcb.rs` and `libpkg.rs` in the vendored crate have no
+  limits, and aren't used.
 - **Whether Altium accepts our files is not known.** We can't test it, and nobody should in our
   name. See [TESTING.md](TESTING.md#what-the-tests-are-based-on) for what we do instead.
 - With the List panel open, an edit fetches the whole table again. On the Novena mainboard (44,109 objects)

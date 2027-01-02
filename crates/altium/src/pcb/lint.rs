@@ -4,7 +4,6 @@
 //! records themselves, or Altium shows stale or missing data.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
 
 use crate::compound::CompoundFile;
 use crate::error::Result;
@@ -489,9 +488,8 @@ pub fn check_pcblib(cf: &mut CompoundFile) -> Result<Vec<Problem>> {
             match cf.try_read_stream(format!("Library/Models/{i}"))? {
                 None => problems.push(lib_problem(format!("model {i} has no payload stream"))),
                 Some(payload) if embedded => {
-                    let mut out = Vec::new();
-                    match flate2::read::ZlibDecoder::new(&payload[..]).read_to_end(&mut out) {
-                        Ok(_) => {
+                    match crate::sch::binary::zlib_decompress(&payload) {
+                        Ok(out) => {
                             let expected = param_value(rec, "CHECKSUM")
                                 .and_then(|v| crate::encoding::decode(v).trim().parse::<i64>().ok())
                                 .map(|v| v as i32);

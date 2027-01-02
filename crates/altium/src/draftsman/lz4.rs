@@ -208,6 +208,9 @@ pub fn decode_stream(b: &[u8]) -> Result<Vec<u8>> {
         };
         let end = i.checked_add(stored).filter(|&e| e <= b.len())
             .ok_or_else(|| Error::corrupt("LZ4 stream: chunk runs past the end"))?;
+        if out.len().saturating_add(original) as u64 > crate::sch::binary::LARGEST_UNPACKED {
+            return Err(Error::corrupt("LZ4 stream: too large"));
+        }
         if compressed {
             out.extend_from_slice(&decompress_block(&b[i..end], original)?);
         } else {

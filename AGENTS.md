@@ -109,6 +109,10 @@ These have all cost someone time.
   `scratch_*.rs` and delete only those.
 - **What only one system uses is dead code on the others,** and `clippy` fails there, not here. Give it the
   same `#[cfg(target_os = "macos")]` as what uses it. It has stopped a release twice.
+- **Files can be damaged, or made to do harm.** Never let a number from a file decide how much memory or how many steps
+  something takes: compare it with what the file can hold. Unpack with `altium::sch::binary::unpack`, which has a limit. What
+  calls itself needs a depth, and what follows links between records a count of steps. Write through `save.rs`, never through a
+  link that came with a project, and don't look for a file on another computer because a file says so (`is_on_network`).
 - **Every new text needs its translations.** Wrap it in `t()`, and add it to all files in `ui/src/languages`; texts of the
   engine also to `engine.txt`. See [Texts and languages](docs/ARCHITECTURE.md#texts-and-languages).
 - **Two menu items can't share a letter.** `ui/test/keyboard.test.ts` checks this, because

@@ -21,6 +21,8 @@ impl Basis {
         let is_fine = (1..=HIGHEST).contains(&degree)
             && count > degree
             && times.len() == knots.len()
+            // Their sum alone could hide one that fills the memory.
+            && times.iter().all(|n| *n >= 0.0 && n.fract() == 0.0)
             && total as usize == count + degree + 1
             && knots.is_sorted();
         let each = times.iter().zip(knots);
@@ -185,4 +187,23 @@ impl SplineSurface {
 /// How fast something moves, by trying.
 pub fn slope_of(at: impl Fn(f64) -> Point, t: f64, step: f64) -> Point {
     times(minus(at(t + step), at(t - step)), 0.5 / step)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Basis;
+
+    /// The sum is right each time, but one of them asks for more than fits in the memory (#75).
+    #[test]
+    fn each_knot_counts_a_whole_number_of_times() {
+        let of = |times: [f64; 3]| Basis::new(3.0, &times, &[0.0, 0.5, 1.0], 5);
+        assert!(of([4.0, 1.0, 4.0]).is_some());
+        for times in [
+            [1e15, 9.0 - 1e15, 0.0],
+            [3.5, 2.0, 3.5],
+            [f64::NAN, 1.0, 4.0],
+        ] {
+            assert!(of(times).is_none(), "{times:?}");
+        }
+    }
 }

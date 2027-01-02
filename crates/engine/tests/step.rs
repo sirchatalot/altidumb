@@ -349,6 +349,44 @@ fn damaged_models_are_no_trouble() {
     assert_eq!(read(own), None);
 }
 
+/// Small files that used to ask for more time or memory than there is (#75).
+#[test]
+fn models_have_limits() {
+    let mut w = Writer::new();
+    let faces = tube(&mut w, 2.0, 1.0, 5.0);
+    let solid = w.solid(&faces);
+    w.shape(
+        "ADVANCED_BREP_SHAPE_REPRESENTATION",
+        std::slice::from_ref(&solid),
+    );
+    let good = read(w.text.as_bytes()).unwrap();
+
+    // A style that names itself twenty times.
+    let own = ["#9001"; 20].join(",");
+    let style = format!("#9000=STYLED_ITEM('',(#9001),{solid});#9001=STYLE(({own}));");
+    let styled = read((w.text.clone() + &style).as_bytes()).unwrap();
+    assert_eq!(styled.patches.len(), good.patches.len());
+
+    // Empty groups, each of which has the next one ten times.
+    let mut groups = String::from(
+        "#8001=AXIS2_PLACEMENT_3D('',#8002,$,$);#8002=CARTESIAN_POINT('',(0.,0.,0.));\
+         #8003=ITEM_DEFINED_TRANSFORMATION('','',#8001,#8001);",
+    );
+    for i in 0..20 {
+        groups += &format!("#{}=SHAPE_REPRESENTATION('',(#8001),$);", 8100 + i);
+        for copy in 0..10 {
+            groups += &format!(
+                "#{}=(REPRESENTATION_RELATIONSHIP('','',#{},#{})\
+                 REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#8003)SHAPE_REPRESENTATION_RELATIONSHIP());",
+                8200 + i * 10 + copy,
+                8101 + i,
+                8100 + i,
+            );
+        }
+    }
+    read((w.text.clone() + &groups).as_bytes());
+}
+
 /// How a part is where Altium's outline and height have it.
 #[derive(Debug, PartialEq)]
 enum Fit {

@@ -2,7 +2,7 @@
 //! as text. Only what is about layers is changed, and everything else stays as it is.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::Write;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -27,12 +27,12 @@ fn type_of(kind: LayerKind) -> Option<&'static str> {
     })
 }
 
+/// Far more than any layer stack needs.
+const LARGEST: u64 = 64 << 20;
+
 pub fn unpack(data: &str) -> Option<String> {
     let packed = STANDARD.decode(data.trim()).ok()?;
-    let mut text = String::new();
-    let mut reader = flate2::read::ZlibDecoder::new(&packed[..]);
-    reader.read_to_string(&mut text).ok()?;
-    Some(text)
+    String::from_utf8(altium::sch::binary::unpack(&packed, LARGEST).ok()?).ok()
 }
 
 fn pack(text: &str) -> Option<String> {

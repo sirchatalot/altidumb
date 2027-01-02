@@ -198,6 +198,13 @@ impl EmbeddedBoard {
     }
 }
 
+/// Whether a path from a file leads to another computer. Windows signs in there just to look whether a file exists, and that
+/// tells the other computer who the user is.
+pub fn is_on_network(path: &str) -> bool {
+    let path = path.replace('\\', "/");
+    path.starts_with("//") || path.starts_with("/?")
+}
+
 /// Find a file in `dir` matching `document_path`. Tries the literal path
 /// first, then a case-insensitive scan of the directory entries. Returns the
 /// resolved path if it exists, `None` otherwise.
@@ -208,7 +215,9 @@ fn resolve_in_dir(dir: &Path, document_path: &str) -> Option<PathBuf> {
     // Absolute paths (e.g. `D:\projects\foo.PcbDoc`) are tried as-is, then we
     // fall back to the basename only inside `dir`. Most absolute paths in
     // real files don't exist outside the original author's machine.
-    let primary = if rel.is_absolute() {
+    let primary = if is_on_network(document_path) {
+        dir.join(rel.file_name()?)
+    } else if rel.is_absolute() {
         rel.to_path_buf()
     } else {
         dir.join(rel)
@@ -241,6 +250,16 @@ fn resolve_in_dir(dir: &Path, document_path: &str) -> Option<PathBuf> {
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_computers_are_not_asked() {
+        for path in ["\\\\host\\share\\a.PcbDoc", "//host/a", "\\\\?\\UNC\\host\\a", "\\??\\UNC\\host\\a"] {
+            assert!(is_on_network(path), "{path}");
+        }
+        for path in ["a.PcbDoc", "..\\b\\a.PcbDoc", "C:\\b\\a.PcbDoc", "/home/a"] {
+            assert!(!is_on_network(path), "{path}");
+        }
+    }
 
     #[test]
     fn resolved_path_joins_relative_with_parent_dir() {

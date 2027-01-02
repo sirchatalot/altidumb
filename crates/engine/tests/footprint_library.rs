@@ -548,25 +548,34 @@ fn handles_are_where_objects_are() {
     for_each(common::handles_hold);
 }
 
-/// Labels are drawn over everything, so those of two pads in one place would be on top of each other (#66).
+/// Openings in the paste are often drawn as pads of their own. Their names were written over those of the real pads (#66).
 #[test]
-fn only_the_upper_pad_of_two_has_a_label() {
+fn openings_in_the_paste_have_no_label() {
     let mut editor = Editor::create(Path::new("New.PcbLib")).unwrap();
-    let clipboard = Clipboard::default();
-    for (at, designator) in [([0.0, 0.0], "PA"), ([0.0, 0.0], "SH"), ([200.0, 0.0], "1")] {
-        let item = engine::NewItem {
+    let pads = [("SH", 74), ("PA", 35), ("MA", 38), ("1", 1)];
+    for (designator, layer) in pads {
+        let designator = Value::Text(designator.to_owned());
+        let item = NewItem {
             kind: ItemKind::Pad,
-            points: vec![at],
+            points: vec![[0.0, 0.0]],
             motions: Vec::new(),
-            fields: vec![("Designator".into(), Value::Text(designator.into()))],
+            fields: vec![
+                ("Designator".into(), designator),
+                ("Layer".into(), Value::Choice(layer)),
+            ],
         };
-        editor.apply(0, &Edit::Place { item }, &clipboard).unwrap();
+        let edit = Edit::Place { item };
+        editor.apply(0, &edit, &Clipboard::default()).unwrap();
     }
     let page = editor.pages()[0].clone();
+    let drawn: std::collections::BTreeSet<_> = page.scene.layers.iter().map(|l| l.id).collect();
+    assert!(
+        [1, 35, 38, 74].iter().all(|l| drawn.contains(l)),
+        "{drawn:?}"
+    );
     let labels = page.scene.layers.iter().filter(|l| l.id == 83);
     let labelled = labels.flat_map(|l| &l.shapes).map(|s| s.object);
     let labelled: std::collections::BTreeSet<_> = labelled.collect();
     let names = labelled.iter().map(|o| &*page.objects[*o as usize].name);
-    assert_eq!(page.objects.iter().filter(|o| o.kind == "Pad").count(), 3);
     assert_eq!(names.collect::<Vec<_>>(), ["SH", "1"]);
 }

@@ -358,7 +358,6 @@ impl<'a> Pen<'a> {
 
     pub fn pads(&mut self) {
         let common = self.common;
-        let covered = covered(&common.parts.pads);
         for (i, pad) in common.parts.pads.iter().enumerate() {
             let number = pad.designator.as_deref().unwrap_or_default();
             let owner = common.owner(pad.component_index);
@@ -375,7 +374,8 @@ impl<'a> Pen<'a> {
             };
             let object = self.add(Item::Pad(i), object);
             self.draw_pad(pad, object, common.custom.contains(&i));
-            if !covered.contains(&i) {
+            // Openings in paste or mask are often drawn as pads of their own, on top of those that they are for (#66).
+            if !layers::is_mask(pad.layer) {
                 self.draw_pad_label(pad, object);
             }
         }
@@ -972,27 +972,4 @@ fn content(
         region_count: common.parts.regions.len(),
     };
     crate::special::resolve_pcb(common.context, &info, raw)
-}
-
-/// Pads with another one over their middle. Labels are drawn over everything, so two would be in one place, and neither could
-/// be read (#66). Those through all layers are over others, and later ones over earlier ones.
-fn covered(pads: &[Pad]) -> HashSet<usize> {
-    let mut tops: HashMap<_, usize> = HashMap::new();
-    let mut covered = HashSet::new();
-    let cell = |v: Coord| v.to_mils().round() as i64;
-    for (i, pad) in pads.iter().enumerate() {
-        let is_through = pad.layer == layers::MULTI;
-        let side = pad.layer == layers::BOTTOM;
-        let (x, y) = (cell(pad.location.x), cell(pad.location.y));
-        for side in [side, !side].into_iter().take(1 + usize::from(is_through)) {
-            let top = tops.entry((x, y, side)).or_insert(i);
-            let lower = match *top {
-                top if top == i => continue,
-                top if !is_through && pads[top].layer == layers::MULTI => i,
-                _ => std::mem::replace(top, i),
-            };
-            covered.insert(lower);
-        }
-    }
-    covered
 }

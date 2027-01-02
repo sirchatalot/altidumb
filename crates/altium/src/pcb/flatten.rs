@@ -34,6 +34,20 @@ use crate::diagnostic::Diagnostic;
 /// Same recursion ceiling the renderer uses; protects against cycles.
 const MAX_FLATTEN_DEPTH: u8 = 8;
 
+/// How much can still be added. Boards that contain each other in large arrays would otherwise never end.
+pub(crate) struct Budget {
+    /// Boards, counting each place of an array.
+    instances: u32,
+    /// Times that a file is read.
+    loads: u32,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self { instances: 10_000, loads: 500 }
+    }
+}
+
 /// 2×3 affine world transform: linear part `[a b; c d]` plus translation `[tx; ty]`.
 ///
 /// We use a general affine rather than "rotate + mirror + translate" because
@@ -309,6 +323,7 @@ pub(crate) fn flatten_into(
     depth: u8,
     out: &mut Document,
     diagnostics: &mut Vec<Diagnostic>,
+    budget: &mut Budget,
 ) {
     // Where this instance's components will start in the merged list —
     // every merged primitive's `component_index` shifts by this much.
@@ -428,6 +443,18 @@ pub(crate) fn flatten_into(
             continue;
         }
 
+        if budget.loads == 0 || budget.instances == 0 {
+            let mut b = board.clone();
+            apply_to_embedded(transform, &mut b);
+            out.embedded_boards.push(b);
+            diagnostics.push(Diagnostic::warning(format!(
+                "embedded board {:?} kept unflattened: there are too many boards",
+                board.document_path.as_deref().unwrap_or("<unset>"),
+            )));
+            continue;
+        }
+        budget.loads -= 1;
+
         match board.resolve_with(loader) {
             Ok(sub) => {
                 if board.mirror_flag {
@@ -446,8 +473,16 @@ pub(crate) fn flatten_into(
                 let cols = board.col_count.max(1);
                 let rows = board.row_count.max(1);
                 let mut merged_streams = false;
-                for col in 0..cols {
+                'places: for col in 0..cols {
                     for row in 0..rows {
+                        let Some(left) = budget.instances.checked_sub(1) else {
+                            diagnostics.push(Diagnostic::warning(
+                                "the rest of an array is left out: there are too many boards"
+                                    .to_string(),
+                            ));
+                            break 'places;
+                        };
+                        budget.instances = left;
                         // The whole array turns around its location, not each board in place.
                         let step = (
                             f64::from(board.col_spacing.to_raw()) * f64::from(col),
@@ -463,7 +498,7 @@ pub(crate) fn flatten_into(
                             WorldTransform::from_embedded_instance(board, translation, child_origin);
                         let composed = transform.compose(&local);
                         let bases = PrimBases::capture(out);
-                        flatten_into(&sub, &composed, loader, depth + 1, out, diagnostics);
+                        flatten_into(&sub, &composed, loader, depth + 1, out, diagnostics, budget);
                         // Union / per-primitive info streams merge once, keyed
                         // to the first instance's primitive indices.
                         if !merged_streams {
@@ -472,7 +507,7 @@ pub(crate) fn flatten_into(
                         }
                     }
                 }
-                if cols * rows > 1
+                if cols.saturating_mul(rows) > 1
                     && sub
                         .additional_streams
                         .get("UniqueIDPrimitiveInformation/Data")
@@ -872,6 +907,31 @@ fn merge_side_streams(
 #[allow(clippy::field_reassign_with_default, clippy::identity_op)]
 mod tests {
     use super::*;
+
+    /// Boards that contain themselves in large arrays. The work used to grow with each level (#75).
+    #[test]
+    fn boards_in_circles_end() {
+        struct Same(Vec<u8>);
+        impl BoardLoader for Same {
+            fn load(&self, _: &str) -> crate::error::Result<Option<Vec<u8>>> {
+                Ok(Some(self.0.clone()))
+            }
+        }
+        let array = EmbeddedBoard {
+            document_path: Some("own.PcbDoc".into()),
+            col_count: i32::MAX,
+            row_count: 3,
+            ..EmbeddedBoard::default()
+        };
+        let board = Document {
+            embedded_boards: vec![array],
+            ..Document::default()
+        };
+        let whole = board.flatten_embedded_boards_with(&Same(board.to_bytes().unwrap()));
+        let has_ended = |d: &Diagnostic| format!("{d:?}").contains("too many boards");
+        assert!(whole.diagnostics.iter().any(has_ended));
+        assert!(whole.embedded_boards.len() < 20_000);
+    }
 
     fn pt(x: f64, y: f64) -> CoordPoint {
         CoordPoint::new(Coord::from_mils(x), Coord::from_mils(y))
