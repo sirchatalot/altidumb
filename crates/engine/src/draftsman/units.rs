@@ -145,27 +145,29 @@ impl Format<'_> {
 
     /// A length, with the other unit in brackets if it is wanted.
     pub fn length(&self, length: f64) -> String {
-        self.with(length, None)
-    }
-
-    /// The same, with how much more and how much less is allowed.
-    pub fn with_tolerance(&self, length: f64, more: f64, less: f64) -> String {
-        let text = |unit: Unit, digits: usize| {
-            let [more, less] = [more, less].map(|v| self.number(v.abs(), unit, digits));
-            if more == less {
-                format!(" ±{more}")
-            } else {
-                format!(" +{more}/-{less}")
-            }
-        };
-        self.with(length, Some(&text))
-    }
-
-    fn with(&self, length: f64, tolerance: Option<&dyn Fn(Unit, usize) -> String>) -> String {
-        let main = self.one(length, tolerance, self.main);
-        match self.other {
-            Some(other) => format!("{main} [{}]", self.one(length, tolerance, other)),
-            None => main,
+        match self.lengths(length, None) {
+            [Some(main), Some(other)] => format!("{main} [{other}]"),
+            [main, _] => main.unwrap_or_default(),
         }
+    }
+
+    /// A length in the main unit, and in the other if it is wanted. It can have how much more and how much less is
+    /// allowed.
+    pub fn lengths(&self, length: f64, tolerance: Option<[f64; 2]>) -> [Option<String>; 2] {
+        let allowed = tolerance.map(|both| {
+            move |unit: Unit, digits: usize| {
+                let [more, less] = both.map(|v| self.number(v.abs(), unit, digits));
+                if more == less {
+                    format!("±{more}")
+                } else {
+                    format!("+{more}/-{less}")
+                }
+            }
+        });
+        let allowed = allowed
+            .as_ref()
+            .map(|a| a as &dyn Fn(Unit, usize) -> String);
+        let one = |how| self.one(length, allowed, how);
+        [Some(one(self.main)), self.other.map(one)]
     }
 }

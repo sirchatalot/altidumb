@@ -441,3 +441,73 @@ fn tables_and_side_views_are_where_altium_put_them() {
         assert!(has_line(&lines, [HIGH - y, from, to]), "{y} {from}");
     }
 }
+
+#[test]
+fn dimensions_are_where_altium_put_them() {
+    // The ends of the two parts of each line next to its text, in Altium's PDF files, from the top of the sheet. How wide
+    // a text is depends on its font, which isn't on every computer. An upright line with level text doesn't.
+    let level = [
+        (DRAWINGS[0], 372.87, [236.57, 320.48]),
+        (DRAWINGS[1], 461.35, [323.0, 406.9]),
+    ];
+    for (name, y, gap) in level {
+        let lines = level_lines(name);
+        let on: Vec<_> = lines
+            .iter()
+            .filter(|l| (l[0] - (816.0 - y)).abs() < 0.15)
+            .collect();
+        let near = |a: f64, b: f64| (a - b).abs() < 6.0;
+        assert!(on.iter().any(|l| near(l[2], gap[0])), "{name} {on:?}");
+        assert!(on.iter().any(|l| near(l[1], gap[1])), "{name} {on:?}");
+    }
+    let page = open(DRAWINGS[0]).pages()[0].clone();
+    let lines = page.scene.layers.iter().flat_map(|l| &l.shapes);
+    let lines = lines
+        .filter_map(|s| s.as_line())
+        .map(|(a, b, _)| [a, b].map(|p| p.map(|v| f64::from(v) / MIL)));
+    let upright: Vec<_> = lines
+        .filter(|[a, b]| (a[0] - 873.72).abs() < 0.15 && (a[0] - b[0]).abs() < 0.01)
+        .flatten()
+        .map(|p| 816.0 - p[1])
+        .collect();
+    for y in [295.7, 334.8] {
+        assert!(
+            upright.iter().any(|v| (v - y).abs() < 0.2),
+            "{y} {upright:?}"
+        );
+    }
+    let words: Vec<_> = page.scene.words.iter().map(|w| w.text.as_str()).collect();
+    for wanted in ["[2.350in±0.008]", "59.69mm±0.20", "11.43mm±0.20"] {
+        assert!(words.contains(&wanted), "{wanted}");
+    }
+}
+
+#[test]
+fn notes_and_the_legend_are_where_altium_put_them() {
+    let page = open(DRAWINGS[1]).pages()[0].clone();
+    // The left end of the line that a text stands on, in Altium's PDF file, from the top of the sheet.
+    for (wanted, x, y) in [
+        ("1.", 724.31, 80.55),
+        ("LATEST REVISION.", 743.68, 92.55),
+        ("10.", 721.5, 436.66),
+        ("12.", 721.5, 496.79),
+        ("SECONDARY SIDE.", 743.68, 417.1),
+        ("Material", 239.25, 78.68),
+        ("PbSn", 239.25, 126.69),
+        ("Total thickness: 1.660mm", 235.25, 237.47),
+    ] {
+        let words = page.scene.words.iter().filter(|w| w.text == wanted);
+        let places: Vec<_> = words
+            .map(|w| [f64::from(w.at[0]) / MIL, 816.0 - f64::from(w.at[1]) / MIL])
+            .collect();
+        let near = |p: &[f64; 2]| (p[0] - x).abs() < 0.5 && (p[1] - y).abs() < 1.5;
+        assert!(places.iter().any(near), "{wanted}: {places:?}");
+    }
+    // There is a second one that doesn't fit into its box.
+    let dates = page.scene.words.iter().filter(|w| w.text == "Date:");
+    assert_eq!(dates.count(), 1);
+    // The line below the legend.
+    let lines = level_lines(DRAWINGS[1]);
+    let under = |l: &&[f64; 3]| (l[0] - (816.0 - 225.59)).abs() < 0.5 && (l[1] - 235.3).abs() < 0.5;
+    assert!(lines.iter().any(|l| under(&l)));
+}

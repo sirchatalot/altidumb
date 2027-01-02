@@ -163,8 +163,9 @@ impl Drawer<'_> {
                 if hidden || (is_flat && part.is_bottom != (side == Side::Bottom)) {
                     continue;
                 }
+                // From the side, Altium only draws what is fitted.
                 let is_left_out = facts.left_out.contains(&part.designator);
-                if is_left_out && !shows_left_out {
+                if is_left_out && !(shows_left_out && is_flat) {
                     continue;
                 }
                 // A part has the color of the line, unless it was given its own. That is black until then.

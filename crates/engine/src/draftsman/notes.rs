@@ -58,8 +58,21 @@ pub struct Measured {
     pub ends: [At; 2],
     /// The ends of the line with the arrows.
     pub line: [At; 2],
+    /// The lower or left end, from which the place of the line is counted.
+    pub base: At,
+    /// The middle of the text, which is somewhere along the line.
+    pub text: At,
     /// In the units of the drawing, as large as in reality.
     pub length: f64,
+}
+
+/// The direction along a line in which one reads: from left to right, or from the bottom up.
+fn reading(way: At) -> At {
+    if way[0] < -1e-6 || (way[0].abs() <= 1e-6 && way[1] < 0.0) {
+        way.map(|v| -v)
+    } else {
+        way
+    }
 }
 
 impl Drawer<'_> {
@@ -68,6 +81,8 @@ impl Drawer<'_> {
             return;
         };
         let styles = &self.shared.styles;
+        /// How large the space for a number is.
+        const NUMBER: f64 = 18.0;
         let wide = number(item, "Width").unwrap_or(300.0).max(20.0);
         let [side, below] =
             ["HorizontalSpacing", "VerticalSpacing"].map(|n| number(item, n).unwrap_or(7.5));
@@ -79,17 +94,13 @@ impl Drawer<'_> {
                 "UseDocumentFontForTitle",
                 "TitleTextColor",
             );
-            for line in letters.wrapped(&self.resolved(&title), wide) {
-                y -= letters.size * LINE;
-                self.canvas.letters(
-                    &line,
-                    &letters,
-                    [x, y + 0.25 * letters.size],
-                    0.0,
-                    Align::Start,
-                );
+            // It stands above the place of the note, like the titles of views.
+            let lines = letters.wrapped(&self.resolved(&title), wide);
+            for (i, line) in lines.iter().rev().enumerate() {
+                let y = y + letters.size * (0.35 + LINE * i as f64);
+                self.canvas
+                    .letters(line, &letters, [x, y], 0.0, Align::Start);
             }
-            y -= below;
         }
         let letters = styles.letters(
             item,
@@ -97,39 +108,45 @@ impl Drawer<'_> {
             "UseDocumentFontForElements",
             "ElementTextColor",
         );
-        let elements: Vec<_> = item
-            .at("Elements")
-            .into_iter()
-            .flat_map(Element::children)
-            .collect();
-        let number = |i: usize| format!("{}{}", i + 1, text(elements[i], "Postfix"));
-        let widest = (0..elements.len())
-            .map(|i| letters.width(&number(i)))
-            .fold(0.0, f64::max);
         let step = letters.size * LINE;
         let border = Stroke {
             width: 0.6,
             color: letters.color,
             dash: Vec::new(),
         };
-        for (i, element) in elements.iter().enumerate() {
+        // Measured in a PDF file that Altium made, like all that follows.
+        let text_at = x + side + NUMBER + side;
+        // The font that stands in for a missing one can have wider letters.
+        let room = (x + wide - text_at).max(20.0) * 1.04;
+        let middle = x + side + NUMBER / 2.0;
+        y -= below / 2.0;
+        let elements = item.at("Elements").into_iter().flat_map(Element::children);
+        for (i, element) in elements.enumerate() {
             let words = self.resolved(&text(element, "Text"));
-            let lines = letters.wrapped(&words, (wide - widest - side).max(20.0));
-            let base = y - 0.95 * letters.size;
-            self.canvas
-                .letters(&number(i), &letters, [x, base], 0.0, Align::Start);
-            if text(element, "BorderStyle") != "None" {
-                let plain = letters.width(&(i + 1).to_string());
+            let lines = letters.wrapped(&words, room);
+            let tall = (step * lines.len() as f64).max(NUMBER);
+            let first = y - (tall - step * lines.len().max(1) as f64) / 2.0 - 0.95 * letters.size;
+            let digits = (i + 1).to_string();
+            let left = middle - letters.width(&digits) / 2.0;
+            if text(element, "BorderStyle") == "None" {
+                let number = digits + &text(element, "Postfix");
                 self.canvas
-                    .frame([x - 2.0, y - step, x + plain + 2.0, y], &border);
+                    .letters(&number, &letters, [left, first], 0.0, Align::Start);
+            } else {
+                let top = y - below / 2.0;
+                let space = [x + side, top - NUMBER, x + side + NUMBER, top];
+                self.canvas.frame(space, &border);
+                let at = [left, top - NUMBER / 2.0 - 0.36 * letters.size];
+                self.canvas
+                    .letters(&digits, &letters, at, 0.0, Align::Start);
             }
-            let first = self::number(element, "FirstLineIndent").unwrap_or(0.0);
+            let more = number(element, "FirstLineIndent").unwrap_or(0.0);
             for (row, line) in lines.iter().enumerate() {
-                let indent = if row == 0 { first } else { 0.0 };
-                let at = [x + widest + side + indent, base - step * row as f64];
+                let indent = if row == 0 { more } else { 0.0 };
+                let at = [text_at + indent, first - step * row as f64];
                 self.canvas.letters(line, &letters, at, 0.0, Align::Start);
             }
-            y -= step * lines.len().max(1) as f64 + below;
+            y -= tall + below;
         }
     }
 
@@ -182,7 +199,7 @@ impl Drawer<'_> {
         let Some([tip, elbow]) = self.callout_points(item) else {
             return;
         };
-        let goes_left = text(item, "ElbowPosition") == "Right";
+        let goes_left = text(item, "ElbowPosition") != "Right";
         let way = if goes_left { -1.0 } else { 1.0 };
         let long = number(item, "ElbowLength").unwrap_or(7.5);
         let end = [elbow[0] + way * long, elbow[1]];
@@ -210,18 +227,12 @@ impl Drawer<'_> {
             .flat_map(|(t, _)| t.lines().map(str::to_owned))
             .collect();
         let wide = lines.iter().map(|l| letters.width(l)).fold(0.0, f64::max);
-        let tall = letters.size * LINE * lines.len() as f64;
-        let left = if goes_left {
-            end[0] - wide - 6.0
-        } else {
-            end[0]
-        };
-        let space = [
-            left,
-            end[1] - tall / 2.0,
-            left + wide + 6.0,
-            end[1] + tall / 2.0,
-        ];
+        // Two millimeters around the text, and never narrower than high.
+        let around = 4.0 * 96.0 / 25.4;
+        let tall = letters.size * LINE * lines.len() as f64 + around;
+        let wide = (wide + around).max(tall);
+        let left = if goes_left { end[0] - wide } else { end[0] };
+        let space = [left, end[1] - tall / 2.0, left + wide, end[1] + tall / 2.0];
         self.canvas
             .lines(&lines, &letters, space, Align::Middle, Align::Middle);
         if sources.iter().any(|(_, framed)| *framed) {
@@ -258,27 +269,37 @@ impl Drawer<'_> {
         let reference = point(item, "DimensionReferencePoint")?;
         let out = unit(point(item, "ExtensionsDirection")?)?;
         let (place, scale) = view.map_or((Placement::NONE, 1.0), |v| (v.place, v.scale));
+        let way = reading([out[1], -out[0]]);
         // Both ends of one line, or the ends of two things that are closest to the dimension.
-        let pick = |anchor: &Anchor, which: usize| -> Option<At> {
+        let side = dot(reference, out);
+        let pick = |anchor: &Anchor, which: usize| -> At {
             if anchor.points.is_empty() || view.is_none() {
-                return Some(place.back()?.apply(anchor.page));
+                return anchor.page;
             }
+            let points = || anchor.points.iter().map(|p| place.apply(*p));
             if start.name == end.name && anchor.points.len() > 1 {
-                return anchor.points.get(which).copied();
+                return points().nth(which).unwrap_or(anchor.page);
             }
-            let far = |p: &At| dot(minus(*p, reference), out).abs();
-            anchor
-                .points
-                .iter()
-                .copied()
-                .min_by(|a, b| far(a).total_cmp(&far(b)))
+            let far = |p: &At| dot(*p, out) * side;
+            let nearest = points().max_by(|a, b| far(a).total_cmp(&far(b)));
+            nearest.unwrap_or(anchor.page)
         };
-        let ends = [pick(&start, 0)?, pick(&end, 1)?];
-        let onto = |p: At| along(p, out, dot(minus(reference, p), out));
-        let line = ends.map(|p| place.apply(onto(p)));
-        let ends = ends.map(|p| place.apply(p));
-        let length = (line[1][0] - line[0][0]).hypot(line[1][1] - line[0][1]) / scale;
-        Some(Measured { ends, line, length })
+        let ends = [pick(&start, 0), pick(&end, 1)];
+        // The reference is counted on the paper, whatever the scale of the view is.
+        let base = if dot(ends[1], way) < dot(ends[0], way) {
+            ends[1]
+        } else {
+            ends[0]
+        };
+        let on = [base[0] + reference[0], base[1] + reference[1]];
+        let line = ends.map(|p| along(p, out, dot(minus(on, p), out)));
+        Some(Measured {
+            ends,
+            line,
+            base,
+            text: on,
+            length: dot(minus(line[1], line[0]), way).abs() / scale,
+        })
     }
 
     pub fn linear_dimension(&mut self, item: &Element<'static>) {
@@ -300,20 +321,16 @@ impl Drawer<'_> {
                     .line(&[along(end, way, gap), along(on, way, over)], &extension);
             }
         }
-        let words = self.dimension_text(item, measured.length);
-        let wide = letters.width(&words);
+        let words = self.dimension_lines(item, measured.length);
+        let wide = words.iter().map(|w| letters.width(w)).fold(0.0, f64::max);
+        let tall = letters.size * LINE * words.len() as f64;
         let [from, to] = measured.line;
         let Some(way) = unit(minus(to, from)) else {
             return;
         };
         let long = dot(minus(to, from), way);
         let is_aligned = text(item, "TextPosition").ends_with("Aligned");
-        // From left to right, or from the bottom up.
-        let reading = if way[0] < -1e-6 || (way[0].abs() <= 1e-6 && way[1] < 0.0) {
-            way.map(|v| -v)
-        } else {
-            way
-        };
+        let reading = reading(way);
         let turn = if is_aligned {
             reading[1].atan2(reading[0]).to_degrees()
         } else {
@@ -322,26 +339,34 @@ impl Drawer<'_> {
         let taken = if is_aligned || way[1].abs() < 0.5 {
             wide
         } else {
-            letters.size * LINE
+            tall
         };
         let fits_arrows = long > 2.5 * arrow.length;
         let fits_text = long > taken + 2.5 * arrow.length;
-        let middle = along(from, way, long / 2.0);
-        // The line has a gap for the text, or the text is beside it.
-        let free = taken / 2.0 + 3.0;
-        let at = if fits_text {
-            self.canvas.line(&[from, along(middle, way, -free)], &line);
-            self.canvas.line(&[along(middle, way, free), to], &line);
-            middle
+        // Altium leaves two millimeters free on both sides of the text.
+        let free = taken / 2.0 + 2.0 * 96.0 / 25.4;
+        let middle = dot(minus(measured.text, from), way);
+        let is_between = (0.0..=long).contains(&middle);
+        let at = if fits_text || !is_between {
+            // The line has a gap for the text, or goes on to a text that is beyond its end.
+            let parts = [
+                [middle.min(0.0), (middle - free).min(long)],
+                [(middle + free).max(0.0), middle.max(long)],
+            ];
+            for [a, b] in parts.into_iter().filter(|[a, b]| a < b) {
+                self.canvas
+                    .line(&[along(from, way, a), along(from, way, b)], &line);
+            }
+            measured.text
         } else {
             self.canvas.line(&[from, to], &line);
             let up = [-reading[1], reading[0]];
             let level = if is_aligned {
-                letters.size
+                tall / 2.0 + 0.4 * letters.size
             } else {
-                letters.size.max(up[0].abs() * (wide / 2.0 + 3.0))
+                (tall / 2.0 + 0.4 * letters.size).max(up[0].abs() * (wide / 2.0 + 3.0))
             };
-            along(middle, up, level)
+            along(measured.text, up, level)
         };
         let inside = fits_arrows && text(item, "ArrowPosition") != "Outside";
         for (tip, other, sign) in [(from, to, -1.0), (to, from, 1.0)] {
@@ -353,7 +378,12 @@ impl Drawer<'_> {
                 self.arrow(tip, outside, arrow, &line);
             }
         }
-        self.write_at(&words, &letters, at, turn);
+        let down = Placement::turned(turn).apply([0.0, -letters.size * LINE]);
+        for (i, line) in words.iter().enumerate() {
+            let by = i as f64 - (words.len() - 1) as f64 / 2.0;
+            let at = [at[0] + by * down[0], at[1] + by * down[1]];
+            self.write_at(line, &letters, at, turn);
+        }
     }
 
     /// Writes a line with its middle at a point.
@@ -368,7 +398,16 @@ impl Drawer<'_> {
         );
     }
 
+    /// What a dimension says, in one line.
     pub fn dimension_text(&self, item: &Element, measured: f64) -> String {
+        match &self.dimension_lines(item, measured)[..] {
+            [other, main] => format!("{main} {other}"),
+            lines => lines.concat(),
+        }
+    }
+
+    /// The same as it is drawn: the other unit is above, in brackets.
+    fn dimension_lines(&self, item: &Element, measured: f64) -> Vec<String> {
         let format = self.shared.units.of(item);
         let length = match flag(item, "IsValueOverridden") {
             true => number(item, "OverriddenValue").unwrap_or(measured),
@@ -376,21 +415,26 @@ impl Drawer<'_> {
         };
         let [more, less] =
             ["PositiveTolerance", "NegativeTolerance"].map(|n| number(item, n).unwrap_or(0.0));
-        let body = match text(item, "ToleranceType").as_str() {
-            "None" | "" => format.length(length),
-            "Symmetric" => format.with_tolerance(length, more, more),
-            "Limit" => format!(
-                "{} / {}",
-                format.length(length + more),
-                format.length(length - less)
-            ),
-            _ => format.with_tolerance(length, more, less),
+        let [main, other] = match text(item, "ToleranceType").as_str() {
+            "None" | "" => format.lengths(length, None),
+            "Symmetric" => format.lengths(length, Some([more, more])),
+            "Limit" => {
+                let high = format.lengths(length + more, None);
+                let low = format.lengths(length - less, None);
+                let [main, other] = [0, 1].map(|i| {
+                    let both = high[i].as_ref().zip(low[i].as_ref());
+                    both.map(|(high, low)| format!("{high} / {low}"))
+                });
+                [main, other]
+            }
+            _ => format.lengths(length, Some([more, less])),
         };
         let [before, after] = ["TextPrefix", "TextSuffix"].map(|n| text(item, n));
-        let mut words = format!("{before}{body}{after}");
+        let mut words = format!("{before}{}{after}", main.unwrap_or_default());
         if flag(item, "ShowAdditionalText") {
             words = format!("{words} {}", self.resolved(&text(item, "AdditionalText")));
         }
-        words
+        let other = other.map(|o| format!("[{o}]"));
+        other.into_iter().chain([words]).collect()
     }
 }

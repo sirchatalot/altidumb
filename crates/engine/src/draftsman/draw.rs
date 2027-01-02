@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use altium_io::xml::Element;
 use scene::{NO_OBJECT, Scene};
 
-use super::canvas::{Align, Canvas, Filling, Lettering, MIL, Placement, Stroke};
+use super::canvas::{Align, Canvas, Filling, LINE, Lettering, MIL, Placement, Stroke};
 use super::facts::Facts;
 use super::styles::{BLACK, Styles};
 use super::units::Units;
@@ -336,7 +336,11 @@ impl Drawer<'_> {
             .styles
             .letters(item, "FontStyleId", "UseDocumentFont", "Color");
         let raw = text(item, "Text");
-        let lines: Vec<String> = raw.lines().map(|line| self.resolved(line)).collect();
+        let mut lines: Vec<String> = raw.lines().map(|line| self.resolved(line)).collect();
+        // Altium then leaves out lines that don't fit as a whole.
+        if flag(item, "ClipToBounds") {
+            lines.truncate((h / (style.size * LINE)).floor().max(0.0) as usize);
+        }
         let (across, down) = (
             Align::of(&text(item, "HorizontalAlignment")),
             Align::of(&text(item, "VerticalAlignment")),

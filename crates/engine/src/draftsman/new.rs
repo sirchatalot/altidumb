@@ -654,22 +654,25 @@ fn dimension(points: &[At], drawer: &Drawer) -> Outcomes<(Element<'static>, Vec<
         let long = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
         out = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long];
     }
-    let (mut reference, mut direction) = (place, out);
-    if let Some(back) = view.and_then(|v| v.place.back()) {
-        let zero = back.apply([0.0; 2]);
-        reference = back.apply(place);
-        let way = back.apply(out);
-        let way = [way[0] - zero[0], way[1] - zero[1]];
-        let long = way[0].hypot(way[1]).max(1e-9);
-        // Level and upright ones are exactly that.
-        direction = way.map(|v| ((v / long) * 1e9).round() / 1e9);
-    }
-    set_point(&mut made, "DimensionReferencePoint", reference);
-    set_point(&mut made, "ExtensionsDirection", direction);
+    // Level and upright ones are exactly that.
+    set_point(
+        &mut made,
+        "ExtensionsDirection",
+        out.map(|v| (v * 1e9).round() / 1e9),
+    );
     for (name, anchor) in ["StartAnchor", "EndAnchor"].into_iter().zip(anchors) {
         if let Some(own) = made.at_mut(name) {
             *own = renamed(anchor, name);
         }
+    }
+    // Where the line is depends on the ends, and which ends are meant on the side that the line is on.
+    for _ in 0..2 {
+        let base = drawer.measured(&made).map_or(middle, |m| m.base);
+        set_point(
+            &mut made,
+            "DimensionReferencePoint",
+            [place[0] - base[0], place[1] - base[1]],
+        );
     }
     let styles = vec![
         arrow(),

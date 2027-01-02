@@ -434,6 +434,15 @@ from nowhere else. `altium-io/src/drawing.rs` reads and writes the blocks, and `
 - `NonFittedComponentDisplayMode` is `MeshBox` in the samples. We take `Hide` and `Cross` from the words in Altium's documentation.
 - **Patterns.** The lines of a `FillStyle` repeat every (`HatchSpacingScale` + `HatchLineThickness`) × 4/3 units, measured along the edge
   of the paper. This comes from Altium's PDF files of both samples.
+- **Views from the side** are unfolded around the view from the top: with a rotation of 0, the top of the board is on the left in the
+  view from the right, and below in the one from the back. Parts that aren't fitted aren't drawn in them.
+- **Dimensions.** `DimensionReferencePoint` is the middle of the text. It is counted on the paper, not in the scale of the view, from
+  the left or lower end. 0.9.0 took it for a position on the board, so its drawings have their dimension lines elsewhere.
+- **Tables.** A row is as high as its text (1.2 × the font size for each line) and one thickness of the lines. The same goes for widths.
+  Rows with a drill symbol are 8 higher than the symbol. Symbol 0 is a circle, 1 a triangle that points down, 9 a square.
+- **Notes.** The title stands on `StartPoint`. Below it, each number has a column 18 wide, with `HorizontalSpacing` on both sides, and no
+  item is lower than 18.
+- A `Text` with `ClipToBounds` leaves out the lines that don't fit as a whole.
 - Altium only stores the shapes of layers that a view shows. To show another one, turn it on and use *Import Changes*.
 - Elements have to be in Altium's order. `what_is_written_about_a_board_has_the_same_structure_as_altiums` compares ours with the
   samples.

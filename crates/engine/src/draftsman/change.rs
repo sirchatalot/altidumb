@@ -524,20 +524,13 @@ fn transform(work: &mut Work, drawn: &Page, objects: &[u32], motions: &[Motion])
                     continue;
                 }
                 let by = by(middle);
-                match view
-                    .and_then(|v| drawer.views.get(&v))
-                    .and_then(|v| v.place.back())
-                {
-                    Some(back) => {
-                        let by = minus(back.apply(by), back.apply([0.0; 2]));
-                        shift(item, "DimensionReferencePoint", by);
-                    }
-                    None => {
-                        shift(item, "DimensionReferencePoint", by);
-                        for anchor in ["StartAnchor", "EndAnchor"] {
-                            shift(item, &format!("{anchor}/PointOnPage"), by);
-                            shift(item, &format!("{anchor}/ContentPoint"), by);
-                        }
+                if view.is_some() {
+                    shift(item, "DimensionReferencePoint", by);
+                } else {
+                    // The line keeps its distance from the ends.
+                    for anchor in ["StartAnchor", "EndAnchor"] {
+                        shift(item, &format!("{anchor}/PointOnPage"), by);
+                        shift(item, &format!("{anchor}/ContentPoint"), by);
                     }
                 }
             }
@@ -624,11 +617,8 @@ pub fn handles(drawer: &Drawer, item: &Element<'static>) -> Vec<At> {
                 .unwrap_or_default()
         }
         "LinearDimension" => {
-            let middle = |[a, b]: [At; 2]| [f64::midpoint(a[0], b[0]), f64::midpoint(a[1], b[1])];
-            drawer
-                .measured(item)
-                .map(|m| vec![middle(m.line)])
-                .unwrap_or_default()
+            let measured = drawer.measured(item);
+            measured.map(|m| vec![m.text]).unwrap_or_default()
         }
         "Callout" => drawer
             .callout_points(item)
@@ -686,15 +676,8 @@ fn reshape(
             set(item, "Width", &written((to[0] - from[0]).max(40.0)));
         }
         "LinearDimension" => {
-            let view = view_of(item, "StartAnchor").or_else(|| view_of(item, "EndAnchor"));
-            let back = view
-                .and_then(|v| drawer.views.get(&v))
-                .and_then(|v| v.place.back());
-            set_point(
-                item,
-                "DimensionReferencePoint",
-                back.map_or(to, |b| b.apply(to)),
-            );
+            let base = drawer.measured(item).ok_or(Fault::Missing)?.base;
+            set_point(item, "DimensionReferencePoint", minus(to, base));
         }
         "Callout" => {
             let [tip, elbow] = drawer.callout_points(item).ok_or(Fault::Missing)?;
@@ -723,9 +706,9 @@ fn reshape(
 
 /// Puts the text of a callout on the side that its line comes from.
 pub fn turn_callout(item: &mut Element<'static>) {
-    let goes_left = point(item, "Leader").is_some_and(|[x, _]| x < 0.0);
-    if goes_left != (text(item, "ElbowPosition") == "Right") {
-        let (name, code) = if goes_left {
+    let goes_right = point(item, "Leader").is_some_and(|[x, _]| x > 0.0);
+    if goes_right != (text(item, "ElbowPosition") == "Right") {
+        let (name, code) = if goes_right {
             ("Right", None)
         } else {
             ("Left", Some(1))

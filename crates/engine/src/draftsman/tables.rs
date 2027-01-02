@@ -5,14 +5,14 @@ use std::collections::BTreeMap;
 use altium_io::xml::Element;
 use scene::Color;
 
-use super::canvas::{Align, Canvas, Filling, LINE, Lettering, Placement, Stroke, around};
+use super::canvas::{Align, Canvas, Filling, LINE, Lettering, Placement, Stroke};
 use super::draw::Drawer;
 use super::facts::{Facts, Hole, StackRow};
-use super::styles::filling;
+use super::styles::{BLACK, filling};
 use super::values::{At, color, flag, number, point, text, whole};
 
 /// Space on both sides of what is in a cell, and above and below it.
-const PAD: f64 = 3.0;
+const PAD: f64 = 4.0;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Cell {
@@ -53,7 +53,7 @@ impl Table<'_> {
                     .fold(0.0, f64::max),
                 Cell::Symbol(_, size) => *size,
             });
-            widest.fold(self.letters.width(&column.title), f64::max) + 10.0 + self.line.width
+            widest.fold(self.letters.width(&column.title), f64::max) + 2.0 * PAD + self.line.width
         };
         self.columns.iter().enumerate().map(width).collect()
     }
@@ -101,9 +101,9 @@ impl Table<'_> {
         let mut y = top;
         for (i, (row, height)) in rows.iter().zip(&heights).enumerate() {
             let low = y - height;
+            let space = [left, low, left + wide, y];
+            canvas.rectangle(space, Filling::Solid(self.stripes[i % 2]));
             if i > 0 {
-                let space = [left, low, left + wide, y];
-                canvas.rectangle(space, Filling::Solid(self.stripes[i % 2]));
                 middles.push(f64::midpoint(low, y));
             }
             let mut x = left;
@@ -113,8 +113,7 @@ impl Table<'_> {
                     let middle = [x + width / 2.0, f64::midpoint(low, y)];
                     drill_symbol(canvas, *symbol, middle, size.min(height - 2.0), &self.line);
                 }
-                let align = if i == 0 { Align::Middle } else { column.align };
-                canvas.lines(lines, self.letters, space, align, Align::Middle);
+                canvas.lines(lines, self.letters, space, column.align, Align::Middle);
                 x += width;
             }
             canvas.line(&[[left, y], [left + wide, y]], &self.line);
@@ -194,7 +193,11 @@ pub fn drill_groups<'a>(facts: &'a Facts, logic: Option<&Element>) -> Vec<DrillG
 
 /// Draws one of the symbols for drills. The first ones are easy to tell apart, and the others combine them.
 pub fn drill_symbol(canvas: &mut Canvas, symbol: i64, [x, y]: At, size: f64, stroke: &Stroke) {
-    let r = size / 2.0;
+    // Squares are as wide as circles, so their corners are further out.
+    let r = match symbol {
+        9 => size / std::f64::consts::SQRT_2,
+        _ => size / 2.0,
+    };
     let on = |degrees: f64, far: f64| {
         let (sin, cos) = degrees.to_radians().sin_cos();
         [x + far * cos, y + far * sin]
@@ -204,7 +207,13 @@ pub fn drill_symbol(canvas: &mut Canvas, symbol: i64, [x, y]: At, size: f64, str
             .map(|i| on(from + 360.0 * i as f64 / corners as f64, r))
             .collect()
     };
-    let symbol = symbol.rem_euclid(28);
+    // Three of Altium's numbers are known from a sample: 0 is a circle, 1 a triangle that points down, and 9 a square.
+    let symbol = match symbol {
+        1 => 4,
+        4 => 9,
+        9 => 1,
+        other => other.rem_euclid(28),
+    };
     let border = match symbol % 7 {
         0 => ring(24, 0.0),
         1 => ring(4, 45.0),
@@ -445,11 +454,15 @@ impl Drawer<'_> {
                 }
             };
             match key {
+                // The type says it already.
+                0 if layer.name == layer.goal => String::new(),
                 0 => layer.name.clone(),
+                1 if layer.goal == "SolderMask" => "Surface Material".to_owned(),
                 1 if is_dielectric(layer) => String::new(),
                 3 if !is_dielectric(layer) => String::new(),
                 1 | 3 => layer.material.clone(),
                 2 if layer.thickness > 0.0 => format.length(layer.thickness),
+                4 if layer.goal == "Other" => "Surface Finish".to_owned(),
                 4 => spaced(&layer.goal),
                 5 => layer.gerber.clone(),
                 6 => constant(layer.loss),
@@ -474,100 +487,155 @@ impl Drawer<'_> {
                 _ => String::new(),
             }
         };
-        let columns = keys.iter().map(|key| Column {
-            title: names.get(key).cloned().unwrap_or_default(),
-            width: 0.0,
-            align: Align::Start,
-        });
-        let mut rows: Vec<Vec<Cell>> = Vec::new();
-        for layer in layers {
-            rows.push(keys.iter().map(|k| Cell::Text(cell(layer, *k))).collect());
-        }
-        let table = Table {
-            columns: columns.collect(),
-            rows,
-            letters: &letters,
-            line: Stroke {
-                color: [200, 200, 200, 255],
-                ..line.clone()
-            },
-            stripes: [[255; 4]; 2],
+        // Layers of copper, insulation and everything else have texts of their own.
+        let style_of = |goal: &str| {
+            let (font, paint) = match goal {
+                "Signal" | "InternalPlane" => {
+                    ("SignalLayerTextFontStyleId", "SignalLayerTextColor")
+                }
+                "Dielectric" => ("DielectricLayerTextFontStyleId", "DielectricLayerTextColor"),
+                _ => ("UsualLayerTextFontStyleId", "UsualLayerTextColor"),
+            };
+            let own = shared.styles.letters(item, font, "", paint);
+            Lettering {
+                family: letters.family.clone(),
+                size: letters.size,
+                ..own
+            }
         };
-        let at = point(item, "Location").unwrap_or_default();
-        let wide = number(item, "ViewWidth").unwrap_or(132.0);
-        const SPACE: f64 = 30.0;
+        let rows: Vec<(Vec<String>, Lettering)> = layers
+            .iter()
+            .map(|l| {
+                let cells = keys.iter().map(|k| cell(l, *k)).collect();
+                (cells, style_of(&l.goal))
+            })
+            .collect();
+        let title = |key: &i64| names.get(key).cloned().unwrap_or_default();
+        let titles: Vec<String> = keys.iter().map(title).collect();
         let value = |name: &str, usual: f64| number(item, name).unwrap_or(usual);
+        let at = point(item, "Location").unwrap_or_default();
+        let wide = value("ViewWidth", 132.0);
+        // Measured in Altium's PDF file, like the rest of this: rows have 4 more than their text, and so does the total.
+        let step = letters.size * LINE + 4.0;
+        let left = at[0] + wide + value("RelationWidth", 45.0);
+        let foot = at[1]
+            + if flag(item, "IsShowFooter") {
+                step
+            } else {
+                0.0
+            };
+        let has_titles = text(item, "IsShowHeader") != "false";
+        let top = foot + step * (layers.len() + usize::from(has_titles)) as f64;
+        let mut x = left + 4.0;
+        for (i, name) in titles.iter().enumerate() {
+            let cells = rows.iter().map(|(cells, style)| style.width(&cells[i]));
+            let widest = cells.fold(letters.width(name), f64::max);
+            let down = 0.36 * letters.size;
+            let on = |row: usize| top - step * (row as f64 + 0.5) - down;
+            if has_titles {
+                self.canvas
+                    .letters(name, &letters, [x, on(0)], 0.0, Align::Start);
+            }
+            for (row, (cells, style)) in rows.iter().enumerate() {
+                let y = on(row + usize::from(has_titles));
+                self.canvas
+                    .letters(&cells[i], style, [x, y], 0.0, Align::Start);
+            }
+            x += widest + 10.0;
+        }
+        let right = x - 6.0;
+        if foot > at[1] {
+            self.canvas.line(&[[left, foot], [right, foot]], &line);
+            let total: f64 = layers.iter().map(|l| l.thickness).sum();
+            let name = logic
+                .map(|l| text(l, "TotalName"))
+                .filter(|n| !n.is_empty());
+            let words = format!(
+                "{}: {}",
+                name.unwrap_or_else(|| "Total thickness".to_owned()),
+                format.length(total)
+            );
+            let on = [left, at[1] + step / 2.0 - 0.36 * letters.size];
+            self.canvas.letters(&words, &letters, on, 0.0, Align::Start);
+        }
+
+        // The picture. Layers are all as high, unless their real thickness is wanted.
         let scale =
             value("ViewScale/Numenator", 100.0) / value("ViewScale/Denominator", 1.0).max(1e-6);
         let (least, most) = (value("MinLayerHeight", 3.8), value("MaxLayerHeight", 113.0));
-        let heights = layers
-            .iter()
-            .map(|l| (l.thickness * scale).clamp(least, most.max(least)));
-        let heights: Vec<f64> = heights.collect();
+        let is_true = flag(item, "ShowTrueWidth");
+        let height = |l: &StackRow| match (is_true, l.goal.as_str(), l.dielectric) {
+            (true, ..) => (l.thickness * scale).clamp(least, most.max(least)),
+            (_, "Dielectric", 1) => value("CoreViewLayerHeight", 15.1),
+            (_, "Dielectric", 2) => value("PrepregViewLayerHeight", 11.3),
+            _ => value("ViewLayerHeight", 7.6),
+        };
+        let heights: Vec<f64> = layers.iter().map(height).collect();
         let between = value("BetweenLayersSpace", 5.7);
-        let foot = if flag(item, "IsShowFooter") {
-            letters.size * LINE + 4.0
-        } else {
-            0.0
-        };
-        let (area, middles) = table.draw(&mut self.canvas, [at[0] + wide + SPACE, at[1] + foot]);
-        // The picture has its middle where the table has its own.
         let tall = heights.iter().sum::<f64>() + between * layers.len().saturating_sub(1) as f64;
-        let mut y = f64::midpoint(area[1], area[3]) + tall / 2.0;
-        let mut drawn = area;
-        let leader = Stroke {
-            width: 0.3,
-            color: [120, 120, 120, 255],
-            dash: Vec::new(),
-        };
-        for ((layer, height), middle) in layers.iter().zip(&heights).zip(&middles) {
+        let mut y = f64::midpoint(foot, top) + tall / 2.0;
+        let edge = shared.styles.line(item, "ViewLineStyleId").thinner();
+        let mut spaces = Vec::new();
+        for (i, (layer, height)) in layers.iter().zip(&heights).enumerate() {
             let space = [at[0], y - height, at[0] + wide, y];
             let style = pattern(logic, layer);
             if let Some((Filling::Hatch { .. }, Some(back))) = style {
                 self.canvas.rectangle(space, Filling::Solid(back));
             }
-            self.canvas.rectangle(
-                space,
-                style.map_or(Filling::Solid([230; 4]), |(filling, _)| filling),
-            );
-            self.canvas.frame(
-                space,
-                &shared.styles.line(item, "ViewLineStyleId").thinner(),
-            );
-            let from = y - height / 2.0;
-            let x = at[0] + wide;
-            self.canvas.line(
-                &[
-                    [x, from],
-                    [x + 6.0, from],
-                    [x + SPACE - 6.0, *middle],
-                    [x + SPACE, *middle],
-                ],
-                &leader,
-            );
-            drawn = around([
-                [drawn[0], drawn[1]],
-                [drawn[2], drawn[3]],
-                [space[0], space[1]],
-                [space[2], space[3]],
-            ])
-            .unwrap_or(drawn);
+            let filling = style.map_or(Filling::Solid(BLACK), |(filling, _)| filling);
+            self.canvas.rectangle(space, filling);
+            self.canvas.frame(space, &edge);
+            let row = (i + usize::from(has_titles)) as f64 + 0.5;
+            let ends = [[space[2], y - height / 2.0], [left, top - step * row]];
+            self.canvas.line(&ends, &edge);
+            spaces.push(space);
             y -= height + between;
         }
-        if foot > 0.0 {
-            let total: f64 = layers.iter().map(|l| l.thickness).sum();
-            let name = logic
-                .map(|l| text(l, "TotalName"))
-                .filter(|n| !n.is_empty());
-            let line = format!(
-                "{}: {}",
-                name.unwrap_or_else(|| "Total thickness".to_owned()),
-                format.length(total)
-            );
-            self.canvas
-                .letters(&line, &letters, [area[0], at[1] + 4.0], 0.0, Align::Start);
+        if flag(item, "IsShowDrillPairs") {
+            self.drilled_pairs(&spaces, &edge);
         }
+        let low = spaces.last().map_or(at[1], |s| s[1]);
+        let high = spaces.first().map_or(top, |s| s[3]);
+        let drawn = [at[0], at[1].min(low), right, top.max(high)];
         self.title(item, drawn, &[]);
+    }
+
+    /// Shows which layers holes join: one hole for each pair, through the pictures of the layers.
+    fn drilled_pairs(&mut self, layers: &[[f64; 4]], edge: &Stroke) {
+        /// How wide a hole is with its walls, how thick those are, and how far the next one is.
+        const WIDE: f64 = 16.0;
+        const WALL: f64 = 2.5;
+        const NEXT: f64 = 24.0;
+        let facts = &self.shared.facts;
+        for (i, pair) in facts.pairs.iter().enumerate() {
+            let ends = pair.map(|id| facts.stack.iter().position(|l| l.id == id));
+            let [Some(first), Some(last)] = ends.map(|e| e.and_then(|e| layers.get(e))) else {
+                continue;
+            };
+            let left = first[0] + 17.0 + NEXT * i as f64;
+            if left + WIDE > first[2] {
+                break;
+            }
+            let hole = [left, last[1], left + WIDE, first[3]];
+            self.canvas.rectangle(hole, Filling::Solid([255; 4]));
+            let walls = [
+                [hole[0], hole[1], hole[0] + WALL, hole[3]],
+                [hole[2] - WALL, hole[1], hole[2], hole[3]],
+            ];
+            let copper = pattern(
+                self.shared.stack.as_ref(),
+                &facts.stack[ends[0].unwrap_or(0)],
+            );
+            for wall in walls {
+                if let Some((filling, back)) = copper {
+                    if let Some(back) = back {
+                        self.canvas.rectangle(wall, Filling::Solid(back));
+                    }
+                    self.canvas.rectangle(wall, filling);
+                }
+                self.canvas.frame(wall, edge);
+            }
+        }
     }
 }
 
@@ -597,6 +665,10 @@ fn spaced(name: &str) -> String {
 
 /// How a layer is filled, with what is behind its lines.
 fn pattern(logic: Option<&Element>, layer: &StackRow) -> Option<(Filling, Option<Color>)> {
+    // The finish of a surface has none of its own in the list.
+    if layer.goal == "Other" {
+        return None;
+    }
     let all = logic?
         .at("Patterns")?
         .children()
