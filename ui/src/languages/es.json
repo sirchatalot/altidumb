@@ -2245,5 +2245,6 @@
   "Text Position": "Posición del texto",
   "Title": "Título",
   "Tolerance Type": "Tipo de tolerancia",
-  "View Side": "Cara de la vista"
+  "View Side": "Cara de la vista",
+  "Differential Pairs Routing: Between Net {positive} And Net {negative} [Uncoupled Length = {length}], [Maximum Uncoupled Length = {limit}]": "Enrutado de pares diferenciales: entre la red {positive} y la red {negative} [Longitud no acoplada = {length}], [Longitud no acoplada máxima = {limit}]"
 }

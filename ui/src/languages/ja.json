@@ -2245,5 +2245,6 @@
   "Text Position": "テキストの位置",
   "Title": "タイトル",
   "Tolerance Type": "公差の種類",
-  "View Side": "ビューの面"
+  "View Side": "ビューの面",
+  "Differential Pairs Routing: Between Net {positive} And Net {negative} [Uncoupled Length = {length}], [Maximum Uncoupled Length = {limit}]": "差動ペア配線: ネット {positive} とネット {negative} の間 [非結合長 = {length}]、[最大非結合長 = {limit}]"
 }

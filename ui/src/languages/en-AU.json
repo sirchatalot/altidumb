@@ -2245,5 +2245,6 @@
   "Text Position": "Text Position",
   "Title": "Title",
   "Tolerance Type": "Tolerance Type",
-  "View Side": "View Side"
+  "View Side": "View Side",
+  "Differential Pairs Routing: Between Net {positive} And Net {negative} [Uncoupled Length = {length}], [Maximum Uncoupled Length = {limit}]": "Differential Pairs Routing: Between Net {positive} And Net {negative} [Uncoupled Length = {length}], [Maximum Uncoupled Length = {limit}]"
 }

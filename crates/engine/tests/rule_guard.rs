@@ -282,7 +282,7 @@ const CASES: [(&str, Case); 19] = [
         "ComponentClearance",
         Case::Limits(USB, &[("GAP", 0.0)], &[("GAP", 100.0)]),
     ),
-    // Only the widths so far. The gap and the length without a partner aren't checked yet: see the roadmap.
+    // This is about widths. `uncoupled.rs` has the length without a partner, and the Clearance rule covers the gap.
     (
         "DiffPairsRouting",
         Case::Made(|board, is_wrong| {

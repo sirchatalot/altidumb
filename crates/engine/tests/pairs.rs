@@ -273,3 +273,18 @@ fn pairs_go_on_from_piece_to_piece() {
     let vias = |page: &Page| page.objects.iter().filter(|o| o.kind == "Via").count();
     assert_eq!(vias(&editor.pages()[0]), vias(&page) + 2);
 }
+
+#[test]
+fn a_layer_can_have_a_gap_of_its_own() {
+    let path = boards()
+        .into_iter()
+        .find(|p| p.ends_with("DD2090_4CAM_FFC.PcbDoc"))
+        .unwrap();
+    let (_, editor) = common::open(&path);
+    let page = &editor.pages()[0];
+    let pair = page.pairs().iter().find(|p| p.name == "MIPI2_D0").unwrap();
+    let (from, _) = pads(page, pair)[0];
+    let route = page.route_pair(&request(&pair.positive, from[0], [3000.0, 2640.0], 1));
+    // The rule has 10 mil for all layers, and 5 mil for the top layer.
+    assert_eq!(route.gap, 5.0);
+}

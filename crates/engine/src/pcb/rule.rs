@@ -405,11 +405,14 @@ fn write(fields: &mut Params, kind: &Kind, key: &str, value: &FieldValue) -> Out
     if key == "GAP" && fields.has("GENERICCLEARANCE") {
         fields.set("GENERICCLEARANCE", &text);
     }
-    // Widths can differ between layers. Setting one for the rule sets it for all of them.
+    // Widths and gaps can differ between layers. Setting one for the rule sets it for all of them.
     let ending = match (kind.name, key) {
         ("Width", "MINLIMIT") => "_MINWIDTH",
         ("Width", "MAXLIMIT") => "_MAXWIDTH",
         ("Width", "PREFEREDWIDTH") => "_PREFWIDTH",
+        ("DiffPairsRouting", "MINLIMIT") => "_MINGAP",
+        ("DiffPairsRouting", "MAXLIMIT") => "_MAXGAP",
+        ("DiffPairsRouting", "MOSTFREQGAP") => "_PREFGAP",
         _ => return Ok(()),
     };
     let layers: Vec<_> = fields.keys().filter(|k| k.ends_with(ending)).collect();

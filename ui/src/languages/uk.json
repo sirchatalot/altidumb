@@ -2245,5 +2245,6 @@
   "Text Position": "Розташування тексту",
   "Title": "Заголовок",
   "Tolerance Type": "Вид допуску",
-  "View Side": "Бік виду"
+  "View Side": "Бік виду",
+  "Differential Pairs Routing: Between Net {positive} And Net {negative} [Uncoupled Length = {length}], [Maximum Uncoupled Length = {limit}]": "Трасування диференціальних пар: між колом {positive} і колом {negative} [Незв’язана довжина = {length}], [Найбільша незв’язана довжина = {limit}]"
 }

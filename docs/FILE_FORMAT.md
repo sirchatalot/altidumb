@@ -323,6 +323,12 @@ first board goes if `ORIGINMODE` is 0, and else its lower left corner. The whole
 - Without `IGNOREPADTOPADCLEARANCEINFOOTPRINT`, as in older files, pads of one component don't
   violate clearances with each other.
 
+`DiffPairsRouting` has the gaps in `MINLIMIT`, `MAXLIMIT` and `MOSTFREQGAP`, and can have others for a layer, such as
+`TOPLAYER_MAXGAP` and `TOPLAYER_PREFGAP`, which count instead. `MAXUNCOUPLEDLENGTH` limits how far the nets go without each other.
+Altium's documentation doesn't say what that means. Its reports do: "Differential Pairs Uncoupled Length using the Gap Constraints",
+with one violation for a pair. So we count what has no track of the other net within the largest gap. Two samples whose
+reports are public have no such violation there, and none here.
+
 ### Internal planes
 
 Three boards from Luxonis have them (`corpus/oak`). What we store looks like theirs, and our plots cover

@@ -2245,5 +2245,6 @@
   "Text Position": "文本位置",
   "Title": "标题",
   "Tolerance Type": "公差类型",
-  "View Side": "视图面"
+  "View Side": "视图面",
+  "Differential Pairs Routing: Between Net {positive} And Net {negative} [Uncoupled Length = {length}], [Maximum Uncoupled Length = {limit}]": "差分对布线：网络 {positive} 与网络 {negative} 之间 [未耦合长度 = {length}]，[最大未耦合长度 = {limit}]"
 }

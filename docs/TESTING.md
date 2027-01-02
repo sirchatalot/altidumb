@@ -74,7 +74,7 @@ needs a new kind of file, add an openly licensed project to `scripts/fetch-corpu
 A violation that is missed can end in a board that doesn't work, and nobody notices until it is made. Most of
 [#63](https://github.com/sirchatalot/altidumb/issues/63) and [#64](https://github.com/sirchatalot/altidumb/issues/64) were such
 misses. So do these steps, in this order, whenever
-you change something the rule check depends on: `drc.rs`, `plane_rules.rs`, `mask.rs`, `spacing.rs`, `length.rs`, `limits.rs`,
+you change something the rule check depends on: `drc.rs`, `plane_rules.rs`, `uncoupled.rs`, `mask.rs`, `spacing.rs`, `length.rs`, `limits.rs`,
 `rules.rs`, `planes.rs`, `copper.rs`, or the outlines in `outlines.rs`.
 
 1. **Write the failing test first.** Put the objects on an empty board with `common::rules`, with a distance that you worked

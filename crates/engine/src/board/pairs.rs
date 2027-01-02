@@ -373,8 +373,12 @@ pub(super) fn sizes(check: &Check, net: &str, layer: i32) -> (f64, f64, ViaSize)
     let subject = check.subject_of(net, layer);
     let rule = check.rule_of("DiffPairsRouting", &subject);
     let get = |key: &str| rule.and_then(|r| r.length(key)).filter(|v| *v > 0.0);
-    let width = get(&format!("{}_PREFWIDTH", super::drc::layer_key(layer)));
-    let gap = get("MOSTFREQGAP").or_else(|| get("MINLIMIT"));
+    // Layers can have sizes of their own, because the same impedance needs others on each.
+    let own = |key: &str| get(&format!("{}_{key}", super::drc::layer_key(layer)));
+    let width = own("PREFWIDTH");
+    let gap = own("PREFGAP")
+        .or_else(|| get("MOSTFREQGAP"))
+        .or_else(|| get("MINLIMIT"));
     (width.unwrap_or(sizes.width), gap.unwrap_or(10.0), sizes.via)
 }
 

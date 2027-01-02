@@ -2245,5 +2245,6 @@
   "Text Position": "ma toki",
   "Title": "nimi",
   "Tolerance Type": "nasin pi ken ante",
-  "View Side": "poka lukin"
+  "View Side": "poka lukin",
+  "Differential Pairs Routing: Between Net {positive} And Net {negative} [Uncoupled Length = {length}], [Maximum Uncoupled Length = {limit}]": "nasin pi linja tu sama: linja {positive} en linja {negative} [suli pi poka ala = {length}], [suli nanpa wan pi poka ala = {limit}]"
 }
